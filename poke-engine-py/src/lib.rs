@@ -1,37 +1,147 @@
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
 use pyo3::{pyfunction, pymethods, pymodule, wrap_pyfunction, Bound, PyResult};
 use std::collections::HashSet;
+#[cfg(not(feature = "doubles"))]
+use std::str::FromStr;
+use std::time::Duration;
 
 use poke_engine::choices::{Choices, MoveCategory, MOVES};
-use poke_engine::engine::abilities::Abilities;
-use poke_engine::engine::generate_instructions::{
-    calculate_both_damage_rolls, generate_instructions_from_move_pair,
+use poke_engine::decision::{
+    generate_instructions_from_side_actions, root_get_all_side_options, side_action_from_string,
+    side_action_to_string, SideAction,
 };
+use poke_engine::engine::abilities::Abilities;
+use poke_engine::engine::generate_instructions::calculate_both_damage_rolls;
 use poke_engine::engine::items::Items;
+#[cfg(feature = "doubles")]
+use poke_engine::engine::state::SlotTarget;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use poke_engine::instruction::{Instruction, StateInstructions};
 use poke_engine::mcts::{perform_mcts, MctsResult, MctsSideResult};
 use poke_engine::mcts_threaded::perform_mcts_shared_tree;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::search::iterative_deepen_expectiminimax;
+#[cfg(feature = "doubles")]
+use poke_engine::state::{pokemon_index_iter, ActiveSlot, DamageDealt};
 use poke_engine::state::{
     LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoves, PokemonNature, PokemonStatus,
-    PokemonType, Side, SideConditions, SidePokemon, State, StateTerrain, StateTrickRoom,
-    StateWeather, VolatileStatusBitset, VolatileStatusDurations,
+    PokemonType, Side, SideConditions, SidePokemon, SideReference, State, StateTerrain,
+    StateTrickRoom, StateWeather, VolatileStatusBitset, VolatileStatusDurations,
 };
-use std::str::FromStr;
-use std::time::Duration;
 
-fn movechoice_to_string(side: &Side, move_choice: &MoveChoice) -> String {
-    match move_choice {
-        MoveChoice::Switch(_) => {
-            format!("switch {}", move_choice.to_string(side))
-        }
-        _ => move_choice.to_string(side),
+#[cfg(feature = "doubles")]
+fn action_to_string(side: &Side, action: &SideAction) -> String {
+    if side.slot_b.is_some() {
+        return side_action_to_string(action, side);
+    }
+
+    match action[0].choice {
+        MoveChoice::Switch(_) => format!("switch {}", side_action_to_string(action, side)),
+        MoveChoice::None => "none".to_string(),
+        _ => side_action_to_string(action, side),
     }
 }
 
+#[cfg(not(feature = "doubles"))]
+fn legacy_switch_options(
+    state: &State,
+    side_ref: SideReference,
+) -> impl Iterator<Item = SideAction> {
+    let (s1, s2) = root_get_all_side_options(state);
+    let (s1_legacy, s2_legacy) = state.root_get_all_options();
+    let (actions, choices) = match side_ref {
+        SideReference::SideOne => (s1, s1_legacy),
+        SideReference::SideTwo => (s2, s2_legacy),
+    };
+    // Both routes enumerate the same singles choices, even if the engine wraps SideAction.
+    actions
+        .into_iter()
+        .zip(choices)
+        .filter_map(|(action, choice)| matches!(choice, MoveChoice::Switch(_)).then_some(action))
+}
+
+fn action_formatter(state: &State, side_ref: SideReference) -> impl Fn(&SideAction) -> String + '_ {
+    let side = state.get_side_immutable(&side_ref);
+    #[cfg(not(feature = "doubles"))]
+    let switches: HashSet<_> = legacy_switch_options(state, side_ref).collect();
+    move |action| {
+        #[cfg(feature = "doubles")]
+        return action_to_string(side, action);
+        #[cfg(not(feature = "doubles"))]
+        {
+            let text = side_action_to_string(action, side);
+            if switches.contains(action) {
+                format!("switch {}", text)
+            } else {
+                text
+            }
+        }
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn parse_identifier<T>(
+    parse: impl FnOnce(&str) -> Option<T>,
+    field: &str,
+    value: &str,
+) -> PyResult<T> {
+    let id: String = value
+        .bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase() as char)
+        .collect();
+    parse(&id).ok_or_else(|| PyValueError::new_err(format!("invalid {}: {}", field, value)))
+}
+
+#[cfg(feature = "doubles")]
+fn try_pokemon_index(value: &str) -> PyResult<PokemonIndex> {
+    match value {
+        "0" => Ok(PokemonIndex::P0),
+        "1" => Ok(PokemonIndex::P1),
+        "2" => Ok(PokemonIndex::P2),
+        "3" => Ok(PokemonIndex::P3),
+        "4" => Ok(PokemonIndex::P4),
+        "5" => Ok(PokemonIndex::P5),
+        _ => Err(PyValueError::new_err(format!(
+            "invalid pokemon index: {}",
+            value
+        ))),
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn merge_boost(side_boost: i8, pokemon_boost: i8) -> i8 {
+    if pokemon_boost == 0 {
+        side_boost
+    } else {
+        side_boost.saturating_add(pokemon_boost).clamp(-6, 6)
+    }
+}
+
+#[cfg(feature = "doubles")]
+const DEFAULT_FIELD_TURNS: i8 = 5;
+
+#[cfg(feature = "doubles")]
+fn normalize_field_turns(active: bool, turns_remaining: i8) -> i8 {
+    if turns_remaining == -1 {
+        if active {
+            DEFAULT_FIELD_TURNS
+        } else {
+            0
+        }
+    } else {
+        turns_remaining
+    }
+}
+
+/// Battle state passed to and returned from poke-engine.
+///
+/// In doubles builds, `weather_turns_remaining`, `terrain_turns_remaining`, and
+/// `trick_room_turns_remaining` default to `-1` (unknown duration): weather
+/// keeps `-1` (indefinite), while terrain and Trick Room normalize `-1` to `5`
+/// when active and `0` when inactive.
 #[derive(Clone)]
 #[pyclass(name = "State", module = "poke_engine", get_all, from_py_object)]
 pub struct PyState {
@@ -62,6 +172,7 @@ impl From<State> for PyState {
     }
 }
 
+#[cfg(not(feature = "doubles"))]
 impl Into<State> for PyState {
     fn into(self) -> State {
         let mut state = State {
@@ -88,8 +199,42 @@ impl Into<State> for PyState {
     }
 }
 
+impl PyState {
+    #[cfg(not(feature = "doubles"))]
+    fn try_into_state(&self) -> PyResult<State> {
+        Ok(self.clone().into())
+    }
+
+    #[cfg(feature = "doubles")]
+    fn try_into_state(&self) -> PyResult<State> {
+        let mut state = State {
+            side_one: self.side_one.try_into_side()?,
+            side_two: self.side_two.try_into_side()?,
+            weather: StateWeather {
+                weather_type: parse_identifier(Weather::try_from_str, "weather", &self.weather)?,
+                turns_remaining: self.weather_turns_remaining,
+            },
+            terrain: StateTerrain {
+                terrain_type: parse_identifier(Terrain::try_from_str, "terrain", &self.terrain)?,
+                turns_remaining: self.terrain_turns_remaining,
+            },
+            trick_room: StateTrickRoom {
+                active: self.trick_room,
+                turns_remaining: self.trick_room_turns_remaining,
+            },
+            team_preview: self.team_preview,
+            use_last_used_move: false,
+            use_damage_dealt: false,
+        };
+        state.set_conditional_mechanics();
+        state.validate().map_err(PyValueError::new_err)?;
+        Ok(state)
+    }
+}
+
 #[pymethods]
 impl PyState {
+    #[cfg(not(feature = "doubles"))]
     #[new]
     #[pyo3(signature = (
         side_one=PySide::from(Side::default()),
@@ -125,60 +270,161 @@ impl PyState {
             team_preview,
         }
     }
-    fn apply_instructions(&self, instructions: PyStateInstructions) -> PyState {
-        let mut state: State = self.clone().into();
+
+    #[cfg(feature = "doubles")]
+    #[new]
+    #[pyo3(signature = (
+        side_one=PySide::from(Side::default()),
+        side_two=PySide::from(Side::default()),
+        weather="none".to_string(),
+        weather_turns_remaining=-1,
+        terrain="none".to_string(),
+        terrain_turns_remaining=-1,
+        trick_room=false,
+        trick_room_turns_remaining=-1,
+        team_preview=false,
+    ))]
+    fn new(
+        side_one: PySide,
+        side_two: PySide,
+        weather: String,
+        weather_turns_remaining: i8,
+        terrain: String,
+        terrain_turns_remaining: i8,
+        trick_room: bool,
+        trick_room_turns_remaining: i8,
+        team_preview: bool,
+    ) -> Self {
+        let terrain_turns_remaining = parse_identifier(Terrain::try_from_str, "terrain", &terrain)
+            .map_or(terrain_turns_remaining, |terrain_type| {
+                normalize_field_turns(terrain_type != Terrain::NONE, terrain_turns_remaining)
+            });
+        let trick_room_turns_remaining =
+            normalize_field_turns(trick_room, trick_room_turns_remaining);
+        PyState {
+            side_one,
+            side_two,
+            weather,
+            weather_turns_remaining,
+            terrain,
+            terrain_turns_remaining,
+            trick_room,
+            trick_room_turns_remaining,
+            team_preview,
+        }
+    }
+    fn apply_instructions(&self, instructions: PyStateInstructions) -> PyResult<PyState> {
+        let mut state: State = self.try_into_state()?;
         let instructions: StateInstructions = instructions.into();
         state.apply_instructions(&instructions.instruction_list);
-        state.into()
+        Ok(state.into())
     }
-    fn reverse_instructions(&self, instructions: PyStateInstructions) -> PyState {
-        let mut state: State = self.clone().into();
+    fn reverse_instructions(&self, instructions: PyStateInstructions) -> PyResult<PyState> {
+        let mut state: State = self.try_into_state()?;
         let instructions: StateInstructions = instructions.into();
         state.reverse_instructions(&instructions.instruction_list);
-        state.into()
+        Ok(state.into())
     }
     #[classmethod]
     fn from_string(_cls: &Bound<'_, PyType>, state_str: String) -> PyResult<Self> {
+        #[cfg(feature = "doubles")]
+        let state = State::try_deserialize(&state_str).map_err(PyValueError::new_err)?;
+        #[cfg(not(feature = "doubles"))]
         let state: State = State::deserialize(&state_str);
         Ok(PyState::from(state))
     }
-    fn to_string(&self) -> String {
-        let state: State = self.clone().into();
-        state.serialize()
+    fn to_string(&self) -> PyResult<String> {
+        let state: State = self.try_into_state()?;
+        Ok(state.serialize())
     }
 }
 
 #[derive(Clone)]
-#[pyclass(name = "Side", module = "poke_engine", get_all, from_py_object)]
+#[pyclass(name = "Side", module = "poke_engine", from_py_object)]
 pub struct PySide {
+    #[pyo3(get)]
     pokemon: [PyPokemon; 6],
+    #[pyo3(get)]
     side_conditions: PySideConditions,
 
+    #[pyo3(get)]
     active_index: String,
+    #[cfg(feature = "doubles")]
+    #[pyo3(get)]
+    active_indices: Option<Vec<String>>,
+    #[pyo3(get)]
     baton_passing: bool,
+    #[pyo3(get)]
     shed_tailing: bool,
+    #[pyo3(get)]
     volatile_status_durations: PyVolatileStatusDurations,
+    #[pyo3(get)]
     wish: (i8, i16),
+    #[pyo3(get)]
     future_sight: (i8, String),
+    #[pyo3(get)]
     force_switch: bool,
+    #[pyo3(get)]
     force_trapped: bool,
+    #[pyo3(get)]
     slow_uturn_move: bool,
+    #[pyo3(get)]
     volatile_statuses: HashSet<String>,
+    #[pyo3(get)]
     substitute_health: i16,
+    #[pyo3(get)]
     attack_boost: i8,
+    #[pyo3(get)]
     defense_boost: i8,
+    #[pyo3(get)]
     special_attack_boost: i8,
+    #[pyo3(get)]
     special_defense_boost: i8,
+    #[pyo3(get)]
     speed_boost: i8,
+    #[pyo3(get)]
     accuracy_boost: i8,
+    #[pyo3(get)]
     evasion_boost: i8,
+    #[pyo3(get)]
     last_used_move: String,
+    #[pyo3(get)]
     switch_out_move_second_saved_move: String,
+    #[cfg(feature = "doubles")]
+    damage_dealt: DamageDealt,
+    #[cfg(feature = "doubles")]
+    slot_b: Option<ActiveSlot>,
+    #[cfg(feature = "doubles")]
+    saved_move_target: String,
 }
 
 impl From<Side> for PySide {
     fn from(other: Side) -> Self {
+        #[cfg(not(feature = "doubles"))]
         let pokemon = other.pokemon.pkmn.map(|pokemon| pokemon.into());
+        #[cfg(feature = "doubles")]
+        let (pokemon, active_indices) = {
+            let mut pokemon: [PyPokemon; 6] = other.pokemon.pkmn.map(|pokemon| pokemon.into());
+            let s0 = other.active_index as usize;
+            pokemon[s0].attack_boost = other.attack_boost;
+            pokemon[s0].defense_boost = other.defense_boost;
+            pokemon[s0].special_attack_boost = other.special_attack_boost;
+            pokemon[s0].special_defense_boost = other.special_defense_boost;
+            pokemon[s0].speed_boost = other.speed_boost;
+            let active_indices = other.slot_b.as_ref().map(|slot_b| {
+                let s1 = slot_b.active_index as usize;
+                pokemon[s1].attack_boost = slot_b.attack_boost;
+                pokemon[s1].defense_boost = slot_b.defense_boost;
+                pokemon[s1].special_attack_boost = slot_b.special_attack_boost;
+                pokemon[s1].special_defense_boost = slot_b.special_defense_boost;
+                pokemon[s1].speed_boost = slot_b.speed_boost;
+                vec![
+                    other.active_index.serialize(),
+                    slot_b.active_index.serialize(),
+                ]
+            });
+            (pokemon, active_indices)
+        };
         let mut volatile_statuses = HashSet::new();
         let mut remaining = other.volatile_statuses.0;
         while remaining != 0 {
@@ -191,6 +437,8 @@ impl From<Side> for PySide {
             pokemon,
             side_conditions: PySideConditions::from(other.side_conditions),
             active_index: other.active_index.serialize(),
+            #[cfg(feature = "doubles")]
+            active_indices,
             baton_passing: other.baton_passing,
             shed_tailing: other.shed_tailing,
             volatile_status_durations: PyVolatileStatusDurations::from(
@@ -212,10 +460,17 @@ impl From<Side> for PySide {
             evasion_boost: other.evasion_boost,
             last_used_move: other.last_used_move.serialize(),
             switch_out_move_second_saved_move: other.switch_out_move_second_saved_move.to_string(),
+            #[cfg(feature = "doubles")]
+            damage_dealt: other.damage_dealt,
+            #[cfg(feature = "doubles")]
+            slot_b: other.slot_b,
+            #[cfg(feature = "doubles")]
+            saved_move_target: other.saved_move_target.serialize(),
         }
     }
 }
 
+#[cfg(not(feature = "doubles"))]
 impl Into<Side> for PySide {
     fn into(self) -> Side {
         let mut volatile_statuses = VolatileStatusBitset::default();
@@ -265,10 +520,71 @@ impl Into<Side> for PySide {
                 &self.switch_out_move_second_saved_move,
             )
             .unwrap(),
+            ..Side::default()
         }
     }
 }
 
+#[cfg(feature = "doubles")]
+impl PySide {
+    fn try_into_side(&self) -> PyResult<Side> {
+        let mut volatile_statuses = VolatileStatusBitset::default();
+        for s in &self.volatile_statuses {
+            let vs = PokemonVolatileStatus::try_from_str(s)
+                .ok_or_else(|| PyValueError::new_err(format!("invalid volatile status: {}", s)))?;
+            volatile_statuses.insert(vs);
+        }
+        let active_index = try_pokemon_index(&self.active_index)?;
+        let future_sight_index = try_pokemon_index(&self.future_sight.1)?;
+        let last_used_move =
+            LastUsedMove::try_deserialize(&self.last_used_move).map_err(PyValueError::new_err)?;
+        let saved_move = parse_identifier(
+            Choices::try_from_str,
+            "saved move",
+            &self.switch_out_move_second_saved_move,
+        )?;
+        let saved_move_target =
+            SlotTarget::try_deserialize(&self.saved_move_target).map_err(PyValueError::new_err)?;
+        Ok(Side {
+            active_index,
+            baton_passing: self.baton_passing,
+            shed_tailing: self.shed_tailing,
+            pokemon: SidePokemon {
+                pkmn: [
+                    self.pokemon[0].try_into_pokemon()?,
+                    self.pokemon[1].try_into_pokemon()?,
+                    self.pokemon[2].try_into_pokemon()?,
+                    self.pokemon[3].try_into_pokemon()?,
+                    self.pokemon[4].try_into_pokemon()?,
+                    self.pokemon[5].try_into_pokemon()?,
+                ],
+            },
+            side_conditions: self.side_conditions.clone().into(),
+            volatile_status_durations: self.volatile_status_durations.clone().into(),
+            wish: self.wish,
+            future_sight: (self.future_sight.0, future_sight_index),
+            force_switch: self.force_switch,
+            force_trapped: self.force_trapped,
+            slow_uturn_move: self.slow_uturn_move,
+            volatile_statuses,
+            substitute_health: self.substitute_health,
+            attack_boost: self.attack_boost,
+            defense_boost: self.defense_boost,
+            special_attack_boost: self.special_attack_boost,
+            special_defense_boost: self.special_defense_boost,
+            speed_boost: self.speed_boost,
+            accuracy_boost: self.accuracy_boost,
+            evasion_boost: self.evasion_boost,
+            last_used_move,
+            damage_dealt: self.damage_dealt.clone(),
+            switch_out_move_second_saved_move: saved_move,
+            slot_b: self.slot_b.clone(),
+            saved_move_target,
+        })
+    }
+}
+
+#[cfg(not(feature = "doubles"))]
 #[pymethods]
 impl PySide {
     #[new]
@@ -355,6 +671,168 @@ impl PySide {
             last_used_move,
             switch_out_move_second_saved_move,
         }
+    }
+}
+
+#[cfg(feature = "doubles")]
+#[pymethods]
+impl PySide {
+    #[new]
+    #[pyo3(signature = (
+        pokemon=Vec::<PyPokemon>::new(),
+        side_conditions=PySideConditions::from(SideConditions::default()),
+        active_index="0".to_string(),
+        baton_passing=false,
+        shed_tailing=false,
+        volatile_status_durations=PyVolatileStatusDurations::new(0, 0, 0, 0, 0, 0),
+        wish=(0, 0),
+        future_sight=(0, "0".to_string()),
+        force_switch=false,
+        force_trapped=false,
+        slow_uturn_move=false,
+        volatile_statuses=HashSet::<String>::new(),
+        substitute_health=0,
+        attack_boost=0,
+        defense_boost=0,
+        special_attack_boost=0,
+        special_defense_boost=0,
+        speed_boost=0,
+        accuracy_boost=0,
+        evasion_boost=0,
+        last_used_move="move:none".to_string(),
+        switch_out_move_second_saved_move="none".to_string(),
+        active_indices=None,
+    ))]
+    fn new(
+        mut pokemon: Vec<PyPokemon>,
+        side_conditions: PySideConditions,
+
+        active_index: String,
+        baton_passing: bool,
+        shed_tailing: bool,
+        volatile_status_durations: PyVolatileStatusDurations,
+        wish: (i8, i16),
+        future_sight: (i8, String),
+        force_switch: bool,
+        force_trapped: bool,
+        slow_uturn_move: bool,
+        volatile_statuses: HashSet<String>,
+        substitute_health: i16,
+        attack_boost: i8,
+        defense_boost: i8,
+        special_attack_boost: i8,
+        special_defense_boost: i8,
+        speed_boost: i8,
+        accuracy_boost: i8,
+        evasion_boost: i8,
+        last_used_move: String,
+        switch_out_move_second_saved_move: String,
+        active_indices: Option<Vec<String>>,
+    ) -> PyResult<Self> {
+        if pokemon.len() > 6 {
+            return Err(PyValueError::new_err(format!(
+                "side cannot have more than 6 pokemon, got {}",
+                pokemon.len()
+            )));
+        }
+        while pokemon.len() < 6 {
+            pokemon.push(PyPokemon::create_fainted());
+        }
+        let mut pokemon_arr = [
+            pokemon[0].clone(),
+            pokemon[1].clone(),
+            pokemon[2].clone(),
+            pokemon[3].clone(),
+            pokemon[4].clone(),
+            pokemon[5].clone(),
+        ];
+
+        let (slot0_idx, resolved_active_indices, slot_b) = match active_indices {
+            Some(indices) => {
+                if indices.is_empty() || indices.len() > 2 {
+                    return Err(PyValueError::new_err(format!(
+                        "active_indices must have 1 or 2 entries, got {}",
+                        indices.len()
+                    )));
+                }
+                let idx0 = try_pokemon_index(&indices[0])?;
+                let idx1 = if indices.len() == 2 {
+                    let second = try_pokemon_index(&indices[1])?;
+                    if second == idx0 {
+                        return Err(PyValueError::new_err(format!(
+                            "duplicate active_indices: {}",
+                            indices[0]
+                        )));
+                    }
+                    second
+                } else {
+                    pokemon_index_iter()
+                        .find(|&idx| idx != idx0 && pokemon_arr[idx as usize].hp > 0)
+                        .or_else(|| pokemon_index_iter().find(|&idx| idx != idx0))
+                        .unwrap()
+                };
+                let mut slot = ActiveSlot::default();
+                slot.active_index = idx1;
+                let p1 = &mut pokemon_arr[idx1 as usize];
+                slot.attack_boost = p1.attack_boost.clamp(-6, 6);
+                slot.defense_boost = p1.defense_boost.clamp(-6, 6);
+                slot.special_attack_boost = p1.special_attack_boost.clamp(-6, 6);
+                slot.special_defense_boost = p1.special_defense_boost.clamp(-6, 6);
+                slot.speed_boost = p1.speed_boost.clamp(-6, 6);
+                p1.attack_boost = slot.attack_boost;
+                p1.defense_boost = slot.defense_boost;
+                p1.special_attack_boost = slot.special_attack_boost;
+                p1.special_defense_boost = slot.special_defense_boost;
+                p1.speed_boost = slot.speed_boost;
+                (
+                    idx0,
+                    Some(vec![idx0.serialize(), idx1.serialize()]),
+                    Some(slot),
+                )
+            }
+            None => (try_pokemon_index(&active_index)?, None, None),
+        };
+
+        let p0 = &mut pokemon_arr[slot0_idx as usize];
+        let attack_boost = merge_boost(attack_boost, p0.attack_boost);
+        let defense_boost = merge_boost(defense_boost, p0.defense_boost);
+        let special_attack_boost = merge_boost(special_attack_boost, p0.special_attack_boost);
+        let special_defense_boost = merge_boost(special_defense_boost, p0.special_defense_boost);
+        let speed_boost = merge_boost(speed_boost, p0.speed_boost);
+        p0.attack_boost = attack_boost;
+        p0.defense_boost = defense_boost;
+        p0.special_attack_boost = special_attack_boost;
+        p0.special_defense_boost = special_defense_boost;
+        p0.speed_boost = speed_boost;
+
+        Ok(PySide {
+            pokemon: pokemon_arr,
+            side_conditions,
+            active_index: slot0_idx.serialize(),
+            active_indices: resolved_active_indices,
+            baton_passing,
+            shed_tailing,
+            volatile_status_durations,
+            wish,
+            future_sight,
+            force_switch,
+            force_trapped,
+            slow_uturn_move,
+            volatile_statuses,
+            substitute_health,
+            attack_boost,
+            defense_boost,
+            special_attack_boost,
+            special_defense_boost,
+            speed_boost,
+            accuracy_boost,
+            evasion_boost,
+            last_used_move,
+            switch_out_move_second_saved_move,
+            damage_dealt: DamageDealt::default(),
+            slot_b,
+            saved_move_target: SlotTarget::None.serialize(),
+        })
     }
 }
 
@@ -607,6 +1085,16 @@ pub struct PyPokemon {
     pub terastallized: bool,
     pub tera_type: String,
     pub moves: Vec<PyMove>,
+    #[cfg(feature = "doubles")]
+    pub attack_boost: i8,
+    #[cfg(feature = "doubles")]
+    pub defense_boost: i8,
+    #[cfg(feature = "doubles")]
+    pub special_attack_boost: i8,
+    #[cfg(feature = "doubles")]
+    pub special_defense_boost: i8,
+    #[cfg(feature = "doubles")]
+    pub speed_boost: i8,
 }
 
 impl From<Pokemon> for PyPokemon {
@@ -650,10 +1138,21 @@ impl From<Pokemon> for PyPokemon {
                 .into_iter()
                 .map(|m| PyMove::from(m.clone()))
                 .collect(),
+            #[cfg(feature = "doubles")]
+            attack_boost: 0,
+            #[cfg(feature = "doubles")]
+            defense_boost: 0,
+            #[cfg(feature = "doubles")]
+            special_attack_boost: 0,
+            #[cfg(feature = "doubles")]
+            special_defense_boost: 0,
+            #[cfg(feature = "doubles")]
+            speed_boost: 0,
         }
     }
 }
 
+#[cfg(not(feature = "doubles"))]
 impl Into<Pokemon> for PyPokemon {
     fn into(self) -> Pokemon {
         let mut moves_vec = self.moves.clone();
@@ -702,8 +1201,66 @@ impl Into<Pokemon> for PyPokemon {
     }
 }
 
+#[cfg(feature = "doubles")]
+impl PyPokemon {
+    fn try_into_pokemon(&self) -> PyResult<Pokemon> {
+        if self.moves.len() > 4 {
+            return Err(PyValueError::new_err(format!(
+                "pokemon cannot have more than 4 moves, got {}",
+                self.moves.len()
+            )));
+        }
+        let mut moves_vec = self.moves.clone();
+        while moves_vec.len() < 4 {
+            moves_vec.push(PyMove::create_empty_move());
+        }
+        let parse_type = |value| parse_identifier(PokemonType::try_from_str, "type", value);
+        Ok(Pokemon {
+            id: parse_identifier(PokemonName::try_from_str, "species", &self.id)?,
+            level: self.level,
+            types: (parse_type(&self.types.0)?, parse_type(&self.types.1)?),
+            base_types: (
+                parse_type(&self.base_types.0)?,
+                parse_type(&self.base_types.1)?,
+            ),
+            hp: self.hp,
+            maxhp: self.maxhp,
+            ability: parse_identifier(Abilities::try_from_str, "ability", &self.ability)?,
+            base_ability: parse_identifier(
+                Abilities::try_from_str,
+                "base ability",
+                &self.base_ability,
+            )?,
+            item: parse_identifier(Items::try_from_str, "item", &self.item)?,
+            nature: parse_identifier(PokemonNature::try_from_str, "nature", &self.nature)?,
+            evs: (
+                self.evs.0, self.evs.1, self.evs.2, self.evs.3, self.evs.4, self.evs.5,
+            ),
+            attack: self.attack,
+            defense: self.defense,
+            special_attack: self.special_attack,
+            special_defense: self.special_defense,
+            speed: self.speed,
+            status: parse_identifier(PokemonStatus::try_from_str, "status", &self.status)?,
+            rest_turns: self.rest_turns,
+            sleep_turns: self.sleep_turns,
+            weight_kg: self.weight_kg,
+            mega_evolved: self.mega_evolved,
+            terastallized: self.terastallized,
+            tera_type: parse_type(&self.tera_type)?,
+            moves: PokemonMoves {
+                m0: moves_vec[0].try_into_move()?,
+                m1: moves_vec[1].try_into_move()?,
+                m2: moves_vec[2].try_into_move()?,
+                m3: moves_vec[3].try_into_move()?,
+            },
+        })
+    }
+}
+
 #[pymethods]
 impl PyPokemon {
+    #[cfg(not(feature = "doubles"))]
     #[new]
     #[pyo3(signature = (
         id="pikachu".to_string(),
@@ -787,6 +1344,113 @@ impl PyPokemon {
             moves,
         }
     }
+
+    #[cfg(feature = "doubles")]
+    #[new]
+    #[pyo3(signature = (
+        id="pikachu".to_string(),
+        level=50,
+        types=("normal".to_string(), "typeless".to_string()),
+        base_types=("normal".to_string(), "typeless".to_string()),
+        hp=100,
+        maxhp=100,
+        ability="none".to_string(),
+        base_ability="".to_string(),
+        item="none".to_string(),
+        nature="serious".to_string(),
+        evs=(85, 85, 85, 85, 85, 85),
+        attack=100,
+        defense=100,
+        special_attack=100,
+        special_defense=100,
+        speed=100,
+        status="none".to_string(),
+        rest_turns=0,
+        sleep_turns=0,
+        weight_kg=0.0,
+        moves=Vec::<PyMove>::new(),
+        mega_evolved=false,
+        terastallized=false,
+        tera_type="typeless".to_string(),
+        attack_boost=0,
+        defense_boost=0,
+        special_attack_boost=0,
+        special_defense_boost=0,
+        speed_boost=0,
+    ))]
+    fn new(
+        id: String,
+        level: i8,
+        types: (String, String),
+        base_types: (String, String),
+        hp: i16,
+        maxhp: i16,
+        ability: String,
+        mut base_ability: String,
+        item: String,
+        nature: String,
+        evs: (u8, u8, u8, u8, u8, u8),
+        attack: i16,
+        defense: i16,
+        special_attack: i16,
+        special_defense: i16,
+        speed: i16,
+        status: String,
+        rest_turns: i8,
+        sleep_turns: i8,
+        weight_kg: f32,
+        moves: Vec<PyMove>,
+        mega_evolved: bool,
+        terastallized: bool,
+        tera_type: String,
+        attack_boost: i8,
+        defense_boost: i8,
+        special_attack_boost: i8,
+        special_defense_boost: i8,
+        speed_boost: i8,
+    ) -> PyResult<Self> {
+        if moves.len() > 4 {
+            return Err(PyValueError::new_err(format!(
+                "pokemon cannot have more than 4 moves, got {}",
+                moves.len()
+            )));
+        }
+        if base_ability == "" {
+            base_ability = ability.clone();
+        }
+        Ok(PyPokemon {
+            id,
+            level,
+            types,
+            base_types,
+            hp,
+            maxhp,
+            ability,
+            base_ability,
+            item,
+            nature,
+            evs,
+            attack,
+            defense,
+            special_attack,
+            special_defense,
+            speed,
+            status,
+            rest_turns,
+            sleep_turns,
+            weight_kg,
+            mega_evolved,
+            terastallized,
+            tera_type,
+            moves,
+            attack_boost,
+            defense_boost,
+            special_attack_boost,
+            special_defense_boost,
+            speed_boost,
+        })
+    }
+
     #[staticmethod]
     pub fn create_fainted() -> PyPokemon {
         let pkmn = Pokemon::default();
@@ -814,6 +1478,7 @@ impl From<Move> for PyMove {
     }
 }
 
+#[cfg(not(feature = "doubles"))]
 impl Into<Move> for PyMove {
     fn into(self) -> Move {
         Move {
@@ -835,6 +1500,25 @@ impl PyMove {
             disabled: true,
             pp: 0,
         }
+    }
+
+    #[cfg(feature = "doubles")]
+    fn try_into_move(&self) -> PyResult<Move> {
+        let id = if self.id.is_empty() {
+            Choices::NONE
+        } else {
+            parse_identifier(Choices::try_from_str, "move", &self.id)?
+        };
+        let choice = MOVES
+            .get(&id)
+            .ok_or_else(|| PyValueError::new_err(format!("invalid move: {}", self.id)))?
+            .clone();
+        Ok(Move {
+            id,
+            disabled: self.disabled,
+            pp: self.pp,
+            choice,
+        })
     }
 }
 
@@ -860,9 +1544,12 @@ struct PyMctsSideResult {
 }
 
 impl PyMctsSideResult {
-    fn from_mcts_side_result(result: MctsSideResult, side: &Side) -> Self {
+    fn from_mcts_side_result(
+        result: MctsSideResult,
+        format: &impl Fn(&SideAction) -> String,
+    ) -> Self {
         PyMctsSideResult {
-            move_choice: movechoice_to_string(side, &result.move_choice),
+            move_choice: format(&result.move_choice),
             total_score: result.total_score,
             visits: result.visits,
         }
@@ -879,16 +1566,18 @@ struct PyMctsResult {
 
 impl PyMctsResult {
     fn from_mcts_result(result: MctsResult, state: &State) -> Self {
+        let format_s1 = action_formatter(state, SideReference::SideOne);
+        let format_s2 = action_formatter(state, SideReference::SideTwo);
         PyMctsResult {
             s1: result
                 .s1
                 .iter()
-                .map(|r| PyMctsSideResult::from_mcts_side_result(r.clone(), &state.side_one))
+                .map(|r| PyMctsSideResult::from_mcts_side_result(r.clone(), &format_s1))
                 .collect(),
             s2: result
                 .s2
                 .iter()
-                .map(|r| PyMctsSideResult::from_mcts_side_result(r.clone(), &state.side_two))
+                .map(|r| PyMctsSideResult::from_mcts_side_result(r.clone(), &format_s2))
                 .collect(),
             iteration_count: result.iteration_count,
         }
@@ -906,19 +1595,19 @@ struct PyIterativeDeepeningResult {
 
 impl PyIterativeDeepeningResult {
     fn from_iterative_deepening_result(
-        result: (Vec<MoveChoice>, Vec<MoveChoice>, Vec<f32>, i8),
+        result: (Vec<SideAction>, Vec<SideAction>, Vec<f32>, i8),
         state: &State,
     ) -> Self {
         PyIterativeDeepeningResult {
             s1: result
                 .0
                 .iter()
-                .map(|c| movechoice_to_string(&state.side_one, c))
+                .map(action_formatter(state, SideReference::SideOne))
                 .collect(),
             s2: result
                 .1
                 .iter()
-                .map(|c| movechoice_to_string(&state.side_two, c))
+                .map(action_formatter(state, SideReference::SideTwo))
                 .collect(),
             matrix: result.2,
             depth_searched: result.3,
@@ -926,16 +1615,45 @@ impl PyIterativeDeepeningResult {
     }
 }
 
+#[cfg(not(feature = "doubles"))]
 #[pyfunction]
 fn mcts(
+    py_state: PyState,
+    duration_ms: u64,
+    iterations: u32,
+    threads: usize,
+) -> PyResult<PyMctsResult> {
+    run_mcts(py_state, duration_ms, iterations, threads)
+}
+
+#[cfg(feature = "doubles")]
+#[pyfunction]
+fn mcts(
+    py_state: PyState,
+    duration_ms: u64,
+    iterations: u32,
+    threads: &Bound<'_, PyAny>,
+) -> PyResult<PyMctsResult> {
+    let max_threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(64);
+    let threads = threads
+        .extract::<usize>()
+        .ok()
+        .filter(|threads| (1..=max_threads).contains(threads))
+        .ok_or_else(|| PyValueError::new_err(format!("threads must be in 1..={}", max_threads)))?;
+    run_mcts(py_state, duration_ms, iterations, threads)
+}
+
+fn run_mcts(
     py_state: PyState,
     duration_ms: u64,
     mut iterations: u32,
     threads: usize,
 ) -> PyResult<PyMctsResult> {
-    let mut state: State = py_state.into();
+    let mut state: State = py_state.try_into_state()?;
     let duration = Duration::from_millis(duration_ms);
-    let (s1_options, s2_options) = state.root_get_all_options();
+    let (s1_options, s2_options) = root_get_all_side_options(&state);
     if s1_options.len() <= 1 {
         iterations = 100; // if there's only one option, force a quick exit
     }
@@ -953,14 +1671,35 @@ fn mcts(
 
 #[pyfunction]
 fn id(py_state: PyState, duration_ms: u64) -> PyResult<PyIterativeDeepeningResult> {
-    let mut state: State = py_state.into();
+    let mut state: State = py_state.try_into_state()?;
     let duration = Duration::from_millis(duration_ms);
-    let (s1_options, s2_options) = state.root_get_all_options();
+    let (s1_options, s2_options) = root_get_all_side_options(&state);
     let id_result = iterative_deepen_expectiminimax(&mut state, s1_options, s2_options, duration);
 
     let py_id_result =
         PyIterativeDeepeningResult::from_iterative_deepening_result(id_result, &state);
     Ok(py_id_result)
+}
+
+#[pyfunction]
+fn get_options(py_state: PyState) -> PyResult<(Vec<String>, Vec<String>)> {
+    let state: State = py_state.try_into_state()?;
+    let (s1_options, s2_options) = root_get_all_side_options(&state);
+    let s1 = s1_options
+        .iter()
+        .map(action_formatter(&state, SideReference::SideOne))
+        .collect();
+    let s2 = s2_options
+        .iter()
+        .map(action_formatter(&state, SideReference::SideTwo))
+        .collect();
+    Ok((s1, s2))
+}
+
+#[pyfunction]
+fn battle_is_over(py_state: PyState) -> PyResult<f32> {
+    let state: State = py_state.try_into_state()?;
+    Ok(state.battle_is_over())
 }
 
 #[derive(Clone)]
@@ -1047,27 +1786,63 @@ fn generate_instructions(
     side_one_move: String,
     side_two_move: String,
 ) -> PyResult<Vec<PyStateInstructions>> {
-    let (s1_move, s2_move);
-    let mut state: State = py_state.into();
-    match MoveChoice::from_string(&side_one_move, &state.side_one) {
-        Some(m) => s1_move = m,
-        None => {
-            return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
-                "Invalid move for s1: {}",
-                side_one_move
-            )))
-        }
-    }
-    match MoveChoice::from_string(&side_two_move, &state.side_two) {
-        Some(m) => s2_move = m,
-        None => {
-            return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
-                "Invalid move for s2: {}",
-                side_two_move
-            )))
-        }
-    }
-    let instructions = generate_instructions_from_move_pair(&mut state, &s1_move, &s2_move, true);
+    let mut state: State = py_state.try_into_state()?;
+    let parse = |text: &str, side: &Side, name: &str| {
+        side_action_from_string(text, side).map_err(|e| {
+            PyValueError::new_err(format!("Invalid move for {}: {} ({})", name, text, e))
+        })
+    };
+    #[cfg(not(feature = "doubles"))]
+    let (s1_move, s2_move) = {
+        let find_action = |text: &str, side_ref: SideReference, name: &str| {
+            let side = state.get_side_immutable(&side_ref);
+            if text == "No Move" {
+                return parse("none", side, name);
+            }
+            if let Some(species) = text.strip_prefix("switch ") {
+                if let Some(action) = legacy_switch_options(&state, side_ref).find(|action| {
+                    side_action_to_string(action, side).eq_ignore_ascii_case(species)
+                }) {
+                    return Ok(action);
+                }
+            }
+            parse(text, side, name)
+        };
+        (
+            find_action(&side_one_move, SideReference::SideOne, "s1")?,
+            find_action(&side_two_move, SideReference::SideTwo, "s2")?,
+        )
+    };
+    #[cfg(feature = "doubles")]
+    let (s1_move, s2_move) = {
+        let (s1_options, s2_options) = root_get_all_side_options(&state);
+        let find_legal = |text: &str, options: Vec<SideAction>, side: &Side, name: &str| {
+            if side.slot_b.is_none() {
+                let text = if text.eq_ignore_ascii_case("No Move") {
+                    "none"
+                } else {
+                    text
+                };
+                if let Some(option) = options
+                    .iter()
+                    .find(|option| action_to_string(side, option).eq_ignore_ascii_case(text))
+                {
+                    return Ok(*option);
+                }
+            }
+            let choice = parse(text, side, name)?;
+            options
+                .into_iter()
+                .find(|option| *option == choice)
+                .ok_or_else(|| PyValueError::new_err(format!("Illegal move choice for {}", name)))
+        };
+        (
+            find_legal(&side_one_move, s1_options, &state.side_one, "s1")?,
+            find_legal(&side_two_move, s2_options, &state.side_two, "s2")?,
+        )
+    };
+    let instructions =
+        generate_instructions_from_side_actions(&mut state, &s1_move, &s2_move, true);
     let py_instructions = instructions.iter().map(|i| i.clone().into()).collect();
 
     Ok(py_instructions)
@@ -1080,54 +1855,52 @@ fn calculate_damage(
     side_two_move: String,
     side_one_moves_first: bool,
 ) -> PyResult<(Vec<i16>, Vec<i16>)> {
-    let state: State = py_state.into();
-    let (mut s1_choice, mut s2_choice);
-    match MOVES.get(&Choices::from_str(side_one_move.as_str()).unwrap()) {
-        Some(m) => s1_choice = m.to_owned(),
-        None => {
-            return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
-                "Invalid move for s1: {}",
-                side_one_move
-            )))
+    let state: State = py_state.try_into_state()?;
+    let parse_choice = |move_str: &str,
+                        side_name: &str|
+     -> PyResult<poke_engine::choices::Choice> {
+        if move_str == "switch" {
+            let mut choice = MOVES
+                .get(&Choices::NONE)
+                .ok_or_else(|| {
+                    PyValueError::new_err(format!("Invalid move for {}: {}", side_name, move_str))
+                })?
+                .to_owned();
+            choice.category = MoveCategory::Switch;
+            return Ok(choice);
         }
-    }
-    match MOVES.get(&Choices::from_str(side_two_move.as_str()).unwrap()) {
-        Some(m) => s2_choice = m.to_owned(),
-        None => {
-            return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
-                "Invalid move for s2: {}",
-                side_one_move
-            )))
-        }
-    }
-    if side_one_move == "switch" {
-        s1_choice.category = MoveCategory::Switch
-    }
-    if side_two_move == "switch" {
-        s2_choice.category = MoveCategory::Switch
-    }
+        #[cfg(feature = "doubles")]
+        let choice_id = parse_identifier(Choices::try_from_str, "move", move_str)?;
+        #[cfg(not(feature = "doubles"))]
+        let choice_id = Choices::from_str(move_str).unwrap_or(Choices::NONE);
+        MOVES.get(&choice_id).cloned().ok_or_else(|| {
+            PyValueError::new_err(format!("Invalid move for {}: {}", side_name, move_str))
+        })
+    };
+    let s1_choice = parse_choice(&side_one_move, "s1")?;
+    let s2_choice = parse_choice(&side_two_move, "s2")?;
 
     let (s1_damage_rolls, s2_damage_rolls) =
         calculate_both_damage_rolls(&state, s1_choice, s2_choice, side_one_moves_first);
 
-    let (s1_py_rolls, s2_py_rolls);
-    match s1_damage_rolls {
-        Some(rolls) => s1_py_rolls = rolls,
-        None => s1_py_rolls = vec![0, 0],
-    }
-    match s2_damage_rolls {
-        Some(rolls) => s2_py_rolls = rolls,
-        None => s2_py_rolls = vec![0, 0],
-    }
+    let s1_py_rolls = s1_damage_rolls.unwrap_or_else(|| vec![0, 0]);
+    let s2_py_rolls = s2_damage_rolls.unwrap_or_else(|| vec![0, 0]);
 
     Ok((s1_py_rolls, s2_py_rolls))
 }
 
+/// Python bindings for poke-engine.
+///
+/// Build the doubles API with `maturin develop --no-default-features --features "champions,doubles"`.
+/// `--features poke-engine/doubles` on its own does not activate the Python doubles API.
 #[pymodule]
 #[pyo3(name = "poke_engine")]
 fn py_poke_engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("DOUBLES_ENABLED", cfg!(feature = "doubles"))?;
+    m.add_function(wrap_pyfunction!(battle_is_over, m)?)?;
     m.add_function(wrap_pyfunction!(calculate_damage, m)?)?;
     m.add_function(wrap_pyfunction!(generate_instructions, m)?)?;
+    m.add_function(wrap_pyfunction!(get_options, m)?)?;
     m.add_function(wrap_pyfunction!(id, m)?)?;
     m.add_function(wrap_pyfunction!(mcts, m)?)?;
     m.add_class::<PyState>()?;

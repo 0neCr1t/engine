@@ -3,5 +3,7 @@
 .idea/
 .vscode
 *.so
+*.pyd
+*.pdb
 **__pycache**
 poke-engine-py/docs/build/
