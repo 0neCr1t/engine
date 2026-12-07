@@ -1,7 +1,13 @@
 use super::abilities::{ignores_target_ability, Abilities};
+#[cfg(all(feature = "doubles", feature = "champions"))]
+use super::doubles::targets::{move_target_category, MoveTargetCategory};
+#[cfg(feature = "doubles")]
+use super::items::Items;
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{Choice, MoveCategory};
 use crate::choices::{Choices, MOVES};
+#[cfg(feature = "doubles")]
+use crate::pokemon::PokemonName;
 use crate::state::{
     Pokemon, PokemonBoostableStat, PokemonIndex, PokemonStatus, PokemonType, Side, SideReference,
     State,
@@ -260,6 +266,15 @@ fn terrain_modifier(
     }
 }
 
+pub(crate) fn is_semi_invulnerable(vs: &crate::state::VolatileStatusBitset) -> bool {
+    vs.contains(&PokemonVolatileStatus::PHANTOMFORCE)
+        || vs.contains(&PokemonVolatileStatus::SHADOWFORCE)
+        || vs.contains(&PokemonVolatileStatus::BOUNCE)
+        || vs.contains(&PokemonVolatileStatus::DIG)
+        || vs.contains(&PokemonVolatileStatus::DIVE)
+        || vs.contains(&PokemonVolatileStatus::FLY)
+}
+
 fn volatile_status_modifier(choice: &Choice, attacking_side: &Side, defending_side: &Side) -> f32 {
     let mut modifier = 1.0;
     let atk = &attacking_side.volatile_statuses;
@@ -296,13 +311,7 @@ fn volatile_status_modifier(choice: &Choice, attacking_side: &Side, defending_si
     if def.contains(&PokemonVolatileStatus::TARSHOT) && choice.move_type == PokemonType::FIRE {
         modifier *= 2.0;
     }
-    if def.contains(&PokemonVolatileStatus::PHANTOMFORCE)
-        || def.contains(&PokemonVolatileStatus::SHADOWFORCE)
-        || def.contains(&PokemonVolatileStatus::BOUNCE)
-        || def.contains(&PokemonVolatileStatus::DIG)
-        || def.contains(&PokemonVolatileStatus::DIVE)
-        || def.contains(&PokemonVolatileStatus::FLY)
-    {
+    if is_semi_invulnerable(def) {
         return 0.0;
     }
     if def.contains(&PokemonVolatileStatus::GLAIVERUSH) {
@@ -367,6 +376,7 @@ fn get_attacking_and_defending_stats(
     defending_side: &Side,
     choice: &Choice,
     effective_weather: Weather,
+    suppress_abilities: bool,
 ) -> (i16, i16, i16, i16) {
     let mut should_calc_attacker_boost = true;
     let mut should_calc_defender_boost = true;
@@ -382,12 +392,13 @@ fn get_attacking_and_defending_stats(
     // these apply to critical hits too: a crit only ignores the boosts that unaware would otherwise allow
     // only the attacker can ignore an ability (mold breaker, teravolt, sunsteel strike, ...),
     // so the defender's mold breaker never ignores the attacker's unaware
-    if defender.ability == Abilities::UNAWARE
+    if !suppress_abilities
+        && defender.ability == Abilities::UNAWARE
         && !ignores_target_ability(attacker, choice, &defender.ability)
     {
         should_calc_attacker_boost = false;
     }
-    if attacker.ability == Abilities::UNAWARE {
+    if !suppress_abilities && attacker.ability == Abilities::UNAWARE {
         should_calc_defender_boost = false;
     }
     // these moves ignore the target's defensive boosts and drops
@@ -609,6 +620,16 @@ fn common_pkmn_damage_calc(
 //
 // i.e. if an ability would multiply a move's base-power by 1.3x, that should already
 // be reflected in the `Choice`
+#[cfg(feature = "doubles")]
+#[inline]
+fn raw_weather(state: &State) -> Weather {
+    if state.weather.turns_remaining == 0 {
+        Weather::NONE
+    } else {
+        state.weather.weather_type
+    }
+}
+
 pub fn calculate_damage(
     state: &State,
     attacking_side: &SideReference,
@@ -616,13 +637,37 @@ pub fn calculate_damage(
     _damage_rolls: DamageRolls,
 ) -> Option<(i16, i16)> {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
+    #[cfg(feature = "doubles")]
+    let weather = if is_doubles_calc(attacking_side, defending_side, choice) {
+        raw_weather(state)
+    } else {
+        state.get_weather()
+    };
+    #[cfg(not(feature = "doubles"))]
+    let weather = state.get_weather();
     calculate_damage_between_sides(
         attacking_side,
         defending_side,
-        state.get_weather(),
+        weather,
         &state.terrain.terrain_type,
         choice,
         _damage_rolls,
+    )
+}
+
+#[cfg(feature = "doubles")]
+pub fn calculate_damage_16_rolls(
+    state: &State,
+    attacking_side: &SideReference,
+    choice: &Choice,
+) -> Option<([i16; 16], [i16; 16])> {
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
+    calculate_doubles_16_rolls_between_sides(
+        attacking_side,
+        defending_side,
+        raw_weather(state),
+        &state.terrain.terrain_type,
+        choice,
     )
 }
 
@@ -634,6 +679,17 @@ pub(crate) fn calculate_damage_between_sides(
     choice: &Choice,
     _damage_rolls: DamageRolls,
 ) -> Option<(i16, i16)> {
+    #[cfg(feature = "doubles")]
+    if is_doubles_calc(attacking_side, defending_side, choice) {
+        return calculate_doubles_damage_between_sides(
+            attacking_side,
+            defending_side,
+            weather,
+            terrain,
+            choice,
+            _damage_rolls,
+        );
+    }
     if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
         return None;
     } else if choice.base_power == 0.0 {
@@ -656,6 +712,7 @@ pub(crate) fn calculate_damage_between_sides(
             defending_side,
             &choice,
             effective_weather,
+            false,
         );
 
     let (mut damage, mut crit_damage) = common_pkmn_damage_calc(
@@ -730,12 +787,1234 @@ pub fn calculate_futuresight_damage(
         MOVES.get(&Choices::FUTURESIGHT).unwrap(),
     );
     if attacker.ability != Abilities::INFILTRATOR {
+        #[cfg(feature = "doubles")]
+        if defending_side.slot_b.is_some() {
+            if defending_side.side_conditions.light_screen > 0
+                || defending_side.side_conditions.aurora_veil > 0
+            {
+                damage *= doubles_screen_mod(defending_side) as f32 / 4096.0;
+            }
+            return (damage * 0.925) as i16;
+        }
         if defending_side.side_conditions.light_screen > 0 {
             damage *= 0.5
         }
     }
 
     (damage * 0.925) as i16
+}
+
+#[cfg(feature = "doubles")]
+fn is_doubles_calc(attacking_side: &Side, defending_side: &Side, choice: &Choice) -> bool {
+    attacking_side.slot_b.is_some() || defending_side.slot_b.is_some() || choice.spread_hit
+}
+
+#[cfg(feature = "doubles")]
+#[inline]
+fn chain_mod(prev: i32, next: i32) -> i32 {
+    (((prev as i64 * next as i64) + 2048) >> 12) as i32
+}
+
+#[cfg(feature = "doubles")]
+#[inline]
+fn poke_round(value: i32, modifier: i32) -> i32 {
+    (((value as i64 * modifier as i64) + 2047) / 4096).clamp(0, i32::MAX as i64) as i32
+}
+
+#[cfg(feature = "doubles")]
+#[inline]
+fn poke_round_f32(value: f32, modifier: i32) -> i32 {
+    if value == value.trunc() && value >= 0.0 && value <= i32::MAX as f32 {
+        poke_round(value as i32, modifier)
+    } else {
+        (((value.max(0.0) as f64) * (modifier as f64) + 2047.0) / 4096.0)
+            .floor()
+            .clamp(0.0, i32::MAX as f64) as i32
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn live_actives<'a>(
+    attacking_side: &'a Side,
+    defending_side: &'a Side,
+) -> [Option<&'a Pokemon>; 4] {
+    [
+        Some(attacking_side.get_active_immutable()).filter(|p| p.hp > 0),
+        attacking_side.partner(),
+        Some(defending_side.get_active_immutable()).filter(|p| p.hp > 0),
+        defending_side.partner(),
+    ]
+}
+
+#[cfg(feature = "doubles")]
+#[inline]
+fn eff_ability(pkmn: &Pokemon, ngas: bool) -> Abilities {
+    if ngas {
+        Abilities::NONE
+    } else {
+        pkmn.ability
+    }
+}
+
+#[cfg(feature = "doubles")]
+#[inline]
+fn eff_defender_ability(
+    attacker: &Pokemon,
+    target: &Pokemon,
+    choice: &Choice,
+    ngas: bool,
+) -> Abilities {
+    if ngas {
+        return Abilities::NONE;
+    }
+    let ab = target.ability;
+    if ignores_target_ability(attacker, choice, &ab) {
+        Abilities::NONE
+    } else {
+        ab
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn any_active_has_ability(
+    attacking_side: &Side,
+    defending_side: &Side,
+    ability: Abilities,
+    ngas: bool,
+) -> bool {
+    !ngas
+        && live_actives(attacking_side, defending_side)
+            .iter()
+            .flatten()
+            .any(|p| p.ability == ability)
+}
+
+#[cfg(feature = "doubles")]
+fn any_unignored_active_has_ability(
+    attacking_side: &Side,
+    defending_side: &Side,
+    attacker: &Pokemon,
+    choice: &Choice,
+    ability: Abilities,
+    ngas: bool,
+) -> bool {
+    if ngas {
+        return false;
+    }
+    live_actives(attacking_side, defending_side)
+        .iter()
+        .flatten()
+        .any(|&p| {
+            p.ability == ability
+                && (std::ptr::eq(p, attacker)
+                    || !ignores_target_ability(attacker, choice, &ability))
+        })
+}
+
+#[cfg(feature = "doubles")]
+fn flower_gift_count(
+    side: &Side,
+    attacker: &Pokemon,
+    choice: &Choice,
+    check_mold_breaker: bool,
+    ngas: bool,
+) -> u8 {
+    if ngas {
+        return 0;
+    }
+    let slots = [
+        Some(side.get_active_immutable()).filter(|p| p.hp > 0),
+        side.partner(),
+    ];
+    let mut count = 0u8;
+    for &pkmn in slots.iter().flatten() {
+        let species_ok = cfg!(feature = "gen4")
+            || matches!(pkmn.id, PokemonName::CHERRIM | PokemonName::CHERRIMSUNSHINE);
+        let ignored = check_mold_breaker
+            && !std::ptr::eq(pkmn, attacker)
+            && ignores_target_ability(attacker, choice, &Abilities::FLOWERGIFT);
+        if pkmn.ability == Abilities::FLOWERGIFT && species_ok && !ignored {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_base_power(
+    attacking_side: &Side,
+    defending_side: &Side,
+    attacker: &Pokemon,
+    defender: &Pokemon,
+    choice: &Choice,
+    field_weather: Weather,
+    terrain: &Terrain,
+    ngas: bool,
+) -> i32 {
+    let atk_ab = eff_ability(attacker, ngas);
+    let def_ab = eff_defender_ability(attacker, defender, choice, ngas);
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+    let partner_ab = attacking_side
+        .partner()
+        .map_or(Abilities::NONE, |p| eff_ability(p, ngas));
+    let mut bp_mod = 4096i32;
+
+    if atk_ab == Abilities::TECHNICIAN && choice.base_power <= 60.0 {
+        bp_mod = chain_mod(bp_mod, 6144);
+    }
+    let ate_target_type = match atk_ab {
+        Abilities::AERILATE => Some(PokemonType::FLYING),
+        Abilities::GALVANIZE => Some(PokemonType::ELECTRIC),
+        Abilities::PIXILATE => Some(PokemonType::FAIRY),
+        Abilities::REFRIGERATE => Some(PokemonType::ICE),
+        Abilities::DRAGONIZE => Some(PokemonType::DRAGON),
+        _ => None,
+    };
+    if let Some(target_type) = ate_target_type {
+        let modifiable = !matches!(
+            choice.move_id,
+            Choices::JUDGMENT
+                | Choices::MULTIATTACK
+                | Choices::NATURALGIFT
+                | Choices::REVELATIONDANCE
+                | Choices::TECHNOBLAST
+                | Choices::TERRAINPULSE
+                | Choices::WEATHERBALL
+        ) && !(choice.move_id == Choices::TERABLAST && attacker.terastallized);
+        let was_normal = MOVES
+            .get(&choice.move_id)
+            .is_some_and(|m| m.move_type == PokemonType::NORMAL);
+        if modifiable
+            && was_normal
+            && (choice.move_type == target_type || choice.move_type == PokemonType::NORMAL)
+        {
+            let ate_mod = if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"))
+                && matches!(
+                    atk_ab,
+                    Abilities::AERILATE | Abilities::PIXILATE | Abilities::REFRIGERATE
+                ) {
+                5325
+            } else {
+                4915
+            };
+            bp_mod = chain_mod(bp_mod, ate_mod);
+        }
+    }
+    if atk_ab == Abilities::IRONFIST && choice.flags.punch {
+        bp_mod = chain_mod(bp_mod, 4915);
+    }
+    if atk_ab == Abilities::RECKLESS && (choice.recoil.is_some() || choice.crash.is_some()) {
+        bp_mod = chain_mod(bp_mod, 4915);
+    }
+    if attacker.item == Items::PUNCHINGGLOVE && choice.flags.punch {
+        bp_mod = chain_mod(bp_mod, 4506);
+    }
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+    if partner_ab == Abilities::BATTERY && choice.category == MoveCategory::Special {
+        bp_mod = chain_mod(bp_mod, 5325);
+    }
+    #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+    if partner_ab == Abilities::POWERSPOT {
+        bp_mod = chain_mod(bp_mod, 5325);
+    }
+    #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+    if choice.move_type == PokemonType::STEEL {
+        if atk_ab == Abilities::STEELYSPIRIT {
+            bp_mod = chain_mod(bp_mod, 6144);
+        }
+        if partner_ab == Abilities::STEELYSPIRIT {
+            bp_mod = chain_mod(bp_mod, 6144);
+        }
+    }
+    if atk_ab == Abilities::ANALYTIC && !choice.first_move {
+        bp_mod = chain_mod(bp_mod, 5325);
+    }
+    if atk_ab == Abilities::SANDFORCE
+        && field_weather == Weather::SAND
+        && matches!(
+            choice.move_type,
+            PokemonType::ROCK | PokemonType::GROUND | PokemonType::STEEL
+        )
+    {
+        bp_mod = chain_mod(bp_mod, 5325);
+    }
+    if atk_ab == Abilities::SHEERFORCE {
+        let sf_boosted = if choice.move_id == Choices::NONE {
+            super::abilities::sheer_force_eligible(choice)
+        } else {
+            choice.move_id == Choices::DIRECLAW
+                || MOVES
+                    .get(&choice.move_id)
+                    .is_some_and(super::abilities::sheer_force_eligible)
+        };
+        if sf_boosted {
+            bp_mod = chain_mod(bp_mod, 5325);
+        }
+    }
+    if atk_ab == Abilities::SUPREMEOVERLORD {
+        const TABLE: [i32; 6] = [4096, 4506, 4915, 5325, 5734, 6144];
+        let fallen = (attacking_side.num_fainted_pkmn() as usize).min(5);
+        if fallen > 0 {
+            bp_mod = chain_mod(bp_mod, TABLE[fallen]);
+        }
+    }
+    if atk_ab == Abilities::TOUGHCLAWS && choice.flags.contact {
+        bp_mod = chain_mod(bp_mod, 5325);
+    }
+    let aura_ability = match choice.move_type {
+        PokemonType::FAIRY => Some(Abilities::FAIRYAURA),
+        PokemonType::DARK => Some(Abilities::DARKAURA),
+        _ => None,
+    };
+    if let Some(aura) = aura_ability {
+        if any_unignored_active_has_ability(
+            attacking_side,
+            defending_side,
+            attacker,
+            choice,
+            aura,
+            ngas,
+        ) {
+            let aura_break = any_unignored_active_has_ability(
+                attacking_side,
+                defending_side,
+                attacker,
+                choice,
+                Abilities::AURABREAK,
+                ngas,
+            );
+            bp_mod = chain_mod(bp_mod, if aura_break { 3072 } else { 5448 });
+        }
+    }
+    if atk_ab == Abilities::FLAREBOOST
+        && attacker.status == PokemonStatus::BURN
+        && choice.category == MoveCategory::Special
+    {
+        bp_mod = chain_mod(bp_mod, 6144);
+    }
+    if atk_ab == Abilities::MEGALAUNCHER && choice.flags.pulse {
+        bp_mod = chain_mod(bp_mod, 6144);
+    }
+    if atk_ab == Abilities::SHARPNESS && choice.flags.slicing {
+        bp_mod = chain_mod(bp_mod, 6144);
+    }
+    if atk_ab == Abilities::STRONGJAW && choice.flags.bite {
+        bp_mod = chain_mod(bp_mod, 6144);
+    }
+    if atk_ab == Abilities::TOXICBOOST
+        && matches!(
+            attacker.status,
+            PokemonStatus::POISON | PokemonStatus::TOXIC
+        )
+        && choice.category == MoveCategory::Physical
+    {
+        #[cfg(feature = "champions")]
+        {
+            bp_mod = chain_mod(bp_mod, 8192);
+        }
+        #[cfg(not(feature = "champions"))]
+        {
+            bp_mod = chain_mod(bp_mod, 6144);
+        }
+    }
+    if def_ab == Abilities::DRYSKIN && choice.move_type == PokemonType::FIRE {
+        bp_mod = chain_mod(bp_mod, 5120);
+    }
+    if (attacker.item == Items::MUSCLEBAND && choice.category == MoveCategory::Physical)
+        || (attacker.item == Items::WISEGLASSES && choice.category == MoveCategory::Special)
+    {
+        bp_mod = chain_mod(bp_mod, 4505);
+    }
+    if let Some((_, type_item_mod)) =
+        super::items::type_boost_item_multiplier(attacker, &choice.move_type)
+    {
+        bp_mod = chain_mod(bp_mod, type_item_mod);
+    }
+    if attacking_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::HELPINGHAND)
+    {
+        bp_mod = chain_mod(bp_mod, 6144);
+    }
+    if atk_ab == Abilities::PUNKROCK && choice.flags.sound {
+        bp_mod = chain_mod(bp_mod, 5325);
+    }
+    #[cfg(any(feature = "champions", feature = "gen9", feature = "gen8"))]
+    let terrain_boost = 5325i32;
+    #[cfg(not(any(feature = "champions", feature = "gen9", feature = "gen8")))]
+    let terrain_boost = 6144i32;
+    match terrain {
+        Terrain::ELECTRICTERRAIN
+            if choice.move_type == PokemonType::ELECTRIC && attacker.is_grounded() =>
+        {
+            bp_mod = chain_mod(bp_mod, terrain_boost);
+        }
+        Terrain::GRASSYTERRAIN => {
+            if choice.move_type == PokemonType::GRASS && attacker.is_grounded() {
+                bp_mod = chain_mod(bp_mod, terrain_boost);
+            } else if matches!(choice.move_id, Choices::EARTHQUAKE | Choices::BULLDOZE)
+                && defender.is_grounded()
+            {
+                bp_mod = chain_mod(bp_mod, 2048);
+            }
+        }
+        Terrain::MISTYTERRAIN
+            if choice.move_type == PokemonType::DRAGON && defender.is_grounded() =>
+        {
+            bp_mod = chain_mod(bp_mod, 2048);
+        }
+        Terrain::PSYCHICTERRAIN
+            if choice.move_type == PokemonType::PSYCHIC && attacker.is_grounded() =>
+        {
+            bp_mod = chain_mod(bp_mod, terrain_boost);
+        }
+        _ => {}
+    }
+    if attacking_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::CHARGE)
+        && choice.move_type == PokemonType::ELECTRIC
+    {
+        bp_mod = chain_mod(bp_mod, 8192);
+    }
+    #[cfg(not(any(feature = "gen9", feature = "champions")))]
+    if def_ab == Abilities::HEATPROOF && choice.move_type == PokemonType::FIRE {
+        bp_mod = chain_mod(bp_mod, 2048);
+    }
+
+    poke_round_f32(choice.base_power, bp_mod).max(1)
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_stats(
+    attacking_side: &Side,
+    defending_side: &Side,
+    attacker: &Pokemon,
+    defender: &Pokemon,
+    choice: &Choice,
+    field_weather: Weather,
+    terrain: &Terrain,
+    ngas: bool,
+) -> (i32, i32, i32, i32) {
+    let atk_ab = eff_ability(attacker, ngas);
+    let def_ab = eff_defender_ability(attacker, defender, choice, ngas);
+    let partner_ab = attacking_side
+        .partner()
+        .map_or(Abilities::NONE, |p| eff_ability(p, ngas));
+
+    let (atk, def, crit_atk, crit_def) = get_attacking_and_defending_stats(
+        attacker,
+        defender,
+        attacking_side,
+        defending_side,
+        choice,
+        field_weather,
+        ngas,
+    );
+    let (mut atk, mut crit_atk, mut def, mut crit_def) =
+        (atk as i32, crit_atk as i32, def as i32, crit_def as i32);
+    let hits_physical = !choice.targets_special_defense();
+
+    if atk_ab == Abilities::HUSTLE && choice.category == MoveCategory::Physical {
+        atk = poke_round(atk, 6144);
+        crit_atk = poke_round(crit_atk, 6144);
+    }
+
+    let mut atk_mod = 4096i32;
+    if def_ab == Abilities::THICKFAT
+        && matches!(choice.move_type, PokemonType::FIRE | PokemonType::ICE)
+    {
+        atk_mod = chain_mod(atk_mod, 2048);
+    }
+    if def_ab == Abilities::PURIFYINGSALT && choice.move_type == PokemonType::GHOST {
+        atk_mod = chain_mod(atk_mod, 2048);
+    }
+    #[cfg(any(feature = "gen9", feature = "champions"))]
+    if def_ab == Abilities::HEATPROOF && choice.move_type == PokemonType::FIRE {
+        atk_mod = chain_mod(atk_mod, 2048);
+    }
+    if def_ab == Abilities::WATERBUBBLE && choice.move_type == PokemonType::FIRE {
+        atk_mod = chain_mod(atk_mod, 2048);
+    }
+    if atk_ab == Abilities::WATERBUBBLE && choice.move_type == PokemonType::WATER {
+        atk_mod = chain_mod(atk_mod, 8192);
+    }
+    let pinch = attacker.hp <= attacker.maxhp / 3;
+    if pinch
+        && ((atk_ab == Abilities::BLAZE && choice.move_type == PokemonType::FIRE)
+            || (atk_ab == Abilities::TORRENT && choice.move_type == PokemonType::WATER)
+            || (atk_ab == Abilities::OVERGROW && choice.move_type == PokemonType::GRASS)
+            || (atk_ab == Abilities::SWARM && choice.move_type == PokemonType::BUG))
+    {
+        atk_mod = chain_mod(atk_mod, 6144);
+    }
+    if atk_ab == Abilities::GUTS
+        && choice.category == MoveCategory::Physical
+        && attacker.status != PokemonStatus::NONE
+    {
+        atk_mod = chain_mod(atk_mod, 6144);
+    }
+    if matches!(atk_ab, Abilities::HUGEPOWER | Abilities::PUREPOWER)
+        && choice.category == MoveCategory::Physical
+    {
+        atk_mod = chain_mod(atk_mod, 8192);
+    }
+    if choice.category == MoveCategory::Special
+        && matches!(atk_ab, Abilities::PLUS | Abilities::MINUS)
+    {
+        #[cfg(feature = "gen4")]
+        let plus_minus_active = (atk_ab == Abilities::PLUS && partner_ab == Abilities::MINUS)
+            || (atk_ab == Abilities::MINUS && partner_ab == Abilities::PLUS);
+        #[cfg(not(feature = "gen4"))]
+        let plus_minus_active = matches!(partner_ab, Abilities::PLUS | Abilities::MINUS);
+        if plus_minus_active {
+            atk_mod = chain_mod(atk_mod, 6144);
+        }
+    }
+    if choice.category == MoveCategory::Physical
+        && (attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::PROTOSYNTHESISATK)
+            || attacking_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::QUARKDRIVEATK))
+    {
+        atk_mod = chain_mod(atk_mod, 5325);
+    }
+    if choice.category == MoveCategory::Special
+        && (attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::PROTOSYNTHESISSPA)
+            || attacking_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::QUARKDRIVESPA))
+    {
+        atk_mod = chain_mod(atk_mod, 5325);
+    }
+    if choice.category == MoveCategory::Physical
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SLOWSTART)
+    {
+        atk_mod = chain_mod(atk_mod, 2048);
+    }
+    if atk_ab == Abilities::SOLARPOWER
+        && choice.category == MoveCategory::Special
+        && matches!(field_weather, Weather::SUN | Weather::HARSHSUN)
+    {
+        atk_mod = chain_mod(atk_mod, 6144);
+    }
+    if (atk_ab == Abilities::STEELWORKER && choice.move_type == PokemonType::STEEL)
+        || (atk_ab == Abilities::DRAGONSMAW && choice.move_type == PokemonType::DRAGON)
+        || (atk_ab == Abilities::FIREMANE && choice.move_type == PokemonType::FIRE)
+        || (atk_ab == Abilities::ROCKYPAYLOAD && choice.move_type == PokemonType::ROCK)
+        || (atk_ab == Abilities::GORILLATACTICS && choice.category == MoveCategory::Physical)
+    {
+        atk_mod = chain_mod(atk_mod, 6144);
+    }
+    if atk_ab == Abilities::TRANSISTOR && choice.move_type == PokemonType::ELECTRIC {
+        #[cfg(any(feature = "gen9", feature = "champions"))]
+        {
+            atk_mod = chain_mod(atk_mod, 5325);
+        }
+        #[cfg(not(any(feature = "gen9", feature = "champions")))]
+        {
+            atk_mod = chain_mod(atk_mod, 6144);
+        }
+    }
+    if atk_ab == Abilities::DEFEATIST && attacker.hp <= attacker.maxhp / 2 {
+        atk_mod = chain_mod(atk_mod, 2048);
+    }
+    if atk_ab == Abilities::HADRONENGINE
+        && choice.category == MoveCategory::Special
+        && *terrain == Terrain::ELECTRICTERRAIN
+    {
+        atk_mod = chain_mod(atk_mod, 5461);
+    }
+    if atk_ab == Abilities::ORICHALCUMPULSE
+        && choice.category == MoveCategory::Physical
+        && matches!(field_weather, Weather::SUN | Weather::HARSHSUN)
+    {
+        atk_mod = chain_mod(atk_mod, 5461);
+    }
+    #[cfg(not(feature = "gen4"))]
+    if choice.move_type == PokemonType::FIRE
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::FLASHFIRE)
+    {
+        atk_mod = chain_mod(atk_mod, 6144);
+    }
+    if choice.category == MoveCategory::Physical
+        && matches!(field_weather, Weather::SUN | Weather::HARSHSUN)
+    {
+        for _ in 0..flower_gift_count(attacking_side, attacker, choice, false, ngas) {
+            atk_mod = chain_mod(atk_mod, 6144);
+        }
+    }
+    if choice.category == MoveCategory::Physical
+        && atk_ab != Abilities::TABLETSOFRUIN
+        && any_active_has_ability(
+            attacking_side,
+            defending_side,
+            Abilities::TABLETSOFRUIN,
+            ngas,
+        )
+    {
+        atk_mod = chain_mod(atk_mod, 3072);
+    }
+    if choice.category == MoveCategory::Special
+        && atk_ab != Abilities::VESSELOFRUIN
+        && any_active_has_ability(
+            attacking_side,
+            defending_side,
+            Abilities::VESSELOFRUIN,
+            ngas,
+        )
+    {
+        atk_mod = chain_mod(atk_mod, 3072);
+    }
+    if (attacker.item == Items::CHOICEBAND && choice.category == MoveCategory::Physical)
+        || (attacker.item == Items::CHOICESPECS && choice.category == MoveCategory::Special)
+    {
+        atk_mod = chain_mod(atk_mod, 6144);
+    }
+    #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]
+    if attacker.item == Items::SOULDEW
+        && matches!(attacker.id, PokemonName::LATIOS | PokemonName::LATIAS)
+        && choice.category == MoveCategory::Special
+    {
+        atk_mod = chain_mod(atk_mod, 6144);
+    }
+    if (attacker.item == Items::THICKCLUB
+        && choice.category == MoveCategory::Physical
+        && matches!(
+            attacker.id,
+            PokemonName::CUBONE
+                | PokemonName::MAROWAK
+                | PokemonName::MAROWAKALOLA
+                | PokemonName::MAROWAKALOLATOTEM
+        ))
+        || (attacker.item == Items::LIGHTBALL && attacker.id.is_pikachu_variant())
+    {
+        atk_mod = chain_mod(atk_mod, 8192);
+    }
+    if atk_mod != 4096 {
+        atk = poke_round(atk, atk_mod).max(1);
+        crit_atk = poke_round(crit_atk, atk_mod).max(1);
+    }
+
+    let mut def_mod = 4096i32;
+    if hits_physical && def_ab == Abilities::FURCOAT {
+        def_mod = chain_mod(def_mod, 8192);
+    }
+    if hits_physical && def_ab == Abilities::GRASSPELT && *terrain == Terrain::GRASSYTERRAIN {
+        def_mod = chain_mod(def_mod, 6144);
+    }
+    if hits_physical && def_ab == Abilities::MARVELSCALE && defender.status != PokemonStatus::NONE {
+        def_mod = chain_mod(def_mod, 6144);
+    }
+    if hits_physical
+        && (defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::PROTOSYNTHESISDEF)
+            || defending_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::QUARKDRIVEDEF))
+    {
+        def_mod = chain_mod(def_mod, 5325);
+    }
+    if !hits_physical
+        && (defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::PROTOSYNTHESISSPD)
+            || defending_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::QUARKDRIVESPD))
+    {
+        def_mod = chain_mod(def_mod, 5325);
+    }
+    if !hits_physical && matches!(field_weather, Weather::SUN | Weather::HARSHSUN) {
+        for _ in 0..flower_gift_count(defending_side, attacker, choice, true, ngas) {
+            def_mod = chain_mod(def_mod, 6144);
+        }
+    }
+    if hits_physical
+        && eff_ability(defender, ngas) != Abilities::SWORDOFRUIN
+        && any_active_has_ability(attacking_side, defending_side, Abilities::SWORDOFRUIN, ngas)
+    {
+        def_mod = chain_mod(def_mod, 3072);
+    }
+    if !hits_physical
+        && eff_ability(defender, ngas) != Abilities::BEADSOFRUIN
+        && any_active_has_ability(attacking_side, defending_side, Abilities::BEADSOFRUIN, ngas)
+    {
+        def_mod = chain_mod(def_mod, 3072);
+    }
+    if (!hits_physical && defender.item == Items::ASSAULTVEST) || defender.item == Items::EVIOLITE {
+        def_mod = chain_mod(def_mod, 6144);
+    }
+    if hits_physical && defender.item == Items::METALPOWDER && defender.id == PokemonName::DITTO {
+        def_mod = chain_mod(def_mod, 6144);
+    }
+    #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]
+    if !hits_physical
+        && defender.item == Items::SOULDEW
+        && matches!(defender.id, PokemonName::LATIOS | PokemonName::LATIAS)
+    {
+        def_mod = chain_mod(def_mod, 6144);
+    }
+    if def_mod != 4096 {
+        def = poke_round(def, def_mod).max(1);
+        crit_def = poke_round(crit_def, def_mod).max(1);
+    }
+    #[cfg(feature = "gen4")]
+    if hits_physical && matches!(choice.move_id, Choices::EXPLOSION | Choices::SELFDESTRUCT) {
+        def = (def / 2).max(1);
+        crit_def = (crit_def / 2).max(1);
+    }
+
+    (atk, crit_atk, def, crit_def)
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_type_steps(
+    defending_side: &Side,
+    attacker: &Pokemon,
+    defender: &Pokemon,
+    choice: &Choice,
+    field_weather: Weather,
+) -> Option<i8> {
+    let eff = if defender.terastallized && choice.move_type == PokemonType::STELLAR {
+        2.0
+    } else {
+        let defending_types = get_defending_types(defending_side, defender, attacker, choice);
+        if field_weather == Weather::DELTASTREAM {
+            strong_winds_type_effectiveness_modifier(&choice.move_type, &defending_types)
+        } else {
+            _type_effectiveness_modifier(&choice.move_type, &defending_types)
+        }
+    };
+    if eff == 0.0 {
+        return None;
+    }
+    let mut steps = if eff >= 4.0 {
+        2
+    } else if eff >= 2.0 {
+        1
+    } else if eff <= 0.25 {
+        -2
+    } else if eff < 1.0 {
+        -1
+    } else {
+        0
+    };
+    if defending_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::TARSHOT)
+        && choice.move_type == PokemonType::FIRE
+    {
+        steps += 1;
+    }
+    Some(steps)
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_stab_mod(attacker: &Pokemon, choice: &Choice, ngas: bool) -> i32 {
+    if choice.move_type == PokemonType::TYPELESS {
+        return 4096;
+    }
+    let base_stab = choice.move_type == attacker.types.0 || choice.move_type == attacker.types.1;
+    let adaptability = eff_ability(attacker, ngas) == Abilities::ADAPTABILITY;
+    if attacker.terastallized {
+        if attacker.tera_type == PokemonType::STELLAR {
+            if base_stab {
+                8192
+            } else {
+                4915
+            }
+        } else if attacker.tera_type == choice.move_type && base_stab {
+            if adaptability {
+                9216
+            } else {
+                8192
+            }
+        } else if attacker.tera_type == choice.move_type {
+            if adaptability {
+                8192
+            } else {
+                6144
+            }
+        } else if base_stab {
+            6144
+        } else {
+            4096
+        }
+    } else if base_stab {
+        if adaptability {
+            8192
+        } else {
+            6144
+        }
+    } else {
+        4096
+    }
+}
+
+#[cfg(feature = "doubles")]
+#[cfg(feature = "champions")]
+fn champions_bypass_protect(
+    attacker: &Pokemon,
+    defending_side: &Side,
+    choice: &Choice,
+    ngas: bool,
+) -> bool {
+    if ngas
+        || !matches!(
+            attacker.ability,
+            Abilities::UNSEENFIST | Abilities::PIERCINGDRILL
+        )
+        || !choice.flags.contact
+    {
+        return false;
+    }
+    let protectable = choice.flags.protect
+        || MOVES
+            .get(&choice.move_id)
+            .map_or(false, |m| m.flags.protect);
+    if !protectable {
+        return false;
+    }
+    let vs = &defending_side.volatile_statuses;
+    let protected_volatile = vs.contains(&PokemonVolatileStatus::PROTECT)
+        || vs.contains(&PokemonVolatileStatus::SPIKYSHIELD)
+        || vs.contains(&PokemonVolatileStatus::BANEFULBUNKER)
+        || vs.contains(&PokemonVolatileStatus::KINGSSHIELD)
+        || vs.contains(&PokemonVolatileStatus::BURNINGBULWARK)
+        || vs.contains(&PokemonVolatileStatus::SILKTRAP);
+    let sc = &defending_side.side_conditions;
+    let cat = move_target_category(choice.move_id);
+    let protected_guard = (sc.wide_guard > 0
+        && matches!(
+            cat,
+            MoveTargetCategory::AllAdjacent | MoveTargetCategory::AllAdjacentFoes
+        ))
+        || (sc.quick_guard > 0 && choice.priority > 0)
+        || (sc.mat_block > 0 && choice.category != MoveCategory::Status);
+    protected_volatile || protected_guard
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_screen_mod(defending_side: &Side) -> i32 {
+    if defending_side.slot_b.is_none() {
+        return 2048;
+    }
+    #[cfg(feature = "gen4")]
+    {
+        if defending_side.slot_alive(0) && defending_side.slot_alive(1) {
+            2730
+        } else {
+            2048
+        }
+    }
+    #[cfg(feature = "gen5")]
+    {
+        2703
+    }
+    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+    {
+        2732
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_screen_active(
+    attacker: &Pokemon,
+    defending_side: &Side,
+    choice: &Choice,
+    is_crit: bool,
+    ngas: bool,
+) -> bool {
+    if is_crit || eff_ability(attacker, ngas) == Abilities::INFILTRATOR {
+        return false;
+    }
+    let sc = &defending_side.side_conditions;
+    match choice.category {
+        MoveCategory::Physical => sc.reflect > 0 || sc.aurora_veil > 0,
+        MoveCategory::Special => sc.light_screen > 0 || sc.aurora_veil > 0,
+        _ => false,
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_apply_weather(damage: i32, move_type: &PokemonType, weather: Weather) -> Option<i32> {
+    match weather {
+        Weather::SUN => match move_type {
+            PokemonType::FIRE => Some(poke_round(damage, 6144)),
+            PokemonType::WATER => Some(poke_round(damage, 2048)),
+            _ => Some(damage),
+        },
+        Weather::RAIN => match move_type {
+            PokemonType::WATER => Some(poke_round(damage, 6144)),
+            PokemonType::FIRE => Some(poke_round(damage, 2048)),
+            _ => Some(damage),
+        },
+        Weather::HARSHSUN => match move_type {
+            PokemonType::FIRE => Some(poke_round(damage, 6144)),
+            PokemonType::WATER => None,
+            _ => Some(damage),
+        },
+        Weather::HEAVYRAIN => match move_type {
+            PokemonType::WATER => Some(poke_round(damage, 6144)),
+            PokemonType::FIRE => None,
+            _ => Some(damage),
+        },
+        _ => Some(damage),
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_roll_damage(
+    base_damage: i32,
+    roll: i32,
+    is_crit: bool,
+    #[cfg(feature = "gen4")] flash_fire: bool,
+    defending_side: &Side,
+    attacker: &Pokemon,
+    defender: &Pokemon,
+    choice: &Choice,
+    attacker_weather: Weather,
+    type_steps: i8,
+    stab_mod: i32,
+    ngas: bool,
+) -> i16 {
+    let atk_ab = eff_ability(attacker, ngas);
+    let def_ab = eff_defender_ability(attacker, defender, choice, ngas);
+    let burned = attacker.status == PokemonStatus::BURN
+        && choice.category == MoveCategory::Physical
+        && atk_ab != Abilities::GUTS
+        && (cfg!(any(feature = "gen4", feature = "gen5")) || choice.move_id != Choices::FACADE);
+
+    #[cfg(feature = "gen4")]
+    let mut d = {
+        let mut d = base_damage;
+        if burned && d > 0 {
+            d = poke_round(d, 2048);
+        }
+        let mut p1_mod = 4096i32;
+        if doubles_screen_active(attacker, defending_side, choice, is_crit, ngas) {
+            p1_mod = chain_mod(p1_mod, doubles_screen_mod(defending_side));
+        }
+        if choice.move_type == PokemonType::FIRE && flash_fire {
+            p1_mod = chain_mod(p1_mod, 6144);
+        }
+        if p1_mod != 4096 {
+            d = poke_round(d, p1_mod);
+        }
+        if choice.spread_hit {
+            d = poke_round(d, 3072);
+        }
+        d = match doubles_apply_weather(d, &choice.move_type, attacker_weather) {
+            Some(v) => v,
+            None => return 0,
+        };
+        d = d.saturating_add(2);
+        if is_crit {
+            d = poke_round(d, 8192);
+        }
+        if attacker.item == Items::LIFEORB {
+            d = ((d as i64 * 13) / 10).min(i32::MAX as i64) as i32;
+        }
+        d = ((d as i64 * roll as i64) / 100).min(i32::MAX as i64) as i32;
+        if stab_mod != 4096 {
+            d = poke_round(d, stab_mod);
+        }
+        if type_steps > 0 {
+            d = ((d as i64) << type_steps).min(i32::MAX as i64) as i32;
+        } else if type_steps < 0 {
+            d >>= -type_steps;
+        }
+        let mut final_mod = 4096i32;
+        if type_steps > 0 && matches!(def_ab, Abilities::FILTER | Abilities::SOLIDROCK) {
+            final_mod = chain_mod(final_mod, 3072);
+        }
+        if is_crit && atk_ab == Abilities::SNIPER {
+            final_mod = chain_mod(final_mod, 6144);
+        }
+        if type_steps < 0 && atk_ab == Abilities::TINTEDLENS {
+            final_mod = chain_mod(final_mod, 8192);
+        }
+        if type_steps > 0 && attacker.item == Items::EXPERTBELT {
+            final_mod = chain_mod(final_mod, 4915);
+        }
+        if final_mod != 4096 {
+            d = poke_round(d, final_mod);
+        }
+        if d == 0 {
+            d = 1;
+        }
+        d
+    };
+
+    #[cfg(not(feature = "gen4"))]
+    let mut d = {
+        let mut d = base_damage.saturating_add(2);
+        if choice.spread_hit {
+            d = poke_round(d, 3072);
+        }
+        d = match doubles_apply_weather(d, &choice.move_type, attacker_weather) {
+            Some(v) => v,
+            None => return 0,
+        };
+        if is_crit {
+            #[cfg(feature = "gen5")]
+            {
+                d = d.saturating_mul(2);
+            }
+            #[cfg(not(feature = "gen5"))]
+            {
+                d = ((d as i64 * 3) / 2).min(i32::MAX as i64) as i32;
+            }
+        }
+        d = ((d as i64 * roll as i64) / 100).min(i32::MAX as i64) as i32;
+        if stab_mod != 4096 {
+            d = poke_round(d, stab_mod);
+        }
+        if type_steps > 0 {
+            d = ((d as i64) << type_steps).min(i32::MAX as i64) as i32;
+        } else if type_steps < 0 {
+            d >>= -type_steps;
+        }
+        if burned {
+            d = poke_round(d, 2048);
+        }
+        #[cfg(feature = "gen5")]
+        if d == 0 {
+            d = 1;
+        }
+        let mut final_mod = 4096i32;
+        if doubles_screen_active(attacker, defending_side, choice, is_crit, ngas) {
+            final_mod = chain_mod(final_mod, doubles_screen_mod(defending_side));
+        }
+        if let Some(partner) = defending_side.partner() {
+            if !ngas
+                && partner.ability == Abilities::FRIENDGUARD
+                && !ignores_target_ability(attacker, choice, &Abilities::FRIENDGUARD)
+            {
+                final_mod = chain_mod(final_mod, 3072);
+            }
+        }
+        if is_crit && atk_ab == Abilities::SNIPER {
+            final_mod = chain_mod(final_mod, 6144);
+        }
+        if type_steps < 0 && atk_ab == Abilities::TINTEDLENS {
+            final_mod = chain_mod(final_mod, 8192);
+        }
+        if type_steps > 0
+            && (matches!(def_ab, Abilities::FILTER | Abilities::SOLIDROCK)
+                || eff_ability(defender, ngas) == Abilities::PRISMARMOR)
+        {
+            final_mod = chain_mod(final_mod, 3072);
+        }
+        if defender.hp == defender.maxhp
+            && (def_ab == Abilities::MULTISCALE
+                || eff_ability(defender, ngas) == Abilities::SHADOWSHIELD)
+        {
+            final_mod = chain_mod(final_mod, 2048);
+        }
+        if def_ab == Abilities::FLUFFY {
+            let mut mod_fluffy = 4096i32;
+            if choice.move_type == PokemonType::FIRE {
+                mod_fluffy *= 2;
+            }
+            if choice.flags.contact {
+                mod_fluffy /= 2;
+            }
+            if mod_fluffy != 4096 {
+                final_mod = chain_mod(final_mod, mod_fluffy);
+            }
+        }
+        if def_ab == Abilities::ICESCALES && choice.category == MoveCategory::Special {
+            final_mod = chain_mod(final_mod, 2048);
+        }
+        if def_ab == Abilities::PUNKROCK && choice.flags.sound {
+            final_mod = chain_mod(final_mod, 2048);
+        }
+        if type_steps > 0 && atk_ab == Abilities::NEUROFORCE {
+            final_mod = chain_mod(final_mod, 5120);
+        }
+        if defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GLAIVERUSH)
+        {
+            final_mod = chain_mod(final_mod, 8192);
+        }
+        if attacker.item == Items::LIFEORB {
+            final_mod = chain_mod(final_mod, 5324);
+        }
+        if type_steps > 0 && attacker.item == Items::EXPERTBELT {
+            final_mod = chain_mod(final_mod, 4915);
+        }
+        if final_mod != 4096 {
+            d = poke_round(d, final_mod);
+        }
+        #[cfg(feature = "champions")]
+        if champions_bypass_protect(attacker, defending_side, choice, ngas) {
+            d = poke_round(d, 1024);
+        }
+        #[cfg(not(feature = "gen5"))]
+        if d == 0 {
+            d = 1;
+        }
+        d
+    };
+
+    d = (d & 0xffff).min(i16::MAX as i32);
+    d as i16
+}
+
+#[cfg(feature = "doubles")]
+fn calculate_doubles_16_rolls_between_sides(
+    attacking_side: &Side,
+    defending_side: &Side,
+    weather: Weather,
+    terrain: &Terrain,
+    choice: &Choice,
+) -> Option<([i16; 16], [i16; 16])> {
+    if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
+        return None;
+    }
+    if choice.base_power == 0.0 {
+        return Some(([0; 16], [0; 16]));
+    }
+    let def_vs = &defending_side.volatile_statuses;
+    if is_semi_invulnerable(def_vs)
+        || (def_vs.contains(&PokemonVolatileStatus::MAGNETRISE)
+            && choice.move_type == PokemonType::GROUND
+            && choice.move_id != Choices::THOUSANDARROWS)
+    {
+        return Some(([0; 16], [0; 16]));
+    }
+
+    let attacker = attacking_side.get_active_immutable();
+    let defender = defending_side.get_active_immutable();
+    let ngas = super::abilities::side_has_neutralizing_gas(attacking_side)
+        || super::abilities::side_has_neutralizing_gas(defending_side);
+    let weather_suppressed =
+        any_active_has_ability(attacking_side, defending_side, Abilities::AIRLOCK, ngas)
+            || any_active_has_ability(attacking_side, defending_side, Abilities::CLOUDNINE, ngas);
+    let field_weather = if weather_suppressed {
+        Weather::NONE
+    } else {
+        weather
+    };
+    let attacker_weather = if eff_ability(attacker, ngas) == Abilities::MEGASOL {
+        Weather::SUN
+    } else {
+        field_weather
+    };
+
+    let Some(type_steps) =
+        doubles_type_steps(defending_side, attacker, defender, choice, field_weather)
+    else {
+        return Some(([0; 16], [0; 16]));
+    };
+
+    let bp = doubles_base_power(
+        attacking_side,
+        defending_side,
+        attacker,
+        defender,
+        choice,
+        field_weather,
+        terrain,
+        ngas,
+    );
+    let (atk, crit_atk, def, crit_def) = doubles_stats(
+        attacking_side,
+        defending_side,
+        attacker,
+        defender,
+        choice,
+        field_weather,
+        terrain,
+        ngas,
+    );
+    let level_factor = (2 * attacker.level.max(0) as i64) / 5 + 2;
+    let calc_base = |a: i32, d: i32| -> i32 {
+        (((level_factor * bp as i64 * a.max(0) as i64) / d.max(1) as i64) / 50)
+            .clamp(0, i32::MAX as i64) as i32
+    };
+    let base_damage = calc_base(atk, def);
+    let crit_base_damage = calc_base(crit_atk, crit_def);
+    let stab_mod = doubles_stab_mod(attacker, choice, ngas);
+    #[cfg(feature = "gen4")]
+    let flash_fire = attacking_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::FLASHFIRE);
+
+    let mut rolls = [0i16; 16];
+    let mut crit_rolls = [0i16; 16];
+    for i in 0..16usize {
+        let roll = 85 + i as i32;
+        rolls[i] = doubles_roll_damage(
+            base_damage,
+            roll,
+            false,
+            #[cfg(feature = "gen4")]
+            flash_fire,
+            defending_side,
+            attacker,
+            defender,
+            choice,
+            attacker_weather,
+            type_steps,
+            stab_mod,
+            ngas,
+        );
+        crit_rolls[i] = doubles_roll_damage(
+            crit_base_damage,
+            roll,
+            true,
+            #[cfg(feature = "gen4")]
+            flash_fire,
+            defending_side,
+            attacker,
+            defender,
+            choice,
+            attacker_weather,
+            type_steps,
+            stab_mod,
+            ngas,
+        );
+    }
+    Some((rolls, crit_rolls))
+}
+
+#[cfg(feature = "doubles")]
+fn calculate_doubles_damage_between_sides(
+    attacking_side: &Side,
+    defending_side: &Side,
+    weather: Weather,
+    terrain: &Terrain,
+    choice: &Choice,
+    damage_rolls: DamageRolls,
+) -> Option<(i16, i16)> {
+    let (rolls, crit_rolls) = calculate_doubles_16_rolls_between_sides(
+        attacking_side,
+        defending_side,
+        weather,
+        terrain,
+        choice,
+    )?;
+    Some(match damage_rolls {
+        DamageRolls::Min => (rolls[0], crit_rolls[0]),
+        DamageRolls::Max => (rolls[15], crit_rolls[15]),
+        DamageRolls::Average => {
+            let avg = |r: &[i16; 16]| (r.iter().map(|&v| v as i32).sum::<i32>() / 16) as i16;
+            (avg(&rolls), avg(&crit_rolls))
+        }
+    })
 }
 
 #[cfg(test)]
