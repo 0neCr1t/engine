@@ -594,8 +594,101 @@ impl Default for Move {
     }
 }
 
+#[cfg(feature = "doubles")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReceivedHit {
+    pub source_slot: u8,
+    pub recipient_index: PokemonIndex,
+    pub amount: i16,
+}
+
+#[cfg(feature = "doubles")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DamageReceived {
+    pub physical: Option<ReceivedHit>,
+    pub special: Option<ReceivedHit>,
+    pub latest: MoveCategory,
+}
+
+#[cfg(feature = "doubles")]
+impl DamageReceived {
+    // Validated HP occupies 11 bits. A hit uses three roster bits and one source
+    // slot bit. The high bit of the special record marks the latest category.
+    const HP_MASK: u16 = (1 << 11) - 1;
+    const SPECIAL_LATEST: u16 = 1 << 15;
+
+    fn encode_hit(hit: Option<ReceivedHit>) -> u16 {
+        hit.map_or(0, |hit| {
+            (hit.amount as u16 & Self::HP_MASK)
+                | (((hit.recipient_index as u16) + 1) << 11)
+                | (u16::from(hit.source_slot) << 14)
+        })
+    }
+
+    fn decode_hit(bits: u16) -> Option<ReceivedHit> {
+        let amount = (bits & Self::HP_MASK) as i16;
+        let recipient_index = match (bits >> 11) & 7 {
+            1 => PokemonIndex::P0,
+            2 => PokemonIndex::P1,
+            3 => PokemonIndex::P2,
+            4 => PokemonIndex::P3,
+            5 => PokemonIndex::P4,
+            6 => PokemonIndex::P5,
+            _ => return None,
+        };
+        Some(ReceivedHit {
+            recipient_index,
+            source_slot: ((bits >> 14) & 1) as u8,
+            amount,
+        })
+    }
+
+    fn encoded(self) -> [u16; 2] {
+        let latest = if self.latest == MoveCategory::Special {
+            Self::SPECIAL_LATEST
+        } else {
+            0
+        };
+        [
+            Self::encode_hit(self.physical),
+            Self::encode_hit(self.special) | latest,
+        ]
+    }
+
+    pub(crate) fn difference(self, other: Self) -> [u16; 2] {
+        let [physical, special] = self.encoded();
+        let [other_physical, other_special] = other.encoded();
+        [physical ^ other_physical, special ^ other_special]
+    }
+
+    fn apply_difference(&mut self, [physical_change, special_change]: [u16; 2]) {
+        let [physical, special] = self.encoded();
+        let special = special ^ special_change;
+        self.physical = Self::decode_hit(physical ^ physical_change);
+        self.special = Self::decode_hit(special);
+        self.latest = if special & Self::SPECIAL_LATEST == 0 {
+            MoveCategory::Physical
+        } else {
+            MoveCategory::Special
+        };
+    }
+}
+
+#[cfg(feature = "doubles")]
+impl Default for DamageReceived {
+    fn default() -> Self {
+        Self {
+            physical: None,
+            special: None,
+            latest: MoveCategory::Physical,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DamageDealt {
+    #[cfg(feature = "doubles")]
+    pub received: DamageReceived,
     pub damage: i16,
     pub move_category: MoveCategory,
     pub hit_substitute: bool,
@@ -604,6 +697,8 @@ pub struct DamageDealt {
 impl Default for DamageDealt {
     fn default() -> DamageDealt {
         DamageDealt {
+            #[cfg(feature = "doubles")]
+            received: DamageReceived::default(),
             damage: 0,
             move_category: MoveCategory::Physical,
             hit_substitute: false,
@@ -1998,6 +2093,20 @@ impl State {
                     .damage_dealt
                     .move_category = instruction.move_category
             }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideOneDamageReceived(difference) => {
+                self.side_one
+                    .damage_dealt
+                    .received
+                    .apply_difference(*difference);
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideTwoDamageReceived(difference) => {
+                self.side_two
+                    .damage_dealt
+                    .received
+                    .apply_difference(*difference);
+            }
             Instruction::ToggleDamageDealtHitSubstitute(instruction) => {
                 let side = self.get_side(&instruction.side_ref);
                 side.damage_dealt.hit_substitute = !side.damage_dealt.hit_substitute;
@@ -2206,6 +2315,20 @@ impl State {
                 self.get_side(&instruction.side_ref)
                     .damage_dealt
                     .move_category = instruction.previous_move_category
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideOneDamageReceived(difference) => {
+                self.side_one
+                    .damage_dealt
+                    .received
+                    .apply_difference(*difference);
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideTwoDamageReceived(difference) => {
+                self.side_two
+                    .damage_dealt
+                    .received
+                    .apply_difference(*difference);
             }
             Instruction::ToggleDamageDealtHitSubstitute(instruction) => {
                 let side = self.get_side(&instruction.side_ref);

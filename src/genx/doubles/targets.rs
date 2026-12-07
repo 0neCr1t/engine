@@ -911,3 +911,24 @@ pub fn move_target_category(choice: Choices) -> MoveTargetCategory {
         }
     }
 }
+
+// Showdown 7aa073f data/mods/champions/moves.ts:836.
+#[cfg(feature = "champions")]
+pub(crate) fn apply_champions_move_data(choice: &mut crate::choices::Choice) {
+    use crate::choices::Effect;
+    use crate::engine::state::PokemonVolatileStatus;
+
+    if choice.move_id == Choices::ROCKSLIDE {
+        choice.accuracy = 95.0;
+        if let Some(secondaries) = &mut choice.secondaries {
+            for secondary in secondaries {
+                if matches!(
+                    secondary.effect,
+                    Effect::VolatileStatus(PokemonVolatileStatus::FLINCH)
+                ) {
+                    secondary.chance = 20.0;
+                }
+            }
+        }
+    }
+}

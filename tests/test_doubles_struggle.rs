@@ -8,11 +8,16 @@ use poke_engine::decision::{
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
-use poke_engine::instruction::{DamageInstruction, Instruction, StateInstructions};
+use poke_engine::instruction::{
+    ApplyVolatileStatusInstruction, ChangeSideConditionInstruction, DamageInstruction,
+    DecrementPPInstruction, Instruction, RemoveVolatileStatusInstruction,
+    SetLastUsedMoveInstruction, SetSecondMoveSwitchOutMoveInstruction, StateInstructions,
+    SwitchInstruction,
+};
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, LastUsedMove, PokemonIndex::*, PokemonMoveIndex::*,
-    PokemonStatus, PokemonType, SideReference, State,
+    PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State,
 };
 
 const A: SideReference = SideReference::SideOne;
@@ -75,12 +80,31 @@ fn run(state: &mut State, a: SideAction, b: SideAction) -> Vec<StateInstructions
     let mass = branches.iter().map(|branch| branch.percentage).sum::<f32>();
     assert!((mass - 100.0).abs() < 1e-3, "{}", mass);
     for branch in &branches {
+        for side in [A, B] {
+            let swaps = branch
+                .instruction_list
+                .iter()
+                .filter(|instruction| **instruction == Instruction::SwapSlots(side))
+                .count();
+            assert_eq!(0, swaps % 2, "{branch:?}");
+        }
         state.apply_instructions(&branch.instruction_list);
         assert_eq!(P1, state.side_two.slot_b.as_ref().unwrap().active_index);
         state.reverse_instructions(&branch.instruction_list);
         assert_eq!(original, format!("{:?}", state));
     }
     branches
+}
+
+fn assert_effects(branch: &StateInstructions, percentage: f32, expected: &[Instruction]) {
+    assert_eq!(percentage, branch.percentage);
+    let effects: Vec<_> = branch
+        .instruction_list
+        .iter()
+        .filter(|instruction| !matches!(instruction, Instruction::SwapSlots(_)))
+        .cloned()
+        .collect();
+    assert_eq!(expected, effects);
 }
 
 fn damage(side_ref: SideReference, damage_amount: i16) -> Instruction {
@@ -205,7 +229,9 @@ fn disabled_or_locked_moves_allow_struggle() {
 }
 
 #[test]
-fn deals_typeless_damage_to_mirror_and_recoils_from_max_hp() {
+fn deals_typeless_damage_to_either_foe_and_recoils_from_max_hp() {
+    // Showdown 7aa073f data/moves.ts:18218–18238 and sim/battle.ts:2497,2554.
+    // Recoil rounding: sim/battle-actions.ts:1441 and data/mods/gen4/scripts.ts:181.
     let mut state = battle();
     let slot = state.side_one.slot_b.as_mut().unwrap();
     slot.last_used_move = LastUsedMove::Move(M1);
@@ -215,24 +241,21 @@ fn deals_typeless_damage_to_mirror_and_recoils_from_max_hp() {
     state.side_two.pokemon[P1].ability = Abilities::PRESSURE;
     let branches = run(&mut state, [PASS, STRUGGLE], [PASS, PASS]);
     let recoil = if cfg!(feature = "gen4") { 25 } else { 26 };
-    assert_eq!(1, branches.len());
-    assert!(branches[0].instruction_list.starts_with(&[
-        Instruction::SwapSlots(A),
-        Instruction::SwapSlots(B),
-        damage(B, 22),
-        damage(A, recoil),
-        Instruction::SwapSlots(A),
-        Instruction::SwapSlots(B)
-    ]));
-    state.apply_instructions(&branches[0].instruction_list);
-    assert_eq!(100, state.side_two.pokemon[P0].hp);
-    assert_eq!(78, state.side_two.pokemon[P1].hp);
-    assert_eq!(100 - recoil, state.side_one.pokemon[P1].hp);
-    assert_eq!(0, state.side_one.pokemon[P1].moves[&M0].pp);
-    assert_eq!(
-        LastUsedMove::Move(M1),
-        state.side_one.slot_b.as_ref().unwrap().last_used_move
-    );
+    assert_eq!(2, branches.len());
+    for (branch, (left_hp, right_hp)) in branches.iter().zip([(78, 100), (100, 78)]) {
+        assert_effects(branch, 50.0, &[damage(B, 22), damage(A, recoil)]);
+        state.apply_instructions(&branch.instruction_list);
+        assert_eq!(left_hp, state.side_two.pokemon[P0].hp);
+        assert_eq!(right_hp, state.side_two.pokemon[P1].hp);
+        assert_eq!(100, state.side_one.pokemon[P0].hp);
+        assert_eq!(100 - recoil, state.side_one.pokemon[P1].hp);
+        assert_eq!(0, state.side_one.pokemon[P1].moves[&M0].pp);
+        assert_eq!(
+            LastUsedMove::Move(M1),
+            state.side_one.slot_b.as_ref().unwrap().last_used_move
+        );
+        state.reverse_instructions(&branch.instruction_list);
+    }
 }
 
 #[test]
@@ -256,6 +279,8 @@ fn retargets_and_caps_recoil_at_remaining_hp() {
 
 #[test]
 fn protect_and_full_paralysis_prevent_recoil() {
+    // Showdown 7aa073f data/moves.ts:13966–13999,18218–18238 and sim/battle-actions.ts:1044.
+    // Full paralysis: data/conditions.ts:41 and data/mods/champions/conditions.ts:5.
     let mut state = battle();
     state.side_two.pokemon[P0].replace_move(M0, Choices::PROTECT);
     state.side_two.pokemon[P0].moves[&M0].pp = 5;
@@ -264,31 +289,73 @@ fn protect_and_full_paralysis_prevent_recoil() {
         target: SlotTarget::None,
     };
     let branches = run(&mut state, [STRUGGLE, PASS], [protect, PASS]);
-    assert!(branches.iter().all(|branch| !branch
-        .instruction_list
-        .iter()
-        .any(|i| matches!(i, Instruction::Damage(_)))));
+    assert_eq!(2, branches.len());
+    for (branch, hit) in branches.iter().zip([false, true]) {
+        let mut effects = vec![
+            Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
+                side_ref: B,
+                last_used_move: LastUsedMove::Move(M0),
+                previous_last_used_move: LastUsedMove::None,
+            }),
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: B,
+                move_index: M0,
+                amount: 1,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::PROTECT,
+            }),
+        ];
+        if hit {
+            effects.extend([damage(B, 22), damage(A, 25)]);
+        }
+        effects.extend([
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::PROTECT,
+            }),
+            Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                side_ref: B,
+                side_condition: PokemonSideCondition::Protect,
+                amount: 1,
+            }),
+        ]);
+        assert_effects(branch, 50.0, &effects);
+        state.apply_instructions(&branch.instruction_list);
+        assert_eq!(100, state.side_two.pokemon[P0].hp);
+        assert_eq!(if hit { 78 } else { 100 }, state.side_two.pokemon[P1].hp);
+        assert_eq!(if hit { 75 } else { 100 }, state.side_one.pokemon[P0].hp);
+        state.reverse_instructions(&branch.instruction_list);
+    }
 
     state.side_one.pokemon[P0].status = PokemonStatus::PARALYZE;
     let branches = run(&mut state, [STRUGGLE, PASS], [PASS, PASS]);
-    assert_eq!(2, branches.len());
-    let damage_by_branch: Vec<_> = branches
-        .iter()
-        .map(|branch| {
-            branch
-                .instruction_list
-                .iter()
-                .filter(|i| matches!(i, Instruction::Damage(_)))
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    assert!(damage_by_branch.contains(&vec![]));
-    assert!(damage_by_branch.contains(&vec![damage(B, 22), damage(A, 25)]));
+    let full_paralysis = if cfg!(feature = "champions") {
+        12.5
+    } else {
+        25.0
+    };
+    assert_eq!(3, branches.len());
+    assert_effects(&branches[0], full_paralysis, &[]);
+    for (branch, (left_hp, right_hp)) in branches[1..].iter().zip([(78, 100), (100, 78)]) {
+        assert_effects(
+            branch,
+            (100.0 - full_paralysis) / 2.0,
+            &[damage(B, 22), damage(A, 25)],
+        );
+        state.apply_instructions(&branch.instruction_list);
+        assert_eq!(left_hp, state.side_two.pokemon[P0].hp);
+        assert_eq!(right_hp, state.side_two.pokemon[P1].hp);
+        assert_eq!(75, state.side_one.pokemon[P0].hp);
+        state.reverse_instructions(&branch.instruction_list);
+    }
 }
 
 #[test]
 fn resumes_struggle_after_a_pivot() {
+    // Showdown 7aa073f sim/battle.ts:2954 and 2497–2554.
+    // Restarting the queue after U-turn leaves Struggle's random target to resolve.
     let mut state = battle();
     state.side_one.pokemon[P2].id = PokemonName::BLASTOISE;
     state.side_one.pokemon[P2].hp = 100;
@@ -301,6 +368,28 @@ fn resumes_struggle_after_a_pivot() {
     };
     let branches = run(&mut state, [PASS, pivot], [PASS, STRUGGLE]);
     assert_eq!(1, branches.len());
+    assert_effects(
+        &branches[0],
+        100.0,
+        &[
+            Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
+                side_ref: A,
+                last_used_move: LastUsedMove::Move(M0),
+                previous_last_used_move: LastUsedMove::None,
+            }),
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: A,
+                move_index: M0,
+                amount: 1,
+            }),
+            damage(B, 7),
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::SetSideTwoMoveSecondSwitchOutMove(SetSecondMoveSwitchOutMoveInstruction {
+                previous_choice: Choices::NONE,
+                new_choice: Choices::STRUGGLE,
+            }),
+        ],
+    );
     state.apply_instructions(&branches[0].instruction_list);
     assert!(state.side_one.slot_b.as_ref().unwrap().force_switch);
     let pending = state.side_two.slot_b.as_ref().unwrap();
@@ -310,14 +399,38 @@ fn resumes_struggle_after_a_pivot() {
 
     let mut reloaded = State::try_deserialize(&state.serialize()).unwrap();
     let resumed = run(&mut reloaded, [PASS, RESERVE], [PASS, PASS]);
-    assert_eq!(1, resumed.len());
-    reloaded.apply_instructions(&resumed[0].instruction_list);
-    assert_eq!(P2, reloaded.side_one.slot_b.as_ref().unwrap().active_index);
-    assert_eq!(78, reloaded.side_one.pokemon[P2].hp);
-    assert_eq!(100, reloaded.side_one.pokemon[P1].hp);
-    assert_eq!(75, reloaded.side_two.pokemon[P1].hp);
-    assert_eq!(0, reloaded.side_two.pokemon[P1].moves[&M0].pp);
-    let pending = reloaded.side_two.slot_b.as_ref().unwrap();
-    assert_eq!(Choices::NONE, pending.switch_out_move_second_saved_move);
-    assert_eq!(SlotTarget::None, pending.saved_move_target);
+    assert_eq!(2, resumed.len());
+    for (branch, (lead_hp, reserve_hp)) in resumed.iter().zip([(78, 100), (100, 78)]) {
+        assert_effects(
+            branch,
+            50.0,
+            &[
+                Instruction::SetSideTwoMoveSecondSwitchOutMove(
+                    SetSecondMoveSwitchOutMoveInstruction {
+                        previous_choice: Choices::STRUGGLE,
+                        new_choice: Choices::NONE,
+                    },
+                ),
+                Instruction::ToggleSideOneForceSwitch,
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: A,
+                    previous_index: P1,
+                    next_index: P2,
+                }),
+                damage(A, 22),
+                damage(B, 25),
+            ],
+        );
+        reloaded.apply_instructions(&branch.instruction_list);
+        assert_eq!(P2, reloaded.side_one.slot_b.as_ref().unwrap().active_index);
+        assert_eq!(lead_hp, reloaded.side_one.pokemon[P0].hp);
+        assert_eq!(reserve_hp, reloaded.side_one.pokemon[P2].hp);
+        assert_eq!(100, reloaded.side_one.pokemon[P1].hp);
+        assert_eq!(75, reloaded.side_two.pokemon[P1].hp);
+        assert_eq!(0, reloaded.side_two.pokemon[P1].moves[&M0].pp);
+        let pending = reloaded.side_two.slot_b.as_ref().unwrap();
+        assert_eq!(Choices::NONE, pending.switch_out_move_second_saved_move);
+        assert_eq!(SlotTarget::None, pending.saved_move_target);
+        reloaded.reverse_instructions(&branch.instruction_list);
+    }
 }

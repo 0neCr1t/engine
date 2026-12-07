@@ -10,7 +10,9 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
 };
-use poke_engine::instruction::{Instruction, StateInstructions};
+use poke_engine::instruction::{
+    BoostInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+};
 use poke_engine::state::{
     ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, Side,
     SideReference, State,
@@ -470,6 +472,8 @@ fn decrements_pp(branches: &[StateInstructions]) -> bool {
 
 #[test]
 fn test_choice_without_move_ignores_ally_target() {
+    // Showdown 7aa073f sim/battle.ts:2830 returns immediately for a pass.
+    // Each queued move still pays its own PP (sim/battle-actions.ts:334–348).
     let mut state = doubles_state([120, 110, 105, 95]);
     state.side_one.pokemon[PokemonIndex::P0].moves[&PokemonMoveIndex::M0].pp = 5;
     let branches = run(
@@ -477,13 +481,48 @@ fn test_choice_without_move_ignores_ally_target() {
         [slot(MoveChoice::None, SlotTarget::Own(1)), boost()],
         [boost(), boost()],
     );
-    assert!(!decrements_pp(&branches));
-    for branch in branches.iter() {
-        assert!(!boost_order(branch).contains(&(S1, 0)));
-        assert_eq!(
-            100,
-            after(&state, branch).side_one.pokemon[PokemonIndex::P1].hp
-        );
+    assert_eq!(1, branches.len());
+    let branch = &branches[0];
+    assert_eq!(100.0, branch.percentage);
+    let effects: Vec<_> = branch
+        .instruction_list
+        .iter()
+        .filter(|instruction| !matches!(instruction, Instruction::SwapSlots(_)))
+        .cloned()
+        .collect();
+    let mut expected = Vec::new();
+    for (side_ref, stat) in [
+        (S1, PokemonBoostableStat::Defense),
+        (S2, PokemonBoostableStat::Attack),
+        (S2, PokemonBoostableStat::Defense),
+    ] {
+        expected.extend([
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref,
+                move_index: PokemonMoveIndex::M0,
+                amount: 1,
+            }),
+            Instruction::Boost(BoostInstruction {
+                side_ref,
+                stat,
+                amount: 2,
+            }),
+        ]);
+    }
+    assert_eq!(expected, effects);
+    assert_eq!(vec![(S1, 1), (S2, 0), (S2, 1)], boost_order(branch));
+    let next = after(&state, branch);
+    assert_eq!(100, next.side_one.pokemon[PokemonIndex::P1].hp);
+    assert_eq!(
+        5,
+        next.side_one.pokemon[PokemonIndex::P0].moves[&PokemonMoveIndex::M0].pp
+    );
+    for (side, index) in [
+        (&next.side_one, PokemonIndex::P1),
+        (&next.side_two, PokemonIndex::P0),
+        (&next.side_two, PokemonIndex::P1),
+    ] {
+        assert_eq!(31, side.pokemon[index].moves[&PokemonMoveIndex::M0].pp);
     }
 }
 
