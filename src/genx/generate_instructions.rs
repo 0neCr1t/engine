@@ -2451,7 +2451,7 @@ pub fn generate_instructions_from_move(
         .get_side_immutable(&attacking_side.get_other_side())
         .get_active_immutable();
     let does_damage = damage.is_some();
-    let outcomes = match damage {
+    let ((regular_chance, regular_damage), branch) = match damage {
         Some((max_damage_dealt, max_crit_damage)) => damage_outcomes(
             choice,
             defender_active,
@@ -2460,35 +2460,48 @@ pub fn generate_instructions_from_move(
             fixed_damage.is_some(),
             branch_on_damage,
         ),
-        None => vec![(1.0, 0)],
+        None => ((1.0, 0), None),
     };
+    let mut branch_instructions = None;
+    if let Some((branch_chance, branch_damage)) = branch {
+        let mut branch_ins = incoming_instructions.clone();
+        branch_ins.update_percentage(branch_chance);
+        branch_instructions = Some((branch_ins, branch_damage));
+        incoming_instructions.update_percentage(regular_chance);
+    }
 
-    // the first outcome runs on the applied state; later ones (kill roll or crit) replay it
-    let mut applied = true;
-    for (chance, damage_amount) in outcomes {
-        let mut outcome_instructions = incoming_instructions.clone();
-        outcome_instructions.update_percentage(chance);
-        if outcome_instructions.percentage == 0.0 {
-            continue;
-        }
-        if !applied {
-            state.apply_instructions(&outcome_instructions.instruction_list);
-        }
+    if incoming_instructions.percentage != 0.0 {
         run_move(
             state,
             attacking_side,
-            outcome_instructions,
+            incoming_instructions,
             hit_count,
             does_damage,
-            damage_amount,
+            regular_damage,
             choice,
             defender_choice,
             &mut final_instructions,
         );
-        applied = false;
-    }
-    if applied {
+    } else {
         state.reverse_instructions(&incoming_instructions.instruction_list);
+    }
+
+    // A branch representing either a roll that kills the opponent or a crit
+    if let Some((branch_ins, branch_damage)) = branch_instructions {
+        if branch_ins.percentage != 0.0 {
+            state.apply_instructions(&branch_ins.instruction_list);
+            run_move(
+                state,
+                attacking_side,
+                branch_ins,
+                hit_count,
+                does_damage,
+                branch_damage,
+                choice,
+                defender_choice,
+                &mut final_instructions,
+            );
+        }
     }
 
     combine_duplicate_instructions(&mut final_instructions);
@@ -2507,7 +2520,8 @@ pub(crate) fn crit_rate(choice: &Choice, defender: &Pokemon) -> f32 {
     }
 }
 
-// (chance, damage) of each damage outcome: the average roll, or a kill-roll / crit branch
+// (chance, damage) of the regular outcome and of the kill-roll or crit branch, if any.
+// Without a branch the regular chance is 1
 pub(crate) fn damage_outcomes(
     choice: &Choice,
     defender: &Pokemon,
@@ -2515,11 +2529,11 @@ pub(crate) fn damage_outcomes(
     max_crit_damage: i16,
     fixed_damage: bool,
     branch_on_damage: bool,
-) -> Vec<(f32, i16)> {
+) -> ((f32, i16), Option<(f32, i16)>) {
     let average = |damage: i16| (damage as f32 * 0.925) as i16;
     let min_damage_dealt = (max_damage_dealt as f32 * 0.85) as i16;
     if fixed_damage {
-        vec![(1.0, max_damage_dealt)]
+        ((1.0, max_damage_dealt), None)
     } else if branch_on_damage && max_damage_dealt >= defender.hp && min_damage_dealt < defender.hp
     {
         let (average_non_kill_damage, num_kill_rolls) =
@@ -2528,20 +2542,20 @@ pub(crate) fn damage_outcomes(
 
         // the chance of a branch is the chance of the roll killing + the chance of a crit
         let branch_chance = ((1.0 - crit_rate) * (num_kill_rolls as f32 / 16.0)) + crit_rate;
-        vec![
+        (
             (1.0 - branch_chance, average_non_kill_damage),
-            (branch_chance, defender.hp),
-        ]
+            Some((branch_chance, defender.hp)),
+        )
     } else if branch_on_damage && max_damage_dealt < defender.hp {
         let crit_rate = crit_rate(choice, defender);
-        vec![
+        (
             (1.0 - crit_rate, average(max_damage_dealt)),
-            (crit_rate, average(max_crit_damage)),
-        ]
+            Some((crit_rate, average(max_crit_damage))),
+        )
     } else if crit_rate(choice, defender) == 1.0 {
-        vec![(1.0, average(max_crit_damage))]
+        ((1.0, average(max_crit_damage)), None)
     } else {
-        vec![(1.0, average(max_damage_dealt))]
+        ((1.0, average(max_damage_dealt)), None)
     }
 }
 

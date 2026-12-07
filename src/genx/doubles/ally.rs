@@ -154,17 +154,21 @@ fn use_move_on_ally(
     }
     Some(match damage {
         None => vec![(1.0, None)],
-        Some((max_damage, max_crit_damage)) => damage_outcomes(
-            choice,
-            ally,
-            max_damage,
-            max_crit_damage,
-            fixed_damage.is_some(),
-            branch_on_damage,
-        )
-        .into_iter()
-        .map(|(chance, damage)| (chance, Some(damage)))
-        .collect(),
+        Some((max_damage, max_crit_damage)) => {
+            let (regular, branch) = damage_outcomes(
+                choice,
+                ally,
+                max_damage,
+                max_crit_damage,
+                fixed_damage.is_some(),
+                branch_on_damage,
+            );
+            Some(regular)
+                .into_iter()
+                .chain(branch)
+                .map(|(chance, damage)| (chance, Some(damage)))
+                .collect()
+        }
     })
 }
 
