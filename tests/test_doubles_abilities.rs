@@ -1173,7 +1173,33 @@ fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down(
         &SideReference::SideOne,
         &mut ins_vs,
     );
-    assert!((rock_slide.accuracy - 90.0 * 4506.0 / 4096.0).abs() < 1e-3);
+    let expected_accuracy = 90.0 * 4506.0 / 4096.0;
+    assert!((rock_slide.accuracy - expected_accuracy).abs() < 1e-3);
+    use poke_engine::engine::abilities::ability_modify_attack_being_used;
+    ability_modify_attack_being_used(
+        &st_vs,
+        &mut rock_slide,
+        &MOVES[&Choices::SPLASH],
+        &SideReference::SideOne,
+    );
+    assert!((rock_slide.accuracy - expected_accuracy).abs() < 1e-3);
+    st_vs.side_one.get_active().ability = Abilities::VICTORYSTAR;
+    st_vs.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NONE;
+    let mut own_rock_slide = MOVES[&Choices::ROCKSLIDE].clone();
+    ability_before_move(
+        &mut st_vs,
+        &mut own_rock_slide,
+        &SideReference::SideOne,
+        &mut ins_vs,
+    );
+    assert_eq!(own_rock_slide.accuracy, 90.0);
+    ability_modify_attack_being_used(
+        &st_vs,
+        &mut own_rock_slide,
+        &MOVES[&Choices::SPLASH],
+        &SideReference::SideOne,
+    );
+    assert!((own_rock_slide.accuracy - expected_accuracy).abs() < 1e-3);
 
     // Pressure counts both foes on spread and mustpressure hazards; Gen4 also counts ally
     let st_pr = make_state(
@@ -1274,7 +1300,7 @@ fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down(
         ));
     }
 
-    // Damp in slot 1 (ally or foe) blocks Explosion and Aftermath
+    // Damp in slot 1 blocks Aftermath.
     let mut st_damp = make_state(
         make_side(
             make_pkmn(PokemonName::ELECTRODE, Abilities::NONE, 200),
@@ -1285,15 +1311,7 @@ fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down(
             make_pkmn(PokemonName::SALAMENCE, Abilities::NONE, 200),
         ),
     );
-    let mut explosion = MOVES[&Choices::EXPLOSION].clone();
     let mut i_damp = StateInstructions::default();
-    ability_before_move(
-        &mut st_damp,
-        &mut explosion,
-        &SideReference::SideOne,
-        &mut i_damp,
-    );
-    assert_eq!(explosion.accuracy, 0.0);
     let mut contact = MOVES[&Choices::TACKLE].clone();
     contact.flags.contact = true;
     ability_after_damage_hit(

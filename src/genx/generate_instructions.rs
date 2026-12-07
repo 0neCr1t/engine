@@ -4,6 +4,8 @@ use super::abilities::{
     ability_on_switch_out, focused_abilities, Abilities,
 };
 #[cfg(feature = "doubles")]
+use super::abilities::{ability_before_doubles_move, ability_before_doubles_recipient};
+#[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
@@ -33,11 +35,15 @@ use super::items::{
     item_before_move, item_end_of_turn, item_modify_attack_against, item_modify_attack_being_used,
     item_on_switch_in, Items,
 };
+#[cfg(feature = "doubles")]
+use super::items::{item_before_move_against, item_before_move_user};
 use super::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{Choice, MoveCategory};
 use crate::instruction::{
     ChangeStatusInstruction, DamageInstruction, Instruction, StateInstructions, SwitchInstruction,
 };
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
     PokemonSideCondition, PokemonStatus, PokemonType, Side, SideMovesFirst, SideReference, State,
@@ -1791,20 +1797,26 @@ pub(crate) fn prepare_doubles_move(
         };
     }
 
-    // Restore temporary item, ability, and choice overrides before emitting or reversing a branch.
-    let foe_ref = side_ref.get_other_side();
-    let foe = state.get_side(&foe_ref).get_active();
-    let defender_item = std::mem::replace(&mut foe.item, Items::NONE);
-    let defender_ability = std::mem::replace(&mut foe.ability, Abilities::NONE);
     let start = ins.instruction_list.len();
     if struggle {
-        before_move_hooks::<true>(state, choice, &side_ref, &mut ins);
+        before_move_hooks::<true>(
+            state,
+            choice,
+            &side_ref,
+            &mut ins,
+            ability_before_doubles_move,
+            item_before_move_user,
+        );
     } else {
-        before_move_hooks::<false>(state, choice, &side_ref, &mut ins);
+        before_move_hooks::<false>(
+            state,
+            choice,
+            &side_ref,
+            &mut ins,
+            ability_before_doubles_move,
+            item_before_move_user,
+        );
     }
-    let foe = state.get_side(&foe_ref).get_active();
-    foe.item = defender_item;
-    foe.ability = defender_ability;
     // The status check runs before committing effects of an attempted attack.
     // Curing/HP berries can act on the user before the check.
     let mut hooks = ins.instruction_list.split_off(start);
@@ -2040,34 +2052,8 @@ fn before_doubles_recipient(
     attacker: SideReference,
     ins: &mut StateInstructions,
 ) {
-    if matches!(
-        state
-            .get_side_immutable(&attacker.get_other_side())
-            .get_active_immutable()
-            .ability,
-        Abilities::ICEFACE | Abilities::DISGUISE,
-    ) {
-        let active = state.get_side(&attacker).get_active();
-        let ability = active.ability;
-        if matches!(
-            ability,
-            Abilities::GULPMISSILE
-                | Abilities::PROTEAN
-                | Abilities::LIBERO
-                | Abilities::GORILLATACTICS
-        ) {
-            active.ability = Abilities::NONE;
-        }
-        ability_before_move(state, choice, &attacker, ins);
-        state.get_side(&attacker).get_active().ability = ability;
-    }
-
-    let item = std::mem::replace(
-        &mut state.get_side(&attacker).get_active().item,
-        Items::NONE,
-    );
-    item_before_move(state, choice, &attacker, ins);
-    state.get_side(&attacker).get_active().item = item;
+    ability_before_doubles_recipient(state, choice, &attacker, ins);
+    item_before_move_against(state, choice, &attacker, ins);
 }
 
 #[cfg(feature = "doubles")]
@@ -2958,8 +2944,14 @@ fn before_move<const STRUGGLE: bool>(
     attacking_side: &SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
-    let ability =
-        before_move_hooks::<STRUGGLE>(state, choice, attacking_side, incoming_instructions);
+    let ability = before_move_hooks::<STRUGGLE>(
+        state,
+        choice,
+        attacking_side,
+        incoming_instructions,
+        ability_before_move,
+        item_before_move,
+    );
     choice_before_move(state, choice, attacking_side, incoming_instructions);
     modify_hit_choice::<STRUGGLE>(
         state,
@@ -2980,6 +2972,8 @@ fn before_move_hooks<const STRUGGLE: bool>(
     choice: &mut Choice,
     attacking_side: &SideReference,
     incoming_instructions: &mut StateInstructions,
+    ability_hook: impl FnOnce(&mut State, &mut Choice, &SideReference, &mut StateInstructions),
+    item_hook: impl FnOnce(&mut State, &mut Choice, &SideReference, &mut StateInstructions),
 ) -> Abilities {
     #[cfg(feature = "terastallization")]
     if !STRUGGLE {
@@ -3000,7 +2994,7 @@ fn before_move_hooks<const STRUGGLE: bool>(
             Abilities::PROTEAN | Abilities::LIBERO | Abilities::GORILLATACTICS
         )
     {
-        ability_before_move(state, choice, attacking_side, incoming_instructions);
+        ability_hook(state, choice, attacking_side, incoming_instructions);
     }
     if !STRUGGLE
         || !matches!(
@@ -3008,7 +3002,7 @@ fn before_move_hooks<const STRUGGLE: bool>(
             Items::CHOICEBAND | Items::CHOICESPECS | Items::CHOICESCARF
         )
     {
-        item_before_move(state, choice, attacking_side, incoming_instructions);
+        item_hook(state, choice, attacking_side, incoming_instructions);
     }
     ability
 }
@@ -4015,11 +4009,6 @@ pub(crate) fn get_effective_speed(state: &State, side_reference: &SideReference)
     }
 
     boosted_speed as i16
-}
-
-#[cfg(feature = "doubles")]
-pub(crate) fn is_doubles_state(state: &State) -> bool {
-    state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some()
 }
 
 #[cfg(feature = "doubles")]

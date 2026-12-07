@@ -357,6 +357,44 @@ fn explosion_without_recipients_checks_the_generation_and_damp() {
     );
 }
 
+// Showdown 7aa073f data/abilities.ts:811 and sim/pokemon.ts:880–893.
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn explosion_checks_effective_damp_once_before_the_hits() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::EXPLOSION);
+    state.side_one.pokemon[P0].id = poke_engine::pokemon::PokemonName::WEEZING;
+    state.side_two.pokemon[P0].id = poke_engine::pokemon::PokemonName::GOLDUCK;
+    state.side_two.pokemon[P0].ability = Abilities::DAMP;
+    for (weezing_ability, suppress_damp, hits) in [
+        (Abilities::LEVITATE, false, false),
+        (Abilities::NEUTRALIZINGGAS, false, true),
+        (Abilities::LEVITATE, true, true),
+    ] {
+        state.side_one.pokemon[P0].ability = weezing_ability;
+        if suppress_damp {
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::GASTROACID);
+        }
+        let out = simulate(&mut state, [PASS, SPREAD], [PASS, PASS], false);
+        let [branch] = out.as_slice() else {
+            panic!("expected one Explosion outcome, got {:?}", out);
+        };
+        assert_eq!(spend(branch, A), vec![1]);
+        let damage = damage_positions(branch);
+        if hits {
+            assert_eq!(damage.first(), Some(&(A, 1, 300)));
+            assert!(damage
+                .iter()
+                .any(|&(side, slot, amount)| side == B && slot == 0 && amount > 0));
+        } else {
+            assert!(damage.is_empty());
+        }
+    }
+}
+
 // Showdown 7aa073f sim/battle.ts:2497–2554 and data/moves.ts:137,18347.
 #[test]
 fn fainted_foe_retargets_and_acupressure_has_generation_specific_fallback() {

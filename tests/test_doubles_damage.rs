@@ -1,6 +1,7 @@
 #![cfg(feature = "doubles")]
 
 use poke_engine::choices::{Choice, Choices, MoveCategory, MoveTarget, MOVES};
+use poke_engine::decision::generate_instructions_from_side_actions;
 use poke_engine::engine::abilities::{
     ability_modify_attack_against, ability_modify_attack_being_used, telepathy_blocks_ally_move,
     Abilities,
@@ -17,12 +18,14 @@ use poke_engine::engine::items::{
 };
 #[cfg(feature = "gen9")]
 use poke_engine::engine::state::Terrain;
-use poke_engine::engine::state::{PokemonVolatileStatus, Weather};
+use poke_engine::engine::state::{
+    MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
+};
 use poke_engine::instruction::StateInstructions;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
-    ActiveSlot, BattlePosition, Pokemon, PokemonIndex, PokemonStatus, PokemonType, Side,
-    SideReference, State,
+    ActiveSlot, BattlePosition, Pokemon, PokemonIndex, PokemonMoveIndex, PokemonStatus,
+    PokemonType, Side, SideReference, State,
 };
 
 fn make_pokemon(
@@ -186,6 +189,106 @@ fn test_spread_modifier_gen_order_and_singles_absence() {
     let (s_max, _) =
         calculate_damage(&singles, &SideReference::SideOne, &single, DamageRolls::Max).unwrap();
     assert_eq!(s_max, 46);
+}
+
+// Showdown 7aa073f data/moves.ts:4396 and sim/battle-actions.ts:617,1791.
+// Gen4 applies 3072/4096 before the +2 (data/mods/gen4/scripts.ts:47).
+#[test]
+fn test_earthquake_turn_applies_spread_only_with_multiple_recipients() {
+    let mut spread = make_doubles_state(
+        neutral_pkmn(),
+        neutral_pkmn(),
+        neutral_pkmn(),
+        neutral_pkmn(),
+    );
+    spread.side_one.pokemon[PokemonIndex::P0].speed = 160;
+    spread.side_one.pokemon[PokemonIndex::P1].speed = 140;
+    spread.side_two.pokemon[PokemonIndex::P0].speed = 120;
+    let attacker = spread.side_one.get_active();
+    attacker.replace_move(PokemonMoveIndex::M0, Choices::EARTHQUAKE);
+    let mut single = spread.clone();
+    single.side_one.pokemon[PokemonIndex::P1].hp = 0;
+    single.side_two.pokemon[PokemonIndex::P1].hp = 0;
+    let pass = SlotChoice::NONE;
+    let earthquake = SlotChoice {
+        choice: MoveChoice::Move(PokemonMoveIndex::M0),
+        target: SlotTarget::None,
+    };
+
+    // Max damage before the turn driver's 0.925 average is 46 with one
+    // recipient, 35 in gen4 spread and 34 in later generations.
+    let spread_damage = if cfg!(feature = "gen4") { 32 } else { 31 };
+    for (state, expected, other_damage) in [
+        (&mut spread, spread_damage, spread_damage),
+        (&mut single, 42, 0),
+    ] {
+        state.validate().unwrap();
+        let before = format!("{state:?}");
+        let branches = generate_instructions_from_side_actions(
+            state,
+            &[earthquake, pass],
+            &[pass, pass],
+            false,
+        );
+        assert_eq!(before, format!("{state:?}"));
+        let [branch] = branches.as_slice() else {
+            panic!("expected one Earthquake outcome, got {:?}", branches);
+        };
+        assert_eq!(branch.percentage, 100.0);
+        let ally_hp = state.side_one.pokemon[PokemonIndex::P1].hp;
+        let other_foe_hp = state.side_two.pokemon[PokemonIndex::P1].hp;
+        state.apply_instructions(&branch.instruction_list);
+        assert_eq!(state.side_two.get_active_immutable().hp, 200 - expected);
+        assert_eq!(
+            state.side_one.pokemon[PokemonIndex::P1].hp,
+            ally_hp - other_damage
+        );
+        assert_eq!(
+            state.side_two.pokemon[PokemonIndex::P1].hp,
+            other_foe_hp - other_damage
+        );
+        assert_eq!(state.side_one.active_index, PokemonIndex::P0);
+        assert_eq!(state.side_two.active_index, PokemonIndex::P0);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before, format!("{state:?}"));
+    }
+}
+
+// Showdown 7aa073f data/abilities.ts:4831–4842 applies 3072/4096 to the ally's Defense.
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+#[ignore = "K2: ally-hit view lacks foe-side global effects"]
+fn test_earthquake_on_ally_observes_foe_sword_of_ruin() {
+    let mut foe = neutral_pkmn();
+    foe.ability = Abilities::SWORDOFRUIN;
+    let mut state = make_doubles_state(neutral_pkmn(), neutral_pkmn(), foe, neutral_pkmn());
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::EARTHQUAKE);
+    state.validate().unwrap();
+    let before = format!("{state:?}");
+    let earthquake = SlotChoice {
+        choice: MoveChoice::Move(PokemonMoveIndex::M0),
+        target: SlotTarget::None,
+    };
+    let branches = generate_instructions_from_side_actions(
+        &mut state,
+        &[earthquake, SlotChoice::NONE],
+        &[SlotChoice::NONE; 2],
+        false,
+    );
+    assert_eq!(before, format!("{state:?}"));
+    let mass: f32 = branches.iter().map(|branch| branch.percentage).sum();
+    assert!((mass - 100.0).abs() < 0.001);
+    for branch in branches {
+        state.apply_instructions(&branch.instruction_list);
+        let ally_hp = state.side_one.pokemon[PokemonIndex::P1].hp;
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before, format!("{state:?}"));
+        // 75 Defense gives 45 max spread damage, averaged to 41 by the turn driver.
+        assert_eq!(ally_hp, 159);
+    }
 }
 
 // =========================================================================
@@ -783,6 +886,28 @@ fn test_cloud_nine_and_air_lock_in_slot_1_suppress_weather_damage() {
     let (restored, _) =
         calculate_damage(&state, &SideReference::SideOne, &fire, DamageRolls::Max).unwrap();
     assert_eq!(restored, in_sun);
+
+    // A transformed or Gastro Acid-suppressed Gas holder does not suppress Cloud Nine.
+    for volatile in [
+        PokemonVolatileStatus::TRANSFORMED,
+        PokemonVolatileStatus::GASTROACID,
+    ] {
+        let gas_slot = &mut state.side_one.slot_b.as_mut().unwrap().volatile_statuses;
+        gas_slot.insert(volatile);
+        assert_eq!(
+            calculate_damage(&state, &SideReference::SideOne, &fire, DamageRolls::Max)
+                .unwrap()
+                .0,
+            suppressed,
+        );
+        state
+            .side_one
+            .slot_b
+            .as_mut()
+            .unwrap()
+            .volatile_statuses
+            .remove(&volatile);
+    }
 }
 
 // =========================================================================
@@ -798,31 +923,49 @@ fn test_telepathy_blocks_ally_damaging_moves_only() {
     let eq = move_choice(Choices::EARTHQUAKE, true);
     let hh = move_choice(Choices::HELPINGHAND, false);
 
-    let attacker = state.side_one.get_active_immutable();
-    let partner = state.side_one.partner().unwrap();
+    let attacker = BattlePosition {
+        side: SideReference::SideOne,
+        slot: 0,
+    };
+    let partner = BattlePosition {
+        slot: 1,
+        ..attacker
+    };
     #[cfg(feature = "gen4")]
-    assert!(!telepathy_blocks_ally_move(&state, attacker, partner, &eq));
+    assert!(!telepathy_blocks_ally_move(
+        &state, &attacker, &partner, &eq
+    ));
     #[cfg(not(feature = "gen4"))]
-    assert!(telepathy_blocks_ally_move(&state, attacker, partner, &eq));
-    assert!(!telepathy_blocks_ally_move(&state, attacker, partner, &hh));
+    assert!(telepathy_blocks_ally_move(&state, &attacker, &partner, &eq));
+    assert!(!telepathy_blocks_ally_move(
+        &state, &attacker, &partner, &hh
+    ));
 
     // Mold Breaker bypasses Telepathy.
     state.side_one.get_active().ability = Abilities::MOLDBREAKER;
     assert!(!telepathy_blocks_ally_move(
-        &state,
-        state.side_one.get_active_immutable(),
-        state.side_one.partner().unwrap(),
-        &eq
+        &state, &attacker, &partner, &eq
     ));
 
-    // Neutralizing Gas on foe slot 1 suppresses Telepathy.
+    // Gastro Acid suppresses Telepathy in the ally slot.
     state.side_one.get_active().ability = Abilities::NONE;
+    let ally_volatiles = &mut state.side_one.slot_b.as_mut().unwrap().volatile_statuses;
+    ally_volatiles.insert(PokemonVolatileStatus::GASTROACID);
+    assert!(!telepathy_blocks_ally_move(
+        &state, &attacker, &partner, &eq
+    ));
+    state
+        .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::GASTROACID);
+
+    // Neutralizing Gas on foe slot 1 also suppresses Telepathy.
     state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
     assert!(!telepathy_blocks_ally_move(
-        &state,
-        state.side_one.get_active_immutable(),
-        state.side_one.partner().unwrap(),
-        &eq
+        &state, &attacker, &partner, &eq
     ));
 }
 
@@ -1185,6 +1328,15 @@ fn test_before_move_and_calculate_damage_no_double_application() {
     let direct = calculate_damage_16_rolls(&state, &SideReference::SideOne, &direct_choice);
     let via_pipeline = calculate_damage_16_rolls(&state, &SideReference::SideOne, &pipeline_choice);
     assert_eq!(direct, via_pipeline);
+
+    // The source is still active while a self-KO move resolves its hits
+    // (Showdown 7aa073f sim/battle-actions.ts:568–586 and sim/pokemon.ts:880–893).
+    let mut state = state;
+    state.side_one.get_active().hp = 0;
+    assert_eq!(
+        calculate_damage_16_rolls(&state, &SideReference::SideOne, &direct_choice),
+        direct,
+    );
 }
 
 // =========================================================================

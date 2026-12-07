@@ -1456,6 +1456,12 @@ pub struct State {
     pub use_last_used_move: bool,
     pub use_damage_dealt: bool,
 }
+#[cfg(feature = "doubles")]
+#[inline]
+pub(crate) fn is_doubles_state(state: &State) -> bool {
+    state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some()
+}
+
 impl Default for State {
     fn default() -> State {
         let mut s = State {

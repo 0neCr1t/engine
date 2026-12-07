@@ -1,3 +1,8 @@
+#[cfg(feature = "doubles")]
+use super::abilities::{
+    effective_ability_focused, effective_move_user_ability, effective_partner_ability,
+    ignores_target_ability_with,
+};
 use super::abilities::{ignores_target_ability, Abilities};
 #[cfg(all(feature = "doubles", feature = "champions"))]
 use super::doubles::targets::{move_target_category, MoveTargetCategory};
@@ -8,6 +13,8 @@ use crate::choices::{Choice, MoveCategory};
 use crate::choices::{Choices, MOVES};
 #[cfg(feature = "doubles")]
 use crate::pokemon::PokemonName;
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
 use crate::state::{
     Pokemon, PokemonBoostableStat, PokemonIndex, PokemonStatus, PokemonType, Side, SideReference,
     State,
@@ -376,7 +383,8 @@ fn get_attacking_and_defending_stats(
     defending_side: &Side,
     choice: &Choice,
     effective_weather: Weather,
-    suppress_abilities: bool,
+    attacker_has_unaware: bool,
+    defender_has_unaware: bool,
 ) -> (i16, i16, i16, i16) {
     let mut should_calc_attacker_boost = true;
     let mut should_calc_defender_boost = true;
@@ -392,13 +400,10 @@ fn get_attacking_and_defending_stats(
     // these apply to critical hits too: a crit only ignores the boosts that unaware would otherwise allow
     // only the attacker can ignore an ability (mold breaker, teravolt, sunsteel strike, ...),
     // so the defender's mold breaker never ignores the attacker's unaware
-    if !suppress_abilities
-        && defender.ability == Abilities::UNAWARE
-        && !ignores_target_ability(attacker, choice, &defender.ability)
-    {
+    if defender_has_unaware {
         should_calc_attacker_boost = false;
     }
-    if !suppress_abilities && attacker.ability == Abilities::UNAWARE {
+    if attacker_has_unaware {
         should_calc_defender_boost = false;
     }
     // these moves ignore the target's defensive boosts and drops
@@ -620,76 +625,27 @@ fn common_pkmn_damage_calc(
 //
 // i.e. if an ability would multiply a move's base-power by 1.3x, that should already
 // be reflected in the `Choice`
-#[cfg(feature = "doubles")]
-#[inline]
-fn raw_weather(state: &State) -> Weather {
-    if state.weather.turns_remaining == 0 {
-        Weather::NONE
-    } else {
-        state.weather.weather_type
-    }
-}
-
 pub fn calculate_damage(
     state: &State,
     attacking_side: &SideReference,
     choice: &Choice,
     _damage_rolls: DamageRolls,
 ) -> Option<(i16, i16)> {
-    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
     #[cfg(feature = "doubles")]
-    let weather = if is_doubles_calc(attacking_side, defending_side, choice) {
-        raw_weather(state)
-    } else {
-        state.get_weather()
-    };
-    #[cfg(not(feature = "doubles"))]
-    let weather = state.get_weather();
-    calculate_damage_between_sides(
-        attacking_side,
-        defending_side,
-        weather,
-        &state.terrain.terrain_type,
-        choice,
-        _damage_rolls,
-    )
-}
-
-#[cfg(feature = "doubles")]
-pub fn calculate_damage_16_rolls(
-    state: &State,
-    attacking_side: &SideReference,
-    choice: &Choice,
-) -> Option<([i16; 16], [i16; 16])> {
-    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
-    calculate_doubles_16_rolls_between_sides(
-        attacking_side,
-        defending_side,
-        raw_weather(state),
-        &state.terrain.terrain_type,
-        choice,
-    )
-}
-
-pub(crate) fn calculate_damage_between_sides(
-    attacking_side: &Side,
-    defending_side: &Side,
-    weather: Weather,
-    terrain: &Terrain,
-    choice: &Choice,
-    _damage_rolls: DamageRolls,
-) -> Option<(i16, i16)> {
-    #[cfg(feature = "doubles")]
-    if is_doubles_calc(attacking_side, defending_side, choice) {
-        return calculate_doubles_damage_between_sides(
-            attacking_side,
-            defending_side,
-            weather,
-            terrain,
-            choice,
-            _damage_rolls,
-        );
+    if is_doubles_state(state) || choice.spread_hit {
+        let (rolls, crit_rolls) = calculate_damage_16_rolls(state, attacking_side, choice)?;
+        return Some(match _damage_rolls {
+            DamageRolls::Min => (rolls[0], crit_rolls[0]),
+            DamageRolls::Max => (rolls[15], crit_rolls[15]),
+            DamageRolls::Average => {
+                let avg = |r: &[i16; 16]| (r.iter().map(|&v| v as i32).sum::<i32>() / 16) as i16;
+                (avg(&rolls), avg(&crit_rolls))
+            }
+        });
     }
+    let weather = state.get_weather();
+    let terrain = &state.terrain.terrain_type;
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
     if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
         return None;
     } else if choice.base_power == 0.0 {
@@ -712,7 +668,9 @@ pub(crate) fn calculate_damage_between_sides(
             defending_side,
             &choice,
             effective_weather,
-            false,
+            attacker.ability == Abilities::UNAWARE,
+            defender.ability == Abilities::UNAWARE
+                && !ignores_target_ability(attacker, choice, &defender.ability),
         );
 
     let (mut damage, mut crit_damage) = common_pkmn_damage_calc(
@@ -805,11 +763,6 @@ pub fn calculate_futuresight_damage(
 }
 
 #[cfg(feature = "doubles")]
-fn is_doubles_calc(attacking_side: &Side, defending_side: &Side, choice: &Choice) -> bool {
-    attacking_side.slot_b.is_some() || defending_side.slot_b.is_some() || choice.spread_hit
-}
-
-#[cfg(feature = "doubles")]
 #[inline]
 fn chain_mod(prev: i32, next: i32) -> i32 {
     (((prev as i64 * next as i64) + 2048) >> 12) as i32
@@ -834,129 +787,44 @@ fn poke_round_f32(value: f32, modifier: i32) -> i32 {
 }
 
 #[cfg(feature = "doubles")]
-fn live_actives<'a>(
-    attacking_side: &'a Side,
-    defending_side: &'a Side,
-) -> [Option<&'a Pokemon>; 4] {
-    [
-        Some(attacking_side.get_active_immutable()).filter(|p| p.hp > 0),
-        attacking_side.partner(),
-        Some(defending_side.get_active_immutable()).filter(|p| p.hp > 0),
-        defending_side.partner(),
-    ]
-}
-
-#[cfg(feature = "doubles")]
-#[inline]
-fn eff_ability(pkmn: &Pokemon, ngas: bool) -> Abilities {
-    if ngas {
-        Abilities::NONE
-    } else {
-        pkmn.ability
-    }
-}
-
-#[cfg(feature = "doubles")]
-#[inline]
-fn eff_defender_ability(
-    attacker: &Pokemon,
-    target: &Pokemon,
-    choice: &Choice,
-    ngas: bool,
-) -> Abilities {
-    if ngas {
-        return Abilities::NONE;
-    }
-    let ab = target.ability;
-    if ignores_target_ability(attacker, choice, &ab) {
-        Abilities::NONE
-    } else {
-        ab
-    }
-}
-
-#[cfg(feature = "doubles")]
-fn any_active_has_ability(
-    attacking_side: &Side,
-    defending_side: &Side,
-    ability: Abilities,
-    ngas: bool,
-) -> bool {
-    !ngas
-        && live_actives(attacking_side, defending_side)
-            .iter()
-            .flatten()
-            .any(|p| p.ability == ability)
-}
-
-#[cfg(feature = "doubles")]
 fn any_unignored_active_has_ability(
-    attacking_side: &Side,
-    defending_side: &Side,
-    attacker: &Pokemon,
+    abilities: &[Abilities; 4],
     choice: &Choice,
     ability: Abilities,
-    ngas: bool,
 ) -> bool {
-    if ngas {
-        return false;
-    }
-    live_actives(attacking_side, defending_side)
-        .iter()
-        .flatten()
-        .any(|&p| {
-            p.ability == ability
-                && (std::ptr::eq(p, attacker)
-                    || !ignores_target_ability(attacker, choice, &ability))
-        })
+    abilities[0] == ability
+        || (abilities[1..].contains(&ability)
+            && !ignores_target_ability_with(abilities[0], choice, &ability))
 }
 
 #[cfg(feature = "doubles")]
-fn flower_gift_count(
-    side: &Side,
-    attacker: &Pokemon,
-    choice: &Choice,
-    check_mold_breaker: bool,
-    ngas: bool,
-) -> u8 {
-    if ngas {
-        return 0;
-    }
-    let slots = [
-        Some(side.get_active_immutable()).filter(|p| p.hp > 0),
-        side.partner(),
-    ];
-    let mut count = 0u8;
-    for &pkmn in slots.iter().flatten() {
-        let species_ok = cfg!(feature = "gen4")
-            || matches!(pkmn.id, PokemonName::CHERRIM | PokemonName::CHERRIMSUNSHINE);
-        let ignored = check_mold_breaker
-            && !std::ptr::eq(pkmn, attacker)
-            && ignores_target_ability(attacker, choice, &Abilities::FLOWERGIFT);
-        if pkmn.ability == Abilities::FLOWERGIFT && species_ok && !ignored {
-            count += 1;
-        }
-    }
-    count
+fn flower_gift_count(side: &Side, abilities: &[Abilities]) -> u8 {
+    IntoIterator::into_iter([Some(side.get_active_immutable()), side.partner()])
+        .zip(abilities)
+        .filter(|(pokemon, ability)| {
+            **ability == Abilities::FLOWERGIFT
+                && pokemon.is_some_and(|p| {
+                    cfg!(feature = "gen4")
+                        || matches!(p.id, PokemonName::CHERRIM | PokemonName::CHERRIMSUNSHINE)
+                })
+        })
+        .count() as u8
 }
 
 #[cfg(feature = "doubles")]
 fn doubles_base_power(
     attacking_side: &Side,
-    defending_side: &Side,
     attacker: &Pokemon,
     defender: &Pokemon,
     choice: &Choice,
     field_weather: Weather,
     terrain: &Terrain,
-    ngas: bool,
+    abilities: &[Abilities; 4],
+    def_ab: Abilities,
 ) -> i32 {
-    let atk_ab = eff_ability(attacker, ngas);
-    let def_ab = eff_defender_ability(attacker, defender, choice, ngas);
+    let atk_ab = abilities[0];
     #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
-    let partner_ab = attacking_side
-        .partner()
-        .map_or(Abilities::NONE, |p| eff_ability(p, ngas));
+    let partner_ab = abilities[1];
     let mut bp_mod = 4096i32;
 
     if atk_ab == Abilities::TECHNICIAN && choice.base_power <= 60.0 {
@@ -1067,22 +935,9 @@ fn doubles_base_power(
         _ => None,
     };
     if let Some(aura) = aura_ability {
-        if any_unignored_active_has_ability(
-            attacking_side,
-            defending_side,
-            attacker,
-            choice,
-            aura,
-            ngas,
-        ) {
-            let aura_break = any_unignored_active_has_ability(
-                attacking_side,
-                defending_side,
-                attacker,
-                choice,
-                Abilities::AURABREAK,
-                ngas,
-            );
+        if any_unignored_active_has_ability(abilities, choice, aura) {
+            let aura_break =
+                any_unignored_active_has_ability(abilities, choice, Abilities::AURABREAK);
             bp_mod = chain_mod(bp_mod, if aura_break { 3072 } else { 5448 });
         }
     }
@@ -1194,13 +1049,11 @@ fn doubles_stats(
     choice: &Choice,
     field_weather: Weather,
     terrain: &Terrain,
-    ngas: bool,
+    abilities: &[Abilities; 4],
+    def_ab: Abilities,
 ) -> (i32, i32, i32, i32) {
-    let atk_ab = eff_ability(attacker, ngas);
-    let def_ab = eff_defender_ability(attacker, defender, choice, ngas);
-    let partner_ab = attacking_side
-        .partner()
-        .map_or(Abilities::NONE, |p| eff_ability(p, ngas));
+    let atk_ab = abilities[0];
+    let partner_ab = abilities[1];
 
     let (atk, def, crit_atk, crit_def) = get_attacking_and_defending_stats(
         attacker,
@@ -1209,7 +1062,8 @@ fn doubles_stats(
         defending_side,
         choice,
         field_weather,
-        ngas,
+        atk_ab == Abilities::UNAWARE,
+        def_ab == Abilities::UNAWARE,
     );
     let (mut atk, mut crit_atk, mut def, mut crit_def) =
         (atk as i32, crit_atk as i32, def as i32, crit_def as i32);
@@ -1348,29 +1202,19 @@ fn doubles_stats(
     if choice.category == MoveCategory::Physical
         && matches!(field_weather, Weather::SUN | Weather::HARSHSUN)
     {
-        for _ in 0..flower_gift_count(attacking_side, attacker, choice, false, ngas) {
+        for _ in 0..flower_gift_count(attacking_side, &abilities[..2]) {
             atk_mod = chain_mod(atk_mod, 6144);
         }
     }
     if choice.category == MoveCategory::Physical
         && atk_ab != Abilities::TABLETSOFRUIN
-        && any_active_has_ability(
-            attacking_side,
-            defending_side,
-            Abilities::TABLETSOFRUIN,
-            ngas,
-        )
+        && abilities.contains(&Abilities::TABLETSOFRUIN)
     {
         atk_mod = chain_mod(atk_mod, 3072);
     }
     if choice.category == MoveCategory::Special
         && atk_ab != Abilities::VESSELOFRUIN
-        && any_active_has_ability(
-            attacking_side,
-            defending_side,
-            Abilities::VESSELOFRUIN,
-            ngas,
-        )
+        && abilities.contains(&Abilities::VESSELOFRUIN)
     {
         atk_mod = chain_mod(atk_mod, 3072);
     }
@@ -1434,20 +1278,23 @@ fn doubles_stats(
     {
         def_mod = chain_mod(def_mod, 5325);
     }
-    if !hits_physical && matches!(field_weather, Weather::SUN | Weather::HARSHSUN) {
-        for _ in 0..flower_gift_count(defending_side, attacker, choice, true, ngas) {
+    if !hits_physical
+        && matches!(field_weather, Weather::SUN | Weather::HARSHSUN)
+        && !ignores_target_ability_with(atk_ab, choice, &Abilities::FLOWERGIFT)
+    {
+        for _ in 0..flower_gift_count(defending_side, &abilities[2..]) {
             def_mod = chain_mod(def_mod, 6144);
         }
     }
     if hits_physical
-        && eff_ability(defender, ngas) != Abilities::SWORDOFRUIN
-        && any_active_has_ability(attacking_side, defending_side, Abilities::SWORDOFRUIN, ngas)
+        && abilities[2] != Abilities::SWORDOFRUIN
+        && abilities.contains(&Abilities::SWORDOFRUIN)
     {
         def_mod = chain_mod(def_mod, 3072);
     }
     if !hits_physical
-        && eff_ability(defender, ngas) != Abilities::BEADSOFRUIN
-        && any_active_has_ability(attacking_side, defending_side, Abilities::BEADSOFRUIN, ngas)
+        && abilities[2] != Abilities::BEADSOFRUIN
+        && abilities.contains(&Abilities::BEADSOFRUIN)
     {
         def_mod = chain_mod(def_mod, 3072);
     }
@@ -1520,12 +1367,12 @@ fn doubles_type_steps(
 }
 
 #[cfg(feature = "doubles")]
-fn doubles_stab_mod(attacker: &Pokemon, choice: &Choice, ngas: bool) -> i32 {
+fn doubles_stab_mod(attacker: &Pokemon, choice: &Choice, attacking_ability: Abilities) -> i32 {
     if choice.move_type == PokemonType::TYPELESS {
         return 4096;
     }
     let base_stab = choice.move_type == attacker.types.0 || choice.move_type == attacker.types.1;
-    let adaptability = eff_ability(attacker, ngas) == Abilities::ADAPTABILITY;
+    let adaptability = attacking_ability == Abilities::ADAPTABILITY;
     if attacker.terastallized {
         if attacker.tera_type == PokemonType::STELLAR {
             if base_stab {
@@ -1564,17 +1411,14 @@ fn doubles_stab_mod(attacker: &Pokemon, choice: &Choice, ngas: bool) -> i32 {
 #[cfg(feature = "doubles")]
 #[cfg(feature = "champions")]
 fn champions_bypass_protect(
-    attacker: &Pokemon,
+    attacking_ability: Abilities,
     defending_side: &Side,
     choice: &Choice,
-    ngas: bool,
 ) -> bool {
-    if ngas
-        || !matches!(
-            attacker.ability,
-            Abilities::UNSEENFIST | Abilities::PIERCINGDRILL
-        )
-        || !choice.flags.contact
+    if !matches!(
+        attacking_ability,
+        Abilities::UNSEENFIST | Abilities::PIERCINGDRILL
+    ) || !choice.flags.contact
     {
         return false;
     }
@@ -1629,13 +1473,12 @@ fn doubles_screen_mod(defending_side: &Side) -> i32 {
 
 #[cfg(feature = "doubles")]
 fn doubles_screen_active(
-    attacker: &Pokemon,
+    attacking_ability: Abilities,
     defending_side: &Side,
     choice: &Choice,
     is_crit: bool,
-    ngas: bool,
 ) -> bool {
-    if is_crit || eff_ability(attacker, ngas) == Abilities::INFILTRATOR {
+    if is_crit || attacking_ability == Abilities::INFILTRATOR {
         return false;
     }
     let sc = &defending_side.side_conditions;
@@ -1681,15 +1524,15 @@ fn doubles_roll_damage(
     #[cfg(feature = "gen4")] flash_fire: bool,
     defending_side: &Side,
     attacker: &Pokemon,
-    defender: &Pokemon,
+    #[cfg(not(feature = "gen4"))] defender: &Pokemon,
     choice: &Choice,
     attacker_weather: Weather,
     type_steps: i8,
     stab_mod: i32,
-    ngas: bool,
+    abilities: &[Abilities; 4],
+    def_ab: Abilities,
 ) -> i16 {
-    let atk_ab = eff_ability(attacker, ngas);
-    let def_ab = eff_defender_ability(attacker, defender, choice, ngas);
+    let atk_ab = abilities[0];
     let burned = attacker.status == PokemonStatus::BURN
         && choice.category == MoveCategory::Physical
         && atk_ab != Abilities::GUTS
@@ -1702,7 +1545,7 @@ fn doubles_roll_damage(
             d = poke_round(d, 2048);
         }
         let mut p1_mod = 4096i32;
-        if doubles_screen_active(attacker, defending_side, choice, is_crit, ngas) {
+        if doubles_screen_active(atk_ab, defending_side, choice, is_crit) {
             p1_mod = chain_mod(p1_mod, doubles_screen_mod(defending_side));
         }
         if choice.move_type == PokemonType::FIRE && flash_fire {
@@ -1793,16 +1636,13 @@ fn doubles_roll_damage(
             d = 1;
         }
         let mut final_mod = 4096i32;
-        if doubles_screen_active(attacker, defending_side, choice, is_crit, ngas) {
+        if doubles_screen_active(atk_ab, defending_side, choice, is_crit) {
             final_mod = chain_mod(final_mod, doubles_screen_mod(defending_side));
         }
-        if let Some(partner) = defending_side.partner() {
-            if !ngas
-                && partner.ability == Abilities::FRIENDGUARD
-                && !ignores_target_ability(attacker, choice, &Abilities::FRIENDGUARD)
-            {
-                final_mod = chain_mod(final_mod, 3072);
-            }
+        if abilities[3] == Abilities::FRIENDGUARD
+            && !ignores_target_ability_with(atk_ab, choice, &Abilities::FRIENDGUARD)
+        {
+            final_mod = chain_mod(final_mod, 3072);
         }
         if is_crit && atk_ab == Abilities::SNIPER {
             final_mod = chain_mod(final_mod, 6144);
@@ -1812,13 +1652,12 @@ fn doubles_roll_damage(
         }
         if type_steps > 0
             && (matches!(def_ab, Abilities::FILTER | Abilities::SOLIDROCK)
-                || eff_ability(defender, ngas) == Abilities::PRISMARMOR)
+                || abilities[2] == Abilities::PRISMARMOR)
         {
             final_mod = chain_mod(final_mod, 3072);
         }
         if defender.hp == defender.maxhp
-            && (def_ab == Abilities::MULTISCALE
-                || eff_ability(defender, ngas) == Abilities::SHADOWSHIELD)
+            && (def_ab == Abilities::MULTISCALE || abilities[2] == Abilities::SHADOWSHIELD)
         {
             final_mod = chain_mod(final_mod, 2048);
         }
@@ -1859,7 +1698,7 @@ fn doubles_roll_damage(
             d = poke_round(d, final_mod);
         }
         #[cfg(feature = "champions")]
-        if champions_bypass_protect(attacker, defending_side, choice, ngas) {
+        if champions_bypass_protect(atk_ab, defending_side, choice) {
             d = poke_round(d, 1024);
         }
         #[cfg(not(feature = "gen5"))]
@@ -1874,13 +1713,12 @@ fn doubles_roll_damage(
 }
 
 #[cfg(feature = "doubles")]
-fn calculate_doubles_16_rolls_between_sides(
-    attacking_side: &Side,
-    defending_side: &Side,
-    weather: Weather,
-    terrain: &Terrain,
+pub fn calculate_damage_16_rolls(
+    state: &State,
+    attacking_side_ref: &SideReference,
     choice: &Choice,
 ) -> Option<([i16; 16], [i16; 16])> {
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
         return None;
     }
@@ -1898,17 +1736,21 @@ fn calculate_doubles_16_rolls_between_sides(
 
     let attacker = attacking_side.get_active_immutable();
     let defender = defending_side.get_active_immutable();
-    let ngas = super::abilities::side_has_neutralizing_gas(attacking_side)
-        || super::abilities::side_has_neutralizing_gas(defending_side);
-    let weather_suppressed =
-        any_active_has_ability(attacking_side, defending_side, Abilities::AIRLOCK, ngas)
-            || any_active_has_ability(attacking_side, defending_side, Abilities::CLOUDNINE, ngas);
-    let field_weather = if weather_suppressed {
-        Weather::NONE
+    let defending_side_ref = attacking_side_ref.get_other_side();
+    let abilities = [
+        effective_move_user_ability(state, attacking_side_ref),
+        effective_partner_ability(state, attacking_side_ref),
+        effective_ability_focused(state, &defending_side_ref),
+        effective_partner_ability(state, &defending_side_ref),
+    ];
+    let def_ab = if ignores_target_ability_with(abilities[0], choice, &abilities[2]) {
+        Abilities::NONE
     } else {
-        weather
+        abilities[2]
     };
-    let attacker_weather = if eff_ability(attacker, ngas) == Abilities::MEGASOL {
+    let field_weather = state.get_weather();
+    let terrain = &state.terrain.terrain_type;
+    let attacker_weather = if abilities[0] == Abilities::MEGASOL {
         Weather::SUN
     } else {
         field_weather
@@ -1922,13 +1764,13 @@ fn calculate_doubles_16_rolls_between_sides(
 
     let bp = doubles_base_power(
         attacking_side,
-        defending_side,
         attacker,
         defender,
         choice,
         field_weather,
         terrain,
-        ngas,
+        &abilities,
+        def_ab,
     );
     let (atk, crit_atk, def, crit_def) = doubles_stats(
         attacking_side,
@@ -1938,7 +1780,8 @@ fn calculate_doubles_16_rolls_between_sides(
         choice,
         field_weather,
         terrain,
-        ngas,
+        &abilities,
+        def_ab,
     );
     let level_factor = (2 * attacker.level.max(0) as i64) / 5 + 2;
     let calc_base = |a: i32, d: i32| -> i32 {
@@ -1947,7 +1790,7 @@ fn calculate_doubles_16_rolls_between_sides(
     };
     let base_damage = calc_base(atk, def);
     let crit_base_damage = calc_base(crit_atk, crit_def);
-    let stab_mod = doubles_stab_mod(attacker, choice, ngas);
+    let stab_mod = doubles_stab_mod(attacker, choice, abilities[0]);
     #[cfg(feature = "gen4")]
     let flash_fire = attacking_side
         .volatile_statuses
@@ -1965,12 +1808,14 @@ fn calculate_doubles_16_rolls_between_sides(
             flash_fire,
             defending_side,
             attacker,
+            #[cfg(not(feature = "gen4"))]
             defender,
             choice,
             attacker_weather,
             type_steps,
             stab_mod,
-            ngas,
+            &abilities,
+            def_ab,
         );
         crit_rolls[i] = doubles_roll_damage(
             crit_base_damage,
@@ -1980,41 +1825,17 @@ fn calculate_doubles_16_rolls_between_sides(
             flash_fire,
             defending_side,
             attacker,
+            #[cfg(not(feature = "gen4"))]
             defender,
             choice,
             attacker_weather,
             type_steps,
             stab_mod,
-            ngas,
+            &abilities,
+            def_ab,
         );
     }
     Some((rolls, crit_rolls))
-}
-
-#[cfg(feature = "doubles")]
-fn calculate_doubles_damage_between_sides(
-    attacking_side: &Side,
-    defending_side: &Side,
-    weather: Weather,
-    terrain: &Terrain,
-    choice: &Choice,
-    damage_rolls: DamageRolls,
-) -> Option<(i16, i16)> {
-    let (rolls, crit_rolls) = calculate_doubles_16_rolls_between_sides(
-        attacking_side,
-        defending_side,
-        weather,
-        terrain,
-        choice,
-    )?;
-    Some(match damage_rolls {
-        DamageRolls::Min => (rolls[0], crit_rolls[0]),
-        DamageRolls::Max => (rolls[15], crit_rolls[15]),
-        DamageRolls::Average => {
-            let avg = |r: &[i16; 16]| (r.iter().map(|&v| v as i32).sum::<i32>() / 16) as i16;
-            (avg(&rolls), avg(&crit_rolls))
-        }
-    })
 }
 
 #[cfg(test)]

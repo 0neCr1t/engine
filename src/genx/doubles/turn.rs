@@ -9,7 +9,7 @@ use super::options::effective_target_category;
 use super::targets::MoveTargetCategory;
 use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileStatus, MOVES};
 use crate::decision::SideAction;
-use crate::engine::abilities::{ignores_target_ability, Abilities};
+use crate::engine::abilities::{any_active_has_damp, Abilities};
 use crate::engine::doubles::preview;
 use crate::engine::generate_instructions::{
     add_end_of_turn_instructions, add_remove_status_instructions, after_move_finish,
@@ -28,8 +28,8 @@ use crate::instruction::{
     ToggleTerastallizedInstruction,
 };
 use crate::state::{
-    pokemon_index_iter, BattlePosition, DamageReceived, PokemonIndex, PokemonMoveIndex,
-    PokemonStatus, PokemonType, ReceivedHit, SideReference, State,
+    is_doubles_state, pokemon_index_iter, BattlePosition, DamageReceived, PokemonIndex,
+    PokemonMoveIndex, PokemonStatus, PokemonType, ReceivedHit, SideReference, State,
 };
 
 const DYNAMIC_ORDER: bool = cfg!(any(
@@ -1044,23 +1044,16 @@ fn run_target_set(
     };
     let user_ability_before_hooks = user.ability;
     state.apply_instructions(&ins.instruction_list);
-    let Some(user) = state.active_at(&actor) else {
+    if state.active_at(&actor).is_none() {
         state.reverse_instructions(&ins.instruction_list);
         return vec![ins];
-    };
+    }
     let pressure = pressure_cost(state, actor, &choice, &targets);
     let explosive = matches!(
         choice.move_id,
         Choices::EXPLOSION | Choices::SELFDESTRUCT | Choices::MISTYEXPLOSION | Choices::MINDBLOWN
     );
-    let damp = explosive
-        && state.live_active_positions().iter().any(|position| {
-            let Some(holder) = state.active_at(position) else {
-                return false;
-            };
-            holder.ability == Abilities::DAMP
-                && (*position == actor || !ignores_target_ability(user, &choice, &holder.ability))
-        });
+    let damp = explosive && any_active_has_damp(state, &actor, &choice);
     let mut charging = false;
     focused(state, &mut ins, &actor, |state, ins| {
         if let Some((index, base)) = base_pp {
@@ -1432,7 +1425,7 @@ fn move_step(
     let results = if !active {
         state.reverse_instructions(&branch.ins.instruction_list);
         vec![branch.ins.clone()]
-    } else if state.side_one.slot_b.is_none() && state.side_two.slot_b.is_none() {
+    } else if !is_doubles_state(state) {
         state.reverse_instructions(&branch.ins.instruction_list);
         let first = if actor.choice.target == MoveTarget::User {
             others_pending
@@ -1651,7 +1644,7 @@ pub fn generate_instructions_from_side_actions(
     }
 
     let mut out = resolve_side_actions(state, s1, s2, branch_on_damage);
-    if state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some() {
+    if is_doubles_state(state) {
         combine_move_branches(&mut out);
     } else {
         combine_duplicate_instructions(&mut out);

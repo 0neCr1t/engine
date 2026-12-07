@@ -11,6 +11,8 @@ use crate::instruction::{
     HealInstruction, Instruction, StateInstructions,
 };
 use crate::pokemon::PokemonName;
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
 use crate::state::{
     Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType, Side, SideReference, State,
 };
@@ -465,9 +467,17 @@ pub fn item_before_move(
     side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
-    let (attacking_side, defending_side) = state.get_both_sides(side_ref);
-    let active_pkmn = attacking_side.get_active();
-    let defending_pkmn = defending_side.get_active();
+    item_before_move_against(state, choice, side_ref, instructions);
+    item_before_move_user(state, choice, side_ref, instructions);
+}
+
+pub(crate) fn item_before_move_against(
+    state: &mut State,
+    choice: &mut Choice,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let defending_pkmn = state.get_side(&side_ref.get_other_side()).get_active();
     match defending_pkmn.item {
         Items::CHOPLEBERRY => damage_reduction_berry(
             defending_pkmn,
@@ -621,6 +631,16 @@ pub fn item_before_move(
         ),
         _ => {}
     }
+}
+
+pub(crate) fn item_before_move_user(
+    state: &mut State,
+    choice: &mut Choice,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let attacking_side = state.get_side(side_ref);
+    let active_pkmn = attacking_side.get_active();
     match active_pkmn.item {
         Items::NORMALGEM => power_up_gem(
             side_ref,
@@ -1005,7 +1025,7 @@ pub fn item_modify_attack_against(
 ) {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     #[cfg(feature = "doubles")]
-    let is_doubles = super::abilities::is_doubles(state);
+    let is_doubles = is_doubles_state(state);
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
     match defending_side.get_active_immutable().item {
@@ -1225,7 +1245,7 @@ pub fn item_modify_attack_being_used(
 ) {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     #[cfg(feature = "doubles")]
-    let is_doubles = super::abilities::is_doubles(state);
+    let is_doubles = is_doubles_state(state);
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
     let attacker = attacking_side.get_active_immutable();

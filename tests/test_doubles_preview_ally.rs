@@ -105,6 +105,7 @@ fn test_vgc_preview_installs_leads_and_faints_unselected() {
     }
 }
 
+// Showdown 7aa073f data/abilities.ts:2194–2207 applies Intimidate to every adjacent foe.
 #[test]
 fn test_vgc_preview_entry_abilities_run_by_speed() {
     let mut state = doubles_state();
@@ -123,15 +124,22 @@ fn test_vgc_preview_entry_abilities_run_by_speed() {
         .iter()
         .filter(|i| matches!(i, Instruction::ChangeWeather(_) | Instruction::Boost(_)))
         .collect();
+    assert_eq!(4, effects.len());
     assert!(matches!(effects[0], Instruction::ChangeWeather(w) if w.new_weather == Weather::SUN));
-    assert!(matches!(effects[1], Instruction::Boost(b)
-        if b.side_ref == SideReference::SideTwo && b.stat == PokemonBoostableStat::Attack && b.amount == -1));
-    assert!(matches!(effects[2], Instruction::ChangeWeather(w) if w.new_weather == Weather::RAIN));
-    assert_eq!(3, effects.len());
+    for effect in &effects[1..3] {
+        assert!(matches!(effect, Instruction::Boost(b)
+            if b.side_ref == SideReference::SideTwo
+                && b.stat == PokemonBoostableStat::Attack && b.amount == -1));
+    }
+    assert!(matches!(effects[3], Instruction::ChangeWeather(w) if w.new_weather == Weather::RAIN));
 
+    let before = format!("{state:?}");
     state.apply_instructions(&branches[0].instruction_list);
     assert_eq!(Weather::RAIN, state.weather.weather_type);
     assert_eq!(-1, state.side_two.attack_boost);
+    assert_eq!(-1, state.side_two.slot_b.as_ref().unwrap().attack_boost);
+    state.reverse_instructions(&branches[0].instruction_list);
+    assert_eq!(before, format!("{state:?}"));
 }
 
 #[test]

@@ -1,8 +1,6 @@
 #[cfg(feature = "doubles")]
 use super::abilities::weather_suppressed;
 use super::abilities::Abilities;
-#[cfg(feature = "doubles")]
-use super::generate_instructions::is_doubles_state;
 use super::items::Items;
 use crate::choices::{Choices, MoveCategory};
 use crate::define_enum_with_from_str;
@@ -13,6 +11,8 @@ use crate::instruction::{
     StateInstructions,
 };
 use crate::pokemon::PokemonName;
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
 use crate::state::VolatileStatusBitset;
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonNature,

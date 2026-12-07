@@ -7,6 +7,8 @@ use crate::state::{Side, State};
 use crate::engine::doubles::{codec, options, turn};
 #[cfg(feature = "doubles")]
 use crate::engine::state::{SlotChoice, SlotTarget};
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
 
 #[cfg(not(feature = "doubles"))]
 pub type SideAction = MoveChoice;
@@ -60,11 +62,6 @@ pub fn is_none_action(a: &SideAction) -> bool {
 }
 
 #[cfg(feature = "doubles")]
-fn is_legacy(state: &State) -> bool {
-    state.side_one.slot_b.is_none() && state.side_two.slot_b.is_none()
-}
-
-#[cfg(feature = "doubles")]
 fn wrap(choice: MoveChoice) -> SideAction {
     [
         SlotChoice {
@@ -85,7 +82,7 @@ fn wrap_all((s1, s2): (Vec<MoveChoice>, Vec<MoveChoice>)) -> (Vec<SideAction>, V
 
 #[cfg(feature = "doubles")]
 pub fn get_all_side_options(state: &State) -> (Vec<SideAction>, Vec<SideAction>) {
-    if is_legacy(state) {
+    if !is_doubles_state(state) {
         return wrap_all(state.get_all_options());
     }
     options::get_all_side_options(state)
@@ -93,7 +90,7 @@ pub fn get_all_side_options(state: &State) -> (Vec<SideAction>, Vec<SideAction>)
 
 #[cfg(feature = "doubles")]
 pub fn root_get_all_side_options(state: &State) -> (Vec<SideAction>, Vec<SideAction>) {
-    if is_legacy(state) {
+    if !is_doubles_state(state) {
         return wrap_all(state.root_get_all_options());
     }
     options::root_get_all_side_options(state)
@@ -106,7 +103,7 @@ pub fn generate_instructions_from_side_actions(
     s2: &SideAction,
     branch_on_damage: bool,
 ) -> Vec<StateInstructions> {
-    if is_legacy(state) {
+    if !is_doubles_state(state) {
         return generate_instructions_from_move_pair(
             state,
             &s1[0].choice,

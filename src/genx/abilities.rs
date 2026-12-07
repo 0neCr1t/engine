@@ -7,7 +7,7 @@ use super::generate_instructions::{
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{
     combine_duplicate_instructions, get_active_protosynthesis, get_active_quarkdrive,
-    get_effective_speed, is_doubles_state, push_and_apply,
+    get_effective_speed, push_and_apply,
 };
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
@@ -26,7 +26,7 @@ use crate::instruction::{
 };
 use crate::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
-use crate::state::{BattlePosition, PokemonIndex, VolatileStatusBitset};
+use crate::state::{is_doubles_state, BattlePosition, PokemonIndex, VolatileStatusBitset};
 use crate::state::{
     Pokemon, PokemonBoostableStat, PokemonSideCondition, PokemonStatus, PokemonType, Side,
     SideReference, State,
@@ -381,14 +381,22 @@ pub fn ignores_target_ability(
     choice: &Choice,
     target_ability: &Abilities,
 ) -> bool {
-    (attacking_pkmn.ability == Abilities::MOLDBREAKER
+    ignores_target_ability_with(attacking_pkmn.ability, choice, target_ability)
+}
+
+pub(crate) fn ignores_target_ability_with(
+    attacking_ability: Abilities,
+    choice: &Choice,
+    target_ability: &Abilities,
+) -> bool {
+    (attacking_ability == Abilities::MOLDBREAKER
         || choice.move_id == Choices::MOONGEISTBEAM
         || choice.move_id == Choices::PHOTONGEYSER
         || choice.move_id == Choices::SUNSTEELSTRIKE
-        || (attacking_pkmn.ability == Abilities::MYCELIUMMIGHT
+        || (attacking_ability == Abilities::MYCELIUMMIGHT
             && choice.category == MoveCategory::Status)
-        || attacking_pkmn.ability == Abilities::TERAVOLT
-        || attacking_pkmn.ability == Abilities::TURBOBLAZE)
+        || attacking_ability == Abilities::TERAVOLT
+        || attacking_ability == Abilities::TURBOBLAZE)
         && mold_breaker_ignores(target_ability)
 }
 
@@ -724,36 +732,32 @@ pub fn neutralizing_gas_active(state: &State) -> bool {
 }
 
 #[cfg(feature = "doubles")]
-fn ability_suppressed_at_excluding(
+fn effective_ability(
     state: &State,
-    position: &BattlePosition,
+    pkmn: &Pokemon,
+    volatiles: &VolatileStatusBitset,
     excluded_gas: Option<(SideReference, PokemonIndex)>,
-) -> bool {
-    let side = state.get_side_immutable(&position.side);
-    let pkmn = match state.active_at(position) {
-        Some(p) => p,
-        None => return true,
-    };
-    let volatiles = match slot_volatiles(side, position.slot) {
-        Some(v) => v,
-        None => return true,
-    };
+) -> Abilities {
     if volatiles.contains(&PokemonVolatileStatus::TRANSFORMED) && ability_no_transform(pkmn.ability)
     {
-        return true;
+        return Abilities::NONE;
     }
     if ability_cant_suppress(pkmn.ability) {
-        return false;
+        return pkmn.ability;
     }
     if volatiles.contains(&PokemonVolatileStatus::GASTROACID) {
-        return true;
+        return Abilities::NONE;
     }
     if pkmn.ability == Abilities::NEUTRALIZINGGAS
         || volatiles.contains(&PokemonVolatileStatus::COMMANDING)
     {
-        return false;
+        return pkmn.ability;
     }
-    neutralizing_gas_active_excluding(state, excluded_gas)
+    if neutralizing_gas_active_excluding(state, excluded_gas) {
+        Abilities::NONE
+    } else {
+        pkmn.ability
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -762,12 +766,13 @@ fn effective_ability_at_excluding(
     position: &BattlePosition,
     excluded_gas: Option<(SideReference, PokemonIndex)>,
 ) -> Abilities {
-    match state.active_at(position) {
-        Some(pkmn) if !ability_suppressed_at_excluding(state, position, excluded_gas) => {
-            pkmn.ability
-        }
-        _ => Abilities::NONE,
-    }
+    let Some(pkmn) = state.active_at(position) else {
+        return Abilities::NONE;
+    };
+    let side = state.get_side_immutable(&position.side);
+    slot_volatiles(side, position.slot).map_or(Abilities::NONE, |volatiles| {
+        effective_ability(state, pkmn, volatiles, excluded_gas)
+    })
 }
 
 #[cfg(feature = "doubles")]
@@ -784,6 +789,32 @@ pub fn effective_ability_focused(state: &State, side_ref: &SideReference) -> Abi
             slot: 0,
         },
     )
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn effective_move_user_ability(state: &State, side_ref: &SideReference) -> Abilities {
+    let side = state.get_side_immutable(side_ref);
+    // A move like Explosion can reduce the user's HP to zero before its hits resolve.
+    effective_ability(
+        state,
+        side.get_active_immutable(),
+        &side.volatile_statuses,
+        None,
+    )
+}
+
+fn move_modifier_abilities(
+    state: &State,
+    side_ref: &SideReference,
+) -> Option<(Abilities, Abilities)> {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return Some((
+            effective_move_user_ability(state, side_ref),
+            effective_ability_focused(state, &side_ref.get_other_side()),
+        ));
+    }
+    hook_abilities(state, side_ref, false)
 }
 
 #[cfg(feature = "doubles")]
@@ -847,11 +878,12 @@ pub fn any_other_active_has_ability(
 }
 
 #[cfg(feature = "doubles")]
-pub fn any_active_has_damp(state: &State, attacking_pkmn: &Pokemon, choice: &Choice) -> bool {
-    if ignores_target_ability(attacking_pkmn, choice, &Abilities::DAMP) {
-        return false;
-    }
-    any_active_has_ability(state, Abilities::DAMP)
+pub fn any_active_has_damp(state: &State, attacker: &BattlePosition, choice: &Choice) -> bool {
+    !ignores_target_ability_with(
+        effective_ability_at(state, attacker),
+        choice,
+        &Abilities::DAMP,
+    ) && any_active_has_ability(state, Abilities::DAMP)
 }
 
 #[cfg(feature = "doubles")]
@@ -1091,14 +1123,8 @@ pub struct DancerActivation {
 }
 
 #[cfg(feature = "doubles")]
-fn is_semi_invulnerable(volatiles: &VolatileStatusBitset) -> bool {
-    volatiles.contains(&PokemonVolatileStatus::FLY)
-        || volatiles.contains(&PokemonVolatileStatus::BOUNCE)
-        || volatiles.contains(&PokemonVolatileStatus::DIG)
-        || volatiles.contains(&PokemonVolatileStatus::DIVE)
-        || volatiles.contains(&PokemonVolatileStatus::PHANTOMFORCE)
-        || volatiles.contains(&PokemonVolatileStatus::SHADOWFORCE)
-        || volatiles.contains(&PokemonVolatileStatus::SKYDROP)
+fn dancer_cannot_move(volatiles: &VolatileStatusBitset) -> bool {
+    is_semi_invulnerable_for_bounce(volatiles)
         || volatiles.contains(&PokemonVolatileStatus::COMMANDING)
 }
 
@@ -1121,7 +1147,7 @@ pub fn collect_dancer_activations(
             continue;
         }
         let side = state.get_side_immutable(&pos.side);
-        if slot_volatiles(side, pos.slot).map_or(true, is_semi_invulnerable) {
+        if slot_volatiles(side, pos.slot).map_or(true, dancer_cannot_move) {
             continue;
         }
         if let Some(pkmn) = state.active_at(&pos) {
@@ -3074,104 +3100,56 @@ pub fn ability_before_move(
     side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
+    ability_before_move_impl(state, choice, side_ref, instructions, false);
+}
+
+#[cfg(feature = "doubles")]
+const VICTORY_STAR_ACCURACY_MODIFIER: f32 = 4506.0 / 4096.0;
+
+#[cfg(feature = "doubles")]
+pub(crate) fn ability_before_doubles_move(
+    state: &mut State,
+    choice: &mut Choice,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    ability_before_move_impl(state, choice, side_ref, instructions, true);
+}
+
+fn ability_before_move_impl(
+    state: &mut State,
+    choice: &mut Choice,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+    actor_only: bool,
+) {
     #[cfg(feature = "doubles")]
-    if is_doubles_state(state) {
-        if matches!(
-            choice.move_id,
-            Choices::SELFDESTRUCT
-                | Choices::EXPLOSION
-                | Choices::MINDBLOWN
-                | Choices::MISTYEXPLOSION
-        ) && any_active_has_damp(
-            state,
-            state.get_side_immutable(side_ref).get_active_immutable(),
-            choice,
-        ) {
-            choice.remove_all_effects();
-            choice.accuracy = 0.0;
+    if is_doubles_state(state)
+        && effective_partner_ability(state, side_ref) == Abilities::VICTORYSTAR
+    {
+        choice.accuracy *= VICTORY_STAR_ACCURACY_MODIFIER;
+    }
+    let (atk_ability, def_ability) = if actor_only {
+        (focused_abilities(state, side_ref).0, Abilities::NONE)
+    } else {
+        let Some(abilities) = hook_abilities(state, side_ref, false) else {
             return;
-        }
-        if effective_partner_ability(state, side_ref) == Abilities::VICTORYSTAR {
-            choice.accuracy *= 4506.0 / 4096.0;
-        }
-    }
-    let Some((atk_ability, def_ability)) = hook_abilities(state, side_ref, false) else {
-        return;
+        };
+        abilities
     };
-
-    let (attacking_side, defending_side) = state.get_both_sides(side_ref);
-    let active_pkmn = attacking_side.get_active();
-    let defending_pkmn = defending_side.get_active();
-
-    match def_ability {
-        Abilities::NEUTRALIZINGGAS => {}
-        // Incomplete: IceFace should not stop secondaries, but setting base_power to 0 makes
-        // secondaries not apply in this engine
-        Abilities::ICEFACE => {
-            if defending_pkmn.id == PokemonName::EISCUE
-                && choice.category == MoveCategory::Physical
-                && !ignores_target_ability(active_pkmn, choice, &defending_pkmn.ability)
-            {
-                // hacky - changing the move to a status move makes it do no
-                // damage but preserve secondary effects
-                // due to some bad choices I made I cannot just set base_power to 0
-                choice.category = MoveCategory::Status;
-                instructions.instruction_list.push(Instruction::FormeChange(
-                    FormeChangeInstruction {
-                        side_ref: side_ref.get_other_side(),
-                        name_change: PokemonName::EISCUENOICE as i16 - defending_pkmn.id as i16,
-                    },
-                ));
-                defending_pkmn.id = PokemonName::EISCUENOICE;
-                defending_pkmn.recalculate_stats(&side_ref.get_other_side(), instructions);
-            }
-        }
-        // Technically incorrect
-        // A move missing should not trigger this formechange
-        #[cfg(not(any(feature = "gen8", feature = "gen9", feature = "champions")))]
-        Abilities::DISGUISE
-            if (choice.category == MoveCategory::Physical
-                || choice.category == MoveCategory::Special)
-                && (defending_pkmn.id == PokemonName::MIMIKYU
-                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
-                && !ignores_target_ability(active_pkmn, choice, &defending_pkmn.ability) =>
-        {
-            choice.base_power = 0.0;
-            instructions
-                .instruction_list
-                .push(Instruction::FormeChange(FormeChangeInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
-                }));
-            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
-        }
-        #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
-        Abilities::DISGUISE
-            if (choice.category == MoveCategory::Physical
-                || choice.category == MoveCategory::Special)
-                && (defending_pkmn.id == PokemonName::MIMIKYU
-                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
-                && !ignores_target_ability(active_pkmn, choice, &defending_pkmn.ability) =>
-        {
-            choice.base_power = 0.0;
-            instructions
-                .instruction_list
-                .push(Instruction::FormeChange(FormeChangeInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
-                }));
-            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
-            let dmg = cmp::min(defending_pkmn.hp, defending_pkmn.maxhp / 8);
-            instructions
-                .instruction_list
-                .push(Instruction::Damage(DamageInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    damage_amount: dmg,
-                }));
-            defending_pkmn.hp -= dmg;
-        }
-        _ => {}
+    if !actor_only {
+        ability_before_move_against(
+            state,
+            choice,
+            side_ref,
+            instructions,
+            atk_ability,
+            def_ability,
+        );
     }
+
+    let attacking_side = state.get_side(side_ref);
+    let active_pkmn = attacking_side.get_active();
     match atk_ability {
         Abilities::GULPMISSILE => {
             if active_pkmn.id == PokemonName::CRAMORANT
@@ -3257,6 +3235,114 @@ pub fn ability_before_move(
                 state.apply_one_instruction(&i);
                 instructions.instruction_list.push(i);
             }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn ability_before_doubles_recipient(
+    state: &mut State,
+    choice: &mut Choice,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let defending_side = state.get_side_immutable(&side_ref.get_other_side());
+    if !matches!(
+        defending_side.get_active_immutable().ability,
+        Abilities::ICEFACE | Abilities::DISGUISE
+    ) {
+        return;
+    }
+    if let Some((atk_ability, def_ability)) = move_modifier_abilities(state, side_ref) {
+        ability_before_move_against(
+            state,
+            choice,
+            side_ref,
+            instructions,
+            atk_ability,
+            def_ability,
+        );
+    }
+}
+
+fn ability_before_move_against(
+    state: &mut State,
+    choice: &mut Choice,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+    atk_ability: Abilities,
+    def_ability: Abilities,
+) {
+    let defending_side = state.get_side(&side_ref.get_other_side());
+    let defending_pkmn = defending_side.get_active();
+
+    match def_ability {
+        Abilities::NEUTRALIZINGGAS => {}
+        // Incomplete: IceFace should not stop secondaries, but setting base_power to 0 makes
+        // secondaries not apply in this engine
+        Abilities::ICEFACE => {
+            if defending_pkmn.id == PokemonName::EISCUE
+                && choice.category == MoveCategory::Physical
+                && !ignores_target_ability_with(atk_ability, choice, &def_ability)
+            {
+                // hacky - changing the move to a status move makes it do no
+                // damage but preserve secondary effects
+                // due to some bad choices I made I cannot just set base_power to 0
+                choice.category = MoveCategory::Status;
+                instructions.instruction_list.push(Instruction::FormeChange(
+                    FormeChangeInstruction {
+                        side_ref: side_ref.get_other_side(),
+                        name_change: PokemonName::EISCUENOICE as i16 - defending_pkmn.id as i16,
+                    },
+                ));
+                defending_pkmn.id = PokemonName::EISCUENOICE;
+                defending_pkmn.recalculate_stats(&side_ref.get_other_side(), instructions);
+            }
+        }
+        // Technically incorrect
+        // A move missing should not trigger this formechange
+        #[cfg(not(any(feature = "gen8", feature = "gen9", feature = "champions")))]
+        Abilities::DISGUISE
+            if (choice.category == MoveCategory::Physical
+                || choice.category == MoveCategory::Special)
+                && (defending_pkmn.id == PokemonName::MIMIKYU
+                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
+                && !ignores_target_ability_with(atk_ability, choice, &def_ability) =>
+        {
+            choice.base_power = 0.0;
+            instructions
+                .instruction_list
+                .push(Instruction::FormeChange(FormeChangeInstruction {
+                    side_ref: side_ref.get_other_side(),
+                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
+                }));
+            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
+        }
+        #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+        Abilities::DISGUISE
+            if (choice.category == MoveCategory::Physical
+                || choice.category == MoveCategory::Special)
+                && (defending_pkmn.id == PokemonName::MIMIKYU
+                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
+                && !ignores_target_ability_with(atk_ability, choice, &def_ability) =>
+        {
+            choice.base_power = 0.0;
+            instructions
+                .instruction_list
+                .push(Instruction::FormeChange(FormeChangeInstruction {
+                    side_ref: side_ref.get_other_side(),
+                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
+                }));
+            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
+            let dmg = cmp::min(defending_pkmn.hp, defending_pkmn.maxhp / 8);
+            instructions
+                .instruction_list
+                .push(Instruction::Damage(DamageInstruction {
+                    side_ref: side_ref.get_other_side(),
+                    damage_amount: dmg,
+                }));
+            defending_pkmn.hp -= dmg;
         }
         _ => {}
     }
@@ -4278,42 +4364,6 @@ pub fn ability_on_switch_in(
     }
 }
 
-#[cfg(feature = "doubles")]
-#[inline]
-pub(crate) fn is_doubles(state: &State) -> bool {
-    state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some()
-}
-
-#[cfg(feature = "doubles")]
-pub(crate) fn side_has_neutralizing_gas(side: &Side) -> bool {
-    let focused = side.get_active_immutable();
-    if focused.hp > 0
-        && focused.ability == Abilities::NEUTRALIZINGGAS
-        && !side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::GASTROACID)
-    {
-        return true;
-    }
-    if let Some(slot_b) = &side.slot_b {
-        let partner = &side.pokemon[slot_b.active_index];
-        if partner.hp > 0
-            && partner.ability == Abilities::NEUTRALIZINGGAS
-            && !slot_b
-                .volatile_statuses
-                .contains(&PokemonVolatileStatus::GASTROACID)
-        {
-            return true;
-        }
-    }
-    false
-}
-
-#[cfg(feature = "doubles")]
-pub fn neutralizing_gas_active(state: &State) -> bool {
-    side_has_neutralizing_gas(&state.side_one) || side_has_neutralizing_gas(&state.side_two)
-}
-
 pub(crate) fn sheer_force_eligible(choice: &Choice) -> bool {
     choice.secondaries.is_some()
         || choice.volatile_status.as_ref().is_some_and(|vs| {
@@ -4329,21 +4379,23 @@ pub(crate) fn sheer_force_eligible(choice: &Choice) -> bool {
 #[cfg(feature = "doubles")]
 pub fn telepathy_blocks_ally_move(
     state: &State,
-    attacker: &Pokemon,
-    target: &Pokemon,
+    attacker: &BattlePosition,
+    target: &BattlePosition,
     choice: &Choice,
 ) -> bool {
     #[cfg(feature = "gen4")]
     {
-        let _ = (state, attacker, target, choice);
         false
     }
     #[cfg(not(feature = "gen4"))]
     {
-        !neutralizing_gas_active(state)
-            && target.ability == Abilities::TELEPATHY
-            && choice.category != MoveCategory::Status
-            && !ignores_target_ability(attacker, choice, &Abilities::TELEPATHY)
+        choice.category != MoveCategory::Status
+            && effective_ability_at(state, target) == Abilities::TELEPATHY
+            && !ignores_target_ability_with(
+                effective_ability_at(state, attacker),
+                choice,
+                &Abilities::TELEPATHY,
+            )
     }
 }
 
@@ -4354,8 +4406,8 @@ fn is_semi_invulnerable_for_bounce(vs: &crate::state::VolatileStatusBitset) -> b
 
 #[cfg(feature = "doubles")]
 fn is_priority_blocked_by_foe_ability(
-    defending_side: &Side,
-    attacker: &Pokemon,
+    abilities: [Abilities; 2],
+    attacking_ability: Abilities,
     choice: &Choice,
 ) -> bool {
     use super::doubles::targets::{move_target_category, MoveTargetCategory};
@@ -4384,15 +4436,11 @@ fn is_priority_blocked_by_foe_ability(
     if !eligible_target {
         return false;
     }
-    let slots = [
-        Some(defending_side.get_active_immutable()).filter(|p| p.hp > 0),
-        defending_side.partner(),
-    ];
-    slots.iter().flatten().any(|holder| {
+    abilities.iter().any(|ability| {
         matches!(
-            holder.ability,
+            ability,
             Abilities::DAZZLING | Abilities::QUEENLYMAJESTY | Abilities::ARMORTAIL
-        ) && !ignores_target_ability(attacker, choice, &holder.ability)
+        ) && !ignores_target_ability_with(attacking_ability, choice, ability)
     })
 }
 
@@ -4418,7 +4466,8 @@ fn magic_bounce_reflect(attacker_choice: &mut Choice) {
 #[cfg(feature = "doubles")]
 fn foe_side_magic_bounce_active(
     defending_side: &Side,
-    attacker: &Pokemon,
+    abilities: [Abilities; 2],
+    attacking_ability: Abilities,
     choice: &Choice,
 ) -> bool {
     use super::doubles::targets::{move_target_category, MoveTargetCategory};
@@ -4428,28 +4477,13 @@ fn foe_side_magic_bounce_active(
     {
         return false;
     }
-    let focused = defending_side.get_active_immutable();
-    let focused_ok = focused.hp > 0
-        && focused.ability == Abilities::MAGICBOUNCE
-        && !ignores_target_ability(attacker, choice, &Abilities::MAGICBOUNCE)
-        && (cfg!(feature = "gen5")
-            || !is_semi_invulnerable_for_bounce(&defending_side.volatile_statuses));
-    if focused_ok {
-        return true;
-    }
-    if let Some(partner) = defending_side.partner() {
-        let partner_semi_invuln = !cfg!(feature = "gen5")
-            && defending_side.slot_b.as_ref().map_or(false, |s| {
-                is_semi_invulnerable_for_bounce(&s.volatile_statuses)
-            });
-        if partner.ability == Abilities::MAGICBOUNCE
-            && !ignores_target_ability(attacker, choice, &Abilities::MAGICBOUNCE)
-            && !partner_semi_invuln
-        {
-            return true;
-        }
-    }
-    false
+    abilities.iter().enumerate().any(|(slot, ability)| {
+        *ability == Abilities::MAGICBOUNCE
+            && !ignores_target_ability_with(attacking_ability, choice, ability)
+            && (cfg!(feature = "gen5")
+                || slot_volatiles(defending_side, slot)
+                    .is_some_and(|vs| !is_semi_invulnerable_for_bounce(vs)))
+    })
 }
 
 pub fn ability_modify_attack_being_used(
@@ -4461,23 +4495,14 @@ pub fn ability_modify_attack_being_used(
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let attacking_pkmn = attacking_side.get_active_immutable();
     #[cfg(feature = "doubles")]
-    let is_doubles = is_doubles(state);
+    let is_doubles = is_doubles_state(state);
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
 
-    #[cfg(feature = "doubles")]
-    if is_doubles {
-        if neutralizing_gas_active(state) {
-            return;
-        }
-    } else if defending_side.get_active_immutable().ability == Abilities::NEUTRALIZINGGAS {
+    let Some((attacking_ability, _)) = move_modifier_abilities(state, attacking_side_ref) else {
         return;
-    }
-    #[cfg(not(feature = "doubles"))]
-    if defending_side.get_active_immutable().ability == Abilities::NEUTRALIZINGGAS {
-        return;
-    }
-    match attacking_pkmn.ability {
+    };
+    match attacking_ability {
         #[cfg(any(
             feature = "champions",
             feature = "gen9",
@@ -4711,6 +4736,10 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 1.33;
             }
         }
+        #[cfg(feature = "doubles")]
+        Abilities::VICTORYSTAR if is_doubles => {
+            attacker_choice.accuracy *= VICTORY_STAR_ACCURACY_MODIFIER;
+        }
         Abilities::VICTORYSTAR => {
             attacker_choice.accuracy *= 1.1;
         }
@@ -4942,53 +4971,57 @@ pub fn ability_modify_attack_against(
     attacking_side_ref: &SideReference,
 ) {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
-    let attacking_pkmn = attacking_side.get_active_immutable();
     let target_pkmn = defending_side.get_active_immutable();
     #[cfg(feature = "doubles")]
-    let is_doubles = is_doubles(state);
+    let is_doubles = is_doubles_state(state);
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
 
+    let Some((attacking_ability, target_ability)) =
+        move_modifier_abilities(state, attacking_side_ref)
+    else {
+        return;
+    };
+    if attacker_choice.target == MoveTarget::User {
+        return;
+    }
     #[cfg(feature = "doubles")]
     if is_doubles {
-        if neutralizing_gas_active(state) || attacker_choice.target == MoveTarget::User {
-            return;
-        }
-        if is_priority_blocked_by_foe_ability(defending_side, attacking_pkmn, attacker_choice) {
+        let defending_side_ref = attacking_side_ref.get_other_side();
+        let abilities = [
+            target_ability,
+            effective_partner_ability(state, &defending_side_ref),
+        ];
+        if is_priority_blocked_by_foe_ability(abilities, attacking_ability, attacker_choice) {
             attacker_choice.remove_all_effects();
             attacker_choice.move_id = Choices::NONE;
             return;
         }
-        if foe_side_magic_bounce_active(defending_side, attacking_pkmn, attacker_choice) {
+        if foe_side_magic_bounce_active(
+            defending_side,
+            abilities,
+            attacking_ability,
+            attacker_choice,
+        ) {
             magic_bounce_reflect(attacker_choice);
             return;
         }
-    } else if target_pkmn.ability == Abilities::NEUTRALIZINGGAS
-        || attacker_choice.target == MoveTarget::User
-    {
-        return;
     }
-    #[cfg(not(feature = "doubles"))]
-    if target_pkmn.ability == Abilities::NEUTRALIZINGGAS
-        || attacker_choice.target == MoveTarget::User
-    {
-        return;
-    }
-    if ignores_target_ability(attacking_pkmn, attacker_choice, &target_pkmn.ability) {
+    if ignores_target_ability_with(attacking_ability, attacker_choice, &target_ability) {
         return;
     }
 
-    match target_pkmn.ability {
+    match target_ability {
         Abilities::TABLETSOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical
-                && attacking_pkmn.ability != Abilities::TABLETSOFRUIN
+                && attacking_ability != Abilities::TABLETSOFRUIN
             {
                 attacker_choice.base_power *= 0.75;
             }
         }
         Abilities::VESSELOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Special
-                && attacking_pkmn.ability != Abilities::VESSELOFRUIN
+                && attacking_ability != Abilities::VESSELOFRUIN
             {
                 attacker_choice.base_power *= 0.75;
             }
@@ -5491,7 +5524,7 @@ pub fn ability_modify_attack_against(
                 attacker_choice.base_power /= 2.0;
             }
         }
-        Abilities::DAMP => {
+        Abilities::DAMP if !is_doubles => {
             if [
                 Choices::SELFDESTRUCT,
                 Choices::EXPLOSION,

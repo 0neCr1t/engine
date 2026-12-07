@@ -2,6 +2,8 @@ use super::abilities::Abilities;
 use super::items::Items;
 use super::state::PokemonVolatileStatus;
 use crate::choices::MoveCategory;
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
 use crate::state::{Pokemon, PokemonStatus, Side, State, VolatileStatusBitset};
 
 const POKEMON_ALIVE: f32 = 30.0;
@@ -306,7 +308,7 @@ pub fn evaluate(state: &State) -> f32 {
     score -= state.side_two.side_conditions.healing_wish as f32 * HEALING_WISH;
 
     #[cfg(feature = "doubles")]
-    if state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some() {
+    if is_doubles_state(state) {
         score += evaluate_doubles_conditions(state);
     }
 

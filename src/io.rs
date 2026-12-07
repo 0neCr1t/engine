@@ -9,6 +9,8 @@ use crate::instruction::{Instruction, StateInstructions};
 use crate::mcts::{perform_mcts, MctsResult};
 use crate::mcts_threaded::perform_mcts_shared_tree;
 use crate::search::{expectiminimax_search, iterative_deepen_expectiminimax, pick_safest};
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
 use crate::state::{Side, State};
 use clap::Parser;
 use std::io;
@@ -120,16 +122,6 @@ impl Default for IOData {
 }
 
 #[cfg(not(feature = "doubles"))]
-fn has_slot_b(_state: &State) -> bool {
-    false
-}
-
-#[cfg(feature = "doubles")]
-fn has_slot_b(state: &State) -> bool {
-    state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some()
-}
-
-#[cfg(not(feature = "doubles"))]
 fn load_state(serialized: &str) -> Result<State, String> {
     Ok(State::deserialize(serialized))
 }
@@ -166,7 +158,7 @@ fn validate_turn_actions(
     s2: SideAction,
 ) -> Result<(SideAction, SideAction), String> {
     #[cfg(feature = "doubles")]
-    if has_slot_b(_state) {
+    if is_doubles_state(_state) {
         let (s1_options, s2_options) = root_get_all_side_options(_state);
         let legal = |choice: SideAction, options: Vec<SideAction>, side: &Side, name: &str| {
             options
@@ -185,20 +177,24 @@ fn validate_turn_actions(
     Ok((s1, s2))
 }
 
-fn join_options(state: &State, options: Vec<String>, separator: &str) -> String {
-    if has_slot_b(state) {
+fn join_options(_state: &State, options: Vec<String>, separator: &str) -> String {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(_state) {
         return format!("\n{}", options.join("\n"));
     }
     format!(" {}", options.join(separator))
 }
 
-fn repl_args(input: &str, state: &State) -> Vec<String> {
+fn repl_args(input: &str, _state: &State) -> Vec<String> {
     let mut tokens = input.split_whitespace();
     let command = tokens.next().unwrap_or("");
-    let takes_side_actions = has_slot_b(state) && matches!(command, "generate-instructions" | "g");
+    #[cfg(feature = "doubles")]
+    let takes_side_actions =
+        is_doubles_state(_state) && matches!(command, "generate-instructions" | "g");
     let mut args = vec![command.to_string()];
     for token in tokens {
         match args.last_mut() {
+            #[cfg(feature = "doubles")]
             Some(last)
                 if takes_side_actions
                     && last
@@ -222,7 +218,8 @@ fn pprint_expectiminimax_result(
     safest_choice: &(usize, f32),
     state: &State,
 ) {
-    if has_slot_b(state) {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
         print_subcommand_result(result, safest_choice, s1_options, s2_options, state);
         return;
     }
@@ -392,10 +389,13 @@ pub fn main() {
                 state = or_exit(load_state(expectiminimax.state.as_str()));
                 (side_one_options, side_two_options) = root_get_all_side_options(&state);
                 #[cfg(feature = "doubles")]
-                let depth =
-                    expectiminimax
-                        .depth
-                        .unwrap_or_else(|| if has_slot_b(&state) { 1 } else { 2 });
+                let depth = expectiminimax.depth.unwrap_or_else(|| {
+                    if is_doubles_state(&state) {
+                        1
+                    } else {
+                        2
+                    }
+                });
                 #[cfg(not(feature = "doubles"))]
                 let depth = expectiminimax.depth;
                 result = expectiminimax_search(
