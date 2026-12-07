@@ -1,0 +1,1004 @@
+#![cfg(feature = "doubles")]
+
+use poke_engine::choices::Choices;
+use poke_engine::decision::{generate_instructions_from_side_actions, SideAction};
+use poke_engine::engine::abilities::Abilities;
+use poke_engine::engine::doubles::preview::generate_instructions_for_vgc_team_preview;
+use poke_engine::engine::items::Items;
+use poke_engine::engine::state::{
+    MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain,
+};
+use poke_engine::instruction::{Instruction, StateInstructions};
+use poke_engine::state::{
+    pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
+    State,
+};
+
+const PASS: SideAction = [SlotChoice::NONE; 2];
+
+fn battle() -> State {
+    let mut state = State::default();
+    for (side, speed) in [(&mut state.side_one, 120), (&mut state.side_two, 140)] {
+        side.slot_b = Some(ActiveSlot {
+            active_index: PokemonIndex::P1,
+            ..ActiveSlot::default()
+        });
+        for (i, index) in pokemon_index_iter().enumerate() {
+            let p = &mut side.pokemon[index];
+            p.maxhp = 160;
+            p.hp = if i < 2 { 160 } else { 0 };
+            p.speed = speed - i as i16 * 10;
+            p.ability = Abilities::NONE;
+            p.item = Items::NONE;
+            p.types = (PokemonType::NORMAL, PokemonType::TYPELESS);
+        }
+    }
+    state
+}
+
+fn switch(next: PokemonIndex) -> SlotChoice {
+    SlotChoice {
+        choice: MoveChoice::Switch(next),
+        target: SlotTarget::None,
+    }
+}
+
+fn action(target: SlotTarget) -> SlotChoice {
+    SlotChoice {
+        choice: MoveChoice::Move(PokemonMoveIndex::M0),
+        target,
+    }
+}
+
+fn check(state: &mut State, branches: &[StateInstructions], before: &str) {
+    assert_eq!(format!("{state:?}"), before);
+    let sum = branches.iter().map(|branch| branch.percentage).sum::<f32>();
+    assert!((sum - 100.0).abs() < 0.001, "probability mass {}", sum);
+    for branch in branches {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(format!("{state:?}"), before, "{branch:?}");
+    }
+}
+
+fn turn(state: &mut State, one: SideAction, two: SideAction) -> Vec<StateInstructions> {
+    state.validate().unwrap();
+    let before = format!("{state:?}");
+    let branches = generate_instructions_from_side_actions(state, &one, &two, false);
+    check(state, &branches, &before);
+    branches
+}
+
+fn apply(state: &State, branch: &StateInstructions) -> State {
+    let mut after = state.clone();
+    after.apply_instructions(&branch.instruction_list);
+    after
+}
+
+fn reload(state: &State) -> State {
+    let text = state.serialize();
+    assert_eq!(text.split('/').next().unwrap().split('=').count(), 55);
+    let decoded = State::try_deserialize(&text).unwrap();
+    assert_eq!(decoded.serialize(), text);
+    decoded
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:230-244, sim/battle.ts:2758-2771.
+#[test]
+fn preview_trace_branches_over_both_leads() {
+    let mut state = battle();
+    state.team_preview = true;
+    let selection = [
+        PokemonIndex::P0,
+        PokemonIndex::P1,
+        PokemonIndex::P2,
+        PokemonIndex::P3,
+    ];
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in &selection {
+            side.pokemon[*index].hp = 160;
+        }
+    }
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+    state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::LEVITATE;
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::PRESSURE;
+    let before = format!("{state:?}");
+    let branches = generate_instructions_for_vgc_team_preview(&mut state, selection, selection);
+    check(&mut state, &branches, &before);
+    assert_eq!(branches.len(), 2);
+    assert!(branches.iter().all(|branch| branch.percentage == 50.0));
+    let copied = branches
+        .iter()
+        .map(|branch| apply(&state, branch).side_one.pokemon[PokemonIndex::P1].ability)
+        .collect::<Vec<_>>();
+    assert_eq!(copied, [Abilities::LEVITATE, Abilities::PRESSURE]);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:230-244, data/abilities.ts:1070,1255.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn simultaneous_replacements_install_both_before_weather() {
+    use poke_engine::engine::state::Weather;
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P0].hp = 0;
+    for (side, speed, ability) in [
+        (&mut state.side_one, 80, Abilities::DROUGHT),
+        (&mut state.side_two, 150, Abilities::DRIZZLE),
+    ] {
+        let reserve = &mut side.pokemon[PokemonIndex::P2];
+        reserve.hp = reserve.maxhp;
+        reserve.speed = speed;
+        reserve.ability = ability;
+    }
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::PROTOSYNTHESIS;
+    state.side_two.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY;
+    let choices = [switch(PokemonIndex::P2), SlotChoice::NONE];
+    let branches = turn(&mut state, choices, choices);
+    assert_eq!(branches.len(), 1);
+    let instructions = &branches[0].instruction_list;
+    let first_weather = instructions
+        .iter()
+        .position(|i| matches!(i, Instruction::ChangeWeather(_)))
+        .unwrap();
+    assert_eq!(
+        instructions[..first_weather]
+            .iter()
+            .filter(|i| matches!(i, Instruction::Switch(_)))
+            .count(),
+        2
+    );
+    let weather = instructions
+        .iter()
+        .filter_map(|i| match i {
+            Instruction::ChangeWeather(w) => Some(w.new_weather),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(weather, [Weather::RAIN, Weather::SUN]);
+    let after = apply(&state, &branches[0]);
+    assert_eq!(
+        after.side_two.pokemon[PokemonIndex::P1].item,
+        Items::BOOSTERENERGY
+    );
+    state.trick_room.active = true;
+    state.trick_room.turns_remaining = 3;
+    let inverted = turn(&mut state, choices, choices);
+    assert_eq!(
+        apply(&state, &inverted[0]).weather.weather_type,
+        Weather::RAIN
+    );
+}
+
+// Showdown 7aa073f data/mods/gen4/abilities.ts:103,234.
+#[cfg(feature = "gen4")]
+#[test]
+fn gen4_weather_priority_overrides_intimidate_speed() {
+    use poke_engine::engine::state::Weather;
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P0].hp = 0;
+    let intimidate = &mut state.side_one.pokemon[PokemonIndex::P2];
+    intimidate.hp = 160;
+    intimidate.speed = 200;
+    intimidate.ability = Abilities::INTIMIDATE;
+    let drizzle = &mut state.side_two.pokemon[PokemonIndex::P2];
+    drizzle.hp = 160;
+    drizzle.speed = 50;
+    drizzle.ability = Abilities::DRIZZLE;
+    let replacement = [switch(PokemonIndex::P2), SlotChoice::NONE];
+    let branches = turn(&mut state, replacement, replacement);
+    let effects = branches[0]
+        .instruction_list
+        .iter()
+        .filter(|i| matches!(i, Instruction::ChangeWeather(_) | Instruction::Boost(_)))
+        .collect::<Vec<_>>();
+    assert!(matches!(effects.as_slice(),
+        [Instruction::ChangeWeather(weather), Instruction::Boost(first), Instruction::Boost(second)]
+            if weather.new_weather == Weather::RAIN && first.amount == -1 && second.amount == -1
+    ));
+}
+
+// Showdown 7aa073f data/abilities.ts:1708-1718 and data/items.ts:2607-2627.
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn terrain_set_on_entry_activates_the_existing_partners_seed() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].item = Items::GRASSYSEED;
+    let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
+    entrant.hp = 160;
+    entrant.ability = Abilities::GRASSYSURGE;
+    let branches = turn(
+        &mut state,
+        [switch(PokemonIndex::P2), SlotChoice::NONE],
+        PASS,
+    );
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
+    assert_eq!(after.side_one.slot_b.unwrap().defense_boost, 1);
+}
+
+// Showdown 7aa073f data/items.ts:634-659 and data/abilities.ts:3514-3558.
+#[cfg(feature = "gen9")]
+#[test]
+fn booster_energy_boost_survives_sun_expiration_after_reload() {
+    use poke_engine::engine::state::Weather;
+    let mut state = battle();
+    let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
+    entrant.hp = 160;
+    entrant.ability = Abilities::PROTOSYNTHESIS;
+    entrant.item = Items::BOOSTERENERGY;
+    let branches = turn(
+        &mut state,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+    let mut after = reload(&apply(&state, &branches[0]));
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P2].item, Items::NONE);
+    let slot = after.side_one.slot_b.as_ref().unwrap();
+    assert!(slot.damage_dealt.occupant_effects.booster_activated);
+    let volatiles = slot.volatile_statuses.clone();
+    after.weather.weather_type = Weather::SUN;
+    after.weather.turns_remaining = 1;
+    let branches = turn(&mut after, PASS, PASS);
+    let after = apply(&after, &branches[0]);
+    assert_eq!(after.weather.weather_type, Weather::NONE);
+    assert_eq!(after.side_one.slot_b.unwrap().volatile_statuses, volatiles);
+}
+
+// Showdown 7aa073f sim/side.ts:1345, data/moves.ts:17476,17942,18118.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn two_replacements_use_distinct_reserves_and_both_take_hazards() {
+    use poke_engine::decision::get_all_side_options;
+    let mut state = battle();
+    for index in [PokemonIndex::P0, PokemonIndex::P1] {
+        state.side_one.pokemon[index].hp = 0;
+    }
+    for index in [PokemonIndex::P2, PokemonIndex::P3] {
+        state.side_one.pokemon[index].hp = 160;
+    }
+    state.side_one.side_conditions.stealth_rock = 1;
+    state.side_one.side_conditions.spikes = 2;
+    state.side_one.side_conditions.sticky_web = 1;
+    let (one, two) = get_all_side_options(&state);
+    assert_eq!(one.len(), 2);
+    assert_eq!(two, [PASS]);
+    for selection in one {
+        for branch in turn(&mut state, selection, PASS) {
+            let after = apply(&state, &branch);
+            assert_eq!(after.side_one.pokemon[PokemonIndex::P2].hp, 114);
+            assert_eq!(after.side_one.pokemon[PokemonIndex::P3].hp, 114);
+            assert_eq!(after.side_one.speed_boost, -1);
+            assert_eq!(after.side_one.slot_b.as_ref().unwrap().speed_boost, -1);
+            assert_eq!(after.side_two.speed_boost, 0);
+            assert_ne!(
+                after.side_one.active_index_of(0),
+                after.side_one.active_index_of(1)
+            );
+        }
+    }
+}
+
+// Showdown 7aa073f data/abilities.ts:1818-1828, data/mods/champions/abilities.ts:58-68.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn healer_in_slot_one_cures_before_poison_damage() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::HEALER;
+    state.side_one.pokemon[PokemonIndex::P0].status = PokemonStatus::POISON;
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 2);
+    let cure_weight = if cfg!(feature = "champions") {
+        50.0
+    } else {
+        30.0
+    };
+    for branch in branches {
+        let after = apply(&state, &branch);
+        let target = &after.side_one.pokemon[PokemonIndex::P0];
+        if target.status == PokemonStatus::NONE {
+            assert_eq!(target.hp, 160);
+            assert!((branch.percentage - cure_weight).abs() < 0.001);
+        } else {
+            assert_eq!(target.hp, 140);
+            assert!((branch.percentage - (100.0 - cure_weight)).abs() < 0.001);
+        }
+    }
+}
+
+// Showdown 7aa073f data/moves.ts:20946-20964 (Wish), :7717-7726 (Grassy Terrain).
+#[test]
+fn wish_and_last_turn_grassy_terrain_heal_both_positions() {
+    let mut state = battle();
+    if !cfg!(feature = "gen4") {
+        state.terrain.terrain_type = Terrain::GRASSYTERRAIN;
+        state.terrain.turns_remaining = 1;
+    }
+    state.side_one.wish = (1, 50);
+    state.side_one.slot_b.as_mut().unwrap().wish = (1, 70);
+    state.side_one.pokemon[PokemonIndex::P0].hp = 20;
+    state.side_one.pokemon[PokemonIndex::P1].hp = 20;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    let hp = if cfg!(feature = "gen4") {
+        [100, 100]
+    } else {
+        [80, 100]
+    };
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P0].hp, hp[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].hp, hp[1]);
+    assert_eq!(after.terrain.terrain_type, Terrain::NONE);
+}
+
+// Showdown 7aa073f data/moves.ts:10216-10248 uses the source slot after a switch.
+#[test]
+fn leech_seed_follows_the_original_sources_slot() {
+    let mut state = battle();
+    let source = &mut state.side_one.pokemon[PokemonIndex::P1];
+    source.replace_move(PokemonMoveIndex::M0, Choices::LEECHSEED);
+    source.hp = 80;
+    state.side_one.pokemon[PokemonIndex::P2].hp = 80;
+    let branches = turn(
+        &mut state,
+        [SlotChoice::NONE, action(SlotTarget::Foe(0))],
+        PASS,
+    );
+    let hit = branches
+        .iter()
+        .map(|branch| apply(&state, branch))
+        .find(|after| {
+            after
+                .side_two
+                .volatile_statuses
+                .contains(&Volatile::LEECHSEED)
+        })
+        .unwrap();
+    assert_eq!(hit.side_one.pokemon[PokemonIndex::P0].hp, 160);
+    assert_eq!(hit.side_one.pokemon[PokemonIndex::P1].hp, 100);
+    let mut state = reload(&hit);
+    let branches = turn(
+        &mut state,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].hp, 100);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P2].hp, 100);
+}
+
+// Showdown 7aa073f data/moves.ts:13266-13277, sim/battle.ts:2677-2688.
+#[test]
+fn last_perish_faint_wins_using_the_expiring_trick_room() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P1].hp = 0;
+    state
+        .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .insert(Volatile::PERISH1);
+    state.side_two.volatile_statuses.insert(Volatile::PERISH1);
+    state.trick_room.active = true;
+    state.trick_room.turns_remaining = 1;
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    let after = apply(&state, &branches[0]);
+    assert!(after.battle_has_ended());
+    assert_eq!(after.trick_room.turns_remaining, 1);
+    assert_eq!(reload(&after).battle_is_over(), -1.0);
+    state.trick_room.active = false;
+    state.trick_room.turns_remaining = 0;
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(
+        apply(&state, &branches[0]).battle_is_over(),
+        if cfg!(feature = "gen4") { -1.0 } else { 1.0 }
+    );
+}
+
+// Showdown 7aa073f sim/battle.ts:576-585 stops subsequent residual handlers after a win.
+#[test]
+fn terminal_poison_damage_skips_later_burn_damage() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P1].hp = 0;
+    let poisoned = &mut state.side_one.pokemon[PokemonIndex::P0];
+    poisoned.hp = 1;
+    poisoned.speed = 200;
+    poisoned.status = PokemonStatus::POISON;
+    let burned = &mut state.side_two.pokemon[PokemonIndex::P0];
+    burned.hp = 1;
+    burned.status = PokemonStatus::BURN;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P0].hp, 0);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 1);
+    assert_eq!(after.battle_is_over(), -1.0);
+}
+
+// Showdown 7aa073f data/abilities.ts:1250-1266, sim/battle.ts:2945-2952.
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn emergency_exit_at_residual_does_not_run_residual_twice() {
+    let mut state = battle();
+    let carrier = &mut state.side_one.pokemon[PokemonIndex::P1];
+    carrier.hp = 81;
+    carrier.ability = Abilities::EMERGENCYEXIT;
+    carrier.status = PokemonStatus::POISON;
+    let reserve = &mut state.side_one.pokemon[PokemonIndex::P2];
+    reserve.hp = 81;
+    reserve.ability = Abilities::WIMPOUT;
+    state.side_one.side_conditions.stealth_rock = 1;
+    state.side_two.pokemon[PokemonIndex::P0].status = PokemonStatus::POISON;
+    let branches = turn(&mut state, PASS, PASS);
+    let mut after = reload(&apply(&state, &branches[0]));
+    assert!(after.side_one.slot_b.as_ref().unwrap().force_switch);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 140);
+    let branches = turn(
+        &mut after,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+    let mut after = reload(&apply(&after, &branches[0]));
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 140);
+    assert_eq!(after.side_one.active_index_of(1), Some(PokemonIndex::P2));
+    assert!(after.side_one.slot_b.as_ref().unwrap().force_switch);
+    let branches = turn(
+        &mut after,
+        [SlotChoice::NONE, switch(PokemonIndex::P1)],
+        PASS,
+    );
+    let after = apply(&after, &branches[0]);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 140);
+    assert_eq!(after.side_one.active_index_of(1), Some(PokemonIndex::P1));
+}
+
+// Showdown 7aa073f data/abilities.ts:321-334 (Bad Dreams), :3788-3797 (Receiver).
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn bad_dreams_damages_both_and_faint_runs_receiver() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::BADDREAMS;
+    state.side_two.pokemon[PokemonIndex::P0].hp = 15;
+    state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::LEVITATE;
+    state.side_two.pokemon[PokemonIndex::P0].status = PokemonStatus::SLEEP;
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::RECEIVER;
+    state.side_two.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 0);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P1].hp, 140);
+    assert_eq!(
+        after.side_two.pokemon[PokemonIndex::P1].ability,
+        Abilities::LEVITATE
+    );
+}
+
+// Showdown 7aa073f data/conditions.ts:395-451 and data/moves.ts:6397-6432.
+#[test]
+fn future_sight_hits_the_replacement_in_the_targeted_slot() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0]
+        .replace_move(PokemonMoveIndex::M0, Choices::FUTURESIGHT);
+    state.side_two.pokemon[PokemonIndex::P2].hp = 160;
+    let branches = turn(
+        &mut state,
+        [action(SlotTarget::Foe(1)), SlotChoice::NONE],
+        PASS,
+    );
+    let scheduled = branches
+        .iter()
+        .map(|branch| apply(&state, branch))
+        .find(|after| after.side_two.doubles_effects.future_strike_turns[1] == 2)
+        .unwrap();
+    let mut after = reload(&scheduled);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P1].hp, 160);
+    let branches = turn(
+        &mut after,
+        PASS,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+    );
+    let mut switched = apply(&after, &branches[0]);
+    assert_eq!(switched.side_two.pokemon[PokemonIndex::P2].hp, 160);
+    let branches = turn(&mut switched, PASS, PASS);
+    let after = apply(&switched, &branches[0]);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 160);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P1].hp, 160);
+    assert!(after.side_two.pokemon[PokemonIndex::P2].hp < 160);
+}
+
+// Showdown 7aa073f data/moves.ts:8354-8385, sim/battle.ts:2923-2941.
+#[test]
+fn healing_wish_only_heals_the_replacement_in_its_slot() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1]
+        .replace_move(PokemonMoveIndex::M0, Choices::HEALINGWISH);
+    state.side_one.pokemon[PokemonIndex::P2].hp = 60;
+    state.side_one.pokemon[PokemonIndex::P2].status = PokemonStatus::BURN;
+    state.side_one.pokemon[PokemonIndex::P3].hp = 40;
+    let branches = turn(
+        &mut state,
+        [SlotChoice::NONE, action(SlotTarget::None)],
+        PASS,
+    );
+    let mut after = reload(&apply(&state, &branches[0]));
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].hp, 0);
+    assert_eq!(after.side_one.side_conditions.healing_wish, 0);
+    let branches = turn(
+        &mut after,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+    let after = apply(&after, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P2].hp, 160);
+    assert_eq!(
+        after.side_one.pokemon[PokemonIndex::P2].status,
+        PokemonStatus::NONE
+    );
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P3].hp, 40);
+    assert!(!after.side_one.doubles_effects.healing_wish[1]);
+}
+
+// Showdown 7aa073f data/moves.ts:8363-8369 requires a switchable reserve.
+#[test]
+fn healing_wish_keeps_the_user_alive_without_reserves() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1]
+        .replace_move(PokemonMoveIndex::M0, Choices::HEALINGWISH);
+    let branches = turn(
+        &mut state,
+        [SlotChoice::NONE, action(SlotTarget::None)],
+        PASS,
+    );
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].hp, 160);
+    assert!(!after.side_one.doubles_effects.healing_wish[1]);
+}
+
+// Showdown 7aa073f data/abilities.ts:2702-2730, data/mods/gen7/abilities.ts:39-68.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn moody_raises_and_lowers_different_stats_and_opportunist_only_copies_raise() {
+    use poke_engine::state::SideReference;
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::MOODY;
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::OPPORTUNIST;
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(
+        branches.len(),
+        if cfg!(any(feature = "gen5", feature = "gen6", feature = "gen7")) {
+            42
+        } else {
+            20
+        }
+    );
+    for branch in branches {
+        let raises = branch
+            .instruction_list
+            .iter()
+            .filter_map(|instruction| match instruction {
+                Instruction::Boost(boost) if boost.amount == 2 => Some(boost),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let drop = branch
+            .instruction_list
+            .iter()
+            .find_map(|instruction| match instruction {
+                Instruction::Boost(boost) if boost.amount == -1 => Some(boost),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(raises.len(), 2);
+        assert_eq!(raises[0].side_ref, SideReference::SideOne);
+        assert_eq!(raises[1].side_ref, SideReference::SideTwo);
+        assert_eq!(raises[0].stat, raises[1].stat);
+        assert_ne!(raises[0].stat, drop.stat);
+    }
+}
+
+// Showdown 7aa073f sim/battle.ts:2677-2688, sim/battle-actions.ts:568-585.
+#[test]
+fn explosion_users_lose_the_last_double_ko_in_modern_generations() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::EXPLOSION);
+    state.side_one.pokemon[PokemonIndex::P1].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P0].hp = 1;
+    state.side_two.pokemon[PokemonIndex::P1].hp = 0;
+    let branches = turn(
+        &mut state,
+        [action(SlotTarget::None), SlotChoice::NONE],
+        PASS,
+    );
+    for branch in branches {
+        let after = apply(&state, &branch);
+        assert!(after.battle_has_ended());
+        assert_eq!(after.battle_is_over(), -1.0);
+    }
+}
+
+// Showdown 7aa073f data/abilities.ts:1801-1813 uses the last consumed berry.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn harvest_recovers_consumed_berry_between_turns() {
+    use poke_engine::engine::state::Weather;
+    let mut state = battle();
+    let carrier = &mut state.side_one.pokemon[PokemonIndex::P1];
+    carrier.ability = Abilities::HARVEST;
+    carrier.item = Items::SITRUSBERRY;
+    carrier.hp = 80;
+    let branches = turn(&mut state, PASS, PASS);
+    let mut next = apply(&state, &branches[0]);
+    assert_eq!(next.side_one.pokemon[PokemonIndex::P1].hp, 120);
+    assert_eq!(next.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
+    let branches = turn(&mut next, PASS, PASS);
+    assert_eq!(branches.len(), 2);
+    assert!(branches.iter().all(|branch| branch.percentage == 50.0));
+    next.weather.weather_type = Weather::SUN;
+    next.weather.turns_remaining = 4;
+    let branches = turn(&mut next, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    assert_eq!(
+        apply(&next, &branches[0]).side_one.pokemon[PokemonIndex::P1].item,
+        Items::SITRUSBERRY
+    );
+}
+
+// Showdown 7aa073f sim/battle.ts:2578-2688, data/moves.ts:13272.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn tied_last_perish_faints_have_equal_win_probabilities() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P1].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P0].speed = state.side_one.pokemon[PokemonIndex::P0].speed;
+    state.side_one.volatile_statuses.insert(Volatile::PERISH1);
+    state.side_two.volatile_statuses.insert(Volatile::PERISH1);
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 2);
+    assert!(branches.iter().all(|branch| branch.percentage == 50.0));
+    let winners = branches
+        .iter()
+        .map(|branch| apply(&state, branch).battle_is_over())
+        .collect::<Vec<_>>();
+    assert!(winners.contains(&-1.0));
+    assert!(winners.contains(&1.0));
+}
+
+// Showdown 7aa073f data/items.ts:2161,3358,6375 and data/abilities.ts:4454-4464.
+#[test]
+fn residual_items_status_and_speed_boost_are_ordered_per_position() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].item = Items::LEFTOVERS;
+    state.side_one.pokemon[PokemonIndex::P0].status = PokemonStatus::POISON;
+    state.side_one.pokemon[PokemonIndex::P0].hp = 20;
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SPEEDBOOST;
+    state.side_one.pokemon[PokemonIndex::P1].item = Items::FLAMEORB;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P0].hp, 10);
+    assert_eq!(after.side_one.slot_b.as_ref().unwrap().speed_boost, 1);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].hp, 160);
+    assert_eq!(
+        after.side_one.pokemon[PokemonIndex::P1].status,
+        PokemonStatus::BURN
+    );
+}
+
+// Showdown 7aa073f data/moves.ts:15646-15662,18768-18798.
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn salt_cure_and_syrup_bomb_tick_in_the_target_slots() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::SYRUPBOMB);
+    state.side_two.pokemon[PokemonIndex::P0].types.0 = PokemonType::WATER;
+    state.side_two.volatile_statuses.insert(Volatile::SALTCURE);
+    let branches = turn(
+        &mut state,
+        [action(SlotTarget::Foe(1)), SlotChoice::NONE],
+        PASS,
+    );
+    let hit = branches
+        .iter()
+        .map(|branch| apply(&state, branch))
+        .find(|after| {
+            after
+                .side_two
+                .slot_b
+                .as_ref()
+                .unwrap()
+                .volatile_statuses
+                .contains(&Volatile::SYRUPBOMB)
+        })
+        .unwrap();
+    assert_eq!(hit.side_two.slot_b.as_ref().unwrap().speed_boost, -1);
+    let salt_damage = if cfg!(feature = "champions") { 20 } else { 40 };
+    assert_eq!(hit.side_two.pokemon[PokemonIndex::P0].hp, 160 - salt_damage);
+    let mut after = reload(&hit);
+    for speed in [-2, -3, -3] {
+        let branches = turn(&mut after, PASS, PASS);
+        after = apply(&after, &branches[0]);
+        assert_eq!(after.side_two.slot_b.as_ref().unwrap().speed_boost, speed);
+    }
+    assert!(!after
+        .side_two
+        .slot_b
+        .unwrap()
+        .volatile_statuses
+        .contains(&Volatile::SYRUPBOMB));
+}
+
+// Showdown 7aa073f data/moves.ts:12979-12995 and :18777-18794.
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn leaving_source_clears_octolock_and_syrup_bomb() {
+    for (move_id, volatile) in [
+        (Choices::OCTOLOCK, Volatile::OCTOLOCK),
+        (Choices::SYRUPBOMB, Volatile::SYRUPBOMB),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, move_id);
+        state.side_one.pokemon[PokemonIndex::P2].hp = 160;
+        let branches = turn(
+            &mut state,
+            [SlotChoice::NONE, action(SlotTarget::Foe(1))],
+            PASS,
+        );
+        let hit = branches
+            .iter()
+            .map(|branch| apply(&state, branch))
+            .find(|after| {
+                after
+                    .side_two
+                    .slot_b
+                    .as_ref()
+                    .unwrap()
+                    .volatile_statuses
+                    .contains(&volatile)
+            })
+            .unwrap();
+        let target = hit.side_two.slot_b.as_ref().unwrap();
+        let stage = if volatile == Volatile::OCTOLOCK {
+            assert_eq!(target.special_defense_boost, -1);
+            target.defense_boost
+        } else {
+            target.speed_boost
+        };
+        assert_eq!(stage, -1);
+        let mut hit = reload(&hit);
+        let branches = turn(&mut hit, [SlotChoice::NONE, switch(PokemonIndex::P2)], PASS);
+        let after = apply(&hit, &branches[0]);
+        let target = after.side_two.slot_b.unwrap();
+        assert!(!target.volatile_statuses.contains(&volatile));
+        if volatile == Volatile::OCTOLOCK {
+            assert_eq!(target.defense_boost, -1);
+            assert_eq!(target.special_defense_boost, -1);
+        } else {
+            assert_eq!(target.speed_boost, -1);
+        }
+    }
+}
+
+// Showdown 7aa073f data/abilities.ts:1250-1266, data/mods/champions/abilities.ts:26-34.
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn emergency_exit_at_half_health_interrupts_u_turn_by_generation() {
+    let mut state = battle();
+    let user = &mut state.side_one.pokemon[PokemonIndex::P0];
+    user.speed = 200;
+    user.replace_move(PokemonMoveIndex::M0, Choices::UTURN);
+    let target = &mut state.side_two.pokemon[PokemonIndex::P1];
+    target.hp = 81;
+    target.defense = 180;
+    target.ability = Abilities::WIMPOUT;
+    state.side_one.pokemon[PokemonIndex::P2].hp = 160;
+    state.side_two.pokemon[PokemonIndex::P2].hp = 160;
+    let branches = turn(
+        &mut state,
+        [action(SlotTarget::Foe(1)), SlotChoice::NONE],
+        PASS,
+    );
+    for branch in branches {
+        let after = apply(&state, &branch);
+        assert!(after.side_two.slot_b.as_ref().unwrap().force_switch);
+        assert_eq!(after.side_one.force_switch, cfg!(feature = "champions"));
+    }
+}
+
+// Showdown 7aa073f sim/battle.ts:1621-1638 swaps the occupants only: slot conditions
+// (data/moves.ts:6397-6432 Future Sight, :8354-8385 Healing Wish) stay in their position and
+// data/abilities.ts:1801-1813 Harvest follows the Pokemon.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn ally_switch_leaves_position_effects_in_place() {
+    use poke_engine::engine::state::Weather;
+    use poke_engine::state::SideReference;
+    let mut state = battle();
+    state.weather.weather_type = Weather::SUN;
+    state.weather.turns_remaining = 3;
+    let effects = &mut state.side_one.doubles_effects;
+    effects.healing_wish[1] = true;
+    effects.future_strike_turns[0] = 1;
+    effects.future_strike_source[0] = 7;
+    effects.harvest_berries[PokemonIndex::P1 as usize] = 26;
+    effects.residual_switch = true;
+    state
+        .side_one
+        .damage_dealt
+        .occupant_effects
+        .booster_activated = true;
+    let harvester = &mut state.side_one.pokemon[PokemonIndex::P1];
+    harvester.ability = Abilities::HARVEST;
+    harvester.special_defense = 500;
+    state.side_one.pokemon[PokemonIndex::P2].hp = 60;
+
+    let swap = vec![Instruction::SwapSlots(SideReference::SideOne)];
+    let effects = state.side_one.doubles_effects.clone();
+    state.apply_instructions(&swap);
+    assert_eq!(state.side_one.active_index_of(0), Some(PokemonIndex::P1));
+    assert_eq!(state.side_one.doubles_effects, effects);
+    let moved = &state.side_one.slot_b.as_ref().unwrap().damage_dealt;
+    assert!(moved.occupant_effects.booster_activated);
+    assert!(
+        !state
+            .side_one
+            .damage_dealt
+            .occupant_effects
+            .booster_activated
+    );
+    let mut state = reload(&state);
+    assert_eq!(state.side_one.doubles_effects, effects);
+    state.side_one.doubles_effects.residual_switch = false;
+
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    let mut after = reload(&apply(&state, &branches[0]));
+    let struck = &after.side_one.pokemon[PokemonIndex::P1];
+    assert!(struck.hp < 160);
+    assert_eq!(struck.item, Items::SITRUSBERRY);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P0].hp, 160);
+    assert_eq!(after.side_one.doubles_effects.future_strike_turns, [0, 0]);
+    assert!(after.side_one.doubles_effects.healing_wish[1]);
+
+    let branches = turn(
+        &mut after,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+    let healed = apply(&after, &branches[0]);
+    assert_eq!(healed.side_one.active_index_of(1), Some(PokemonIndex::P2));
+    assert_eq!(healed.side_one.pokemon[PokemonIndex::P2].hp, 160);
+    assert_eq!(healed.side_one.doubles_effects.healing_wish, [false, false]);
+}
+
+// Showdown 7aa073f data/moves.ts:19777-19782: a grounded Poison type absorbs Toxic Spikes
+// even with Heavy-Duty Boots, which only prevent the poisoning and the other hazards.
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn heavy_duty_boots_still_absorb_toxic_spikes() {
+    for (types, layers) in [
+        ((PokemonType::POISON, PokemonType::TYPELESS), 0),
+        ((PokemonType::NORMAL, PokemonType::TYPELESS), 2),
+    ] {
+        let mut state = battle();
+        let conditions = &mut state.side_one.side_conditions;
+        conditions.toxic_spikes = 2;
+        conditions.stealth_rock = 1;
+        conditions.spikes = 3;
+        let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
+        entrant.hp = 160;
+        entrant.item = Items::HEAVYDUTYBOOTS;
+        entrant.types = types;
+        let branches = turn(
+            &mut state,
+            [SlotChoice::NONE, switch(PokemonIndex::P2)],
+            PASS,
+        );
+        assert_eq!(branches.len(), 1);
+        let after = apply(&state, &branches[0]);
+        let entrant = &after.side_one.pokemon[PokemonIndex::P2];
+        assert_eq!(after.side_one.side_conditions.toxic_spikes, layers);
+        assert_eq!(entrant.hp, 160);
+        assert_eq!(entrant.status, PokemonStatus::NONE);
+    }
+}
+
+// Showdown 7aa073f sim/battle.ts:2677-2681: a double KO ends the battle (a tie in gen4).
+#[test]
+fn double_ko_is_terminal_in_every_generation() {
+    let mut state = battle();
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in pokemon_index_iter() {
+            side.pokemon[index].hp = 0;
+        }
+    }
+    assert!(state.battle_has_ended());
+    assert_eq!(state.battle_is_over(), -1.0);
+    state.side_two.pokemon[PokemonIndex::P0].hp = 1;
+    assert!(state.battle_has_ended());
+    assert_eq!(state.battle_is_over(), -1.0);
+    state.side_one.pokemon[PokemonIndex::P0].hp = 1;
+    assert!(!state.battle_has_ended());
+    assert_eq!(state.battle_is_over(), 0.0);
+}
+
+// Showdown 7aa073f sim/battle.ts:499-585 sorts residual handlers by Speed with random ties;
+// the order is only enumerated when it can change the result.
+#[test]
+fn residual_speed_ties_branch_only_when_observable() {
+    let mut state = battle();
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in [PokemonIndex::P0, PokemonIndex::P1] {
+            let pokemon = &mut side.pokemon[index];
+            pokemon.speed = 100;
+            pokemon.status = PokemonStatus::POISON;
+            pokemon.item = Items::LEFTOVERS;
+            pokemon.hp = 100;
+        }
+    }
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    let after = apply(&state, &branches[0]);
+    for side in [&after.side_one, &after.side_two] {
+        assert_eq!(side.pokemon[PokemonIndex::P0].hp, 90);
+        assert_eq!(side.pokemon[PokemonIndex::P1].hp, 90);
+    }
+
+    state.side_one.pokemon[PokemonIndex::P0].hp = 1;
+    state.side_one.pokemon[PokemonIndex::P0].item = Items::NONE;
+    let branches = turn(&mut state, PASS, PASS);
+    assert!(
+        branches.len() > 1 && branches.len() <= 24,
+        "{}",
+        branches.len()
+    );
+    assert!(branches
+        .iter()
+        .all(|branch| apply(&state, branch).side_one.pokemon[PokemonIndex::P0].hp == 0));
+}
+
+// Showdown 7aa073f sim/side.ts:1042 (chooseTeam) and sim/battle.ts:2741-2743 keep only the chosen Pokemon.
+#[test]
+fn preview_drop_of_a_damaged_reserve_is_reversible() {
+    use poke_engine::state::SideReference;
+    let mut state = battle();
+    state.team_preview = true;
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in pokemon_index_iter() {
+            side.pokemon[index].hp = 160;
+        }
+    }
+    state.side_one.pokemon[PokemonIndex::P5].hp = 70;
+    let selection = [
+        PokemonIndex::P0,
+        PokemonIndex::P1,
+        PokemonIndex::P2,
+        PokemonIndex::P3,
+    ];
+    let before = format!("{state:?}");
+    let branches = generate_instructions_for_vgc_team_preview(&mut state, selection, selection);
+    check(&mut state, &branches, &before);
+    let drop = Instruction::TeamPreviewFaintHp(SideReference::SideOne, PokemonIndex::P5, 70);
+    assert!(branches[0].instruction_list.contains(&drop));
+    assert_eq!(
+        apply(&state, &branches[0]).side_one.pokemon[PokemonIndex::P5].hp,
+        0
+    );
+}

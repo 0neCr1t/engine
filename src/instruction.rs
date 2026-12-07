@@ -101,6 +101,9 @@ pub enum Instruction {
     SwapSlots(SideReference),
     #[cfg(feature = "doubles")]
     SetSavedMoveTarget(SetSavedMoveTargetInstruction),
+    // Faints a benched Pokemon at team preview; reversing restores its previous HP
+    #[cfg(feature = "doubles")]
+    TeamPreviewFaintHp(SideReference, PokemonIndex, i16),
 }
 
 impl fmt::Debug for Instruction {
@@ -359,6 +362,10 @@ impl fmt::Debug for Instruction {
             }
             Instruction::ToggleTeamPreview => {
                 write!(f, "ToggleTeamPreview")
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::TeamPreviewFaintHp(side_ref, index, hp) => {
+                write!(f, "TeamPreviewFaintHp: {:?}, {:?}, {}", side_ref, index, hp)
             }
             #[cfg(feature = "doubles")]
             Instruction::ChangeSideOneDamageReceived(change) => {

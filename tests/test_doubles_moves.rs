@@ -1104,8 +1104,9 @@ fn court_change_swaps_all_modeled_side_conditions_and_leaves_guards() {
     let after = apply(&state, &out[0]);
     assert_eq!(after.side_one.side_conditions.spikes, 1);
     assert_eq!(after.side_one.side_conditions.stealth_rock, 1);
-    assert_eq!(after.side_one.side_conditions.safeguard, 2);
-    assert_eq!(after.side_one.side_conditions.lucky_chant, 3);
+    // Safeguard, Lucky Chant, Mist and Tailwind tick down at end of turn
+    assert_eq!(after.side_one.side_conditions.safeguard, 1);
+    assert_eq!(after.side_one.side_conditions.lucky_chant, 2);
     // Guards are not swapped (data/moves.ts:3045) and last one turn (data/moves.ts:20832)
     assert!(!out[0].instruction_list.iter().any(|ins| matches!(
         ins,
@@ -1118,9 +1119,8 @@ fn court_change_swaps_all_modeled_side_conditions_and_leaves_guards() {
     )));
 
     assert_eq!(after.side_two.side_conditions.spikes, 2);
-    // Tailwind 3 -> EoT decrements to 2
     assert_eq!(after.side_two.side_conditions.tailwind, 2);
-    assert_eq!(after.side_two.side_conditions.mist, 4);
+    assert_eq!(after.side_two.side_conditions.mist, 3);
 }
 
 // Showdown 7aa073f data/moves.ts:13238
