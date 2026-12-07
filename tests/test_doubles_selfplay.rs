@@ -1,453 +1,79 @@
 #![cfg(feature = "doubles")]
 
-use poke_engine::choices::Choices;
+mod doubles_common;
+
+use doubles_common::{
+    calc_stats, champions_pp, game_rng, generate_vgc_state, pick_branch, MAX_DECISIONS,
+    MEGA_FORMAT, MEGA_POOL, STANDARD_POOL, VGC_SEED_BASE,
+};
+use poke_engine::choices::{Choices, MoveCategory};
 use poke_engine::decision::{
     generate_instructions_from_side_actions, get_all_side_options, side_action_from_string,
     side_action_to_string, SideAction,
 };
-use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::doubles::turn::generate_instructions_from_side_actions as doubles_turn;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, SlotChoice, SlotTarget};
 use poke_engine::instruction::{Instruction, StateInstructions};
 use poke_engine::pokemon::PokemonName;
-use poke_engine::state::{
-    ActiveSlot, Pokemon, PokemonIndex, PokemonMoveIndex, PokemonNature, PokemonType, Side,
-    SideReference, State,
-};
+use poke_engine::state::{PokemonMoveIndex, Side, SideReference, State};
+use rand::rngs::StdRng;
+use rand::seq::SliceRandom;
+use rand::{Rng, SeedableRng};
 
-const MAX_DECISIONS: usize = 300;
 const PROB_TOLERANCE: f32 = 1e-3;
-const SELFPLAY_SEED_BASE: u64 = 0xD00B_1E50_0000_0001;
 const ORACLE_SEED: u64 = 0x0AAC_1E00_0000_0001;
 const ORACLE_SAMPLES_PER_STATE: usize = 16;
-
-const MEGA_FORMAT: bool = cfg!(any(
-    feature = "champions",
-    feature = "gen6",
-    feature = "gen7"
-));
-
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(if seed == 0 {
-            0x9E37_79B9_7F4A_7C15
-        } else {
-            seed
-        })
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x
-    }
-
-    fn gen_index(&mut self, len: usize) -> usize {
-        (self.next_u64() as usize) % len
-    }
-
-    fn next_f32(&mut self) -> f32 {
-        ((self.next_u64() >> 40) as f32) / ((1u32 << 24) as f32)
-    }
-
-    fn shuffle<T>(&mut self, slice: &mut [T]) {
-        for i in (1..slice.len()).rev() {
-            let j = self.gen_index(i + 1);
-            slice.swap(i, j);
-        }
-    }
-}
-
-struct SpeciesTemplate {
-    id: PokemonName,
-    types: (PokemonType, PokemonType),
-    ability: Abilities,
-    item: Items,
-    mega_item: Option<Items>,
-    nature: PokemonNature,
-    evs: [u8; 6],
-    stats: [i16; 6],
-    weight_kg: f32,
-    tera_type: PokemonType,
-    moves: [(Choices, i8); 4],
-}
-
-const MEGA_POOL: &[SpeciesTemplate] = &[
-    SpeciesTemplate {
-        id: PokemonName::CHARIZARD,
-        types: (PokemonType::FIRE, PokemonType::FLYING),
-        ability: Abilities::BLAZE,
-        item: Items::CHARCOAL,
-        mega_item: Some(Items::CHARIZARDITEY),
-        nature: PokemonNature::TIMID,
-        evs: [4, 0, 0, 252, 0, 252],
-        stats: [153, 94, 98, 161, 105, 167],
-        weight_kg: 90.5,
-        tera_type: PokemonType::FIRE,
-        moves: [
-            (Choices::HEATWAVE, 16),
-            (Choices::AIRSLASH, 16),
-            (Choices::FLAMETHROWER, 16),
-            (Choices::PROTECT, 10),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::KANGASKHAN,
-        types: (PokemonType::NORMAL, PokemonType::TYPELESS),
-        ability: Abilities::SCRAPPY,
-        item: Items::EXPERTBELT,
-        mega_item: Some(Items::KANGASKHANITE),
-        nature: PokemonNature::JOLLY,
-        evs: [4, 252, 0, 0, 0, 252],
-        stats: [180, 147, 100, 54, 100, 156],
-        weight_kg: 80.0,
-        tera_type: PokemonType::NORMAL,
-        moves: [
-            (Choices::FAKEOUT, 16),
-            (Choices::DOUBLEEDGE, 16),
-            (Choices::SUCKERPUNCH, 8),
-            (Choices::PROTECT, 10),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::METAGROSS,
-        types: (PokemonType::STEEL, PokemonType::PSYCHIC),
-        ability: Abilities::CLEARBODY,
-        item: Items::CLEARAMULET,
-        mega_item: Some(Items::METAGROSSITE),
-        nature: PokemonNature::ADAMANT,
-        evs: [4, 252, 0, 0, 0, 252],
-        stats: [155, 205, 150, 103, 110, 122],
-        weight_kg: 550.0,
-        tera_type: PokemonType::STEEL,
-        moves: [
-            (Choices::BULLETPUNCH, 16),
-            (Choices::METEORMASH, 16),
-            (Choices::ZENHEADBUTT, 16),
-            (Choices::PROTECT, 10),
-        ],
-    },
-];
-
-const STANDARD_POOL: &[SpeciesTemplate] = &[
-    SpeciesTemplate {
-        id: PokemonName::INCINEROAR,
-        types: (PokemonType::FIRE, PokemonType::DARK),
-        ability: Abilities::INTIMIDATE,
-        item: Items::SITRUSBERRY,
-        mega_item: None,
-        nature: PokemonNature::ADAMANT,
-        evs: [252, 116, 4, 0, 132, 4],
-        stats: [202, 150, 110, 90, 110, 80],
-        weight_kg: 83.0,
-        tera_type: PokemonType::GHOST,
-        moves: [
-            (Choices::FAKEOUT, 16),
-            (Choices::FLAREBLITZ, 16),
-            (Choices::KNOCKOFF, 16),
-            (Choices::UTURN, 16),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::RILLABOOM,
-        types: (PokemonType::GRASS, PokemonType::TYPELESS),
-        ability: Abilities::GRASSYSURGE,
-        item: Items::ASSAULTVEST,
-        mega_item: None,
-        nature: PokemonNature::ADAMANT,
-        evs: [252, 116, 4, 0, 132, 4],
-        stats: [207, 176, 110, 72, 90, 105],
-        weight_kg: 90.0,
-        tera_type: PokemonType::GRASS,
-        moves: [
-            (Choices::FAKEOUT, 16),
-            (Choices::GRASSYGLIDE, 16),
-            (Choices::WOODHAMMER, 16),
-            (Choices::UTURN, 16),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::WHIMSICOTT,
-        types: (PokemonType::GRASS, PokemonType::FAIRY),
-        ability: Abilities::PRANKSTER,
-        item: Items::FOCUSSASH,
-        mega_item: None,
-        nature: PokemonNature::TIMID,
-        evs: [4, 0, 0, 252, 0, 252],
-        stats: [135, 78, 105, 129, 95, 184],
-        weight_kg: 6.6,
-        tera_type: PokemonType::GHOST,
-        moves: [
-            (Choices::TAILWIND, 10),
-            (Choices::MOONBLAST, 16),
-            (Choices::ENERGYBALL, 16),
-            (Choices::PROTECT, 10),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::CRESSELIA,
-        types: (PokemonType::PSYCHIC, PokemonType::TYPELESS),
-        ability: Abilities::LEVITATE,
-        item: Items::LEFTOVERS,
-        mega_item: None,
-        nature: PokemonNature::CALM,
-        evs: [252, 0, 4, 0, 252, 0],
-        stats: [227, 81, 140, 95, 178, 105],
-        weight_kg: 85.6,
-        tera_type: PokemonType::FAIRY,
-        moves: [
-            (Choices::TRICKROOM, 8),
-            (Choices::PSYCHIC, 16),
-            (Choices::ICEBEAM, 16),
-            (Choices::PROTECT, 10),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::GARCHOMP,
-        types: (PokemonType::DRAGON, PokemonType::GROUND),
-        ability: Abilities::ROUGHSKIN,
-        item: Items::LIFEORB,
-        mega_item: None,
-        nature: PokemonNature::JOLLY,
-        evs: [4, 252, 0, 0, 0, 252],
-        stats: [183, 182, 115, 90, 105, 169],
-        weight_kg: 95.0,
-        tera_type: PokemonType::GROUND,
-        moves: [
-            (Choices::EARTHQUAKE, 16),
-            (Choices::ROCKSLIDE, 16),
-            (Choices::DRAGONCLAW, 16),
-            (Choices::PROTECT, 10),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::DRAGONITE,
-        types: (PokemonType::DRAGON, PokemonType::FLYING),
-        ability: Abilities::MULTISCALE,
-        item: Items::CHOICEBAND,
-        mega_item: None,
-        nature: PokemonNature::ADAMANT,
-        evs: [4, 252, 0, 0, 0, 252],
-        stats: [166, 204, 115, 108, 120, 132],
-        weight_kg: 210.0,
-        tera_type: PokemonType::NORMAL,
-        moves: [
-            (Choices::EXTREMESPEED, 8),
-            (Choices::DRAGONCLAW, 16),
-            (Choices::EARTHQUAKE, 16),
-            (Choices::ROCKSLIDE, 16),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::SCIZOR,
-        types: (PokemonType::BUG, PokemonType::STEEL),
-        ability: Abilities::TECHNICIAN,
-        item: Items::ROCKYHELMET,
-        mega_item: None,
-        nature: PokemonNature::ADAMANT,
-        evs: [252, 252, 0, 0, 4, 0],
-        stats: [177, 200, 120, 67, 100, 85],
-        weight_kg: 118.0,
-        tera_type: PokemonType::STEEL,
-        moves: [
-            (Choices::BULLETPUNCH, 16),
-            (Choices::UTURN, 16),
-            (Choices::CLOSECOMBAT, 8),
-            (Choices::PROTECT, 10),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::GENGAR,
-        types: (PokemonType::GHOST, PokemonType::POISON),
-        ability: Abilities::CURSEDBODY,
-        item: Items::CHOICESPECS,
-        mega_item: None,
-        nature: PokemonNature::TIMID,
-        evs: [4, 0, 0, 252, 0, 252],
-        stats: [135, 76, 80, 182, 95, 178],
-        weight_kg: 40.5,
-        tera_type: PokemonType::GHOST,
-        moves: [
-            (Choices::SHADOWBALL, 16),
-            (Choices::SLUDGEBOMB, 16),
-            (Choices::ICYWIND, 16),
-            (Choices::DAZZLINGGLEAM, 16),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::ROTOMWASH,
-        types: (PokemonType::ELECTRIC, PokemonType::WATER),
-        ability: Abilities::LEVITATE,
-        item: Items::LUMBERRY,
-        mega_item: None,
-        nature: PokemonNature::MODEST,
-        evs: [252, 0, 0, 252, 4, 0],
-        stats: [157, 76, 127, 172, 127, 106],
-        weight_kg: 0.3,
-        tera_type: PokemonType::WATER,
-        moves: [
-            (Choices::THUNDERBOLT, 16),
-            (Choices::HYDROPUMP, 8),
-            (Choices::VOLTSWITCH, 16),
-            (Choices::PROTECT, 10),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::TYRANITAR,
-        types: (PokemonType::ROCK, PokemonType::DARK),
-        ability: Abilities::SANDSTREAM,
-        item: Items::CHOICESCARF,
-        mega_item: None,
-        nature: PokemonNature::JOLLY,
-        evs: [4, 252, 0, 0, 0, 252],
-        stats: [175, 186, 130, 103, 120, 124],
-        weight_kg: 202.0,
-        tera_type: PokemonType::DARK,
-        moves: [
-            (Choices::ROCKSLIDE, 16),
-            (Choices::CRUNCH, 16),
-            (Choices::EARTHQUAKE, 16),
-            (Choices::KNOCKOFF, 16),
-        ],
-    },
-    SpeciesTemplate {
-        id: PokemonName::AZUMARILL,
-        types: (PokemonType::WATER, PokemonType::FAIRY),
-        ability: Abilities::HUGEPOWER,
-        item: Items::MYSTICWATER,
-        mega_item: None,
-        nature: PokemonNature::ADAMANT,
-        evs: [252, 252, 0, 0, 4, 0],
-        stats: [207, 112, 100, 72, 100, 70],
-        weight_kg: 28.5,
-        tera_type: PokemonType::WATER,
-        moves: [
-            (Choices::AQUAJET, 16),
-            (Choices::PLAYROUGH, 16),
-            (Choices::KNOCKOFF, 16),
-            (Choices::PROTECT, 10),
-        ],
-    },
-];
-
-fn build_pokemon(template: &SpeciesTemplate, use_mega_stone: bool) -> Pokemon {
-    let mut pkmn = Pokemon::default();
-    pkmn.id = template.id;
-    pkmn.level = 50;
-    pkmn.types = template.types;
-    pkmn.base_types = template.types;
-    pkmn.hp = template.stats[0];
-    pkmn.maxhp = template.stats[0];
-    pkmn.ability = template.ability;
-    pkmn.base_ability = template.ability;
-    pkmn.item = if use_mega_stone {
-        template.mega_item.unwrap_or(template.item)
-    } else {
-        template.item
-    };
-    pkmn.nature = template.nature.clone();
-    let ev = |v: u8| {
-        if cfg!(feature = "champions") {
-            if v == 0 {
-                0
-            } else {
-                ((v as u16 + 4) / 8) as u8
-            }
-        } else {
-            v
-        }
-    };
-    pkmn.evs = (
-        ev(template.evs[0]),
-        ev(template.evs[1]),
-        ev(template.evs[2]),
-        ev(template.evs[3]),
-        ev(template.evs[4]),
-        ev(template.evs[5]),
-    );
-    pkmn.attack = template.stats[1];
-    pkmn.defense = template.stats[2];
-    pkmn.special_attack = template.stats[3];
-    pkmn.special_defense = template.stats[4];
-    pkmn.speed = template.stats[5];
-    pkmn.weight_kg = template.weight_kg;
-    pkmn.tera_type = template.tera_type;
-    for (slot, (choice, pp)) in [
-        PokemonMoveIndex::M0,
-        PokemonMoveIndex::M1,
-        PokemonMoveIndex::M2,
-        PokemonMoveIndex::M3,
-    ]
-    .iter()
-    .zip(template.moves.iter())
-    {
-        pkmn.replace_move(*slot, *choice);
-        pkmn.moves[slot].pp = *pp;
-    }
-    pkmn
-}
-
-fn generate_vgc_side(rng: &mut Rng) -> Side {
-    let mut picked: Vec<Pokemon> = Vec::with_capacity(6);
-    if MEGA_FORMAT {
-        let mega = &MEGA_POOL[rng.gen_index(MEGA_POOL.len())];
-        picked.push(build_pokemon(mega, true));
-        let mut indices: Vec<usize> = (0..STANDARD_POOL.len()).collect();
-        rng.shuffle(&mut indices);
-        for &idx in indices.iter().take(5) {
-            picked.push(build_pokemon(&STANDARD_POOL[idx], false));
-        }
-    } else {
-        let total = MEGA_POOL.len() + STANDARD_POOL.len();
-        let mut indices: Vec<usize> = (0..total).collect();
-        rng.shuffle(&mut indices);
-        for &idx in indices.iter().take(6) {
-            let template = if idx < MEGA_POOL.len() {
-                &MEGA_POOL[idx]
-            } else {
-                &STANDARD_POOL[idx - MEGA_POOL.len()]
-            };
-            picked.push(build_pokemon(template, false));
-        }
-    }
-    rng.shuffle(&mut picked);
-
-    let mut side = Side::default();
-    side.slot_b = Some(ActiveSlot {
-        active_index: PokemonIndex::P1,
-        ..ActiveSlot::default()
-    });
-    for (i, pkmn) in picked.into_iter().enumerate() {
-        side.pokemon.pkmn[i] = pkmn;
-    }
-    side
-}
-
-fn generate_vgc_state(seed: u64) -> State {
-    let mut rng = Rng::new(seed);
-    let mut state = State::default();
-    state.side_one = generate_vgc_side(&mut rng);
-    state.side_two = generate_vgc_side(&mut rng);
-    state.team_preview = true;
-    let serialized = state.serialize();
-    let loaded = State::try_deserialize(&serialized)
-        .unwrap_or_else(|e| panic!("seed={} generated state failed codec: {}", seed, e));
-    assert_eq!(serialized, loaded.serialize());
-    loaded
-}
 
 fn check_species_and_item_clauses(side: &Side) {
     let roster = &side.pokemon.pkmn;
     for i in 0..roster.len() {
-        assert_eq!(50, roster[i].level);
-        assert!(roster[i].id != PokemonName::NONE);
+        let p = &roster[i];
+        assert_eq!(50, p.level);
+        assert!(p.id != PokemonName::NONE);
+        let evs = [p.evs.0, p.evs.1, p.evs.2, p.evs.3, p.evs.4, p.evs.5];
+        if cfg!(feature = "champions") {
+            assert!(evs.iter().all(|&sp| sp <= 32), "SP > 32 on {:?}", p.id);
+            let total: u16 = evs.iter().map(|&sp| sp as u16).sum();
+            assert!(total <= 66, "total SP {} > 66 on {:?}", total, p.id);
+            let template = MEGA_POOL
+                .iter()
+                .chain(STANDARD_POOL.iter())
+                .find(|t| t.id == p.id)
+                .unwrap();
+            let expected = calc_stats(template.base_stats, p.evs, &p.nature);
+            assert_eq!(
+                [
+                    p.maxhp,
+                    p.attack,
+                    p.defense,
+                    p.special_attack,
+                    p.special_defense,
+                    p.speed
+                ],
+                expected,
+                "Champions stats mismatch on {:?}",
+                p.id
+            );
+            for (slot, &(_, base_pp)) in [
+                PokemonMoveIndex::M0,
+                PokemonMoveIndex::M1,
+                PokemonMoveIndex::M2,
+                PokemonMoveIndex::M3,
+            ]
+            .iter()
+            .zip(template.moves.iter())
+            {
+                assert_eq!(
+                    p.moves[slot].pp,
+                    champions_pp(base_pp),
+                    "Champions PP mismatch on {:?} {:?}",
+                    p.id,
+                    slot
+                );
+            }
+        }
         for j in (i + 1)..roster.len() {
             assert_ne!(roster[i].id, roster[j].id, "duplicate species");
             if roster[i].item != Items::NONE {
@@ -463,19 +89,6 @@ fn swap_count(branch: &StateInstructions, side: SideReference) -> usize {
         .iter()
         .filter(|i| **i == Instruction::SwapSlots(side))
         .count()
-}
-
-fn pick_branch<'a>(rng: &mut Rng, branches: &'a [StateInstructions]) -> &'a StateInstructions {
-    let total: f32 = branches.iter().map(|b| b.percentage).sum();
-    let target = rng.next_f32() * total;
-    let mut acc = 0.0f32;
-    for branch in branches {
-        acc += branch.percentage;
-        if acc >= target {
-            return branch;
-        }
-    }
-    branches.last().unwrap()
 }
 
 fn assert_action_codec_round_trip(
@@ -500,8 +113,19 @@ fn assert_action_codec_round_trip(
     );
 }
 
+fn damage_dealt_snapshot(state: &State) -> [Option<(i16, MoveCategory, bool)>; 4] {
+    let key =
+        |dd: &poke_engine::state::DamageDealt| (dd.damage, dd.move_category, dd.hit_substitute);
+    [
+        Some(key(&state.side_one.damage_dealt)),
+        state.side_one.slot_b.as_ref().map(|s| key(&s.damage_dealt)),
+        Some(key(&state.side_two.damage_dealt)),
+        state.side_two.slot_b.as_ref().map(|s| key(&s.damage_dealt)),
+    ]
+}
+
 fn run_selfplay_game(seed: u64) {
-    let mut rng = Rng::new(seed ^ 0xA5A5_5A5A_1234_5678);
+    let mut rng = game_rng(seed);
     let mut state = generate_vgc_state(seed);
 
     for decision in 0..MAX_DECISIONS {
@@ -520,8 +144,8 @@ fn run_selfplay_game(seed: u64) {
             before
         );
 
-        let a1 = s1_opts[rng.gen_index(s1_opts.len())];
-        let a2 = s2_opts[rng.gen_index(s2_opts.len())];
+        let a1 = s1_opts[rng.random_range(0..s1_opts.len())];
+        let a2 = s2_opts[rng.random_range(0..s2_opts.len())];
         assert_action_codec_round_trip(&a1, &state.side_one, seed, decision, "s1", &before);
         assert_action_codec_round_trip(&a2, &state.side_two, seed, decision, "s2", &before);
 
@@ -556,6 +180,7 @@ fn run_selfplay_game(seed: u64) {
             before
         );
 
+        let before_dd = damage_dealt_snapshot(&state);
         for (b_idx, branch) in branches.iter().enumerate() {
             assert_eq!(
                 0,
@@ -581,6 +206,15 @@ fn run_selfplay_game(seed: u64) {
                 before,
                 state.serialize(),
                 "seed={} decision={} branch={} apply+reverse mismatch\nstate={}",
+                seed,
+                decision,
+                b_idx,
+                before
+            );
+            assert_eq!(
+                before_dd,
+                damage_dealt_snapshot(&state),
+                "seed={} decision={} branch={} apply+reverse damage_dealt mismatch\nstate={}",
                 seed,
                 decision,
                 b_idx,
@@ -650,7 +284,7 @@ fn selfplay_game_count() -> usize {
 #[test]
 fn test_vgc_team_generator_invariants() {
     for i in 0..32u64 {
-        let state = generate_vgc_state(SELFPLAY_SEED_BASE + i);
+        let state = generate_vgc_state(VGC_SEED_BASE + i);
         assert!(state.team_preview);
         assert!(state.side_one.slot_b.is_some());
         assert!(state.side_two.slot_b.is_some());
@@ -675,7 +309,7 @@ fn test_vgc_team_generator_invariants() {
 fn test_doubles_selfplay() {
     let games = selfplay_game_count();
     for game in 0..games {
-        run_selfplay_game(SELFPLAY_SEED_BASE + game as u64);
+        run_selfplay_game(VGC_SEED_BASE + game as u64);
     }
 }
 
@@ -836,7 +470,7 @@ fn assert_branch_multisets_eq(
 
 #[test]
 fn test_one_active_oracle() {
-    let mut rng = Rng::new(ORACLE_SEED);
+    let mut rng = StdRng::seed_from_u64(ORACLE_SEED);
     let mut compared = 0usize;
 
     for (name, serialized) in ONE_ACTIVE_ORACLE_STATES {
@@ -853,7 +487,7 @@ fn test_one_active_oracle() {
                 }
             }
         }
-        rng.shuffle(&mut pairs);
+        pairs.shuffle(&mut rng);
 
         for (i, (a1, a2)) in pairs.into_iter().take(ORACLE_SAMPLES_PER_STATE).enumerate() {
             let branch_on_damage = i % 2 == 1;

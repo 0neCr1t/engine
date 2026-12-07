@@ -46,6 +46,11 @@ const SAFE_GUARD: f32 = 5.0;
 const TAILWIND: f32 = 7.0;
 const HEALING_WISH: f32 = 30.0;
 
+#[cfg(feature = "doubles")]
+const DOUBLES_TAILWIND_BONUS: f32 = 8.0;
+#[cfg(feature = "doubles")]
+const DOUBLES_TRICK_ROOM_MAX_PER_TURN: f32 = 12.0;
+
 const STEALTH_ROCK: f32 = -10.0;
 const SPIKES: f32 = -7.0;
 const TOXIC_SPIKES: f32 = -7.0;
@@ -232,6 +237,56 @@ fn evaluate_side(mut score: f32, sign: f32, side: &Side) -> f32 {
     score
 }
 
+#[cfg(feature = "doubles")]
+fn avg_alive_active_speed(side: &Side) -> Option<f32> {
+    let mut total = 0.0;
+    let mut count = 0.0;
+    for slot in 0..2 {
+        if let Some(idx) = side.active_index_of(slot) {
+            let pkmn = &side.pokemon[idx];
+            if pkmn.hp > 0 {
+                total += pkmn.speed as f32;
+                count += 1.0;
+            }
+        }
+    }
+    if count > 0.0 {
+        Some(total / count)
+    } else {
+        None
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn evaluate_doubles_conditions(state: &State) -> f32 {
+    let mut score = 0.0;
+    let tw_delta = if state.trick_room.active {
+        -2.0 * TAILWIND
+    } else {
+        DOUBLES_TAILWIND_BONUS
+    };
+    if state.side_one.slot_b.is_some() {
+        score += state.side_one.side_conditions.tailwind as f32 * tw_delta;
+    }
+    if state.side_two.slot_b.is_some() {
+        score -= state.side_two.side_conditions.tailwind as f32 * tw_delta;
+    }
+
+    if state.trick_room.active && state.trick_room.turns_remaining > 0 {
+        if let (Some(s1_speed), Some(s2_speed)) = (
+            avg_alive_active_speed(&state.side_one),
+            avg_alive_active_speed(&state.side_two),
+        ) {
+            let speed_adv = ((s2_speed - s1_speed) / 100.0).clamp(-1.0, 1.0);
+            score += speed_adv
+                * DOUBLES_TRICK_ROOM_MAX_PER_TURN
+                * state.trick_room.turns_remaining as f32;
+        }
+    }
+
+    score
+}
+
 pub fn evaluate(state: &State) -> f32 {
     let mut score = evaluate_side(0.0, 1.0, &state.side_one);
     score = evaluate_side(score, -1.0, &state.side_two);
@@ -249,6 +304,11 @@ pub fn evaluate(state: &State) -> f32 {
     score -= state.side_two.side_conditions.safeguard as f32 * SAFE_GUARD;
     score -= state.side_two.side_conditions.tailwind as f32 * TAILWIND;
     score -= state.side_two.side_conditions.healing_wish as f32 * HEALING_WISH;
+
+    #[cfg(feature = "doubles")]
+    if state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some() {
+        score += evaluate_doubles_conditions(state);
+    }
 
     score
 }
