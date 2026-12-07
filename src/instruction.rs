@@ -95,6 +95,8 @@ pub enum Instruction {
     ToggleTeamPreview,
     #[cfg(feature = "doubles")]
     SwapSlots(SideReference),
+    #[cfg(feature = "doubles")]
+    SetSavedMoveTarget(SetSavedMoveTargetInstruction),
 }
 
 impl fmt::Debug for Instruction {
@@ -358,6 +360,14 @@ impl fmt::Debug for Instruction {
             Instruction::SwapSlots(side_ref) => {
                 write!(f, "SwapSlots {:?}", side_ref)
             }
+            #[cfg(feature = "doubles")]
+            Instruction::SetSavedMoveTarget(s) => {
+                write!(
+                    f,
+                    "SetSavedMoveTarget {:?}: {:?} -> {:?}",
+                    s.side_ref, s.previous_target, s.new_target
+                )
+            }
         }
     }
 }
@@ -421,6 +431,15 @@ pub struct SetSleepTurnsInstruction {
 pub struct SetSecondMoveSwitchOutMoveInstruction {
     pub new_choice: Choices,
     pub previous_choice: Choices,
+}
+
+// Targets use `SlotTarget::code`
+#[cfg(feature = "doubles")]
+#[derive(Debug, PartialEq, Clone)]
+pub struct SetSavedMoveTargetInstruction {
+    pub side_ref: SideReference,
+    pub new_target: i8,
+    pub previous_target: i8,
 }
 
 #[derive(Debug, PartialEq, Clone)]

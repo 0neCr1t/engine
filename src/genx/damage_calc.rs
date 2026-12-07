@@ -615,19 +615,37 @@ pub fn calculate_damage(
     choice: &Choice,
     _damage_rolls: DamageRolls,
 ) -> Option<(i16, i16)> {
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
+    calculate_damage_between_sides(
+        attacking_side,
+        defending_side,
+        state.get_weather(),
+        &state.terrain.terrain_type,
+        choice,
+        _damage_rolls,
+    )
+}
+
+pub(crate) fn calculate_damage_between_sides(
+    attacking_side: &Side,
+    defending_side: &Side,
+    weather: Weather,
+    terrain: &Terrain,
+    choice: &Choice,
+    _damage_rolls: DamageRolls,
+) -> Option<(i16, i16)> {
     if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
         return None;
     } else if choice.base_power == 0.0 {
         return Some((0, 0));
     }
-    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
     let attacker = attacking_side.get_active_immutable();
     let defender = defending_side.get_active_immutable();
 
     let effective_weather = if attacker.ability == Abilities::MEGASOL {
         Weather::SUN
     } else {
-        state.get_weather()
+        weather
     };
 
     let (attacking_stat, defending_stat, crit_attacking_stat, crit_defending_stat) =
@@ -650,7 +668,7 @@ pub fn calculate_damage(
         defending_stat,
         crit_defending_stat,
         &effective_weather,
-        &state.terrain.terrain_type,
+        terrain,
         choice,
     );
     if attacker.ability != Abilities::INFILTRATOR {

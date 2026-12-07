@@ -2019,6 +2019,11 @@ impl State {
             }
             #[cfg(feature = "doubles")]
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
+            #[cfg(feature = "doubles")]
+            Instruction::SetSavedMoveTarget(instruction) => {
+                self.get_side(&instruction.side_ref).saved_move_target =
+                    SlotTarget::from_code(instruction.new_target);
+            }
         }
     }
 
@@ -2224,6 +2229,11 @@ impl State {
             }
             #[cfg(feature = "doubles")]
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
+            #[cfg(feature = "doubles")]
+            Instruction::SetSavedMoveTarget(instruction) => {
+                self.get_side(&instruction.side_ref).saved_move_target =
+                    SlotTarget::from_code(instruction.previous_target);
+            }
         }
     }
 }
@@ -2601,6 +2611,24 @@ mod doubles {
         SlotTarget::serialize,
         SlotTarget::try_deserialize
     );
+
+    impl SlotTarget {
+        pub fn code(&self) -> i8 {
+            match self {
+                SlotTarget::None => 0,
+                SlotTarget::Foe(slot) => *slot as i8 + 1,
+                SlotTarget::Own(slot) => -(*slot as i8) - 1,
+            }
+        }
+
+        pub fn from_code(code: i8) -> SlotTarget {
+            match code {
+                1 | 2 => SlotTarget::Foe(code as usize - 1),
+                -2 | -1 => SlotTarget::Own((-code - 1) as usize),
+                _ => SlotTarget::None,
+            }
+        }
+    }
 
     impl<A: SlotField, B: SlotField> SlotField for (A, B) {
         fn encode(&self, out: &mut Vec<String>) {
