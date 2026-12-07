@@ -319,7 +319,7 @@ fn normal_slot_options(
     slot: usize,
     is_root: bool,
 ) -> (Vec<SlotChoice>, SlotChoice) {
-    if !side.slot_alive(slot) {
+    if !targetable_slot(side, slot) {
         return (vec![SlotChoice::NONE], SlotChoice::NONE);
     }
 
@@ -350,7 +350,11 @@ fn normal_slot_options(
     let (mut out, fallback) = available_move_slot_options(&focused, side, opp, slot);
     let trapped = is_slot_trapped(&focused, opp)
         || (is_root && (focused.force_trapped || focused.slow_uturn_move));
-    if !trapped {
+    if !trapped
+        && !focused
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::COMMANDED)
+    {
         for idx in side.bench_indices() {
             out.push(SlotChoice {
                 choice: MoveChoice::Switch(idx),
@@ -430,8 +434,8 @@ fn expand_move_choice(
     }
     for &target in candidates {
         let alive = match target {
-            SlotTarget::Foe(s) => opp.slot_alive(s),
-            SlotTarget::Own(s) => side.slot_alive(s),
+            SlotTarget::Foe(s) => targetable_slot(opp, s),
+            SlotTarget::Own(s) => targetable_slot(side, s),
             SlotTarget::None => false,
         };
         if alive {
@@ -439,6 +443,12 @@ fn expand_move_choice(
         }
     }
     true
+}
+
+fn targetable_slot(side: &Side, slot: usize) -> bool {
+    side.slot_alive(slot)
+        && !crate::engine::abilities::slot_volatiles(side, slot)
+            .is_some_and(|volatiles| volatiles.contains(&PokemonVolatileStatus::COMMANDING))
 }
 
 fn is_slot_trapped(focused: &Side, opp: &Side) -> bool {

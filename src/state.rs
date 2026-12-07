@@ -54,6 +54,8 @@ pub enum PokemonSideCondition {
     ToxicCount,
     ToxicSpikes,
     WideGuard,
+    #[cfg(feature = "doubles")]
+    AllySwitchStreak,
 }
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
@@ -908,6 +910,11 @@ pub struct VolatileStatusDurations {
     pub slowstart: i8,
     pub taunt: i8,
     pub yawn: i8,
+    // A negative streak was refreshed this turn.
+    #[cfg(feature = "doubles")]
+    pub ally_switch_streak: i8,
+    #[cfg(feature = "doubles")]
+    pub last_move_target: SlotTarget,
 }
 
 impl Default for VolatileStatusDurations {
@@ -919,6 +926,10 @@ impl Default for VolatileStatusDurations {
             slowstart: 0,
             taunt: 0,
             yawn: 0,
+            #[cfg(feature = "doubles")]
+            ally_switch_streak: 0,
+            #[cfg(feature = "doubles")]
+            last_move_target: SlotTarget::None,
         }
     }
 }
@@ -947,13 +958,34 @@ impl VolatileStatusDurations {
     }
 
     pub fn serialize(&self) -> String {
-        format!(
+        let serialized = format!(
             "{};{};{};{};{};{}",
             self.confusion, self.encore, self.lockedmove, self.slowstart, self.taunt, self.yawn
-        )
+        );
+        #[cfg(feature = "doubles")]
+        if self.last_move_target != SlotTarget::None {
+            return format!(
+                "{};{};{}",
+                serialized,
+                self.ally_switch_streak,
+                self.last_move_target.code()
+            );
+        }
+        #[cfg(feature = "doubles")]
+        if self.ally_switch_streak != 0 {
+            return format!("{};{}", serialized, self.ally_switch_streak);
+        }
+        serialized
     }
     pub fn deserialize(serialized: &str) -> VolatileStatusDurations {
         let split: Vec<&str> = serialized.split(";").collect();
+        #[cfg(feature = "doubles")]
+        let component = |index: usize| {
+            split
+                .get(index)
+                .and_then(|value| value.parse::<i8>().ok())
+                .unwrap_or_default()
+        };
         VolatileStatusDurations {
             confusion: split[0].parse::<i8>().unwrap(),
             encore: split[1].parse::<i8>().unwrap(),
@@ -961,6 +993,10 @@ impl VolatileStatusDurations {
             slowstart: split[3].parse::<i8>().unwrap(),
             taunt: split[4].parse::<i8>().unwrap(),
             yawn: split[5].parse::<i8>().unwrap(),
+            #[cfg(feature = "doubles")]
+            ally_switch_streak: component(6),
+            #[cfg(feature = "doubles")]
+            last_move_target: SlotTarget::from_code(component(7)),
         }
     }
 }
@@ -1387,6 +1423,10 @@ impl Side {
     }
     pub fn get_side_condition(&self, side_condition: PokemonSideCondition) -> i8 {
         match side_condition {
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::AllySwitchStreak => {
+                self.volatile_status_durations.ally_switch_streak
+            }
             PokemonSideCondition::AuroraVeil => self.side_conditions.aurora_veil,
             PokemonSideCondition::CraftyShield => self.side_conditions.crafty_shield,
             PokemonSideCondition::HealingWish => self.side_conditions.healing_wish,
@@ -1410,6 +1450,10 @@ impl Side {
     }
     pub fn update_side_condition(&mut self, side_condition: PokemonSideCondition, amount: i8) {
         match side_condition {
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::AllySwitchStreak => {
+                self.volatile_status_durations.ally_switch_streak += amount
+            }
             PokemonSideCondition::AuroraVeil => self.side_conditions.aurora_veil += amount,
             PokemonSideCondition::CraftyShield => self.side_conditions.crafty_shield += amount,
             PokemonSideCondition::HealingWish => self.side_conditions.healing_wish += amount,
@@ -1715,29 +1759,8 @@ impl State {
         side_condition: &PokemonSideCondition,
         amount: i8,
     ) {
-        let side = self.get_side(&side_ref);
-
-        match side_condition {
-            PokemonSideCondition::AuroraVeil => side.side_conditions.aurora_veil += amount,
-            PokemonSideCondition::CraftyShield => side.side_conditions.crafty_shield += amount,
-            PokemonSideCondition::HealingWish => side.side_conditions.healing_wish += amount,
-            PokemonSideCondition::LightScreen => side.side_conditions.light_screen += amount,
-            PokemonSideCondition::LuckyChant => side.side_conditions.lucky_chant += amount,
-            PokemonSideCondition::LunarDance => side.side_conditions.lunar_dance += amount,
-            PokemonSideCondition::MatBlock => side.side_conditions.mat_block += amount,
-            PokemonSideCondition::Mist => side.side_conditions.mist += amount,
-            PokemonSideCondition::Protect => side.side_conditions.protect += amount,
-            PokemonSideCondition::QuickGuard => side.side_conditions.quick_guard += amount,
-            PokemonSideCondition::Reflect => side.side_conditions.reflect += amount,
-            PokemonSideCondition::Safeguard => side.side_conditions.safeguard += amount,
-            PokemonSideCondition::Spikes => side.side_conditions.spikes += amount,
-            PokemonSideCondition::Stealthrock => side.side_conditions.stealth_rock += amount,
-            PokemonSideCondition::StickyWeb => side.side_conditions.sticky_web += amount,
-            PokemonSideCondition::Tailwind => side.side_conditions.tailwind += amount,
-            PokemonSideCondition::ToxicCount => side.side_conditions.toxic_count += amount,
-            PokemonSideCondition::ToxicSpikes => side.side_conditions.toxic_spikes += amount,
-            PokemonSideCondition::WideGuard => side.side_conditions.wide_guard += amount,
-        }
+        self.get_side(side_ref)
+            .update_side_condition(*side_condition, amount);
     }
 
     fn increment_volatile_status_duration(
@@ -1892,6 +1915,17 @@ impl State {
         match side_reference {
             SideReference::SideOne => self.side_one.last_used_move = last_used_move,
             SideReference::SideTwo => self.side_two.last_used_move = last_used_move,
+        }
+    }
+
+    #[cfg(feature = "doubles")]
+    fn set_move_target(&mut self, side_ref: &SideReference, last_used: bool, code: i8) {
+        let side = self.get_side(side_ref);
+        let target = SlotTarget::from_code(code);
+        if last_used {
+            side.volatile_status_durations.last_move_target = target;
+        } else {
+            side.saved_move_target = target;
         }
     }
 
@@ -2136,8 +2170,11 @@ impl State {
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
             #[cfg(feature = "doubles")]
             Instruction::SetSavedMoveTarget(instruction) => {
-                self.get_side(&instruction.side_ref).saved_move_target =
-                    SlotTarget::from_code(instruction.new_target);
+                self.set_move_target(
+                    &instruction.side_ref,
+                    instruction.last_used,
+                    instruction.new_target,
+                );
             }
         }
     }
@@ -2360,8 +2397,11 @@ impl State {
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
             #[cfg(feature = "doubles")]
             Instruction::SetSavedMoveTarget(instruction) => {
-                self.get_side(&instruction.side_ref).saved_move_target =
-                    SlotTarget::from_code(instruction.previous_target);
+                self.set_move_target(
+                    &instruction.side_ref,
+                    instruction.last_used,
+                    instruction.previous_target,
+                );
             }
         }
     }
@@ -2894,7 +2934,9 @@ mod doubles {
                         .contains(&PokemonVolatileStatus::SLOWSTART)
                         || d.slowstart >= 1)
                     && (0..=2).contains(&d.taunt)
-                    && (0..=1).contains(&d.yawn),
+                    && (0..=1).contains(&d.yawn)
+                    && (-6..=6).contains(&d.ally_switch_streak)
+                    && d.last_move_target.is_valid(),
                 "volatile durations",
                 || d.serialize(),
             )?;
@@ -3240,7 +3282,15 @@ mod doubles {
 
     impl VolatileStatusDurations {
         pub fn try_deserialize(serialized: &str) -> Result<VolatileStatusDurations, String> {
-            let v: Vec<i8> = parse_all(serialized, ';', 6, "volatile durations")?;
+            let count = serialized.split(';').count();
+            if !(6..=8).contains(&count) {
+                return Err(invalid("volatile durations", serialized));
+            }
+            let v: Vec<i8> = parse_all(serialized, ';', count, "volatile durations")?;
+            let target = v.get(7).copied().unwrap_or_default();
+            if !(-2..=2).contains(&target) {
+                return Err(invalid("last move target", serialized));
+            }
             Ok(VolatileStatusDurations {
                 confusion: v[0],
                 encore: v[1],
@@ -3248,6 +3298,8 @@ mod doubles {
                 slowstart: v[3],
                 taunt: v[4],
                 yawn: v[5],
+                ally_switch_streak: v.get(6).copied().unwrap_or_default(),
+                last_move_target: SlotTarget::from_code(target),
             })
         }
     }

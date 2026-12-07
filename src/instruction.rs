@@ -376,8 +376,15 @@ impl fmt::Debug for Instruction {
             Instruction::SetSavedMoveTarget(s) => {
                 write!(
                     f,
-                    "SetSavedMoveTarget {:?}: {:?} -> {:?}",
-                    s.side_ref, s.previous_target, s.new_target
+                    "{} {:?}: {:?} -> {:?}",
+                    if s.last_used {
+                        "SetLastMoveTarget"
+                    } else {
+                        "SetSavedMoveTarget"
+                    },
+                    s.side_ref,
+                    s.previous_target,
+                    s.new_target
                 )
             }
         }
@@ -450,6 +457,7 @@ pub struct SetSecondMoveSwitchOutMoveInstruction {
 #[derive(Debug, PartialEq, Clone)]
 pub struct SetSavedMoveTargetInstruction {
     pub side_ref: SideReference,
+    pub last_used: bool,
     pub new_target: i8,
     pub previous_target: i8,
 }

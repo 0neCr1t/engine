@@ -1674,3 +1674,27 @@ pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
         }
     }
 }
+
+#[cfg(feature = "doubles")]
+pub(crate) fn doubles_move_priority(move_id: Choices) -> Option<i8> {
+    match move_id {
+        Choices::FOLLOWME | Choices::RAGEPOWDER
+            if cfg!(any(feature = "gen4", feature = "gen5")) =>
+        {
+            Some(3)
+        }
+        Choices::ALLYSWITCH if cfg!(any(feature = "gen5", feature = "gen6")) => Some(1),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn guard_effect(move_id: Choices) -> Option<PokemonSideCondition> {
+    Some(match move_id {
+        Choices::WIDEGUARD => PokemonSideCondition::WideGuard,
+        Choices::QUICKGUARD => PokemonSideCondition::QuickGuard,
+        Choices::CRAFTYSHIELD => PokemonSideCondition::CraftyShield,
+        Choices::MATBLOCK => PokemonSideCondition::MatBlock,
+        _ => return None,
+    })
+}
