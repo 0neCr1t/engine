@@ -1004,6 +1004,10 @@ pub fn item_modify_attack_against(
     attacking_side_ref: &SideReference,
 ) {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
+    #[cfg(feature = "doubles")]
+    let is_doubles = super::abilities::is_doubles(state);
+    #[cfg(not(feature = "doubles"))]
+    let is_doubles = false;
     match defending_side.get_active_immutable().item {
         Items::ABSORBBULB => {
             if attacking_choice.move_type == PokemonType::WATER {
@@ -1041,12 +1045,14 @@ pub fn item_modify_attack_against(
                 });
             }
         }
-        Items::ASSAULTVEST => {
+        Items::ASSAULTVEST if !is_doubles => {
             if attacking_choice.targets_special_defense() {
                 attacking_choice.base_power /= 1.5;
             }
         }
-        Items::METALPOWDER if attacking_side.get_active_immutable().id == PokemonName::DITTO => {
+        Items::METALPOWDER
+            if !is_doubles && attacking_side.get_active_immutable().id == PokemonName::DITTO =>
+        {
             attacking_choice.base_power /= 1.5;
         }
         Items::CELLBATTERY => {
@@ -1070,7 +1076,7 @@ pub fn item_modify_attack_against(
                 });
             }
         }
-        Items::EVIOLITE => {
+        Items::EVIOLITE if !is_doubles => {
             attacking_choice.base_power /= 1.5;
         }
         Items::ROCKYHELMET => {
@@ -1108,7 +1114,7 @@ pub fn item_modify_attack_against(
                 });
             }
         }
-        Items::SOULDEW => {
+        Items::SOULDEW if !is_doubles => {
             if defending_side.get_active_immutable().id == PokemonName::LATIOS
                 || defending_side.get_active_immutable().id == PokemonName::LATIAS
             {
@@ -1122,62 +1128,129 @@ pub fn item_modify_attack_against(
     }
 }
 
+fn plate_type(item: Items) -> Option<PokemonType> {
+    match item {
+        Items::FISTPLATE => Some(PokemonType::FIGHTING),
+        Items::SKYPLATE => Some(PokemonType::FLYING),
+        Items::TOXICPLATE => Some(PokemonType::POISON),
+        Items::EARTHPLATE => Some(PokemonType::GROUND),
+        Items::STONEPLATE => Some(PokemonType::ROCK),
+        Items::INSECTPLATE => Some(PokemonType::BUG),
+        Items::SPOOKYPLATE => Some(PokemonType::GHOST),
+        Items::IRONPLATE => Some(PokemonType::STEEL),
+        Items::FLAMEPLATE => Some(PokemonType::FIRE),
+        Items::SPLASHPLATE => Some(PokemonType::WATER),
+        Items::MEADOWPLATE => Some(PokemonType::GRASS),
+        Items::ZAPPLATE => Some(PokemonType::ELECTRIC),
+        Items::MINDPLATE => Some(PokemonType::PSYCHIC),
+        Items::ICICLEPLATE => Some(PokemonType::ICE),
+        Items::DRACOPLATE => Some(PokemonType::DRAGON),
+        Items::DREADPLATE => Some(PokemonType::DARK),
+        Items::PIXIEPLATE => Some(PokemonType::FAIRY),
+        _ => None,
+    }
+}
+
+pub(crate) fn type_boost_item_multiplier(
+    attacker: &Pokemon,
+    move_type: &PokemonType,
+) -> Option<(f32, i32)> {
+    if let Some(pt) = plate_type(attacker.item) {
+        return (*move_type == pt).then_some((1.2, 4915));
+    }
+    let boost_1_2 = match attacker.item {
+        Items::BLACKBELT => *move_type == PokemonType::FIGHTING,
+        Items::BLACKGLASSES => *move_type == PokemonType::DARK,
+        Items::CHARCOAL => *move_type == PokemonType::FIRE,
+        Items::DRAGONFANG | Items::DRAGONSCALE => *move_type == PokemonType::DRAGON,
+        Items::FAIRYFEATHER => *move_type == PokemonType::FAIRY,
+        Items::METALCOAT => *move_type == PokemonType::STEEL,
+        Items::MYSTICWATER | Items::SEAINCENSE | Items::WAVEINCENSE => {
+            *move_type == PokemonType::WATER
+        }
+        Items::NEVERMELTICE => *move_type == PokemonType::ICE,
+        Items::ODDINCENSE | Items::TWISTEDSPOON => *move_type == PokemonType::PSYCHIC,
+        Items::POISONBARB => *move_type == PokemonType::POISON,
+        Items::SHARPBEAK => *move_type == PokemonType::FLYING,
+        Items::SILKSCARF => *move_type == PokemonType::NORMAL,
+        Items::SILVERPOWDER => *move_type == PokemonType::BUG,
+        Items::SOFTSAND => *move_type == PokemonType::GROUND,
+        Items::SPELLTAG => *move_type == PokemonType::GHOST,
+        Items::MIRACLESEED => *move_type == PokemonType::GRASS,
+        Items::HARDSTONE => *move_type == PokemonType::ROCK,
+        Items::MAGNET => *move_type == PokemonType::ELECTRIC,
+        Items::WELLSPRINGMASK => matches!(
+            attacker.id,
+            PokemonName::OGERPONWELLSPRING | PokemonName::OGERPONWELLSPRINGTERA
+        ),
+        Items::HEARTHFLAMEMASK => matches!(
+            attacker.id,
+            PokemonName::OGERPONHEARTHFLAME | PokemonName::OGERPONHEARTHFLAMETERA
+        ),
+        Items::CORNERSTONEMASK => matches!(
+            attacker.id,
+            PokemonName::OGERPONCORNERSTONE | PokemonName::OGERPONCORNERSTONETERA
+        ),
+        Items::GRISEOUSORB | Items::GRISEOUSCORE => {
+            matches!(
+                attacker.id,
+                PokemonName::GIRATINAORIGIN | PokemonName::GIRATINA
+            ) && matches!(move_type, PokemonType::DRAGON | PokemonType::GHOST)
+        }
+        Items::LUSTROUSORB | Items::LUSTROUSGLOBE => {
+            matches!(attacker.id, PokemonName::PALKIAORIGIN | PokemonName::PALKIA)
+                && matches!(move_type, PokemonType::DRAGON | PokemonType::WATER)
+        }
+        Items::ADAMANTORB | Items::ADAMANTCRYSTAL => {
+            matches!(attacker.id, PokemonName::DIALGAORIGIN | PokemonName::DIALGA)
+                && matches!(move_type, PokemonType::DRAGON | PokemonType::STEEL)
+        }
+        #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+        Items::SOULDEW => {
+            matches!(attacker.id, PokemonName::LATIOS | PokemonName::LATIAS)
+                && matches!(move_type, PokemonType::DRAGON | PokemonType::PSYCHIC)
+        }
+        Items::PINKBOW | Items::POLKADOTBOW => {
+            return (*move_type == PokemonType::NORMAL).then_some((1.1, 4505));
+        }
+        _ => false,
+    };
+    boost_1_2.then_some((1.2, 4915))
+}
+
 pub fn item_modify_attack_being_used(
     state: &State,
     attacking_choice: &mut Choice,
     attacking_side_ref: &SideReference,
 ) {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
-    match attacking_side.get_active_immutable().item {
-        Items::WELLSPRINGMASK => match attacking_side.get_active_immutable().id {
-            PokemonName::OGERPONWELLSPRING | PokemonName::OGERPONWELLSPRINGTERA => {
-                attacking_choice.base_power *= 1.2;
-            }
-            _ => {}
-        },
-        Items::HEARTHFLAMEMASK => match attacking_side.get_active_immutable().id {
-            PokemonName::OGERPONHEARTHFLAME | PokemonName::OGERPONHEARTHFLAMETERA => {
-                attacking_choice.base_power *= 1.2;
-            }
-            _ => {}
-        },
-        Items::CORNERSTONEMASK => match attacking_side.get_active_immutable().id {
-            PokemonName::OGERPONCORNERSTONE | PokemonName::OGERPONCORNERSTONETERA => {
-                attacking_choice.base_power *= 1.2;
-            }
-            _ => {}
-        },
-        Items::BLACKBELT => {
-            if attacking_choice.move_type == PokemonType::FIGHTING {
-                attacking_choice.base_power *= 1.2;
-            }
+    #[cfg(feature = "doubles")]
+    let is_doubles = super::abilities::is_doubles(state);
+    #[cfg(not(feature = "doubles"))]
+    let is_doubles = false;
+    let attacker = attacking_side.get_active_immutable();
+    if attacking_choice.move_id == Choices::JUDGMENT {
+        if let Some(pt) = plate_type(attacker.item) {
+            attacking_choice.move_type = pt;
         }
-        Items::BLACKGLASSES => {
-            if attacking_choice.move_type == PokemonType::DARK {
-                attacking_choice.base_power *= 1.2;
-            }
+    }
+    if !is_doubles {
+        if let Some((mult, _)) = type_boost_item_multiplier(attacker, &attacking_choice.move_type) {
+            attacking_choice.base_power *= mult;
         }
-        Items::CHARCOAL => {
-            if attacking_choice.move_type == PokemonType::FIRE {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::CHOICEBAND => {
+    }
+    match attacker.item {
+        Items::CHOICEBAND if !is_doubles => {
             if attacking_choice.category == MoveCategory::Physical {
                 attacking_choice.base_power *= 1.5;
             }
         }
-        Items::CHOICESPECS => {
+        Items::CHOICESPECS if !is_doubles => {
             if attacking_choice.category == MoveCategory::Special {
                 attacking_choice.base_power *= 1.5;
             }
         }
-        Items::DRAGONFANG | Items::DRAGONSCALE => {
-            if attacking_choice.move_type == PokemonType::DRAGON {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::EXPERTBELT => {
+        Items::EXPERTBELT if !is_doubles => {
             if type_effectiveness_modifier(
                 &attacking_choice.move_type,
                 &defending_side.get_active_immutable(),
@@ -1186,20 +1259,17 @@ pub fn item_modify_attack_being_used(
                 attacking_choice.base_power *= 1.2;
             }
         }
-        Items::FAIRYFEATHER => {
-            if attacking_choice.move_type == PokemonType::FAIRY {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
         Items::LIFEORB => {
             if attacking_choice.category != MoveCategory::Status {
-                attacking_choice.base_power *= 1.3;
+                if !is_doubles {
+                    attacking_choice.base_power *= 1.3;
+                }
 
                 #[cfg(feature = "gen4")]
                 if !defending_side
                     .volatile_statuses
                     .contains(&PokemonVolatileStatus::SUBSTITUTE)
-                    && attacking_side.get_active_immutable().ability != Abilities::MAGICGUARD
+                    && attacker.ability != Abilities::MAGICGUARD
                 {
                     attacking_choice.add_or_create_secondaries(Secondary {
                         chance: 100.0,
@@ -1209,7 +1279,7 @@ pub fn item_modify_attack_being_used(
                 }
 
                 #[cfg(not(feature = "gen4"))]
-                if attacking_side.get_active_immutable().ability != Abilities::MAGICGUARD {
+                if attacker.ability != Abilities::MAGICGUARD {
                     attacking_choice.add_or_create_secondaries(Secondary {
                         chance: 100.0,
                         effect: Effect::Heal(-0.1),
@@ -1218,133 +1288,28 @@ pub fn item_modify_attack_being_used(
                 }
             }
         }
-        Items::METALCOAT => {
-            if attacking_choice.move_type == PokemonType::STEEL {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::MUSCLEBAND => {
+        Items::MUSCLEBAND if !is_doubles => {
             if attacking_choice.category == MoveCategory::Physical {
                 attacking_choice.base_power *= 1.1;
             }
         }
-        Items::MYSTICWATER => {
-            if attacking_choice.move_type == PokemonType::WATER {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::NEVERMELTICE => {
-            if attacking_choice.move_type == PokemonType::ICE {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::PINKBOW | Items::POLKADOTBOW => {
-            if attacking_choice.move_type == PokemonType::NORMAL {
-                attacking_choice.base_power *= 1.1;
-            }
-        }
-        Items::ODDINCENSE => {
-            if attacking_choice.move_type == PokemonType::PSYCHIC {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::POISONBARB => {
-            if attacking_choice.move_type == PokemonType::POISON {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
         Items::PUNCHINGGLOVE => {
             if attacking_choice.flags.punch {
-                attacking_choice.base_power *= 1.1;
+                if !is_doubles {
+                    attacking_choice.base_power *= 1.1;
+                }
                 attacking_choice.flags.contact = false
-            }
-        }
-        Items::SEAINCENSE => {
-            if attacking_choice.move_type == PokemonType::WATER {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::SHARPBEAK => {
-            if attacking_choice.move_type == PokemonType::FLYING {
-                attacking_choice.base_power *= 1.2;
             }
         }
         Items::SHELLBELL => {
             attacking_choice.drain = Some(0.125);
         }
-        Items::SILKSCARF => {
-            if attacking_choice.move_type == PokemonType::NORMAL {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::SILVERPOWDER => {
-            if attacking_choice.move_type == PokemonType::BUG {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::SOFTSAND => {
-            if attacking_choice.move_type == PokemonType::GROUND {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::SPELLTAG => {
-            if attacking_choice.move_type == PokemonType::GHOST {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::MIRACLESEED => {
-            if attacking_choice.move_type == PokemonType::GRASS {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::SOULDEW => {
-            if attacking_side.get_active_immutable().id == PokemonName::LATIOS
-                || attacking_side.get_active_immutable().id == PokemonName::LATIAS
+        #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]
+        Items::SOULDEW if !is_doubles => {
+            if (attacker.id == PokemonName::LATIOS || attacker.id == PokemonName::LATIAS)
+                && attacking_choice.category == MoveCategory::Special
             {
-                #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]
-                if attacking_choice.category == MoveCategory::Special {
-                    attacking_choice.base_power *= 1.5;
-                }
-
-                #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
-                if attacking_choice.move_type == PokemonType::DRAGON
-                    || attacking_choice.move_type == PokemonType::PSYCHIC
-                {
-                    attacking_choice.base_power *= 1.2;
-                }
-            }
-        }
-        Items::GRISEOUSORB | Items::GRISEOUSCORE => {
-            if [PokemonName::GIRATINAORIGIN, PokemonName::GIRATINA]
-                .contains(&attacking_side.get_active_immutable().id)
-            {
-                if attacking_choice.move_type == PokemonType::DRAGON
-                    || attacking_choice.move_type == PokemonType::GHOST
-                {
-                    attacking_choice.base_power *= 1.2;
-                }
-            }
-        }
-        Items::LUSTROUSORB | Items::LUSTROUSGLOBE => {
-            if [PokemonName::PALKIAORIGIN, PokemonName::PALKIA]
-                .contains(&attacking_side.get_active_immutable().id)
-            {
-                if attacking_choice.move_type == PokemonType::DRAGON
-                    || attacking_choice.move_type == PokemonType::WATER
-                {
-                    attacking_choice.base_power *= 1.2;
-                }
-            }
-        }
-        Items::ADAMANTORB | Items::ADAMANTCRYSTAL => {
-            if [PokemonName::DIALGAORIGIN, PokemonName::DIALGA]
-                .contains(&attacking_side.get_active_immutable().id)
-            {
-                if attacking_choice.move_type == PokemonType::DRAGON
-                    || attacking_choice.move_type == PokemonType::STEEL
-                {
-                    attacking_choice.base_power *= 1.2;
-                }
+                attacking_choice.base_power *= 1.5;
             }
         }
         Items::THROATSPRAY => {
@@ -1368,7 +1333,7 @@ pub fn item_modify_attack_being_used(
                 });
             }
         }
-        Items::THICKCLUB => match attacking_side.get_active_immutable().id {
+        Items::THICKCLUB if !is_doubles => match attacker.id {
             PokemonName::CUBONE
             | PokemonName::MAROWAK
             | PokemonName::MAROWAKALOLA
@@ -1377,173 +1342,13 @@ pub fn item_modify_attack_being_used(
             }
             _ => {}
         },
-        Items::TWISTEDSPOON => {
-            if attacking_choice.move_type == PokemonType::PSYCHIC {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::HARDSTONE => {
-            if attacking_choice.move_type == PokemonType::ROCK {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::WAVEINCENSE => {
-            if attacking_choice.move_type == PokemonType::WATER {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::MAGNET => {
-            if attacking_choice.move_type == PokemonType::ELECTRIC {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::WISEGLASSES => {
+        Items::WISEGLASSES if !is_doubles => {
             if attacking_choice.category == MoveCategory::Special {
                 attacking_choice.base_power *= 1.1;
             }
         }
-        Items::FISTPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::FIGHTING;
-            }
-            if attacking_choice.move_type == PokemonType::FIGHTING {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::SKYPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::FLYING;
-            }
-            if attacking_choice.move_type == PokemonType::FLYING {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::TOXICPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::POISON;
-            }
-            if attacking_choice.move_type == PokemonType::POISON {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::EARTHPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::GROUND;
-            }
-            if attacking_choice.move_type == PokemonType::GROUND {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::STONEPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::ROCK;
-            }
-            if attacking_choice.move_type == PokemonType::ROCK {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::INSECTPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::BUG;
-            }
-            if attacking_choice.move_type == PokemonType::BUG {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::SPOOKYPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::GHOST;
-            }
-            if attacking_choice.move_type == PokemonType::GHOST {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::IRONPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::STEEL;
-            }
-            if attacking_choice.move_type == PokemonType::STEEL {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::FLAMEPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::FIRE;
-            }
-            if attacking_choice.move_type == PokemonType::FIRE {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::SPLASHPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::WATER;
-            }
-            if attacking_choice.move_type == PokemonType::WATER {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::MEADOWPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::GRASS;
-            }
-            if attacking_choice.move_type == PokemonType::GRASS {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::ZAPPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::ELECTRIC;
-            }
-            if attacking_choice.move_type == PokemonType::ELECTRIC {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::MINDPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::PSYCHIC;
-            }
-            if attacking_choice.move_type == PokemonType::PSYCHIC {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::ICICLEPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::ICE;
-            }
-            if attacking_choice.move_type == PokemonType::ICE {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::DRACOPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::DRAGON;
-            }
-            if attacking_choice.move_type == PokemonType::DRAGON {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::DREADPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::DARK;
-            }
-            if attacking_choice.move_type == PokemonType::DARK {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::PIXIEPLATE => {
-            if attacking_choice.move_id == Choices::JUDGMENT {
-                attacking_choice.move_type = PokemonType::FAIRY;
-            }
-            if attacking_choice.move_type == PokemonType::FAIRY {
-                attacking_choice.base_power *= 1.2;
-            }
-        }
-        Items::LIGHTBALL => {
-            if attacking_side
-                .get_active_immutable()
-                .id
-                .is_pikachu_variant()
-            {
+        Items::LIGHTBALL if !is_doubles => {
+            if attacker.id.is_pikachu_variant() {
                 attacking_choice.base_power *= 2.0;
             }
         }

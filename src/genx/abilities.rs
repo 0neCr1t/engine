@@ -1751,6 +1751,180 @@ pub fn ability_on_switch_in(
     }
 }
 
+#[cfg(feature = "doubles")]
+#[inline]
+pub(crate) fn is_doubles(state: &State) -> bool {
+    state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some()
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn side_has_neutralizing_gas(side: &Side) -> bool {
+    let focused = side.get_active_immutable();
+    if focused.hp > 0
+        && focused.ability == Abilities::NEUTRALIZINGGAS
+        && !side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GASTROACID)
+    {
+        return true;
+    }
+    if let Some(slot_b) = &side.slot_b {
+        let partner = &side.pokemon[slot_b.active_index];
+        if partner.hp > 0
+            && partner.ability == Abilities::NEUTRALIZINGGAS
+            && !slot_b
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::GASTROACID)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(feature = "doubles")]
+pub fn neutralizing_gas_active(state: &State) -> bool {
+    side_has_neutralizing_gas(&state.side_one) || side_has_neutralizing_gas(&state.side_two)
+}
+
+pub(crate) fn sheer_force_eligible(choice: &Choice) -> bool {
+    choice.secondaries.is_some()
+        || choice.volatile_status.as_ref().is_some_and(|vs| {
+            !matches!(
+                vs.volatile_status,
+                PokemonVolatileStatus::PARTIALLYTRAPPED
+                    | PokemonVolatileStatus::LOCKEDMOVE
+                    | PokemonVolatileStatus::SMACKDOWN
+            )
+        })
+}
+
+#[cfg(feature = "doubles")]
+pub fn telepathy_blocks_ally_move(
+    state: &State,
+    attacker: &Pokemon,
+    target: &Pokemon,
+    choice: &Choice,
+) -> bool {
+    #[cfg(feature = "gen4")]
+    {
+        let _ = (state, attacker, target, choice);
+        false
+    }
+    #[cfg(not(feature = "gen4"))]
+    {
+        !neutralizing_gas_active(state)
+            && target.ability == Abilities::TELEPATHY
+            && choice.category != MoveCategory::Status
+            && !ignores_target_ability(attacker, choice, &Abilities::TELEPATHY)
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn is_semi_invulnerable_for_bounce(vs: &crate::state::VolatileStatusBitset) -> bool {
+    super::damage_calc::is_semi_invulnerable(vs) || vs.contains(&PokemonVolatileStatus::SKYDROP)
+}
+
+#[cfg(feature = "doubles")]
+fn is_priority_blocked_by_foe_ability(
+    defending_side: &Side,
+    attacker: &Pokemon,
+    choice: &Choice,
+) -> bool {
+    use super::doubles::targets::{move_target_category, MoveTargetCategory};
+
+    if choice.priority <= 0 {
+        return false;
+    }
+    let eligible_target = if choice.move_id == Choices::NONE {
+        choice.target == MoveTarget::Opponent
+    } else {
+        match move_target_category(choice.move_id) {
+            MoveTargetCategory::FoeSide
+            | MoveTargetCategory::SelfTarget
+            | MoveTargetCategory::AllySide
+            | MoveTargetCategory::AllyTeam
+            | MoveTargetCategory::Allies
+            | MoveTargetCategory::AdjacentAlly
+            | MoveTargetCategory::AdjacentAllyOrSelf => false,
+            MoveTargetCategory::All => matches!(
+                choice.move_id,
+                Choices::PERISHSONG | Choices::FLOWERSHIELD | Choices::ROTOTILLER
+            ),
+            _ => true,
+        }
+    };
+    if !eligible_target {
+        return false;
+    }
+    let slots = [
+        Some(defending_side.get_active_immutable()).filter(|p| p.hp > 0),
+        defending_side.partner(),
+    ];
+    slots.iter().flatten().any(|holder| {
+        matches!(
+            holder.ability,
+            Abilities::DAZZLING | Abilities::QUEENLYMAJESTY | Abilities::ARMORTAIL
+        ) && !ignores_target_ability(attacker, choice, &holder.ability)
+    })
+}
+
+fn magic_bounce_reflect(attacker_choice: &mut Choice) {
+    attacker_choice.target = MoveTarget::User;
+    if let Some(side_condition) = &mut attacker_choice.side_condition {
+        if side_condition.target == MoveTarget::Opponent {
+            side_condition.target = MoveTarget::User;
+        }
+    }
+    if let Some(status) = &mut attacker_choice.status {
+        if status.target == MoveTarget::Opponent {
+            status.target = MoveTarget::User;
+        }
+    }
+    if let Some(volatile_status) = &mut attacker_choice.volatile_status {
+        if volatile_status.target == MoveTarget::Opponent {
+            volatile_status.target = MoveTarget::User;
+        }
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn foe_side_magic_bounce_active(
+    defending_side: &Side,
+    attacker: &Pokemon,
+    choice: &Choice,
+) -> bool {
+    use super::doubles::targets::{move_target_category, MoveTargetCategory};
+
+    if !choice.flags.reflectable
+        || move_target_category(choice.move_id) != MoveTargetCategory::FoeSide
+    {
+        return false;
+    }
+    let focused = defending_side.get_active_immutable();
+    let focused_ok = focused.hp > 0
+        && focused.ability == Abilities::MAGICBOUNCE
+        && !ignores_target_ability(attacker, choice, &Abilities::MAGICBOUNCE)
+        && (cfg!(feature = "gen5")
+            || !is_semi_invulnerable_for_bounce(&defending_side.volatile_statuses));
+    if focused_ok {
+        return true;
+    }
+    if let Some(partner) = defending_side.partner() {
+        let partner_semi_invuln = !cfg!(feature = "gen5")
+            && defending_side.slot_b.as_ref().map_or(false, |s| {
+                is_semi_invulnerable_for_bounce(&s.volatile_statuses)
+            });
+        if partner.ability == Abilities::MAGICBOUNCE
+            && !ignores_target_ability(attacker, choice, &Abilities::MAGICBOUNCE)
+            && !partner_semi_invuln
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn ability_modify_attack_being_used(
     state: &State,
     attacker_choice: &mut Choice,
@@ -1759,6 +1933,20 @@ pub fn ability_modify_attack_being_used(
 ) {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let attacking_pkmn = attacking_side.get_active_immutable();
+    #[cfg(feature = "doubles")]
+    let is_doubles = is_doubles(state);
+    #[cfg(not(feature = "doubles"))]
+    let is_doubles = false;
+
+    #[cfg(feature = "doubles")]
+    if is_doubles {
+        if neutralizing_gas_active(state) {
+            return;
+        }
+    } else if defending_side.get_active_immutable().ability == Abilities::NEUTRALIZINGGAS {
+        return;
+    }
+    #[cfg(not(feature = "doubles"))]
     if defending_side.get_active_immutable().ability == Abilities::NEUTRALIZINGGAS {
         return;
     }
@@ -1778,43 +1966,43 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.remove_all_effects();
             }
         }
-        Abilities::BEADSOFRUIN => {
+        Abilities::BEADSOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Special
                 && defending_side.get_active_immutable().ability != Abilities::BEADSOFRUIN
             {
                 attacker_choice.base_power *= 1.33;
             }
         }
-        Abilities::SWORDOFRUIN => {
+        Abilities::SWORDOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical
                 && defending_side.get_active_immutable().ability != Abilities::SWORDOFRUIN
             {
                 attacker_choice.base_power *= 1.33;
             }
         }
-        Abilities::SHARPNESS => {
+        Abilities::SHARPNESS if !is_doubles => {
             if attacker_choice.flags.slicing {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::WATERBUBBLE => {
+        Abilities::WATERBUBBLE if !is_doubles => {
             if attacker_choice.move_type == PokemonType::WATER {
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Abilities::DRAGONSMAW => {
+        Abilities::DRAGONSMAW if !is_doubles => {
             if attacker_choice.move_type == PokemonType::DRAGON {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::HADRONENGINE => {
+        Abilities::HADRONENGINE if !is_doubles => {
             if attacker_choice.category == MoveCategory::Special
                 && state.terrain.terrain_type == Terrain::ELECTRICTERRAIN
             {
                 attacker_choice.base_power *= 1.33;
             }
         }
-        Abilities::ORICHALCUMPULSE => {
+        Abilities::ORICHALCUMPULSE if !is_doubles => {
             // the boost needs the sun to be active, so cloud nine and air lock suppress it
             if attacker_choice.category == MoveCategory::Physical
                 && (state.weather_is_active(&Weather::SUN)
@@ -1826,7 +2014,9 @@ pub fn ability_modify_attack_being_used(
         Abilities::GALVANIZE => {
             if attacker_choice.move_type == PokemonType::NORMAL {
                 attacker_choice.move_type = PokemonType::ELECTRIC;
-                attacker_choice.base_power *= 1.2;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.2;
+                }
             }
         }
         #[cfg(any(
@@ -1838,17 +2028,21 @@ pub fn ability_modify_attack_being_used(
         Abilities::AERILATE => {
             if attacker_choice.move_type == PokemonType::NORMAL {
                 attacker_choice.move_type = PokemonType::FLYING;
-                attacker_choice.base_power *= 1.2;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.2;
+                }
             }
         }
         #[cfg(any(feature = "gen6", feature = "gen5", feature = "gen4"))]
         Abilities::AERILATE => {
             if attacker_choice.move_type == PokemonType::NORMAL {
                 attacker_choice.move_type = PokemonType::FLYING;
-                attacker_choice.base_power *= 1.3;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.3;
+                }
             }
         }
-        Abilities::NEUROFORCE => {
+        Abilities::NEUROFORCE if !is_doubles => {
             if type_effectiveness_modifier(
                 &attacker_choice.move_type,
                 &defending_side.get_active_immutable(),
@@ -1862,7 +2056,7 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Abilities::TECHNICIAN => {
+        Abilities::TECHNICIAN if !is_doubles => {
             if attacker_choice.base_power <= 60.0 {
                 attacker_choice.base_power *= 1.5;
             }
@@ -1876,22 +2070,26 @@ pub fn ability_modify_attack_being_used(
         Abilities::REFRIGERATE => {
             if attacker_choice.move_type == PokemonType::NORMAL {
                 attacker_choice.move_type = PokemonType::ICE;
-                attacker_choice.base_power *= 1.2;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.2;
+                }
             }
         }
         #[cfg(any(feature = "gen6", feature = "gen5", feature = "gen4"))]
         Abilities::REFRIGERATE => {
             if attacker_choice.move_type == PokemonType::NORMAL {
                 attacker_choice.move_type = PokemonType::ICE;
-                attacker_choice.base_power *= 1.3;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.3;
+                }
             }
         }
-        Abilities::SUPREMEOVERLORD => {
+        Abilities::SUPREMEOVERLORD if !is_doubles => {
             let mut boost_amount = 1.0;
             boost_amount += 0.1 * attacking_side.num_fainted_pkmn() as f32;
             attacker_choice.base_power *= boost_amount;
         }
-        Abilities::ADAPTABILITY => {
+        Abilities::ADAPTABILITY if !is_doubles => {
             if attacking_pkmn.has_type(&attacker_choice.move_type) {
                 if attacking_pkmn.terastallized
                     && attacker_choice.move_type == attacking_pkmn.tera_type
@@ -1907,12 +2105,12 @@ pub fn ability_modify_attack_being_used(
         Abilities::LONGREACH => {
             attacker_choice.flags.contact = false;
         }
-        Abilities::PUREPOWER => {
+        Abilities::PUREPOWER if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical {
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Abilities::TINTEDLENS => {
+        Abilities::TINTEDLENS if !is_doubles => {
             if type_effectiveness_modifier(
                 &attacker_choice.move_type,
                 &defending_side.get_active_immutable(),
@@ -1921,7 +2119,7 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Abilities::FLAREBOOST => {
+        Abilities::FLAREBOOST if !is_doubles => {
             if attacking_pkmn.status == PokemonStatus::BURN {
                 attacker_choice.base_power *= 1.5;
             }
@@ -1932,7 +2130,7 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::NOGUARD => attacker_choice.accuracy = 100.0,
-        Abilities::TORRENT => {
+        Abilities::TORRENT if !is_doubles => {
             if attacker_choice.move_type == PokemonType::WATER
                 && attacking_pkmn.hp <= attacking_pkmn.maxhp / 3
             {
@@ -1946,12 +2144,12 @@ pub fn ability_modify_attack_being_used(
                 }
             }
         }
-        Abilities::TOUGHCLAWS => {
+        Abilities::TOUGHCLAWS if !is_doubles => {
             if attacker_choice.flags.contact {
                 attacker_choice.base_power *= 1.3;
             }
         }
-        Abilities::RECKLESS => {
+        Abilities::RECKLESS if !is_doubles => {
             if attacker_choice.crash.is_some() || attacker_choice.recoil.is_some() {
                 attacker_choice.base_power *= 1.2;
             }
@@ -1959,17 +2157,17 @@ pub fn ability_modify_attack_being_used(
         Abilities::ROCKHEAD => {
             attacker_choice.recoil = None;
         }
-        Abilities::HUGEPOWER => {
+        Abilities::HUGEPOWER if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical {
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Abilities::SOLARPOWER => {
+        Abilities::SOLARPOWER if !is_doubles => {
             if state.weather_is_active(&Weather::SUN) {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::FAIRYAURA => {
+        Abilities::FAIRYAURA if !is_doubles => {
             if attacker_choice.move_type == PokemonType::FAIRY
                 && defending_side.get_active_immutable().ability != Abilities::AURABREAK
             {
@@ -1979,7 +2177,7 @@ pub fn ability_modify_attack_being_used(
         Abilities::NORMALIZE => {
             attacker_choice.move_type = PokemonType::NORMAL;
         }
-        Abilities::DARKAURA => {
+        Abilities::DARKAURA if !is_doubles => {
             if attacker_choice.move_type == PokemonType::DARK
                 && defending_side.get_active_immutable().ability != Abilities::AURABREAK
             {
@@ -1992,13 +2190,13 @@ pub fn ability_modify_attack_being_used(
         Abilities::COMPOUNDEYES => {
             attacker_choice.accuracy *= 1.3;
         }
-        Abilities::STEELWORKER | Abilities::STEELYSPIRIT => {
+        Abilities::STEELWORKER | Abilities::STEELYSPIRIT if !is_doubles => {
             if attacker_choice.move_type == PokemonType::STEEL {
                 attacker_choice.base_power *= 1.5;
             }
         }
         #[cfg(any(feature = "gen9", feature = "champions"))]
-        Abilities::TRANSISTOR => {
+        Abilities::TRANSISTOR if !is_doubles => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
                 attacker_choice.base_power *= 1.3;
             }
@@ -2010,12 +2208,12 @@ pub fn ability_modify_attack_being_used(
             feature = "gen5",
             feature = "gen4"
         ))]
-        Abilities::TRANSISTOR => {
+        Abilities::TRANSISTOR if !is_doubles => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::FIREMANE => {
+        Abilities::FIREMANE if !is_doubles => {
             if attacker_choice.move_type == PokemonType::FIRE {
                 attacker_choice.base_power *= 1.5;
             }
@@ -2037,38 +2235,38 @@ pub fn ability_modify_attack_being_used(
                 })
             }
         }
-        Abilities::SWARM => {
+        Abilities::SWARM if !is_doubles => {
             if attacker_choice.move_type == PokemonType::BUG
                 && attacking_pkmn.hp <= attacking_pkmn.maxhp / 3
             {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::GORILLATACTICS => {
+        Abilities::GORILLATACTICS if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::BLAZE => {
+        Abilities::BLAZE if !is_doubles => {
             if attacker_choice.move_type == PokemonType::FIRE
                 && attacking_pkmn.hp <= attacking_pkmn.maxhp / 3
             {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::OVERGROW => {
+        Abilities::OVERGROW if !is_doubles => {
             if attacker_choice.move_type == PokemonType::GRASS
                 && attacking_pkmn.hp <= attacking_pkmn.maxhp / 3
             {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::ANALYTIC => {
+        Abilities::ANALYTIC if !is_doubles => {
             if !attacker_choice.first_move {
                 attacker_choice.base_power *= 1.3;
             }
         }
-        Abilities::MEGALAUNCHER => {
+        Abilities::MEGALAUNCHER if !is_doubles => {
             if attacker_choice.flags.pulse {
                 attacker_choice.base_power *= 1.5;
             };
@@ -2082,65 +2280,63 @@ pub fn ability_modify_attack_being_used(
         Abilities::PIXILATE => {
             if attacker_choice.move_type == PokemonType::NORMAL {
                 attacker_choice.move_type = PokemonType::FAIRY;
-                attacker_choice.base_power *= 1.2;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.2;
+                }
             }
         }
         #[cfg(any(feature = "gen6", feature = "gen5", feature = "gen4"))]
         Abilities::PIXILATE => {
             if attacker_choice.move_type == PokemonType::NORMAL {
                 attacker_choice.move_type = PokemonType::FAIRY;
-                attacker_choice.base_power *= 1.3;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.3;
+                }
             }
         }
         Abilities::DRAGONIZE => {
             if attacker_choice.move_type == PokemonType::NORMAL {
                 attacker_choice.move_type = PokemonType::DRAGON;
-                attacker_choice.base_power *= 1.2;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.2;
+                }
             }
         }
-        Abilities::DEFEATIST => {
+        Abilities::DEFEATIST if !is_doubles => {
             if attacking_pkmn.hp <= attacking_pkmn.maxhp / 2 {
                 attacker_choice.base_power *= 0.5;
             }
         }
-        Abilities::ROCKYPAYLOAD => {
+        Abilities::ROCKYPAYLOAD if !is_doubles => {
             if attacker_choice.move_type == PokemonType::ROCK {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::PUNKROCK => {
+        Abilities::PUNKROCK if !is_doubles => {
             if attacker_choice.flags.sound {
                 attacker_choice.base_power *= 1.3;
             }
         }
-        Abilities::STRONGJAW => {
+        Abilities::STRONGJAW if !is_doubles => {
             if attacker_choice.flags.bite {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::BATTERY => {
+        Abilities::BATTERY if !is_doubles => {
             if attacker_choice.category == MoveCategory::Special {
                 attacker_choice.base_power *= 1.3;
             }
         }
         Abilities::SHEERFORCE => {
-            let mut sheer_force_volatile_boosted = false;
-            if let Some(attacker_volatile_status) = &attacker_choice.volatile_status {
-                if attacker_volatile_status.volatile_status
-                    != PokemonVolatileStatus::PARTIALLYTRAPPED
-                    && attacker_volatile_status.volatile_status != PokemonVolatileStatus::LOCKEDMOVE
-                    && attacker_volatile_status.volatile_status != PokemonVolatileStatus::SMACKDOWN
-                {
-                    sheer_force_volatile_boosted = true;
+            if sheer_force_eligible(attacker_choice) {
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.3;
                 }
-            }
-            if attacker_choice.secondaries.is_some() || sheer_force_volatile_boosted {
-                attacker_choice.base_power *= 1.3;
                 attacker_choice.secondaries = None;
                 attacker_choice.volatile_status = None
             }
         }
-        Abilities::IRONFIST => {
+        Abilities::IRONFIST if !is_doubles => {
             if attacker_choice.flags.punch {
                 attacker_choice.base_power *= 1.2;
             }
@@ -2149,7 +2345,9 @@ pub fn ability_modify_attack_being_used(
         Abilities::UNSEENFIST | Abilities::PIERCINGDRILL => {
             if attacker_choice.flags.contact {
                 attacker_choice.flags.protect = false;
-                attacker_choice.base_power *= 0.25;
+                if !is_doubles {
+                    attacker_choice.base_power *= 0.25;
+                }
             }
         }
         #[cfg(not(feature = "champions"))]
@@ -2160,7 +2358,9 @@ pub fn ability_modify_attack_being_used(
         }
         Abilities::HUSTLE => {
             if attacker_choice.category == MoveCategory::Physical {
-                attacker_choice.base_power *= 1.5;
+                if !is_doubles {
+                    attacker_choice.base_power *= 1.5;
+                }
                 attacker_choice.accuracy *= 0.80
             }
         }
@@ -2183,12 +2383,12 @@ pub fn ability_modify_attack_being_used(
             }
         }
         // guts ignoring the burn's damage reduction is in damage_calc's burn_modifier
-        Abilities::GUTS => {
+        Abilities::GUTS if !is_doubles => {
             if attacking_pkmn.status != PokemonStatus::NONE {
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::SANDFORCE => {
+        Abilities::SANDFORCE if !is_doubles => {
             if state.weather_is_active(&Weather::SAND)
                 && (attacker_choice.move_type == PokemonType::ROCK
                     || attacker_choice.move_type == PokemonType::GROUND
@@ -2197,7 +2397,7 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 1.3;
             }
         }
-        Abilities::TOXICBOOST => {
+        Abilities::TOXICBOOST if !is_doubles => {
             if attacking_pkmn.status == PokemonStatus::POISON
                 || attacking_pkmn.status == PokemonStatus::TOXIC
             {
@@ -2217,6 +2417,31 @@ pub fn ability_modify_attack_against(
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let attacking_pkmn = attacking_side.get_active_immutable();
     let target_pkmn = defending_side.get_active_immutable();
+    #[cfg(feature = "doubles")]
+    let is_doubles = is_doubles(state);
+    #[cfg(not(feature = "doubles"))]
+    let is_doubles = false;
+
+    #[cfg(feature = "doubles")]
+    if is_doubles {
+        if neutralizing_gas_active(state) || attacker_choice.target == MoveTarget::User {
+            return;
+        }
+        if is_priority_blocked_by_foe_ability(defending_side, attacking_pkmn, attacker_choice) {
+            attacker_choice.remove_all_effects();
+            attacker_choice.move_id = Choices::NONE;
+            return;
+        }
+        if foe_side_magic_bounce_active(defending_side, attacking_pkmn, attacker_choice) {
+            magic_bounce_reflect(attacker_choice);
+            return;
+        }
+    } else if target_pkmn.ability == Abilities::NEUTRALIZINGGAS
+        || attacker_choice.target == MoveTarget::User
+    {
+        return;
+    }
+    #[cfg(not(feature = "doubles"))]
     if target_pkmn.ability == Abilities::NEUTRALIZINGGAS
         || attacker_choice.target == MoveTarget::User
     {
@@ -2227,21 +2452,21 @@ pub fn ability_modify_attack_against(
     }
 
     match target_pkmn.ability {
-        Abilities::TABLETSOFRUIN => {
+        Abilities::TABLETSOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical
                 && attacking_pkmn.ability != Abilities::TABLETSOFRUIN
             {
                 attacker_choice.base_power *= 0.75;
             }
         }
-        Abilities::VESSELOFRUIN => {
+        Abilities::VESSELOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Special
                 && attacking_pkmn.ability != Abilities::VESSELOFRUIN
             {
                 attacker_choice.base_power *= 0.75;
             }
         }
-        Abilities::ARMORTAIL => {
+        Abilities::ARMORTAIL if !is_doubles => {
             if attacker_choice.priority > 0 && attacker_choice.category != MoveCategory::Status {
                 attacker_choice.remove_all_effects();
             }
@@ -2267,7 +2492,7 @@ pub fn ability_modify_attack_against(
                 attacker_choice.accuracy = 0.0;
             }
         }
-        Abilities::MULTISCALE => {
+        Abilities::MULTISCALE if !is_doubles => {
             if target_pkmn.hp == target_pkmn.maxhp {
                 attacker_choice.base_power /= 2.0;
             }
@@ -2375,7 +2600,7 @@ pub fn ability_modify_attack_against(
                 });
             }
         }
-        Abilities::QUEENLYMAJESTY => {
+        Abilities::QUEENLYMAJESTY if !is_doubles => {
             if attacker_choice.priority > 0 {
                 attacker_choice.remove_all_effects();
                 attacker_choice.accuracy = 0.0;
@@ -2400,7 +2625,7 @@ pub fn ability_modify_attack_against(
                 attacker_choice.category = MoveCategory::Status;
             }
         }
-        Abilities::SHADOWSHIELD => {
+        Abilities::SHADOWSHIELD if !is_doubles => {
             if target_pkmn.hp == target_pkmn.maxhp {
                 attacker_choice.base_power /= 2.0;
             }
@@ -2408,7 +2633,7 @@ pub fn ability_modify_attack_against(
         Abilities::NOGUARD => {
             attacker_choice.accuracy = 100.0;
         }
-        Abilities::MARVELSCALE => {
+        Abilities::MARVELSCALE if !is_doubles => {
             if target_pkmn.status != PokemonStatus::NONE
                 && attacker_choice.category == MoveCategory::Physical
             {
@@ -2515,7 +2740,7 @@ pub fn ability_modify_attack_against(
                 attacker_choice.base_power = 0.0;
             }
         }
-        Abilities::FAIRYAURA => {
+        Abilities::FAIRYAURA if !is_doubles => {
             if attacker_choice.move_type == PokemonType::FAIRY {
                 attacker_choice.base_power *= 1.33;
             }
@@ -2542,7 +2767,7 @@ pub fn ability_modify_attack_against(
                 attacker_choice.accuracy = 50.0;
             }
         }
-        Abilities::THICKFAT => {
+        Abilities::THICKFAT if !is_doubles => {
             if attacker_choice.move_type == PokemonType::FIRE
                 || attacker_choice.move_type == PokemonType::ICE
             {
@@ -2574,7 +2799,7 @@ pub fn ability_modify_attack_against(
                 });
             }
         }
-        Abilities::DAZZLING => {
+        Abilities::DAZZLING if !is_doubles => {
             if attacker_choice.priority > 0 {
                 attacker_choice.accuracy = 0.0;
             }
@@ -2584,12 +2809,12 @@ pub fn ability_modify_attack_against(
                 attacker_choice.drain = Some(-1.0 * drain);
             }
         }
-        Abilities::PRISMARMOR => {
+        Abilities::PRISMARMOR if !is_doubles => {
             if type_effectiveness_modifier(&attacker_choice.move_type, &target_pkmn) > 1.0 {
                 attacker_choice.base_power *= 0.75;
             }
         }
-        Abilities::HEATPROOF => {
+        Abilities::HEATPROOF if !is_doubles => {
             if attacker_choice.move_type == PokemonType::FIRE {
                 attacker_choice.base_power *= 0.5;
             }
@@ -2603,19 +2828,19 @@ pub fn ability_modify_attack_against(
                 }
             }
         }
-        Abilities::GRASSPELT => {
+        Abilities::GRASSPELT if !is_doubles => {
             if state.terrain_is_active(&Terrain::GRASSYTERRAIN)
                 && attacker_choice.category == MoveCategory::Physical
             {
                 attacker_choice.base_power /= 1.5;
             }
         }
-        Abilities::FILTER => {
+        Abilities::FILTER if !is_doubles => {
             if type_effectiveness_modifier(&attacker_choice.move_type, &target_pkmn) > 1.0 {
                 attacker_choice.base_power *= 0.75;
             }
         }
-        Abilities::FURCOAT => {
+        Abilities::FURCOAT if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical {
                 attacker_choice.base_power *= 0.5;
             }
@@ -2637,23 +2862,13 @@ pub fn ability_modify_attack_against(
             }
         }
         Abilities::MAGICBOUNCE => {
-            if attacker_choice.flags.reflectable {
-                attacker_choice.target = MoveTarget::User;
-                if let Some(side_condition) = &mut attacker_choice.side_condition {
-                    if side_condition.target == MoveTarget::Opponent {
-                        side_condition.target = MoveTarget::User;
-                    }
-                }
-                if let Some(status) = &mut attacker_choice.status {
-                    if status.target == MoveTarget::Opponent {
-                        status.target = MoveTarget::User;
-                    }
-                }
-                if let Some(volatile_status) = &mut attacker_choice.volatile_status {
-                    if volatile_status.target == MoveTarget::Opponent {
-                        volatile_status.target = MoveTarget::User;
-                    }
-                }
+            #[cfg(feature = "doubles")]
+            let blocked_semi_invuln =
+                is_doubles && is_semi_invulnerable_for_bounce(&defending_side.volatile_statuses);
+            #[cfg(not(feature = "doubles"))]
+            let blocked_semi_invuln = false;
+            if attacker_choice.flags.reflectable && !blocked_semi_invuln {
+                magic_bounce_reflect(attacker_choice);
             }
         }
         Abilities::STORMDRAIN => {
@@ -2707,7 +2922,7 @@ pub fn ability_modify_attack_against(
                 })
             }
         }
-        Abilities::ICESCALES => {
+        Abilities::ICESCALES if !is_doubles => {
             if attacker_choice.category == MoveCategory::Special {
                 attacker_choice.base_power *= 0.5;
             }
@@ -2732,11 +2947,11 @@ pub fn ability_modify_attack_against(
                     amount: 0.25,
                 });
                 attacker_choice.category = MoveCategory::Status;
-            } else if attacker_choice.move_type == PokemonType::FIRE {
+            } else if !is_doubles && attacker_choice.move_type == PokemonType::FIRE {
                 attacker_choice.base_power *= 1.25;
             }
         }
-        Abilities::FLUFFY => {
+        Abilities::FLUFFY if !is_doubles => {
             if attacker_choice.flags.contact {
                 attacker_choice.base_power *= 0.5;
             }
@@ -2744,7 +2959,7 @@ pub fn ability_modify_attack_against(
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Abilities::PUNKROCK => {
+        Abilities::PUNKROCK if !is_doubles => {
             if attacker_choice.flags.sound {
                 attacker_choice.base_power /= 2.0;
             }
@@ -2774,7 +2989,7 @@ pub fn ability_modify_attack_against(
                 attacker_choice.category = MoveCategory::Status;
             }
         }
-        Abilities::SOLIDROCK => {
+        Abilities::SOLIDROCK if !is_doubles => {
             if type_effectiveness_modifier(&attacker_choice.move_type, &target_pkmn) > 1.0 {
                 attacker_choice.base_power *= 0.75;
             }
@@ -2820,12 +3035,12 @@ pub fn ability_modify_attack_against(
                 });
             }
         }
-        Abilities::WATERBUBBLE => {
+        Abilities::WATERBUBBLE if !is_doubles => {
             if attacker_choice.move_type == PokemonType::FIRE {
                 attacker_choice.base_power /= 2.0;
             }
         }
-        Abilities::PURIFYINGSALT => {
+        Abilities::PURIFYINGSALT if !is_doubles => {
             if attacker_choice.move_type == PokemonType::GHOST {
                 attacker_choice.base_power /= 2.0;
             }
