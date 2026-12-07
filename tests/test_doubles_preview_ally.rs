@@ -125,13 +125,22 @@ fn test_vgc_preview_entry_abilities_run_by_speed() {
         .filter(|i| matches!(i, Instruction::ChangeWeather(_) | Instruction::Boost(_)))
         .collect();
     assert_eq!(4, effects.len());
-    assert!(matches!(effects[0], Instruction::ChangeWeather(w) if w.new_weather == Weather::SUN));
-    for effect in &effects[1..3] {
+    // Showdown 7aa073f data/mods/gen4/abilities.ts:103-110,234-236: in gen4 Drought and
+    // Drizzle (priority 11) run before Intimidate (priority 10) regardless of Speed.
+    let (sun, intimidate, rain) = if cfg!(feature = "gen4") {
+        (0, 2..4, 1)
+    } else {
+        (0, 1..3, 3)
+    };
+    assert!(matches!(effects[sun], Instruction::ChangeWeather(w) if w.new_weather == Weather::SUN));
+    for effect in &effects[intimidate] {
         assert!(matches!(effect, Instruction::Boost(b)
             if b.side_ref == SideReference::SideTwo
                 && b.stat == PokemonBoostableStat::Attack && b.amount == -1));
     }
-    assert!(matches!(effects[3], Instruction::ChangeWeather(w) if w.new_weather == Weather::RAIN));
+    assert!(
+        matches!(effects[rain], Instruction::ChangeWeather(w) if w.new_weather == Weather::RAIN)
+    );
 
     let before = format!("{state:?}");
     state.apply_instructions(&branches[0].instruction_list);

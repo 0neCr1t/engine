@@ -1,10 +1,8 @@
-use super::focus::{focused, focused_with_live_foe, with_focus};
-use crate::engine::abilities::ability_on_switch_in;
+use super::focus::focused;
 use crate::engine::generate_instructions::{
-    combine_duplicate_instructions, get_effective_speed, team_preview_faint_unselected,
+    combine_duplicate_instructions, generate_doubles_switch_in, team_preview_faint_unselected,
     team_preview_switch_in,
 };
-use crate::engine::items::item_on_switch_in;
 use crate::instruction::{Instruction, StateInstructions};
 use crate::state::{BattlePosition, PokemonIndex, SideReference, State};
 
@@ -36,53 +34,23 @@ pub fn generate_instructions_for_vgc_team_preview(
             leads.push(lead);
         }
     }
-    leads.retain(|lead| state.get_side_immutable(&lead.side).slot_alive(lead.slot));
-    let speeds: Vec<i16> = leads
-        .iter()
-        .map(|lead| with_focus(state, lead, |state| get_effective_speed(state, &lead.side)))
-        .collect();
     state.reverse_instructions(&switches.instruction_list);
-
-    let orders = speed_orders(&speeds, (0..leads.len()).collect());
-    let percentage = 100.0 / orders.len() as f32;
-    let mut branches = Vec::with_capacity(orders.len());
-    for order in orders {
-        let mut branch = StateInstructions {
-            percentage,
-            instruction_list: switches.instruction_list.clone(),
-        };
-        state.apply_instructions(&branch.instruction_list);
-        for lead in order.iter().map(|&i| &leads[i]) {
-            focused_with_live_foe(state, &mut branch, lead, |state, ins| {
-                ability_on_switch_in(state, &lead.side, ins);
-                item_on_switch_in(state, &lead.side, ins);
-            });
+    let start = switches.instruction_list.len();
+    for (side_ref, selection) in [(SideReference::SideOne, s1), (SideReference::SideTwo, s2)] {
+        team_preview_faint_unselected(state, side_ref, &selection, &mut switches);
+    }
+    for instruction in &mut switches.instruction_list[start..] {
+        if let Instruction::TeamPreviewFaintIndex(side_ref, index) = *instruction {
+            let pokemon = &state.get_side_immutable(&side_ref).pokemon[index];
+            if pokemon.hp != pokemon.maxhp {
+                *instruction = Instruction::TeamPreviewFaintHp(side_ref, index, pokemon.hp);
+            }
         }
-        state.reverse_instructions(&branch.instruction_list);
-
-        for (side_ref, selection) in [(SideReference::SideOne, s1), (SideReference::SideTwo, s2)] {
-            team_preview_faint_unselected(state, side_ref, &selection, &mut branch);
-        }
+    }
+    let mut branches = generate_doubles_switch_in(state, switches, &leads, false);
+    for branch in &mut branches {
         branch.instruction_list.push(Instruction::ToggleTeamPreview);
-        branches.push(branch);
     }
     combine_duplicate_instructions(&mut branches);
     branches
-}
-
-// Every Speed-sorted order; ties are equally likely.
-fn speed_orders(speeds: &[i16], remaining: Vec<usize>) -> Vec<Vec<usize>> {
-    let fastest = match remaining.iter().map(|&i| speeds[i]).max() {
-        Some(speed) => speed,
-        None => return vec![vec![]],
-    };
-    let mut orders = vec![];
-    for &first in remaining.iter().filter(|&&i| speeds[i] == fastest) {
-        let rest = remaining.iter().copied().filter(|&i| i != first).collect();
-        for mut order in speed_orders(speeds, rest) {
-            order.insert(0, first);
-            orders.push(order);
-        }
-    }
-    orders
 }

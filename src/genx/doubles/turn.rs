@@ -12,24 +12,27 @@ use crate::decision::SideAction;
 use crate::engine::abilities::{any_active_has_damp, Abilities};
 use crate::engine::doubles::preview;
 use crate::engine::generate_instructions::{
-    add_end_of_turn_instructions, add_remove_status_instructions, after_move_finish,
-    charge_doubles_move, combine_duplicate_instructions, damage_doubles_user, doubles_after_hit,
-    doubles_damaging_hit, doubles_drag, doubles_hit_secondaries, doubles_move_is_locked,
-    finish_doubles_move, generate_doubles_hit, generate_instructions_from_move,
-    generate_instructions_from_move_impl, generate_instructions_from_switch, get_effective_speed,
+    add_doubles_end_of_turn_instructions, add_end_of_turn_instructions,
+    add_remove_status_instructions, after_move_finish, charge_doubles_move,
+    combine_duplicate_instructions, damage_doubles_user, doubles_after_action, doubles_after_hit,
+    doubles_damaging_hit, doubles_drag, doubles_entry_hazards, doubles_hit_secondaries,
+    doubles_move_is_locked, finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
+    generate_instructions_from_move, generate_instructions_from_move_impl,
+    generate_instructions_from_switch, get_effective_speed, install_switch, mark_post_turn_switch,
     mega_evolve, modify_choice_priority, prepare_doubles_move, push_and_apply, spend_doubles_pp,
     white_herb_after_move, DoublesImpact, DoublesRecipient,
 };
 use crate::engine::items::Items;
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
 use crate::instruction::{
-    ApplyVolatileStatusInstruction, ChangeItemInstruction, Instruction,
-    SetSavedMoveTargetInstruction, SetSecondMoveSwitchOutMoveInstruction, StateInstructions,
-    ToggleTerastallizedInstruction,
+    ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
+    Instruction, SetSavedMoveTargetInstruction, SetSecondMoveSwitchOutMoveInstruction,
+    StateInstructions, ToggleTerastallizedInstruction,
 };
 use crate::state::{
     is_doubles_state, pokemon_index_iter, BattlePosition, DamageReceived, PokemonIndex,
-    PokemonMoveIndex, PokemonStatus, PokemonType, ReceivedHit, SideReference, State,
+    PokemonMoveIndex, PokemonSideCondition, PokemonStatus, PokemonType, ReceivedHit, SideReference,
+    State,
 };
 
 const DYNAMIC_ORDER: bool = cfg!(any(
@@ -48,6 +51,7 @@ const PURSUIT_INTERCEPTS: bool = cfg!(any(
 enum Kind {
     Normal,
     Pivot,
+    ResidualSwitch,
     Replacement,
 }
 
@@ -87,6 +91,7 @@ struct Branch {
     transformed: u8,
     keys: [Key; 4],
     switching: Option<usize>,
+    entrants: u8,
     first: Option<SideReference>,
 }
 
@@ -342,21 +347,7 @@ fn key(state: &mut State, index: usize, actor: &Actor) -> Key {
     with_focus(state, &position(index), |state| {
         let mut choice = actor.choice.clone();
         modify_choice_priority(state, &side_ref, &mut choice);
-        let speed = get_effective_speed(state, &side_ref);
-        let speed = if cfg!(any(feature = "gen4", feature = "champions")) {
-            if state.trick_room.active {
-                speed.saturating_neg()
-            } else {
-                speed
-            }
-        } else {
-            let speed = speed.min(10000);
-            (if state.trick_room.active {
-                10000 - speed
-            } else {
-                speed
-            }) & 0x1fff
-        };
+        let speed = focused_action_speed(state, &side_ref);
         let active = state.get_side_immutable(&side_ref).get_active_immutable();
         Key {
             priority: choice.priority,
@@ -364,6 +355,25 @@ fn key(state: &mut State, index: usize, actor: &Actor) -> Key {
             speed,
         }
     })
+}
+
+// Speed used to order actions and residuals, with Trick Room applied
+pub(crate) fn focused_action_speed(state: &State, side_ref: &SideReference) -> i16 {
+    let speed = get_effective_speed(state, side_ref);
+    if cfg!(any(feature = "gen4", feature = "champions")) {
+        if state.trick_room.active {
+            speed.saturating_neg()
+        } else {
+            speed
+        }
+    } else {
+        let speed = speed.min(10000);
+        (if state.trick_room.active {
+            10000 - speed
+        } else {
+            speed
+        }) & 0x1fff
+    }
 }
 
 fn compute_keys(turn: &Turn, state: &mut State, branch: &mut Branch) {
@@ -1422,6 +1432,7 @@ fn move_step(
                 .as_ref()
                 .is_some_and(|actor| acts(state, &self::position(other), actor))
     });
+    let action_start = branch.ins.instruction_list.len();
     let results = if !active {
         state.reverse_instructions(&branch.ins.instruction_list);
         vec![branch.ins.clone()]
@@ -1468,7 +1479,15 @@ fn move_step(
         )
     };
     branch.ins.instruction_list = Vec::new();
-    for ins in results {
+    for mut ins in results {
+        doubles_after_action(
+            state,
+            &mut ins,
+            action_start,
+            position,
+            actor.target,
+            &actor.choice,
+        );
         let mut next = branch.clone();
         next.ins = ins;
         if stop_after_move(turn, state, &mut next) {
@@ -1506,38 +1525,127 @@ fn switch_step(
         if (turn.kind != Kind::Normal || side.slot_alive(position.slot))
             && side.bench_indices().contains(&actor.choice.switch_id)
         {
-            focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
-                generate_instructions_from_switch(state, actor.choice.switch_id, position.side, ins)
-            });
+            if is_doubles_state(state) {
+                focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
+                    install_switch(state, actor.choice.switch_id, position.side, ins);
+                });
+                if cfg!(feature = "gen4") {
+                    doubles_entry_hazards(state, &position, &mut branch.ins);
+                }
+                branch.entrants |= bit(index);
+            } else {
+                focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
+                    generate_instructions_from_switch(
+                        state,
+                        actor.choice.switch_id,
+                        position.side,
+                        ins,
+                    )
+                });
+            }
         }
         let ended = state.battle_is_over() != 0.0;
         state.reverse_instructions(&branch.ins.instruction_list);
-        if ended {
+        if ended && branch.entrants == 0 {
             out.push(branch.ins);
             return;
         }
     }
-    resolve(turn, state, branch, out);
+    if turn.kind == Kind::Normal && branch.entrants != 0 {
+        branch.entrants = 0;
+        for ins in
+            generate_doubles_switch_in(state, std::mem::take(&mut branch.ins), &[position], true)
+        {
+            let mut next = Branch {
+                ins,
+                ..branch.clone()
+            };
+            if stop_after_move(turn, state, &mut next) {
+                out.push(next.ins);
+            } else {
+                resolve(turn, state, next, out);
+            }
+        }
+    } else {
+        resolve(turn, state, branch, out);
+    }
 }
 
 fn finish(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<StateInstructions>) {
-    if turn.kind != Kind::Replacement {
+    if matches!(turn.kind, Kind::Replacement | Kind::ResidualSwitch) {
+        out.push(branch.ins);
+        return;
+    }
+    let branches = if is_doubles_state(state) {
+        state.apply_instructions(&branch.ins.instruction_list);
+        let suffixes = add_doubles_end_of_turn_instructions(state);
+        state.reverse_instructions(&branch.ins.instruction_list);
+        join(
+            &branch.ins.instruction_list,
+            branch.ins.percentage,
+            suffixes,
+            &[],
+        )
+    } else {
         state.apply_instructions(&branch.ins.instruction_list);
         add_end_of_turn_instructions(
             state,
             &mut branch.ins,
             &branch.first.unwrap_or(SideReference::SideOne),
         );
+        state.reverse_instructions(&branch.ins.instruction_list);
+        vec![branch.ins]
+    };
+    for mut ins in branches {
+        state.apply_instructions(&ins.instruction_list);
         for position in (0..4)
             .map(position)
             .filter(|position| present(state, position))
             .collect::<Vec<_>>()
         {
-            set_damage_received(state, &mut branch.ins, position, DamageReceived::default());
+            set_damage_received(state, &mut ins, position, DamageReceived::default());
         }
-        state.reverse_instructions(&branch.ins.instruction_list);
+        state.reverse_instructions(&ins.instruction_list);
+        out.push(ins);
     }
-    out.push(branch.ins);
+}
+
+fn finish_switch_phase(
+    turn: &Turn,
+    state: &mut State,
+    mut branch: Branch,
+    out: &mut Vec<StateInstructions>,
+) {
+    let entrants = (0..4)
+        .filter(|&index| branch.entrants & bit(index) != 0)
+        .map(position)
+        .collect::<Vec<_>>();
+    branch.entrants = 0;
+    let outcomes = if entrants.is_empty() {
+        vec![branch.ins.clone()]
+    } else {
+        generate_doubles_switch_in(state, std::mem::take(&mut branch.ins), &entrants, true)
+    };
+    for ins in outcomes {
+        let mut next = Branch {
+            ins,
+            ..branch.clone()
+        };
+        if matches!(turn.kind, Kind::Replacement | Kind::ResidualSwitch) {
+            state.apply_instructions(&next.ins.instruction_list);
+            mark_post_turn_switch(state, &mut next.ins);
+            state.reverse_instructions(&next.ins.instruction_list);
+            out.push(next.ins);
+        } else if stop_after_move(turn, state, &mut next) {
+            out.push(next.ins);
+        } else {
+            next.phase = Phase::Transformations;
+            if DYNAMIC_ORDER {
+                compute_keys(turn, state, &mut next);
+            }
+            resolve(turn, state, next, out);
+        }
+    }
 }
 
 fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<StateInstructions>) {
@@ -1551,14 +1659,8 @@ fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<Sta
                 for (branch, index) in split(branch, candidates, true) {
                     switch_step(turn, state, branch, index, out);
                 }
-            } else if turn.kind == Kind::Replacement {
-                finish(turn, state, branch, out);
             } else {
-                branch.phase = Phase::Transformations;
-                if DYNAMIC_ORDER {
-                    compute_keys(turn, state, &mut branch);
-                }
-                resolve(turn, state, branch, out);
+                finish_switch_phase(turn, state, branch, out);
             }
         }
         Phase::Transformations => {
@@ -1667,7 +1769,11 @@ fn resolve_side_actions(
             state.get_side_immutable(&position.side).force_switch
         })
     }) {
-        Kind::Pivot
+        if state.side_one.doubles_effects.residual_switch {
+            Kind::ResidualSwitch
+        } else {
+            Kind::Pivot
+        }
     } else if positions.iter().any(|position| {
         let side = state.get_side_immutable(&position.side);
         !side.slot_alive(position.slot) && !side.bench_indices().is_empty()
@@ -1678,6 +1784,17 @@ fn resolve_side_actions(
     };
 
     let mut ins = StateInstructions::default();
+    if kind == Kind::ResidualSwitch {
+        push_and_apply(
+            state,
+            &mut ins,
+            Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                side_ref: SideReference::SideOne,
+                side_condition: PokemonSideCondition::ResidualSwitch,
+                amount: -1,
+            }),
+        );
+    }
     let mut actors = [None, None, None, None];
     for position in positions.iter() {
         let slot_choice = [s1, s2][actor_index(position) / 2][position.slot];
@@ -1687,7 +1804,7 @@ fn resolve_side_actions(
                 .filter(|actor| switching || acts(state, position, actor)),
             _ if switching => new_actor(state, position, &slot_choice),
             Kind::Pivot => resume(state, &mut ins, position),
-            Kind::Replacement => None,
+            Kind::Replacement | Kind::ResidualSwitch => None,
         };
     }
     state.reverse_instructions(&ins.instruction_list);
@@ -1704,6 +1821,7 @@ fn resolve_side_actions(
         transformed: 0,
         keys: [Key::default(); 4],
         switching: None,
+        entrants: 0,
         first: None,
     };
     compute_keys(&turn, state, &mut branch);
