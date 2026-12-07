@@ -6,6 +6,11 @@ use crate::decision::SideAction;
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
 use crate::state::{pokemon_index_iter, Pokemon, PokemonIndex, PokemonType, Side, State};
 
+pub(super) const STRUGGLE: SlotChoice = SlotChoice {
+    choice: MoveChoice::Struggle,
+    target: SlotTarget::None,
+};
+
 pub(crate) fn effective_target_category(move_id: Choices, user: &Pokemon) -> MoveTargetCategory {
     if move_id == Choices::CURSE && !user.has_type(&PokemonType::GHOST) {
         return MoveTargetCategory::SelfTarget;
@@ -285,8 +290,13 @@ fn wrap_single(choice: MoveChoice) -> SideAction {
 }
 
 fn normal_side_options(side: &Side, opp: &Side, is_root: bool) -> Vec<SideAction> {
-    let s0 = normal_slot_options(side, opp, 0, is_root);
-    let s1 = normal_slot_options(side, opp, 1, is_root);
+    let (s0, fallback0) = normal_slot_options(side, opp, 0, is_root);
+    let (s1, fallback1) = normal_slot_options(side, opp, 1, is_root);
+    if let ([a], [b]) = (s0.as_slice(), s1.as_slice()) {
+        if matches!(a.choice, MoveChoice::Switch(_)) && a.choice == b.choice {
+            return vec![[*a, fallback1], [fallback0, *b]];
+        }
+    }
     combine_slot_options(&s0, &s1)
 }
 
@@ -296,28 +306,29 @@ fn slow_uturn_slot_options(
     opp: &Side,
     slot: usize,
 ) -> Vec<SlotChoice> {
-    let mut out = available_move_slot_options(focused, side, opp, slot);
+    let (mut out, _) = available_move_slot_options(focused, side, opp, slot);
     if out.is_empty() {
         out.push(SlotChoice::NONE);
     }
     out
 }
 
-fn normal_slot_options(side: &Side, opp: &Side, slot: usize, is_root: bool) -> Vec<SlotChoice> {
+fn normal_slot_options(
+    side: &Side,
+    opp: &Side,
+    slot: usize,
+    is_root: bool,
+) -> (Vec<SlotChoice>, SlotChoice) {
     if !side.slot_alive(slot) {
-        return vec![SlotChoice::NONE];
+        return (vec![SlotChoice::NONE], SlotChoice::NONE);
     }
 
     let focused = focused_side(side, slot);
-    if is_root && focused.slow_uturn_move {
-        return slow_uturn_slot_options(&focused, side, opp, slot);
-    }
-
     if focused
         .volatile_statuses
         .contains(&PokemonVolatileStatus::MUSTRECHARGE)
     {
-        return vec![SlotChoice::NONE];
+        return (vec![SlotChoice::NONE], SlotChoice::NONE);
     }
 
     if let Some(mv_index) = focused.active_is_charging_move() {
@@ -333,11 +344,12 @@ fn normal_slot_options(side: &Side, opp: &Side, slot: usize, is_root: bool) -> V
         if out.is_empty() {
             out.push(SlotChoice::NONE);
         }
-        return out;
+        return (out, SlotChoice::NONE);
     }
 
-    let mut out = available_move_slot_options(&focused, side, opp, slot);
-    let trapped = is_slot_trapped(&focused, opp) || (is_root && focused.force_trapped);
+    let (mut out, fallback) = available_move_slot_options(&focused, side, opp, slot);
+    let trapped = is_slot_trapped(&focused, opp)
+        || (is_root && (focused.force_trapped || focused.slow_uturn_move));
     if !trapped {
         for idx in side.bench_indices() {
             out.push(SlotChoice {
@@ -348,9 +360,9 @@ fn normal_slot_options(side: &Side, opp: &Side, slot: usize, is_root: bool) -> V
     }
 
     if out.is_empty() {
-        out.push(SlotChoice::NONE);
+        out.push(fallback);
     }
-    out
+    (out, fallback)
 }
 
 fn available_move_slot_options(
@@ -358,7 +370,7 @@ fn available_move_slot_options(
     side: &Side,
     opp: &Side,
     slot: usize,
-) -> Vec<SlotChoice> {
+) -> (Vec<SlotChoice>, SlotChoice) {
     let encored = focused
         .volatile_statuses
         .contains(&PokemonVolatileStatus::ENCORE);
@@ -375,10 +387,13 @@ fn available_move_slot_options(
         focused.can_use_mega(),
     );
     let mut out = Vec::with_capacity(28);
+    let mut fallback = STRUGGLE;
     for choice in raw_moves {
-        expand_move_choice(&mut out, choice, focused, side, opp, slot);
+        if expand_move_choice(&mut out, choice, focused, side, opp, slot) {
+            fallback = SlotChoice::NONE;
+        }
     }
-    out
+    (out, fallback)
 }
 
 fn expand_move_choice(
@@ -388,21 +403,21 @@ fn expand_move_choice(
     side: &Side,
     opp: &Side,
     slot: usize,
-) {
+) -> bool {
     let mv_index = match choice {
         MoveChoice::Move(i) | MoveChoice::MoveMega(i) | MoveChoice::MoveTera(i) => i,
-        _ => {
-            out.push(SlotChoice {
-                choice,
-                target: SlotTarget::None,
-            });
-            return;
-        }
+        _ => unreachable!(),
     };
     let active = focused.get_active_immutable();
     let move_id = active.moves[&mv_index].id;
     if move_id == Choices::NONE {
-        return;
+        return false;
+    }
+    if move_id == Choices::STRUGGLE {
+        if !out.contains(&STRUGGLE) {
+            out.push(STRUGGLE);
+        }
+        return true;
     }
     let cat = effective_target_category(move_id, active);
     let candidates = candidate_targets(cat, slot);
@@ -411,7 +426,7 @@ fn expand_move_choice(
             choice,
             target: SlotTarget::None,
         });
-        return;
+        return true;
     }
     for &target in candidates {
         let alive = match target {
@@ -423,6 +438,7 @@ fn expand_move_choice(
             out.push(SlotChoice { choice, target });
         }
     }
+    true
 }
 
 fn is_slot_trapped(focused: &Side, opp: &Side) -> bool {

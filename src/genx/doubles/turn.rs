@@ -1,7 +1,7 @@
 use super::focus::{focused, focused_with_live_foe, with_focus};
 use super::options::effective_target_category;
 use super::targets::MoveTargetCategory;
-use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileStatus};
+use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileStatus, MOVES};
 use crate::decision::SideAction;
 use crate::engine::choice_effects::charge_choice_to_volatile;
 use crate::engine::doubles::{ally, preview};
@@ -9,8 +9,8 @@ use crate::engine::generate_instructions::{
     actor_cannot_move, add_end_of_turn_instructions, after_move_finish,
     combine_duplicate_instructions, decrement_pp, encore_and_taunt_before_move,
     generate_instructions_from_existing_status_conditions, generate_instructions_from_move,
-    generate_instructions_from_switch, get_effective_speed, mega_evolve, modify_choice_priority,
-    push_and_apply, set_last_used_move_as_move,
+    generate_instructions_from_move_impl, generate_instructions_from_switch, get_effective_speed,
+    mega_evolve, modify_choice_priority, push_and_apply, set_last_used_move_as_move,
 };
 use crate::engine::items::{get_choice_move_disable_instructions, Items};
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
@@ -19,7 +19,9 @@ use crate::instruction::{
     SetSavedMoveTargetInstruction, SetSecondMoveSwitchOutMoveInstruction, StateInstructions,
     ToggleTerastallizedInstruction,
 };
-use crate::state::{BattlePosition, PokemonIndex, PokemonStatus, SideReference, State};
+use crate::state::{
+    BattlePosition, PokemonIndex, PokemonStatus, PokemonType, SideReference, State,
+};
 
 const DYNAMIC_ORDER: bool = cfg!(any(
     feature = "gen8",
@@ -160,10 +162,11 @@ fn new_actor(state: &State, position: &BattlePosition, slot_choice: &SlotChoice)
         choice.move_index = *move_index;
         choice
     };
-    let (choice, mega, tera) = match &slot_choice.choice {
+    let (mut choice, mega, tera) = match &slot_choice.choice {
         MoveChoice::Move(move_index) => (move_choice(move_index), false, false),
         MoveChoice::MoveMega(move_index) => (move_choice(move_index), true, false),
         MoveChoice::MoveTera(move_index) => (move_choice(move_index), false, true),
+        MoveChoice::Struggle => (MOVES[&Choices::STRUGGLE].clone(), false, false),
         MoveChoice::Switch(switch_id) => {
             let mut choice = Choice::default();
             choice.switch_id = *switch_id;
@@ -172,8 +175,11 @@ fn new_actor(state: &State, position: &BattlePosition, slot_choice: &SlotChoice)
         }
         _ => (Choice::default(), false, false),
     };
-    // a choice without a move (NONE, recharge, switch) has no target
-    let target = if choice.move_id == Choices::NONE {
+    if choice.move_id == Choices::STRUGGLE {
+        choice.move_type = PokemonType::TYPELESS;
+        choice.accuracy = f32::INFINITY;
+    }
+    let target = if matches!(choice.move_id, Choices::NONE | Choices::STRUGGLE) {
         SlotTarget::None
     } else {
         slot_choice.target
@@ -253,6 +259,8 @@ fn resume(
     }
     let choice = if saved == Choices::RECHARGE {
         MoveChoice::None
+    } else if saved == Choices::STRUGGLE {
+        MoveChoice::Struggle
     } else {
         let side = state.get_side_immutable(&position.side);
         let mut moves = side.pokemon[side.active_index_of(position.slot)?]
@@ -502,7 +510,12 @@ fn try_move_without_target(
             }),
         );
     } else {
-        encore_and_taunt_before_move(state, &mut choice, side_ref, &mut attempt);
+        let struggle = choice.move_id == Choices::STRUGGLE;
+        if struggle {
+            encore_and_taunt_before_move::<true>(state, &mut choice, side_ref, &mut attempt);
+        } else {
+            encore_and_taunt_before_move::<false>(state, &mut choice, side_ref, &mut attempt);
+        }
         let side = state.get_side_immutable(&side_ref);
         if choice.flags.charge {
             let volatile_status = charge_choice_to_volatile(&choice.move_id);
@@ -526,8 +539,11 @@ fn try_move_without_target(
                 &mut results,
             );
             let active = state.get_side_immutable(&side_ref).get_active_immutable();
-            let pp = active.moves[&choice.move_index].pp;
-            if attempt.percentage > 0.0 && active.status != PokemonStatus::SLEEP && pp > 0 {
+            if !struggle
+                && attempt.percentage > 0.0
+                && active.status != PokemonStatus::SLEEP
+                && active.moves[&choice.move_index].pp > 0
+            {
                 if matches!(
                     active.item,
                     Items::CHOICEBAND | Items::CHOICESPECS | Items::CHOICESCARF
@@ -638,7 +654,12 @@ fn hit_foe(
         prepare_curse(state, attacker.side, &mut choice);
     }
     let mut results = Vec::with_capacity(4);
-    generate_instructions_from_move(
+    let generate = if choice.move_id == Choices::STRUGGLE {
+        generate_instructions_from_move_impl::<true>
+    } else {
+        generate_instructions_from_move
+    };
+    generate(
         state,
         &mut choice,
         &defender_choice,

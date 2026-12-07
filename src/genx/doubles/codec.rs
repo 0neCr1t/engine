@@ -43,9 +43,9 @@ fn slot_to_string(slot_choice: SlotChoice, side: &Side, slot: usize) -> String {
                 base
             }
         }
-        MoveChoice::TeamPreview(_, _, _) | MoveChoice::TeamPreviewDoubles(_) => {
-            slot_choice.choice.to_string(side)
-        }
+        MoveChoice::Struggle
+        | MoveChoice::TeamPreview(_, _, _)
+        | MoveChoice::TeamPreviewDoubles(_) => slot_choice.choice.to_string(side),
     }
 }
 
@@ -128,6 +128,9 @@ fn parse_slot(raw: &str, side: &Side, slot: usize) -> Result<SlotChoice, String>
     if !side.slot_alive(slot) {
         return Err(format!("empty or fainted slot {} cannot use a move", slot));
     }
+    if lower == "struggle" {
+        return Ok(super::options::STRUGGLE);
+    }
 
     let mut parts = lower.split(',');
     let move_part = parts
@@ -163,6 +166,9 @@ fn parse_slot(raw: &str, side: &Side, slot: usize) -> Result<SlotChoice, String>
     let move_id = active.moves[&mv_index].id;
     if move_id == Choices::NONE {
         return Err(format!("empty move slot in slot {}", slot));
+    }
+    if move_id == Choices::STRUGGLE {
+        return Err(format!("invalid Struggle syntax in slot {}: {}", slot, raw));
     }
     let cat = effective_target_category(move_id, active);
     let target = parse_target(target_part, cat, side, slot)?;

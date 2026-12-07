@@ -58,6 +58,8 @@ pub enum MoveChoice {
     TeamPreview(PokemonIndex, PokemonIndex, PokemonIndex), // lead, second, third
     #[cfg(feature = "doubles")]
     TeamPreviewDoubles([PokemonIndex; 4]), // lead0, lead1, reserve0, reserve1
+    #[cfg(feature = "doubles")]
+    Struggle,
     None,
 }
 
@@ -130,6 +132,8 @@ impl MoveChoice {
                 .collect::<Vec<String>>()
                 .join(",")
                 .to_lowercase(),
+            #[cfg(feature = "doubles")]
+            MoveChoice::Struggle => "struggle".to_string(),
             MoveChoice::None => "No Move".to_string(),
         }
     }
@@ -1250,7 +1254,7 @@ impl State {
                 MoveChoice::Switch(_) => false,
                 MoveChoice::TeamPreview(_, _, _) => false,
                 #[cfg(feature = "doubles")]
-                MoveChoice::TeamPreviewDoubles(_) => false,
+                MoveChoice::TeamPreviewDoubles(_) | MoveChoice::Struggle => false,
                 MoveChoice::None => true,
             });
         }
@@ -1280,7 +1284,7 @@ impl State {
                 MoveChoice::Switch(_) => false,
                 MoveChoice::TeamPreview(_, _, _) => false,
                 #[cfg(feature = "doubles")]
-                MoveChoice::TeamPreviewDoubles(_) => false,
+                MoveChoice::TeamPreviewDoubles(_) | MoveChoice::Struggle => false,
                 MoveChoice::None => true,
             });
         }

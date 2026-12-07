@@ -1690,7 +1690,7 @@ fn terastallized_base_power_floor(
     }
 }
 
-fn before_move(
+fn before_move<const STRUGGLE: bool>(
     state: &mut State,
     choice: &mut Choice,
     defender_choice: &Choice,
@@ -1698,16 +1698,50 @@ fn before_move(
     incoming_instructions: &mut StateInstructions,
 ) {
     #[cfg(feature = "terastallization")]
-    terastallized_base_power_floor(state, choice, attacking_side);
+    if !STRUGGLE {
+        terastallized_base_power_floor(state, choice, attacking_side);
+    }
 
-    ability_before_move(state, choice, attacking_side, incoming_instructions);
-    item_before_move(state, choice, attacking_side, incoming_instructions);
+    let (ability, item) = if STRUGGLE {
+        let active = state
+            .get_side_immutable(attacking_side)
+            .get_active_immutable();
+        (active.ability, active.item)
+    } else {
+        (Abilities::NONE, Items::NONE)
+    };
+    if !STRUGGLE
+        || !matches!(
+            ability,
+            Abilities::PROTEAN | Abilities::LIBERO | Abilities::GORILLATACTICS
+        )
+    {
+        ability_before_move(state, choice, attacking_side, incoming_instructions);
+    }
+    if !STRUGGLE
+        || !matches!(
+            item,
+            Items::CHOICEBAND | Items::CHOICESPECS | Items::CHOICESCARF
+        )
+    {
+        item_before_move(state, choice, attacking_side, incoming_instructions);
+    }
     choice_before_move(state, choice, attacking_side, incoming_instructions);
 
     modify_choice(state, choice, defender_choice, attacking_side);
 
-    ability_modify_attack_being_used(state, choice, defender_choice, attacking_side);
-    ability_modify_attack_against(state, choice, defender_choice, attacking_side);
+    if !STRUGGLE || ability != Abilities::NORMALIZE {
+        ability_modify_attack_being_used(state, choice, defender_choice, attacking_side);
+    }
+    if !STRUGGLE
+        || state
+            .get_side_immutable(&attacking_side.get_other_side())
+            .get_active_immutable()
+            .ability
+            != Abilities::WONDERGUARD
+    {
+        ability_modify_attack_against(state, choice, defender_choice, attacking_side);
+    }
 
     item_modify_attack_being_used(state, choice, attacking_side);
     item_modify_attack_against(state, choice, attacking_side);
@@ -2075,7 +2109,7 @@ pub(crate) fn decrement_pp(
 }
 
 #[cfg_attr(feature = "gen4", allow(unused_variables))]
-pub(crate) fn encore_and_taunt_before_move(
+pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     state: &mut State,
     choice: &mut Choice,
     attacking_side: SideReference,
@@ -2086,17 +2120,19 @@ pub(crate) fn encore_and_taunt_before_move(
         .volatile_statuses
         .contains(&PokemonVolatileStatus::ENCORE)
     {
-        match side.last_used_move {
-            LastUsedMove::Move(last_used_move) => {
-                if choice.move_index != last_used_move {
-                    *choice = MOVES
-                        .get(&side.get_active_immutable().moves[&last_used_move].id)
-                        .unwrap()
-                        .clone();
-                    choice.move_index = last_used_move;
+        if !STRUGGLE {
+            match side.last_used_move {
+                LastUsedMove::Move(last_used_move) => {
+                    if choice.move_index != last_used_move {
+                        *choice = MOVES
+                            .get(&side.get_active_immutable().moves[&last_used_move].id)
+                            .unwrap()
+                            .clone();
+                        choice.move_index = last_used_move;
+                    }
                 }
+                _ => panic!("Encore should not be active when last used move is not a move"),
             }
-            _ => panic!("Encore should not be active when last used move is not a move"),
         }
 
         // this value is incremented when an encored move has been used
@@ -2193,7 +2229,28 @@ pub(crate) fn encore_and_taunt_before_move(
     }
 }
 
+#[inline]
 pub fn generate_instructions_from_move(
+    state: &mut State,
+    choice: &mut Choice,
+    defender_choice: &Choice,
+    attacking_side: SideReference,
+    incoming_instructions: StateInstructions,
+    final_instructions: &mut Vec<StateInstructions>,
+    branch_on_damage: bool,
+) {
+    generate_instructions_from_move_impl::<false>(
+        state,
+        choice,
+        defender_choice,
+        attacking_side,
+        incoming_instructions,
+        final_instructions,
+        branch_on_damage,
+    );
+}
+
+pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
     state: &mut State,
     choice: &mut Choice,
     defender_choice: &Choice,
@@ -2259,7 +2316,12 @@ pub fn generate_instructions_from_move(
 
     state.apply_instructions(&incoming_instructions.instruction_list);
 
-    encore_and_taunt_before_move(state, choice, attacking_side, &mut incoming_instructions);
+    encore_and_taunt_before_move::<STRUGGLE>(
+        state,
+        choice,
+        attacking_side,
+        &mut incoming_instructions,
+    );
 
     if !choice.first_move
         && state
@@ -2300,7 +2362,7 @@ pub fn generate_instructions_from_move(
         }
     }
 
-    before_move(
+    before_move::<STRUGGLE>(
         state,
         choice,
         defender_choice,
@@ -2312,7 +2374,7 @@ pub fn generate_instructions_from_move(
         return;
     }
 
-    if state.use_last_used_move {
+    if !STRUGGLE && state.use_last_used_move {
         set_last_used_move_as_move(
             state.get_side(&attacking_side),
             choice.move_index,
@@ -2330,16 +2392,18 @@ pub fn generate_instructions_from_move(
     // most of the time pp decrement doesn't matter and just adds another instruction
     // so we only decrement pp if the move is at 10 or less pp since that is when it starts
     // to matter
-    let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
-    let pressure = choice.target == MoveTarget::Opponent
-        && defender_side.get_active_immutable().ability == Abilities::PRESSURE;
-    decrement_pp(
-        attacker_side,
-        attacking_side,
-        choice,
-        pressure,
-        &mut incoming_instructions,
-    );
+    if !STRUGGLE {
+        let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
+        let pressure = choice.target == MoveTarget::Opponent
+            && defender_side.get_active_immutable().ability == Abilities::PRESSURE;
+        decrement_pp(
+            attacker_side,
+            attacking_side,
+            choice,
+            pressure,
+            &mut incoming_instructions,
+        );
+    }
 
     if !choice.sleep_talk_move {
         generate_instructions_from_existing_status_conditions(
@@ -2474,7 +2538,7 @@ pub fn generate_instructions_from_move(
     }
 
     if incoming_instructions.percentage != 0.0 {
-        run_move(
+        run_move::<STRUGGLE>(
             state,
             attacking_side,
             incoming_instructions,
@@ -2493,7 +2557,7 @@ pub fn generate_instructions_from_move(
     if let Some((branch_ins, branch_damage)) = branch_instructions {
         if branch_ins.percentage != 0.0 {
             state.apply_instructions(&branch_ins.instruction_list);
-            run_move(
+            run_move::<STRUGGLE>(
                 state,
                 attacking_side,
                 branch_ins,
@@ -3933,7 +3997,7 @@ fn add_per_active_end_of_turn_instructions(
     } // end volatile statuses
 }
 
-fn run_move(
+fn run_move<const STRUGGLE: bool>(
     state: &mut State,
     attacking_side: SideReference,
     mut instructions: StateInstructions,
@@ -3993,6 +4057,25 @@ fn run_move(
 
     if let Some(boost) = &choice.boost {
         get_instructions_from_boosts(state, boost, &attacking_side, &mut instructions);
+    }
+
+    #[cfg(feature = "doubles")]
+    if STRUGGLE && does_damage {
+        let user = state
+            .get_side_immutable(&attacking_side)
+            .get_active_immutable();
+        let rounded = !cfg!(feature = "gen4") && user.maxhp % 4 >= 2;
+        let recoil = (user.maxhp / 4 + i16::from(rounded)).max(1).min(user.hp);
+        if recoil > 0 {
+            push_and_apply(
+                state,
+                &mut instructions,
+                Instruction::Damage(DamageInstruction {
+                    side_ref: attacking_side,
+                    damage_amount: recoil,
+                }),
+            );
+        }
     }
 
     if choice.flags.drag
@@ -4505,6 +4588,8 @@ pub fn generate_instructions_from_move_pair(
         MoveChoice::TeamPreviewDoubles(_) => {
             panic!("Team preview should not be handled in generate_instructions_from_move_pair");
         }
+        #[cfg(feature = "doubles")]
+        MoveChoice::Struggle => panic!("Synthetic Struggle requires the doubles turn driver"),
         MoveChoice::None => {
             side_one_choice = Choice::default();
         }
@@ -4544,6 +4629,8 @@ pub fn generate_instructions_from_move_pair(
         MoveChoice::TeamPreviewDoubles(_) => {
             panic!("Team preview should not be handled in generate_instructions_from_move_pair");
         }
+        #[cfg(feature = "doubles")]
+        MoveChoice::Struggle => panic!("Synthetic Struggle requires the doubles turn driver"),
         MoveChoice::None => {
             side_two_choice = Choice::default();
         }
@@ -4894,7 +4981,7 @@ pub fn calculate_damage_rolls(
         _ => {}
     }
 
-    before_move(
+    before_move::<false>(
         &mut state,
         &mut choice,
         defending_choice,

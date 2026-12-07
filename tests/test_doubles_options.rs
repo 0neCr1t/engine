@@ -611,7 +611,7 @@ fn test_recharge_charge_and_struggle_per_slot() {
         .iter()
         .all(|a| a[0].choice == MoveChoice::Move(M0)));
 
-    // All moves at 0 PP and no bench -> slot 0 falls back to None
+    // All moves at 0 PP and no bench -> slot 0 falls back to Struggle
     state
         .side_one
         .volatile_statuses
@@ -622,7 +622,11 @@ fn test_recharge_charge_and_struggle_per_slot() {
     let (fallback_opts, _) = get_all_side_options(&state);
     assert_codec_round_trip(&fallback_opts, &state.side_one);
     assert_eq!(2, fallback_opts.len());
-    assert!(fallback_opts.iter().all(|a| a[0] == SlotChoice::NONE));
+    assert!(fallback_opts.iter().all(|a| a[0]
+        == SlotChoice {
+            choice: MoveChoice::Struggle,
+            target: SlotTarget::None,
+        }));
 
     // Explicit Struggle in moveset: RandomNormal -> no target
     state.side_one.pokemon[P0] = make_pkmn(

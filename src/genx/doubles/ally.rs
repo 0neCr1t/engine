@@ -84,7 +84,7 @@ fn use_move_on_ally(
     final_instructions: &mut Vec<StateInstructions>,
     branch_on_damage: bool,
 ) -> Option<Vec<(f32, Option<i16>)>> {
-    encore_and_taunt_before_move(state, choice, *side_ref, incoming);
+    encore_and_taunt_before_move::<false>(state, choice, *side_ref, incoming);
     let active = state.get_side_immutable(side_ref).get_active_immutable();
     if matches!(
         active.item,
