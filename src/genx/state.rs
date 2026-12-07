@@ -1,4 +1,8 @@
+#[cfg(feature = "doubles")]
+use super::abilities::weather_suppressed;
 use super::abilities::Abilities;
+#[cfg(feature = "doubles")]
+use super::generate_instructions::is_doubles_state;
 use super::items::Items;
 use crate::choices::{Choices, MoveCategory};
 use crate::define_enum_with_from_str;
@@ -214,6 +218,8 @@ impl MoveChoice {
     }
 }
 
+macro_rules! define_volatiles {
+    ($($extra:ident),*) => {
 define_enum_with_from_str! {
     #[repr(u8)]
     #[derive(PartialEq, Eq, Hash, Debug, Copy, Clone)]
@@ -322,10 +328,19 @@ define_enum_with_from_str! {
         UNBURDEN,
         UPROAR,
         YAWN,
-        TRAPPED,
+        TRAPPED
+        $(,$extra)*
     },
     default = NONE
 }
+    };
+}
+
+#[cfg(not(feature = "doubles"))]
+define_volatiles!();
+
+#[cfg(feature = "doubles")]
+define_volatiles!(COMMANDING, COMMANDED, TRANSFORMED);
 
 define_enum_with_from_str! {
     #[repr(u8)]
@@ -380,44 +395,58 @@ impl Pokemon {
     ) {
         // recalculate stats from base-stats and push any changes made to the StateInstructions
         let stats = self.calculate_stats_from_base_stats();
-        if stats.1 != self.attack {
+        self.set_stats(
+            side_ref,
+            (stats.1, stats.2, stats.3, stats.4, stats.5),
+            instructions,
+        );
+    }
+
+    // set (attack, defense, special_attack, special_defense, speed), pushing the changes
+    pub fn set_stats(
+        &mut self,
+        side_ref: &SideReference,
+        stats: (i16, i16, i16, i16, i16),
+        instructions: &mut StateInstructions,
+    ) {
+        if stats.0 != self.attack {
             let ins = Instruction::ChangeAttack(ChangeStatInstruction {
                 side_ref: *side_ref,
-                amount: stats.1 - self.attack,
+                amount: stats.0 - self.attack,
             });
-            self.attack = stats.1;
+            self.attack = stats.0;
             instructions.instruction_list.push(ins);
         }
-        if stats.2 != self.defense {
+        if stats.1 != self.defense {
             let ins = Instruction::ChangeDefense(ChangeStatInstruction {
                 side_ref: *side_ref,
-                amount: stats.2 - self.defense,
+                amount: stats.1 - self.defense,
             });
-            self.defense = stats.2;
+            self.defense = stats.1;
             instructions.instruction_list.push(ins);
         }
-        if stats.3 != self.special_attack {
+        if stats.2 != self.special_attack {
             let ins = Instruction::ChangeSpecialAttack(ChangeStatInstruction {
                 side_ref: *side_ref,
-                amount: stats.3 - self.special_attack,
+                amount: stats.2 - self.special_attack,
             });
-            self.special_attack = stats.3;
+            self.special_attack = stats.2;
             instructions.instruction_list.push(ins);
         }
-        if stats.4 != self.special_defense {
+        if stats.3 != self.special_defense {
             let ins = Instruction::ChangeSpecialDefense(ChangeStatInstruction {
                 side_ref: *side_ref,
-                amount: stats.4 - self.special_defense,
+                amount: stats.3 - self.special_defense,
             });
-            self.special_defense = stats.4;
+            self.special_defense = stats.3;
             instructions.instruction_list.push(ins);
         }
-        if stats.5 != self.speed {
+        if stats.4 != self.speed {
             let ins = Instruction::ChangeSpeed(ChangeStatInstruction {
                 side_ref: *side_ref,
-                amount: stats.5 - self.speed,
+                amount: stats.4 - self.speed,
             });
-            self.speed = stats.5;
+            self.speed = stats.4;
             instructions.instruction_list.push(ins);
         }
     }
@@ -841,14 +870,16 @@ impl Pokemon {
         &self,
         stat: &PokemonBoostableStat,
         volatiles: &VolatileStatusBitset,
+        ability: Abilities,
+        item_active: bool,
     ) -> bool {
         if [
             Abilities::CLEARBODY,
             Abilities::WHITESMOKE,
             Abilities::FULLMETALBODY,
         ]
-        .contains(&self.ability)
-            || ([Items::CLEARAMULET].contains(&self.item))
+        .contains(&ability)
+            || (item_active && [Items::CLEARAMULET].contains(&self.item))
         {
             return true;
         }
@@ -857,9 +888,9 @@ impl Pokemon {
             return true;
         }
 
-        if stat == &PokemonBoostableStat::Attack && self.ability == Abilities::HYPERCUTTER {
+        if stat == &PokemonBoostableStat::Attack && ability == Abilities::HYPERCUTTER {
             return true;
-        } else if stat == &PokemonBoostableStat::Accuracy && self.ability == Abilities::KEENEYE {
+        } else if stat == &PokemonBoostableStat::Accuracy && ability == Abilities::KEENEYE {
             return true;
         }
 
@@ -1555,6 +1586,14 @@ impl State {
         if self.weather.turns_remaining == 0 {
             return Weather::NONE;
         }
+        #[cfg(feature = "doubles")]
+        if is_doubles_state(self) {
+            return if weather_suppressed(self) {
+                Weather::NONE
+            } else {
+                self.weather.weather_type
+            };
+        }
         let s1_active = self.side_one.get_active_immutable();
         let s2_active = self.side_two.get_active_immutable();
         if s1_active.ability == Abilities::AIRLOCK
@@ -1569,6 +1608,10 @@ impl State {
     }
 
     pub fn weather_is_active(&self, weather: &Weather) -> bool {
+        #[cfg(feature = "doubles")]
+        if is_doubles_state(self) {
+            return &self.weather.weather_type == weather && !weather_suppressed(self);
+        }
         let s1_active = self.side_one.get_active_immutable();
         let s2_active = self.side_two.get_active_immutable();
         &self.weather.weather_type == weather

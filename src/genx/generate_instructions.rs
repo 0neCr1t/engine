@@ -1,7 +1,7 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, Abilities,
+    ability_on_switch_out, focused_abilities, Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -790,18 +790,36 @@ pub fn immune_to_status(
     target_side_ref: &SideReference,
     status: &PokemonStatus,
 ) -> bool {
-    let (target_side, attacking_side) = state.get_both_sides_immutable(target_side_ref);
+    let target_side = state.get_side_immutable(target_side_ref);
     let target_pkmn = target_side.get_active_immutable();
-    let attacking_pkmn = attacking_side.get_active_immutable();
+    let (target_ability, partner_ability, attacker_ability) =
+        focused_abilities(state, target_side_ref);
+    let doubles = partner_ability.is_some();
+    let partner_ability = partner_ability.unwrap_or(Abilities::NONE);
 
     // General Status Immunity
-    match target_pkmn.ability {
-        Abilities::SHIELDSDOWN => return target_pkmn.hp > target_pkmn.maxhp / 2,
+    match target_ability {
+        Abilities::SHIELDSDOWN if target_pkmn.hp > target_pkmn.maxhp / 2 => return true,
+        Abilities::SHIELDSDOWN if !doubles => return false,
         Abilities::PURIFYINGSALT => return true,
         Abilities::COMATOSE => return true,
-        Abilities::LEAFGUARD => return state.weather_is_active(&Weather::SUN),
+        Abilities::LEAFGUARD
+            if state.weather_is_active(&Weather::SUN)
+                || (doubles && state.weather_is_active(&Weather::HARSHSUN)) =>
+        {
+            return true
+        }
+        Abilities::LEAFGUARD if !doubles => return false,
         _ => {}
     }
+
+    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+    let flower_veil = doubles
+        && status_target == &MoveTarget::Opponent
+        && target_pkmn.has_type(&PokemonType::GRASS)
+        && (target_ability == Abilities::FLOWERVEIL || partner_ability == Abilities::FLOWERVEIL);
+    #[cfg(any(feature = "gen4", feature = "gen5"))]
+    let flower_veil = false;
 
     if target_pkmn.status != PokemonStatus::NONE || target_pkmn.hp <= 0 {
         true
@@ -815,6 +833,8 @@ pub fn immune_to_status(
     // substitute/safeguard don't block if the target is yourself (eg. rest)
     {
         true
+    } else if flower_veil {
+        true
     } else {
         // Specific status immunity
         match status {
@@ -825,11 +845,11 @@ pub fn immune_to_status(
                         Abilities::WATERBUBBLE,
                         Abilities::THERMALEXCHANGE,
                     ]
-                    .contains(&target_pkmn.ability)
+                    .contains(&target_ability)
             }
             PokemonStatus::FREEZE => {
                 target_pkmn.has_type(&PokemonType::ICE)
-                    || target_pkmn.ability == Abilities::MAGMAARMOR
+                    || target_ability == Abilities::MAGMAARMOR
                     || state.weather_is_active(&Weather::SUN)
                     || state.weather_is_active(&Weather::HARSHSUN)
             }
@@ -841,7 +861,8 @@ pub fn immune_to_status(
                         Abilities::SWEETVEIL,
                         Abilities::VITALSPIRIT,
                     ]
-                    .contains(&target_pkmn.ability)
+                    .contains(&target_ability)
+                    || partner_ability == Abilities::SWEETVEIL
                     || (status_target == &MoveTarget::Opponent
                         && target_side.has_alive_non_rested_sleeping_pkmn())
                 // sleep clause
@@ -855,18 +876,19 @@ pub fn immune_to_status(
                 feature = "champions"
             ))]
             PokemonStatus::PARALYZE => {
-                target_pkmn.has_type(&PokemonType::ELECTRIC)
-                    || target_pkmn.ability == Abilities::LIMBER
+                target_pkmn.has_type(&PokemonType::ELECTRIC) || target_ability == Abilities::LIMBER
             }
 
             #[cfg(any(feature = "gen4", feature = "gen5"))]
-            PokemonStatus::PARALYZE => target_pkmn.ability == Abilities::LIMBER,
+            PokemonStatus::PARALYZE => target_ability == Abilities::LIMBER,
 
             PokemonStatus::POISON | PokemonStatus::TOXIC => {
                 ((target_pkmn.has_type(&PokemonType::POISON)
                     || target_pkmn.has_type(&PokemonType::STEEL))
-                    && attacking_pkmn.ability != Abilities::CORROSION)
-                    || [Abilities::IMMUNITY, Abilities::PASTELVEIL].contains(&target_pkmn.ability)
+                    && !((status_target == &MoveTarget::Opponent || !doubles)
+                        && attacker_ability == Abilities::CORROSION))
+                    || [Abilities::IMMUNITY, Abilities::PASTELVEIL].contains(&target_ability)
+                    || partner_ability == Abilities::PASTELVEIL
             }
             _ => false,
         }
@@ -944,81 +966,149 @@ pub fn apply_boost_instruction(
     target_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) -> bool {
+    let target_ability = target_side.get_active_immutable().ability;
+    apply_boost_with_abilities(
+        target_side,
+        stat,
+        boost,
+        attacking_side_ref,
+        target_side_ref,
+        instructions,
+        target_ability,
+        None,
+    )
+}
+
+// Like `apply_boost_instruction`, reading the target's abilities from the whole state
+// (global suppression and the partner's ability in doubles)
+pub fn apply_boost_focused(
+    state: &mut State,
+    stat: &PokemonBoostableStat,
+    boost: &i8,
+    attacking_side_ref: &SideReference,
+    target_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) -> bool {
+    let (target_ability, partner_ability, _) = focused_abilities(state, target_side_ref);
+    apply_boost_with_abilities(
+        state.get_side(target_side_ref),
+        stat,
+        boost,
+        attacking_side_ref,
+        target_side_ref,
+        instructions,
+        target_ability,
+        partner_ability,
+    )
+}
+
+// `partner_ability` is `Some` only in doubles states
+fn apply_boost_with_abilities(
+    target_side: &mut Side,
+    stat: &PokemonBoostableStat,
+    boost: &i8,
+    attacking_side_ref: &SideReference,
+    target_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+    target_ability: Abilities,
+    partner_ability: Option<Abilities>,
+) -> bool {
     // Single point for checking whether a boost can be applied to a pokemon
     // along with side effects that that boost
     // applies the boost & side effects if applicable
     // returns whether the requested boost was actually applied
-    let mut boost_was_applied = false;
     let target_pkmn = target_side.get_active_immutable();
-    let target_pkmn_ability = target_pkmn.ability;
-
-    if boost != &0
-        && !(target_side_ref != attacking_side_ref
-            && target_pkmn
-                .immune_to_stats_lowered_by_opponent(&stat, &target_side.volatile_statuses))
-        && target_pkmn.hp != 0
+    if boost == &0 || target_pkmn.hp == 0 {
+        return false;
+    }
+    let lowered_by_opponent =
+        target_side_ref != attacking_side_ref && (partner_ability.is_none() || *boost < 0);
+    #[cfg(feature = "doubles")]
+    let item_active = partner_ability.is_none()
+        || (target_ability != Abilities::KLUTZ
+            && !target_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::EMBARGO));
+    #[cfg(not(feature = "doubles"))]
+    let item_active = true;
+    if lowered_by_opponent
+        && target_pkmn.immune_to_stats_lowered_by_opponent(
+            &stat,
+            &target_side.volatile_statuses,
+            target_ability,
+            item_active,
+        )
     {
-        let mut boost_amount = *boost;
-        if target_pkmn_ability == Abilities::CONTRARY {
-            boost_amount *= -1;
+        return false;
+    }
+    #[cfg(feature = "doubles")]
+    if partner_ability.is_some() && lowered_by_opponent {
+        #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+        let flower_veil = target_pkmn.has_type(&PokemonType::GRASS)
+            && (target_ability == Abilities::FLOWERVEIL
+                || partner_ability == Some(Abilities::FLOWERVEIL));
+        #[cfg(any(feature = "gen4", feature = "gen5"))]
+        let flower_veil = false;
+        if flower_veil
+            || matches!(
+                (stat, target_ability),
+                (PokemonBoostableStat::Defense, Abilities::BIGPECKS)
+                    | (PokemonBoostableStat::Accuracy, Abilities::MINDSEYE)
+            )
+        {
+            return false;
         }
-        boost_amount = get_boost_amount(target_side, &stat, boost_amount);
-        if boost_amount != 0 {
-            boost_was_applied = true;
-            match stat {
-                PokemonBoostableStat::Attack => target_side.attack_boost += boost_amount,
-                PokemonBoostableStat::Defense => target_side.defense_boost += boost_amount,
-                PokemonBoostableStat::SpecialAttack => {
-                    target_side.special_attack_boost += boost_amount
-                }
-                PokemonBoostableStat::SpecialDefense => {
-                    target_side.special_defense_boost += boost_amount
-                }
-                PokemonBoostableStat::Speed => target_side.speed_boost += boost_amount,
-                PokemonBoostableStat::Evasion => target_side.evasion_boost += boost_amount,
-                PokemonBoostableStat::Accuracy => target_side.accuracy_boost += boost_amount,
-            }
+    }
+
+    let mut boost_amount = *boost;
+    if target_ability == Abilities::CONTRARY {
+        boost_amount *= -1;
+    }
+    boost_amount = get_boost_amount(target_side, &stat, boost_amount);
+    if boost_amount == 0 {
+        return false;
+    }
+    match stat {
+        PokemonBoostableStat::Attack => target_side.attack_boost += boost_amount,
+        PokemonBoostableStat::Defense => target_side.defense_boost += boost_amount,
+        PokemonBoostableStat::SpecialAttack => target_side.special_attack_boost += boost_amount,
+        PokemonBoostableStat::SpecialDefense => target_side.special_defense_boost += boost_amount,
+        PokemonBoostableStat::Speed => target_side.speed_boost += boost_amount,
+        PokemonBoostableStat::Evasion => target_side.evasion_boost += boost_amount,
+        PokemonBoostableStat::Accuracy => target_side.accuracy_boost += boost_amount,
+    }
+    instructions
+        .instruction_list
+        .push(Instruction::Boost(BoostInstruction {
+            side_ref: *target_side_ref,
+            stat: *stat,
+            amount: boost_amount,
+        }));
+
+    if boost_amount < 0 && attacking_side_ref != target_side_ref {
+        if target_ability == Abilities::DEFIANT && target_side.attack_boost < 6 {
+            let defiant_boost_amount = cmp::min(6 - target_side.attack_boost, 2);
+            target_side.attack_boost += defiant_boost_amount;
             instructions
                 .instruction_list
                 .push(Instruction::Boost(BoostInstruction {
                     side_ref: *target_side_ref,
-                    stat: *stat,
-                    amount: boost_amount,
+                    stat: PokemonBoostableStat::Attack,
+                    amount: defiant_boost_amount,
                 }));
-
-            if boost_amount < 0 {
-                if target_pkmn_ability == Abilities::DEFIANT
-                    && attacking_side_ref != target_side_ref
-                    && target_side.attack_boost < 6
-                {
-                    let defiant_boost_amount = cmp::min(6 - target_side.attack_boost, 2);
-                    target_side.attack_boost += defiant_boost_amount;
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Boost(BoostInstruction {
-                            side_ref: *target_side_ref,
-                            stat: PokemonBoostableStat::Attack,
-                            amount: defiant_boost_amount,
-                        }));
-                } else if target_pkmn_ability == Abilities::COMPETITIVE
-                    && attacking_side_ref != target_side_ref
-                    && target_side.special_attack_boost < 6
-                {
-                    let competitive_boost_amount =
-                        cmp::min(6 - target_side.special_attack_boost, 2);
-                    target_side.special_attack_boost += competitive_boost_amount;
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Boost(BoostInstruction {
-                            side_ref: *target_side_ref,
-                            stat: PokemonBoostableStat::SpecialAttack,
-                            amount: competitive_boost_amount,
-                        }));
-                }
-            }
+        } else if target_ability == Abilities::COMPETITIVE && target_side.special_attack_boost < 6 {
+            let competitive_boost_amount = cmp::min(6 - target_side.special_attack_boost, 2);
+            target_side.special_attack_boost += competitive_boost_amount;
+            instructions
+                .instruction_list
+                .push(Instruction::Boost(BoostInstruction {
+                    side_ref: *target_side_ref,
+                    stat: PokemonBoostableStat::SpecialAttack,
+                    amount: competitive_boost_amount,
+                }));
         }
     }
-    boost_was_applied
+    true
 }
 
 pub(crate) fn get_instructions_from_boosts(
@@ -1034,9 +1124,8 @@ pub(crate) fn get_instructions_from_boosts(
     }
     let boostable_stats = boosts.boosts.get_as_pokemon_boostable();
     for (pkmn_boostable_stat, boost) in boostable_stats.iter().filter(|(_, b)| b != &0) {
-        let side = state.get_side(&target_side_ref);
-        apply_boost_instruction(
-            side,
+        apply_boost_focused(
+            state,
             pkmn_boostable_stat,
             boost,
             attacking_side_reference,
@@ -3929,7 +4018,7 @@ pub(crate) fn get_effective_speed(state: &State, side_reference: &SideReference)
 }
 
 #[cfg(feature = "doubles")]
-fn is_doubles_state(state: &State) -> bool {
+pub(crate) fn is_doubles_state(state: &State) -> bool {
     state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some()
 }
 
