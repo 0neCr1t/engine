@@ -764,6 +764,7 @@ fn test_vgc_team_preview_counts_and_round_trip() {
 }
 
 #[test]
+#[cfg(not(feature = "gen4"))]
 fn test_faint_replacement_two_fainted_one_and_two_bench() {
     let mut state = base_doubles_state();
     state.side_one.pokemon[P0].hp = 0;

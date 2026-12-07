@@ -155,6 +155,31 @@ fn parse_side_action(s: &str, side: &Side, side_name: &str) -> Result<SideAction
         .map_err(|_| format!("Invalid move choice for {}: {}", side_name, s))
 }
 
+fn validate_turn_actions(
+    _state: &State,
+    s1: SideAction,
+    s2: SideAction,
+) -> Result<(SideAction, SideAction), String> {
+    #[cfg(feature = "doubles")]
+    if has_slot_b(_state) {
+        let (s1_options, s2_options) = root_get_all_side_options(_state);
+        let legal = |choice: SideAction, options: Vec<SideAction>, side: &Side, name: &str| {
+            options
+                .into_iter()
+                .find(|option| {
+                    *option == choice
+                        || (side.slot_b.is_none() && option[0].choice == choice[0].choice)
+                })
+                .ok_or_else(|| format!("Illegal move choice for {}", name))
+        };
+        return Ok((
+            legal(s1, s1_options, &_state.side_one, "side one")?,
+            legal(s2, s2_options, &_state.side_two, "side two")?,
+        ));
+    }
+    Ok((s1, s2))
+}
+
 fn join_options(state: &State, options: Vec<String>, separator: &str) -> String {
     if has_slot_b(state) {
         return format!("\n{}", options.join("\n"));
@@ -450,6 +475,8 @@ pub fn main() {
                     &state.side_two,
                     "side two",
                 ));
+                let (s1_action, s2_action) =
+                    or_exit(validate_turn_actions(&state, s1_action, s2_action));
                 let instructions = generate_instructions_from_side_actions(
                     &mut state, &s1_action, &s2_action, true,
                 );
@@ -562,6 +589,14 @@ fn command_loop(mut io_data: IOData) {
                         continue;
                     }
                 }
+                let (s1_move, s2_move) =
+                    match validate_turn_actions(&io_data.state, s1_move, s2_move) {
+                        Ok(actions) => actions,
+                        Err(error) => {
+                            println!("{}", error);
+                            continue;
+                        }
+                    };
                 let instructions = generate_instructions_from_side_actions(
                     &mut io_data.state,
                     &s1_move,

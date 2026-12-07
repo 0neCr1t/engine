@@ -116,13 +116,12 @@ fn get_side_options(state: &State, is_root: bool) -> (Vec<SideAction>, Vec<SideA
 }
 
 fn fainted_slots_needing_replacement(side: &Side) -> [bool; 2] {
-    if !side.has_alive_reserve() {
+    if side.bench_indices().is_empty() {
         return [false, false];
     }
-    [
-        side.slot_present(0) && !side.slot_alive(0),
-        side.slot_present(1) && !side.slot_alive(1),
-    ]
+    let first = side.slot_present(0) && !side.slot_alive(0);
+    let second = side.slot_present(1) && !side.slot_alive(1);
+    [first, second && !(cfg!(feature = "gen4") && first)]
 }
 
 fn switch_phase_side_options(

@@ -3,6 +3,8 @@ use super::abilities::{
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
     ability_on_switch_out, Abilities,
 };
+#[cfg(feature = "doubles")]
+use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
     choice_special_effect, modify_choice,
@@ -39,6 +41,7 @@ use crate::instruction::{
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
     PokemonSideCondition, PokemonStatus, PokemonType, Side, SideMovesFirst, SideReference, State,
+    VolatileStatusBitset,
 };
 use std::cmp;
 
@@ -2642,6 +2645,34 @@ pub(crate) fn get_effective_speed(state: &State, side_reference: &SideReference)
     boosted_speed as i16
 }
 
+#[cfg(feature = "doubles")]
+fn is_doubles_state(state: &State) -> bool {
+    state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some()
+}
+
+#[cfg(feature = "doubles")]
+fn active_is_grounded(side: &Side) -> bool {
+    let active_pkmn = side.get_active_immutable();
+    let volatiles = &side.volatile_statuses;
+    if active_pkmn.item == Items::IRONBALL
+        || volatiles.contains(&PokemonVolatileStatus::INGRAIN)
+        || volatiles.contains(&PokemonVolatileStatus::SMACKDOWN)
+    {
+        return true;
+    }
+    if volatiles.contains(&PokemonVolatileStatus::MAGNETRISE)
+        || volatiles.contains(&PokemonVolatileStatus::TELEKINESIS)
+    {
+        return false;
+    }
+    if volatiles.contains(&PokemonVolatileStatus::ROOST) {
+        return active_pkmn.ability != Abilities::LEVITATE
+            && active_pkmn.ability != Abilities::EELEVATE
+            && active_pkmn.item != Items::AIRBALLOON;
+    }
+    active_pkmn.is_grounded()
+}
+
 pub(crate) fn modify_choice_priority(
     state: &State,
     side_reference: &SideReference,
@@ -2651,7 +2682,14 @@ pub(crate) fn modify_choice_priority(
     let active_pkmn = side.get_active_immutable();
 
     if choice.move_id == Choices::GRASSYGLIDE && state.terrain_is_active(&Terrain::GRASSYTERRAIN) {
-        choice.priority += 1;
+        #[cfg(not(feature = "doubles"))]
+        {
+            choice.priority += 1;
+        }
+        #[cfg(feature = "doubles")]
+        if !is_doubles_state(state) || active_is_grounded(side) {
+            choice.priority += 1;
+        }
     }
 
     match active_pkmn.ability {
@@ -2755,66 +2793,204 @@ fn moves_first(
     }
 }
 
-fn get_active_protosynthesis(side: &Side) -> Option<PokemonVolatileStatus> {
-    if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::PROTOSYNTHESISATK)
-    {
+pub(crate) fn get_active_protosynthesis(
+    volatiles: &VolatileStatusBitset,
+) -> Option<PokemonVolatileStatus> {
+    if volatiles.contains(&PokemonVolatileStatus::PROTOSYNTHESISATK) {
         Some(PokemonVolatileStatus::PROTOSYNTHESISATK)
-    } else if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::PROTOSYNTHESISDEF)
-    {
+    } else if volatiles.contains(&PokemonVolatileStatus::PROTOSYNTHESISDEF) {
         Some(PokemonVolatileStatus::PROTOSYNTHESISDEF)
-    } else if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::PROTOSYNTHESISSPA)
-    {
+    } else if volatiles.contains(&PokemonVolatileStatus::PROTOSYNTHESISSPA) {
         Some(PokemonVolatileStatus::PROTOSYNTHESISSPA)
-    } else if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::PROTOSYNTHESISSPD)
-    {
+    } else if volatiles.contains(&PokemonVolatileStatus::PROTOSYNTHESISSPD) {
         Some(PokemonVolatileStatus::PROTOSYNTHESISSPD)
-    } else if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::PROTOSYNTHESISSPE)
-    {
+    } else if volatiles.contains(&PokemonVolatileStatus::PROTOSYNTHESISSPE) {
         Some(PokemonVolatileStatus::PROTOSYNTHESISSPE)
     } else {
         None
     }
 }
 
-fn get_active_quarkdrive(side: &Side) -> Option<PokemonVolatileStatus> {
-    if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::QUARKDRIVEATK)
-    {
+pub(crate) fn get_active_quarkdrive(
+    volatiles: &VolatileStatusBitset,
+) -> Option<PokemonVolatileStatus> {
+    if volatiles.contains(&PokemonVolatileStatus::QUARKDRIVEATK) {
         Some(PokemonVolatileStatus::QUARKDRIVEATK)
-    } else if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::QUARKDRIVEDEF)
-    {
+    } else if volatiles.contains(&PokemonVolatileStatus::QUARKDRIVEDEF) {
         Some(PokemonVolatileStatus::QUARKDRIVEDEF)
-    } else if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::QUARKDRIVESPA)
-    {
+    } else if volatiles.contains(&PokemonVolatileStatus::QUARKDRIVESPA) {
         Some(PokemonVolatileStatus::QUARKDRIVESPA)
-    } else if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::QUARKDRIVESPD)
-    {
+    } else if volatiles.contains(&PokemonVolatileStatus::QUARKDRIVESPD) {
         Some(PokemonVolatileStatus::QUARKDRIVESPD)
-    } else if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::QUARKDRIVESPE)
-    {
+    } else if volatiles.contains(&PokemonVolatileStatus::QUARKDRIVESPE) {
         Some(PokemonVolatileStatus::QUARKDRIVESPE)
     } else {
         None
     }
+}
+
+fn clear_paradox_boost_focused(
+    side: &mut Side,
+    side_ref: SideReference,
+    ability: Abilities,
+    get_volatile: fn(&VolatileStatusBitset) -> Option<PokemonVolatileStatus>,
+    incoming_instructions: &mut StateInstructions,
+) {
+    if side.get_active_immutable().ability == ability {
+        if let Some(volatile_status) = get_volatile(&side.volatile_statuses) {
+            let active = side.get_active();
+            if active.item == Items::BOOSTERENERGY {
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::ChangeItem(ChangeItemInstruction {
+                        side_ref,
+                        current_item: Items::BOOSTERENERGY,
+                        new_item: Items::NONE,
+                    }));
+                active.item = Items::NONE;
+            } else {
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref,
+                            volatile_status,
+                        },
+                    ));
+                side.volatile_statuses.remove(&volatile_status);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn for_each_other_slot(
+    state: &mut State,
+    sides: [&SideReference; 2],
+    incoming_instructions: &mut StateInstructions,
+    should_visit: impl Fn(&Side) -> bool,
+    mut action: impl FnMut(&mut Side, SideReference, &mut StateInstructions),
+) {
+    for side_ref in sides {
+        let visit = {
+            let side = state.get_side_immutable(side_ref);
+            side.slot_alive(1) && should_visit(side)
+        };
+        if visit {
+            let swap = Instruction::SwapSlots(*side_ref);
+            push_and_apply(state, incoming_instructions, swap.clone());
+            action(state.get_side(side_ref), *side_ref, incoming_instructions);
+            push_and_apply(state, incoming_instructions, swap);
+        }
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn activate_paradox_boost_focused(
+    side: &mut Side,
+    side_ref: SideReference,
+    ability: Abilities,
+    get_volatile: fn(&VolatileStatusBitset) -> Option<PokemonVolatileStatus>,
+    compute_volatile: fn(&Side) -> PokemonVolatileStatus,
+    incoming_instructions: &mut StateInstructions,
+) {
+    if side.get_active_immutable().hp > 0
+        && side.get_active_immutable().ability == ability
+        && get_volatile(&side.volatile_statuses).is_none()
+    {
+        let volatile_status = compute_volatile(side);
+        incoming_instructions
+            .instruction_list
+            .push(Instruction::ApplyVolatileStatus(
+                ApplyVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status,
+                },
+            ));
+        side.volatile_statuses.insert(volatile_status);
+    }
+}
+
+fn clear_paradox_for_sides(
+    state: &mut State,
+    sides: [&SideReference; 2],
+    ability: Abilities,
+    get_volatile: fn(&VolatileStatusBitset) -> Option<PokemonVolatileStatus>,
+    incoming_instructions: &mut StateInstructions,
+) {
+    #[cfg(feature = "doubles")]
+    let doubles = is_doubles_state(state);
+    for side_ref in sides {
+        let side = state.get_side(side_ref);
+        #[cfg(feature = "doubles")]
+        if doubles && side.get_active_immutable().hp == 0 {
+            continue;
+        }
+        clear_paradox_boost_focused(
+            side,
+            *side_ref,
+            ability,
+            get_volatile,
+            incoming_instructions,
+        );
+    }
+    #[cfg(feature = "doubles")]
+    for_each_other_slot(
+        state,
+        sides,
+        incoming_instructions,
+        |side| {
+            side.slot_b.as_ref().map_or(false, |slot_b| {
+                side.pokemon[slot_b.active_index].ability == ability
+                    && get_volatile(&slot_b.volatile_statuses).is_some()
+            })
+        },
+        |side, side_ref, ins| {
+            clear_paradox_boost_focused(side, side_ref, ability, get_volatile, ins)
+        },
+    );
+}
+
+#[cfg(feature = "doubles")]
+fn activate_paradox_for_sides(
+    state: &mut State,
+    sides: [&SideReference; 2],
+    ability: Abilities,
+    get_volatile: fn(&VolatileStatusBitset) -> Option<PokemonVolatileStatus>,
+    compute_volatile: fn(&Side) -> PokemonVolatileStatus,
+    incoming_instructions: &mut StateInstructions,
+) {
+    for side_ref in sides {
+        activate_paradox_boost_focused(
+            state.get_side(side_ref),
+            *side_ref,
+            ability,
+            get_volatile,
+            compute_volatile,
+            incoming_instructions,
+        );
+    }
+    for_each_other_slot(
+        state,
+        sides,
+        incoming_instructions,
+        |side| {
+            side.slot_b.as_ref().map_or(false, |slot_b| {
+                side.pokemon[slot_b.active_index].ability == ability
+                    && get_volatile(&slot_b.volatile_statuses).is_none()
+            })
+        },
+        |side, side_ref, ins| {
+            activate_paradox_boost_focused(
+                side,
+                side_ref,
+                ability,
+                get_volatile,
+                compute_volatile,
+                ins,
+            )
+        },
+    );
 }
 
 fn on_weather_end(
@@ -2822,38 +2998,14 @@ fn on_weather_end(
     sides: [&SideReference; 2],
     incoming_instructions: &mut StateInstructions,
 ) {
-    match state.weather.weather_type {
-        Weather::SUN => {
-            for side_ref in sides {
-                let side = state.get_side(side_ref);
-                if side.get_active_immutable().ability == Abilities::PROTOSYNTHESIS {
-                    if let Some(volatile_status) = get_active_protosynthesis(side) {
-                        let active = side.get_active();
-                        if active.item == Items::BOOSTERENERGY {
-                            incoming_instructions
-                                .instruction_list
-                                .push(Instruction::ChangeItem(ChangeItemInstruction {
-                                    side_ref: *side_ref,
-                                    current_item: Items::BOOSTERENERGY,
-                                    new_item: Items::NONE,
-                                }));
-                            active.item = Items::NONE;
-                        } else {
-                            incoming_instructions.instruction_list.push(
-                                Instruction::RemoveVolatileStatus(
-                                    RemoveVolatileStatusInstruction {
-                                        side_ref: *side_ref,
-                                        volatile_status,
-                                    },
-                                ),
-                            );
-                            side.volatile_statuses.remove(&volatile_status);
-                        }
-                    }
-                }
-            }
-        }
-        _ => {}
+    if state.weather.weather_type == Weather::SUN {
+        clear_paradox_for_sides(
+            state,
+            sides,
+            Abilities::PROTOSYNTHESIS,
+            get_active_protosynthesis,
+            incoming_instructions,
+        );
     }
 }
 
@@ -2862,38 +3014,98 @@ fn on_terrain_end(
     sides: [&SideReference; 2],
     incoming_instructions: &mut StateInstructions,
 ) {
-    match state.terrain.terrain_type {
-        Terrain::ELECTRICTERRAIN => {
-            for side_ref in sides {
-                let side = state.get_side(side_ref);
-                if side.get_active_immutable().ability == Abilities::QUARKDRIVE {
-                    if let Some(volatile_status) = get_active_quarkdrive(side) {
-                        let active = side.get_active();
-                        if active.item == Items::BOOSTERENERGY {
-                            incoming_instructions
-                                .instruction_list
-                                .push(Instruction::ChangeItem(ChangeItemInstruction {
-                                    side_ref: *side_ref,
-                                    current_item: Items::BOOSTERENERGY,
-                                    new_item: Items::NONE,
-                                }));
-                            active.item = Items::NONE;
-                        } else {
-                            incoming_instructions.instruction_list.push(
-                                Instruction::RemoveVolatileStatus(
-                                    RemoveVolatileStatusInstruction {
-                                        side_ref: *side_ref,
-                                        volatile_status,
-                                    },
-                                ),
-                            );
-                            side.volatile_statuses.remove(&volatile_status);
-                        }
-                    }
-                }
-            }
-        }
-        _ => {}
+    if state.terrain.terrain_type == Terrain::ELECTRICTERRAIN {
+        clear_paradox_for_sides(
+            state,
+            sides,
+            Abilities::QUARKDRIVE,
+            get_active_quarkdrive,
+            incoming_instructions,
+        );
+    }
+}
+
+pub(crate) fn set_weather(
+    state: &mut State,
+    new_weather: Weather,
+    new_weather_turns_remaining: i8,
+    instructions: &mut StateInstructions,
+) {
+    #[cfg(feature = "doubles")]
+    let doubles = is_doubles_state(state);
+    #[cfg(feature = "doubles")]
+    if doubles && state.weather.weather_type == Weather::SUN && new_weather != Weather::SUN {
+        on_weather_end(
+            state,
+            [&SideReference::SideOne, &SideReference::SideTwo],
+            instructions,
+        );
+    }
+    instructions
+        .instruction_list
+        .push(Instruction::ChangeWeather(ChangeWeather {
+            new_weather,
+            new_weather_turns_remaining,
+            previous_weather: state.weather.weather_type,
+            previous_weather_turns_remaining: state.weather.turns_remaining,
+        }));
+    state.weather.weather_type = new_weather;
+    state.weather.turns_remaining = new_weather_turns_remaining;
+    #[cfg(feature = "doubles")]
+    if doubles && new_weather == Weather::SUN && state.weather_is_active(&Weather::SUN) {
+        activate_paradox_for_sides(
+            state,
+            [&SideReference::SideOne, &SideReference::SideTwo],
+            Abilities::PROTOSYNTHESIS,
+            get_active_protosynthesis,
+            protosynthesis_volatile_from_side,
+            instructions,
+        );
+    }
+}
+
+pub(crate) fn set_terrain(
+    state: &mut State,
+    new_terrain: Terrain,
+    new_terrain_turns_remaining: i8,
+    instructions: &mut StateInstructions,
+) {
+    #[cfg(feature = "doubles")]
+    let doubles = is_doubles_state(state);
+    #[cfg(feature = "doubles")]
+    if doubles
+        && state.terrain.terrain_type == Terrain::ELECTRICTERRAIN
+        && new_terrain != Terrain::ELECTRICTERRAIN
+    {
+        on_terrain_end(
+            state,
+            [&SideReference::SideOne, &SideReference::SideTwo],
+            instructions,
+        );
+    }
+    instructions
+        .instruction_list
+        .push(Instruction::ChangeTerrain(ChangeTerrain {
+            new_terrain,
+            new_terrain_turns_remaining,
+            previous_terrain: state.terrain.terrain_type,
+            previous_terrain_turns_remaining: state.terrain.turns_remaining,
+        }));
+    state.terrain.terrain_type = new_terrain;
+    state.terrain.turns_remaining = new_terrain_turns_remaining;
+    #[cfg(feature = "doubles")]
+    if doubles
+        && new_terrain == Terrain::ELECTRICTERRAIN
+        && state.terrain_is_active(&Terrain::ELECTRICTERRAIN)
+    {
+        activate_paradox_for_sides(
+            state,
+            [&SideReference::SideOne, &SideReference::SideTwo],
+            Abilities::QUARKDRIVE,
+            get_active_quarkdrive,
+            quarkdrive_volatile_from_side,
+            instructions,
+        );
     }
 }
 
@@ -2903,6 +3115,20 @@ pub(crate) fn add_end_of_turn_instructions(
     first_move_side: &SideReference,
 ) {
     if state.side_one.force_switch || state.side_two.force_switch {
+        return;
+    }
+    #[cfg(feature = "doubles")]
+    if state
+        .side_one
+        .slot_b
+        .as_ref()
+        .map_or(false, |s| s.force_switch)
+        || state
+            .side_two
+            .slot_b
+            .as_ref()
+            .map_or(false, |s| s.force_switch)
+    {
         return;
     }
 
@@ -3780,120 +4006,23 @@ fn run_move(
         return;
     }
 
-    // Only entered if the move causes a switch-out
-    // U-turn, Volt Switch, Baton Pass, etc.
-    // This deals with a bunch of flags that are required for the next turn to run properly
-    if choice.flags.pivot {
-        match attacking_side {
-            SideReference::SideOne => {
-                if state.side_one.has_alive_reserve() {
-                    if choice.move_id == Choices::BATONPASS {
-                        state.side_one.baton_passing = !state.side_one.baton_passing;
-                        instructions
-                            .instruction_list
-                            .push(Instruction::ToggleBatonPassing(
-                                ToggleBatonPassingInstruction {
-                                    side_ref: SideReference::SideOne,
-                                },
-                            ));
-                    } else if choice.move_id == Choices::SHEDTAIL {
-                        state.side_one.shed_tailing = !state.side_one.shed_tailing;
-                        instructions
-                            .instruction_list
-                            .push(Instruction::ToggleShedTailing(
-                                ToggleShedTailingInstruction {
-                                    side_ref: SideReference::SideOne,
-                                },
-                            ));
-                    }
-                    state.side_one.force_switch = !state.side_one.force_switch;
-                    instructions
-                        .instruction_list
-                        .push(Instruction::ToggleSideOneForceSwitch);
+    #[cfg(not(feature = "doubles"))]
+    let defer_pivot = false;
+    #[cfg(feature = "doubles")]
+    let defer_pivot = is_doubles_state(state);
 
-                    if choice.first_move {
-                        instructions.instruction_list.push(
-                            Instruction::SetSideTwoMoveSecondSwitchOutMove(
-                                SetSecondMoveSwitchOutMoveInstruction {
-                                    new_choice: defender_choice.move_id,
-                                    previous_choice: state
-                                        .side_two
-                                        .switch_out_move_second_saved_move,
-                                },
-                            ),
-                        );
-                        state.side_two.switch_out_move_second_saved_move = defender_choice.move_id;
-                    } else {
-                        instructions.instruction_list.push(
-                            Instruction::SetSideTwoMoveSecondSwitchOutMove(
-                                SetSecondMoveSwitchOutMoveInstruction {
-                                    new_choice: Choices::NONE,
-                                    previous_choice: state
-                                        .side_two
-                                        .switch_out_move_second_saved_move,
-                                },
-                            ),
-                        );
-                        state.side_two.switch_out_move_second_saved_move = defender_choice.move_id;
-                    }
-                }
-            }
-            SideReference::SideTwo => {
-                if state.side_two.has_alive_reserve() {
-                    if choice.move_id == Choices::BATONPASS {
-                        state.side_two.baton_passing = !state.side_two.baton_passing;
-                        instructions
-                            .instruction_list
-                            .push(Instruction::ToggleBatonPassing(
-                                ToggleBatonPassingInstruction {
-                                    side_ref: SideReference::SideTwo,
-                                },
-                            ));
-                    } else if choice.move_id == Choices::SHEDTAIL {
-                        state.side_two.shed_tailing = !state.side_two.shed_tailing;
-                        instructions
-                            .instruction_list
-                            .push(Instruction::ToggleShedTailing(
-                                ToggleShedTailingInstruction {
-                                    side_ref: SideReference::SideTwo,
-                                },
-                            ));
-                    }
-                    state.side_two.force_switch = !state.side_two.force_switch;
-                    instructions
-                        .instruction_list
-                        .push(Instruction::ToggleSideTwoForceSwitch);
-
-                    if choice.first_move {
-                        instructions.instruction_list.push(
-                            Instruction::SetSideOneMoveSecondSwitchOutMove(
-                                SetSecondMoveSwitchOutMoveInstruction {
-                                    new_choice: defender_choice.move_id,
-                                    previous_choice: state
-                                        .side_one
-                                        .switch_out_move_second_saved_move,
-                                },
-                            ),
-                        );
-                        state.side_one.switch_out_move_second_saved_move = defender_choice.move_id;
-                    } else {
-                        instructions.instruction_list.push(
-                            Instruction::SetSideOneMoveSecondSwitchOutMove(
-                                SetSecondMoveSwitchOutMoveInstruction {
-                                    new_choice: Choices::NONE,
-                                    previous_choice: state
-                                        .side_one
-                                        .switch_out_move_second_saved_move,
-                                },
-                            ),
-                        );
-                        state.side_one.switch_out_move_second_saved_move = defender_choice.move_id;
-                    }
-                }
-            }
-        }
+    if choice.flags.pivot && !defer_pivot {
+        apply_pivot_instructions(
+            state,
+            attacking_side,
+            choice,
+            defender_choice,
+            &mut instructions,
+        );
     }
 
+    #[cfg(feature = "doubles")]
+    let start_len = final_instructions.len();
     if state
         .get_side_immutable(&attacking_side.get_other_side())
         .get_active_immutable()
@@ -3916,6 +4045,131 @@ fn run_move(
     } else {
         state.reverse_instructions(&instructions.instruction_list);
         final_instructions.push(instructions);
+    }
+
+    #[cfg(feature = "doubles")]
+    if choice.flags.pivot && defer_pivot {
+        for branch in final_instructions[start_len..].iter_mut() {
+            state.apply_instructions(&branch.instruction_list);
+            if state
+                .get_side_immutable(&attacking_side)
+                .get_active_immutable()
+                .hp
+                > 0
+            {
+                apply_pivot_instructions(state, attacking_side, choice, defender_choice, branch);
+            }
+            state.reverse_instructions(&branch.instruction_list);
+        }
+    }
+}
+
+fn apply_pivot_instructions(
+    state: &mut State,
+    attacking_side: SideReference,
+    choice: &Choice,
+    defender_choice: &Choice,
+    instructions: &mut StateInstructions,
+) {
+    match attacking_side {
+        SideReference::SideOne => {
+            if state.side_one.has_alive_reserve() {
+                if choice.move_id == Choices::BATONPASS {
+                    state.side_one.baton_passing = !state.side_one.baton_passing;
+                    instructions
+                        .instruction_list
+                        .push(Instruction::ToggleBatonPassing(
+                            ToggleBatonPassingInstruction {
+                                side_ref: SideReference::SideOne,
+                            },
+                        ));
+                } else if choice.move_id == Choices::SHEDTAIL {
+                    state.side_one.shed_tailing = !state.side_one.shed_tailing;
+                    instructions
+                        .instruction_list
+                        .push(Instruction::ToggleShedTailing(
+                            ToggleShedTailingInstruction {
+                                side_ref: SideReference::SideOne,
+                            },
+                        ));
+                }
+                state.side_one.force_switch = !state.side_one.force_switch;
+                instructions
+                    .instruction_list
+                    .push(Instruction::ToggleSideOneForceSwitch);
+
+                if choice.first_move {
+                    instructions.instruction_list.push(
+                        Instruction::SetSideTwoMoveSecondSwitchOutMove(
+                            SetSecondMoveSwitchOutMoveInstruction {
+                                new_choice: defender_choice.move_id,
+                                previous_choice: state.side_two.switch_out_move_second_saved_move,
+                            },
+                        ),
+                    );
+                    state.side_two.switch_out_move_second_saved_move = defender_choice.move_id;
+                } else {
+                    instructions.instruction_list.push(
+                        Instruction::SetSideTwoMoveSecondSwitchOutMove(
+                            SetSecondMoveSwitchOutMoveInstruction {
+                                new_choice: Choices::NONE,
+                                previous_choice: state.side_two.switch_out_move_second_saved_move,
+                            },
+                        ),
+                    );
+                    state.side_two.switch_out_move_second_saved_move = defender_choice.move_id;
+                }
+            }
+        }
+        SideReference::SideTwo => {
+            if state.side_two.has_alive_reserve() {
+                if choice.move_id == Choices::BATONPASS {
+                    state.side_two.baton_passing = !state.side_two.baton_passing;
+                    instructions
+                        .instruction_list
+                        .push(Instruction::ToggleBatonPassing(
+                            ToggleBatonPassingInstruction {
+                                side_ref: SideReference::SideTwo,
+                            },
+                        ));
+                } else if choice.move_id == Choices::SHEDTAIL {
+                    state.side_two.shed_tailing = !state.side_two.shed_tailing;
+                    instructions
+                        .instruction_list
+                        .push(Instruction::ToggleShedTailing(
+                            ToggleShedTailingInstruction {
+                                side_ref: SideReference::SideTwo,
+                            },
+                        ));
+                }
+                state.side_two.force_switch = !state.side_two.force_switch;
+                instructions
+                    .instruction_list
+                    .push(Instruction::ToggleSideTwoForceSwitch);
+
+                if choice.first_move {
+                    instructions.instruction_list.push(
+                        Instruction::SetSideOneMoveSecondSwitchOutMove(
+                            SetSecondMoveSwitchOutMoveInstruction {
+                                new_choice: defender_choice.move_id,
+                                previous_choice: state.side_one.switch_out_move_second_saved_move,
+                            },
+                        ),
+                    );
+                    state.side_one.switch_out_move_second_saved_move = defender_choice.move_id;
+                } else {
+                    instructions.instruction_list.push(
+                        Instruction::SetSideOneMoveSecondSwitchOutMove(
+                            SetSecondMoveSwitchOutMoveInstruction {
+                                new_choice: Choices::NONE,
+                                previous_choice: state.side_one.switch_out_move_second_saved_move,
+                            },
+                        ),
+                    );
+                    state.side_one.switch_out_move_second_saved_move = defender_choice.move_id;
+                }
+            }
+        }
     }
 }
 

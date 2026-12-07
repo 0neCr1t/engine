@@ -1,26 +1,31 @@
-use super::focus::{focused, with_focus};
-use crate::choices::{Choice, Choices, MoveCategory, MoveTarget};
+use super::focus::{focused, focused_with_live_foe, with_focus};
+use super::options::effective_target_category;
+use super::targets::MoveTargetCategory;
+use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileStatus};
 use crate::decision::SideAction;
+use crate::engine::choice_effects::charge_choice_to_volatile;
 use crate::engine::doubles::{ally, preview};
 use crate::engine::generate_instructions::{
-    add_end_of_turn_instructions, after_move_finish, combine_duplicate_instructions,
-    generate_instructions_from_move, generate_instructions_from_switch, get_effective_speed,
-    mega_evolve, modify_choice_priority, push_and_apply,
+    actor_cannot_move, add_end_of_turn_instructions, after_move_finish,
+    combine_duplicate_instructions, decrement_pp, encore_and_taunt_before_move,
+    generate_instructions_from_existing_status_conditions, generate_instructions_from_move,
+    generate_instructions_from_switch, get_effective_speed, mega_evolve, modify_choice_priority,
+    push_and_apply, set_last_used_move_as_move,
 };
-use crate::engine::items::Items;
+use crate::engine::items::{get_choice_move_disable_instructions, Items};
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
 use crate::instruction::{
-    ChangeItemInstruction, Instruction, SetSavedMoveTargetInstruction,
-    SetSecondMoveSwitchOutMoveInstruction, StateInstructions, ToggleTerastallizedInstruction,
+    ChangeItemInstruction, Instruction, RemoveVolatileStatusInstruction,
+    SetSavedMoveTargetInstruction, SetSecondMoveSwitchOutMoveInstruction, StateInstructions,
+    ToggleTerastallizedInstruction,
 };
-use crate::state::{BattlePosition, PokemonIndex, SideReference, State};
+use crate::state::{BattlePosition, PokemonIndex, PokemonStatus, SideReference, State};
 
 const DYNAMIC_ORDER: bool = cfg!(any(
     feature = "gen8",
     feature = "gen9",
     feature = "champions"
 ));
-const PRE_MEGA_ORDER: bool = cfg!(feature = "gen6");
 const PURSUIT_INTERCEPTS: bool = cfg!(any(
     feature = "gen4",
     feature = "gen5",
@@ -76,8 +81,10 @@ struct Branch {
 
 enum Target {
     Foe(usize),
+    User(usize),
     Ally,
     Fail,
+    Skip,
 }
 
 fn position(index: usize) -> BattlePosition {
@@ -238,6 +245,12 @@ fn resume(
         return None;
     }
     set_saved_action(state, ins, position, Choices::NONE, SlotTarget::None);
+    if !state
+        .get_side_immutable(&position.side)
+        .slot_alive(position.slot)
+    {
+        return None;
+    }
     let choice = if saved == Choices::RECHARGE {
         MoveChoice::None
     } else {
@@ -260,15 +273,25 @@ fn key(state: &mut State, index: usize, actor: &Actor) -> Key {
         let mut choice = actor.choice.clone();
         modify_choice_priority(state, &side_ref, &mut choice);
         let speed = get_effective_speed(state, &side_ref);
+        let speed = if cfg!(any(feature = "gen4", feature = "champions")) {
+            if state.trick_room.active {
+                speed.saturating_neg()
+            } else {
+                speed
+            }
+        } else {
+            let speed = speed.min(10000);
+            (if state.trick_room.active {
+                10000 - speed
+            } else {
+                speed
+            }) & 0x1fff
+        };
         let active = state.get_side_immutable(&side_ref).get_active_immutable();
         Key {
             priority: choice.priority,
             custap: active.item == Items::CUSTAPBERRY && active.hp < active.maxhp / 4,
-            speed: if state.trick_room.active {
-                speed.saturating_neg()
-            } else {
-                speed
-            },
+            speed,
         }
     })
 }
@@ -371,9 +394,11 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
     };
     state.apply_instructions(&branch.ins.instruction_list);
     if acts(state, &position, actor) {
-        focused(state, &mut branch.ins, &position, |state, ins| {
+        let mut mega_evolved = false;
+        focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
             if actor.mega && can_mega(state, &position.side) {
                 mega_evolve(state, position.side, ins);
+                mega_evolved = true;
             }
             if actor.tera && state.get_side_immutable(&position.side).can_use_tera() {
                 push_and_apply(
@@ -385,6 +410,11 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
                 );
             }
         });
+        if cfg!(feature = "gen7") && mega_evolved {
+            let updated = key(state, index, actor);
+            branch.keys[index].priority = updated.priority;
+            branch.keys[index].speed = updated.speed;
+        }
     }
     state.reverse_instructions(&branch.ins.instruction_list);
 }
@@ -408,21 +438,31 @@ fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
 
 fn select_target(state: &State, position: &BattlePosition, actor: &Actor) -> Target {
     let foes = state.get_side_immutable(&position.side.get_other_side());
+    let side = state.get_side_immutable(&position.side);
+    let category = effective_target_category(actor.choice.move_id, &side.pokemon[actor.occupant]);
+    let auxiliary = || {
+        [position.slot, 1 - position.slot]
+            .iter()
+            .copied()
+            .find(|slot| foes.slot_alive(*slot))
+    };
+    if category == MoveTargetCategory::SelfTarget
+        || (actor.choice.move_id != Choices::CURSE
+            && actor.target == SlotTarget::Own(position.slot))
+    {
+        return Target::User(auxiliary().unwrap_or(0));
+    }
     match actor.target {
         SlotTarget::Own(slot) | SlotTarget::Foe(slot) if slot >= 2 => Target::Fail,
-        SlotTarget::Own(slot) if slot != position.slot => {
-            if state.get_side_immutable(&position.side).slot_alive(slot) {
+        SlotTarget::Own(slot) if actor.choice.move_id != Choices::CURSE => {
+            if side.slot_alive(slot) {
                 Target::Ally
             } else {
                 Target::Fail
             }
         }
         SlotTarget::Foe(slot) if foes.slot_alive(slot) => Target::Foe(slot),
-        _ => match [position.slot, 1 - position.slot]
-            .iter()
-            .copied()
-            .find(|slot| foes.slot_alive(*slot))
-        {
+        _ => match auxiliary() {
             Some(slot) => Target::Foe(slot),
             None if actor.choice.target == MoveTarget::User
                 || actor.choice.move_id == Choices::NONE =>
@@ -434,6 +474,125 @@ fn select_target(state: &State, position: &BattlePosition, actor: &Actor) -> Tar
     }
 }
 
+fn try_move_without_target(
+    state: &mut State,
+    branch: &Branch,
+    position: &BattlePosition,
+    mut choice: Choice,
+) -> Vec<StateInstructions> {
+    let swaps = state.focus_instructions(position);
+    let mut prefix = branch.ins.instruction_list.clone();
+    prefix.extend_from_slice(&swaps);
+    state.apply_instructions(&prefix);
+
+    let side_ref = position.side;
+    let mut attempt = StateInstructions::default();
+    let mut results = Vec::new();
+    let side = state.get_side_immutable(&side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::TRUANT)
+    {
+        push_and_apply(
+            state,
+            &mut attempt,
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::TRUANT,
+            }),
+        );
+    } else {
+        encore_and_taunt_before_move(state, &mut choice, side_ref, &mut attempt);
+        let side = state.get_side_immutable(&side_ref);
+        if choice.flags.charge {
+            let volatile_status = charge_choice_to_volatile(&choice.move_id);
+            if side.volatile_statuses.contains(&volatile_status) {
+                push_and_apply(
+                    state,
+                    &mut attempt,
+                    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                        side_ref,
+                        volatile_status,
+                    }),
+                );
+            }
+        }
+        if !actor_cannot_move(state.get_side_immutable(&side_ref), &choice) {
+            generate_instructions_from_existing_status_conditions(
+                state,
+                &side_ref,
+                &choice,
+                &mut attempt,
+                &mut results,
+            );
+            let active = state.get_side_immutable(&side_ref).get_active_immutable();
+            let pp = active.moves[&choice.move_index].pp;
+            if attempt.percentage > 0.0 && active.status != PokemonStatus::SLEEP && pp > 0 {
+                if matches!(
+                    active.item,
+                    Items::CHOICEBAND | Items::CHOICESPECS | Items::CHOICESCARF
+                ) {
+                    for instruction in
+                        get_choice_move_disable_instructions(active, &side_ref, &choice.move_id)
+                    {
+                        push_and_apply(state, &mut attempt, instruction);
+                    }
+                }
+                if state.use_last_used_move {
+                    set_last_used_move_as_move(
+                        state.get_side(&side_ref),
+                        choice.move_index,
+                        side_ref,
+                        &mut attempt,
+                    );
+                }
+                decrement_pp(
+                    state.get_side(&side_ref),
+                    side_ref,
+                    &choice,
+                    false,
+                    &mut attempt,
+                );
+            }
+        }
+    }
+    state.reverse_instructions(&attempt.instruction_list);
+    state.reverse_instructions(&prefix);
+    if attempt.percentage > 0.0 {
+        results.push(attempt);
+    }
+    join(&prefix, branch.ins.percentage, results, &swaps)
+}
+
+fn prepare_curse(state: &State, side_ref: SideReference, choice: &mut Choice) {
+    choice.accuracy = f32::INFINITY;
+    if choice.target == MoveTarget::User {
+        choice.volatile_status = None;
+        return;
+    }
+    choice.boost = None;
+    let foe = state.get_side_immutable(&side_ref.get_other_side());
+    if foe
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::CURSE)
+        || (cfg!(feature = "gen4")
+            && foe
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SUBSTITUTE))
+    {
+        choice.volatile_status = None;
+    } else {
+        choice.volatile_status = Some(VolatileStatus {
+            target: MoveTarget::Opponent,
+            volatile_status: PokemonVolatileStatus::CURSE,
+        });
+        choice.heal = Some(Heal {
+            target: MoveTarget::User,
+            amount: -0.5,
+        });
+    }
+}
+
 fn hit_foe(
     turn: &Turn,
     state: &mut State,
@@ -441,6 +600,7 @@ fn hit_foe(
     index: usize,
     slot: usize,
     first_move: bool,
+    targets_user: bool,
 ) -> Vec<StateInstructions> {
     let attacker = position(index);
     let defender = BattlePosition {
@@ -470,6 +630,13 @@ fn hit_foe(
     let mut prefix = branch.ins.instruction_list.clone();
     prefix.extend_from_slice(&swaps);
     state.apply_instructions(&prefix);
+    if targets_user {
+        choice.target = MoveTarget::User;
+        choice.flags.protect = false;
+    }
+    if choice.move_id == Choices::CURSE {
+        prepare_curse(state, attacker.side, &mut choice);
+    }
     let mut results = Vec::with_capacity(4);
     generate_instructions_from_move(
         state,
@@ -480,6 +647,18 @@ fn hit_foe(
         &mut results,
         turn.branch_on_damage,
     );
+    // The doubles driver saves the remaining actions on suspension.
+    if state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some() {
+        for result in &mut results {
+            result.instruction_list.retain(|instruction| {
+                !matches!(
+                    instruction,
+                    Instruction::SetSideOneMoveSecondSwitchOutMove(_)
+                        | Instruction::SetSideTwoMoveSecondSwitchOutMove(_)
+                )
+            });
+        }
+    }
     after_move_finish(state, &mut results);
     state.reverse_instructions(&prefix);
     join(&prefix, branch.ins.percentage, results, &swaps)
@@ -517,9 +696,12 @@ fn hit_ally(
     )
 }
 
-// After a pivot each pending actor saves its action and the turn stops
-fn suspend(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool {
+fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool {
     state.apply_instructions(&branch.ins.instruction_list);
+    if state.battle_is_over() != 0.0 {
+        state.reverse_instructions(&branch.ins.instruction_list);
+        return true;
+    }
     let pivoting = (0..4).map(position).any(|position| {
         present(state, &position)
             && with_focus(state, &position, |state| {
@@ -579,7 +761,7 @@ fn move_step(
 
     state.apply_instructions(&branch.ins.instruction_list);
     let target = if !acts(state, &position, actor) {
-        Target::Fail
+        Target::Skip
     } else if let Some(slot) = forced_target {
         Target::Foe(slot)
     } else {
@@ -594,7 +776,9 @@ fn move_step(
     state.reverse_instructions(&branch.ins.instruction_list);
 
     let results = match target {
-        Target::Fail => vec![branch.ins.clone()],
+        Target::Skip => vec![branch.ins.clone()],
+        Target::Fail => try_move_without_target(state, &branch, &position, actor.choice.clone()),
+        Target::User(slot) => hit_foe(turn, state, &branch, index, slot, others_pending, true),
         Target::Foe(slot) => {
             let first_move = if actor.choice.target == MoveTarget::User {
                 others_pending
@@ -605,7 +789,7 @@ fn move_step(
                 };
                 branch.pending & bit(actor_index(&defender)) != 0
             };
-            hit_foe(turn, state, &branch, index, slot, first_move)
+            hit_foe(turn, state, &branch, index, slot, first_move, false)
         }
         Target::Ally => {
             let ally = BattlePosition {
@@ -620,7 +804,7 @@ fn move_step(
     for ins in results {
         let mut next = branch.clone();
         next.ins = ins;
-        if suspend(turn, state, &mut next) {
+        if stop_after_move(turn, state, &mut next) {
             out.push(next.ins);
         } else {
             resolve(turn, state, next, out);
@@ -655,11 +839,16 @@ fn switch_step(
         if (turn.kind != Kind::Normal || side.slot_alive(position.slot))
             && side.bench_indices().contains(&actor.choice.switch_id)
         {
-            focused(state, &mut branch.ins, &position, |state, ins| {
+            focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
                 generate_instructions_from_switch(state, actor.choice.switch_id, position.side, ins)
             });
         }
+        let ended = state.battle_is_over() != 0.0;
         state.reverse_instructions(&branch.ins.instruction_list);
+        if ended {
+            out.push(branch.ins);
+            return;
+        }
     }
     resolve(turn, state, branch, out);
 }
@@ -692,7 +881,9 @@ fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<Sta
                 finish(turn, state, branch, out);
             } else {
                 branch.phase = Phase::Transformations;
-                compute_keys(turn, state, &mut branch);
+                if DYNAMIC_ORDER {
+                    compute_keys(turn, state, &mut branch);
+                }
                 resolve(turn, state, branch, out);
             }
         }
@@ -729,9 +920,6 @@ fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<Sta
                 }
             }
             branch.phase = Phase::Moves;
-            if !PRE_MEGA_ORDER && !DYNAMIC_ORDER {
-                compute_keys(turn, state, &mut branch);
-            }
             resolve(turn, state, branch, out);
         }
         Phase::Moves => {

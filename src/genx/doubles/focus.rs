@@ -39,3 +39,24 @@ pub(crate) fn focused(
         }
     }
 }
+
+pub(crate) fn focused_with_live_foe(
+    state: &mut State,
+    ins: &mut StateInstructions,
+    position: &BattlePosition,
+    f: impl FnOnce(&mut State, &mut StateInstructions),
+) {
+    let foe_side = position.side.get_other_side();
+    let foes = state.get_side_immutable(&foe_side);
+    if !foes.slot_alive(0) && foes.slot_alive(1) {
+        let foe = BattlePosition {
+            side: foe_side,
+            slot: 1,
+        };
+        focused(state, ins, &foe, |state, ins| {
+            focused(state, ins, position, f)
+        });
+    } else {
+        focused(state, ins, position, f);
+    }
+}

@@ -461,9 +461,9 @@ fn test_expectiminimax_depth_two_on_doubles_state() {
 fn test_repl_parses_switch_actions_only_for_generate_instructions() {
     let output = run_cli(
         &["-s", &full_team_state().serialize()],
-        "g switch raichu;tackle,0 none;none
-         g tackle,0;switch raichu none;none
-         g switch raichu;switch alakazam none;none
+        "g switch raichu;tackle,0 tackle,0;tackle,0
+         g tackle,0;switch raichu tackle,0;tackle,0
+         g switch raichu;switch alakazam tackle,0;tackle,0
          d switch tackle true
          q
 ",

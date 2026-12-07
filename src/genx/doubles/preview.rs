@@ -1,4 +1,4 @@
-use super::focus::{focused, with_focus};
+use super::focus::{focused, focused_with_live_foe, with_focus};
 use crate::engine::abilities::ability_on_switch_in;
 use crate::engine::generate_instructions::{
     combine_duplicate_instructions, get_effective_speed, team_preview_faint_unselected,
@@ -36,6 +36,7 @@ pub fn generate_instructions_for_vgc_team_preview(
             leads.push(lead);
         }
     }
+    leads.retain(|lead| state.get_side_immutable(&lead.side).slot_alive(lead.slot));
     let speeds: Vec<i16> = leads
         .iter()
         .map(|lead| with_focus(state, lead, |state| get_effective_speed(state, &lead.side)))
@@ -52,7 +53,7 @@ pub fn generate_instructions_for_vgc_team_preview(
         };
         state.apply_instructions(&branch.instruction_list);
         for lead in order.iter().map(|&i| &leads[i]) {
-            focused(state, &mut branch, lead, |state, ins| {
+            focused_with_live_foe(state, &mut branch, lead, |state, ins| {
                 ability_on_switch_in(state, &lead.side, ins);
                 item_on_switch_in(state, &lead.side, ins);
             });

@@ -1,6 +1,8 @@
 use super::abilities::{ignores_target_ability, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
-use super::generate_instructions::{add_remove_status_instructions, apply_boost_instruction};
+use super::generate_instructions::{
+    add_remove_status_instructions, apply_boost_instruction, set_terrain, set_weather,
+};
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
@@ -9,9 +11,9 @@ use crate::choices::{
 use crate::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
     ChangeSideConditionInstruction, ChangeStatusInstruction, ChangeSubsituteHealthInstruction,
-    ChangeTerrain, ChangeType, ChangeWeather, ChangeWishInstruction, DamageInstruction,
-    HealInstruction, Instruction, RemoveVolatileStatusInstruction, SetFutureSightInstruction,
-    SetSleepTurnsInstruction, StateInstructions, ToggleTrickRoomInstruction,
+    ChangeType, ChangeWishInstruction, DamageInstruction, HealInstruction, Instruction,
+    RemoveVolatileStatusInstruction, SetFutureSightInstruction, SetSleepTurnsInstruction,
+    StateInstructions, ToggleTrickRoomInstruction,
 };
 use crate::pokemon::PokemonName;
 use crate::state::{
@@ -888,16 +890,7 @@ pub fn choice_after_damage_hit(
         }
         Choices::ICESPINNER => {
             if state.terrain.terrain_type != Terrain::NONE && state.terrain.turns_remaining > 0 {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeTerrain(ChangeTerrain {
-                        new_terrain: Terrain::NONE,
-                        new_terrain_turns_remaining: 0,
-                        previous_terrain: state.terrain.terrain_type,
-                        previous_terrain_turns_remaining: state.terrain.turns_remaining,
-                    }));
-                state.terrain.terrain_type = Terrain::NONE;
-                state.terrain.turns_remaining = 0;
+                set_terrain(state, Terrain::NONE, 0, instructions);
             }
         }
         _ => {}
@@ -1120,16 +1113,7 @@ pub fn choice_hazard_clear(
             if defending_side.get_active_immutable().ability != Abilities::GOODASGOLD =>
         {
             if state.terrain.terrain_type != Terrain::NONE {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeTerrain(ChangeTerrain {
-                        new_terrain: Terrain::NONE,
-                        new_terrain_turns_remaining: 0,
-                        previous_terrain: state.terrain.terrain_type,
-                        previous_terrain_turns_remaining: state.terrain.turns_remaining,
-                    }));
-                state.terrain.terrain_type = Terrain::NONE;
-                state.terrain.turns_remaining = 0;
+                set_terrain(state, Terrain::NONE, 0, instructions);
             }
             let side_condition_clears = [
                 PokemonSideCondition::Stealthrock,
@@ -1611,136 +1595,55 @@ pub fn choice_special_effect(
             if state.weather.weather_type != Weather::SUN
                 && !state.weather.strong_winds_block_weather()
             {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeWeather(ChangeWeather {
-                        new_weather: Weather::SUN,
-                        new_weather_turns_remaining: 5,
-                        previous_weather: state.weather.weather_type,
-                        previous_weather_turns_remaining: state.weather.turns_remaining,
-                    }));
-                state.weather.weather_type = Weather::SUN;
-                state.weather.turns_remaining = 5;
+                set_weather(state, Weather::SUN, 5, instructions);
             }
         }
         Choices::RAINDANCE => {
             if state.weather.weather_type != Weather::RAIN
                 && !state.weather.strong_winds_block_weather()
             {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeWeather(ChangeWeather {
-                        new_weather: Weather::RAIN,
-                        new_weather_turns_remaining: 5,
-                        previous_weather: state.weather.weather_type,
-                        previous_weather_turns_remaining: state.weather.turns_remaining,
-                    }));
-                state.weather.weather_type = Weather::RAIN;
-                state.weather.turns_remaining = 5;
+                set_weather(state, Weather::RAIN, 5, instructions);
             }
         }
         Choices::SANDSTORM => {
             if state.weather.weather_type != Weather::SAND
                 && !state.weather.strong_winds_block_weather()
             {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeWeather(ChangeWeather {
-                        new_weather: Weather::SAND,
-                        new_weather_turns_remaining: 5,
-                        previous_weather: state.weather.weather_type,
-                        previous_weather_turns_remaining: state.weather.turns_remaining,
-                    }));
-                state.weather.weather_type = Weather::SAND;
-                state.weather.turns_remaining = 5;
+                set_weather(state, Weather::SAND, 5, instructions);
             }
         }
         Choices::HAIL => {
             if state.weather.weather_type != Weather::HAIL
                 && !state.weather.strong_winds_block_weather()
             {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeWeather(ChangeWeather {
-                        new_weather: Weather::HAIL,
-                        new_weather_turns_remaining: 5,
-                        previous_weather: state.weather.weather_type,
-                        previous_weather_turns_remaining: state.weather.turns_remaining,
-                    }));
-                state.weather.weather_type = Weather::HAIL;
-                state.weather.turns_remaining = 5;
+                set_weather(state, Weather::HAIL, 5, instructions);
             }
         }
         Choices::SNOWSCAPE | Choices::CHILLYRECEPTION => {
             if state.weather.weather_type != Weather::SNOW
                 && !state.weather.strong_winds_block_weather()
             {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeWeather(ChangeWeather {
-                        new_weather: Weather::SNOW,
-                        new_weather_turns_remaining: 5,
-                        previous_weather: state.weather.weather_type,
-                        previous_weather_turns_remaining: state.weather.turns_remaining,
-                    }));
-                state.weather.weather_type = Weather::SNOW;
-                state.weather.turns_remaining = 5;
+                set_weather(state, Weather::SNOW, 5, instructions);
             }
         }
         Choices::ELECTRICTERRAIN => {
             if state.terrain.terrain_type != Terrain::ELECTRICTERRAIN {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeTerrain(ChangeTerrain {
-                        new_terrain: Terrain::ELECTRICTERRAIN,
-                        new_terrain_turns_remaining: 5,
-                        previous_terrain: state.terrain.terrain_type,
-                        previous_terrain_turns_remaining: state.terrain.turns_remaining,
-                    }));
-                state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
-                state.terrain.turns_remaining = 5;
+                set_terrain(state, Terrain::ELECTRICTERRAIN, 5, instructions);
             }
         }
         Choices::GRASSYTERRAIN => {
             if state.terrain.terrain_type != Terrain::GRASSYTERRAIN {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeTerrain(ChangeTerrain {
-                        new_terrain: Terrain::GRASSYTERRAIN,
-                        new_terrain_turns_remaining: 5,
-                        previous_terrain: state.terrain.terrain_type,
-                        previous_terrain_turns_remaining: state.terrain.turns_remaining,
-                    }));
-                state.terrain.terrain_type = Terrain::GRASSYTERRAIN;
-                state.terrain.turns_remaining = 5;
+                set_terrain(state, Terrain::GRASSYTERRAIN, 5, instructions);
             }
         }
         Choices::PSYCHICTERRAIN => {
             if state.terrain.terrain_type != Terrain::PSYCHICTERRAIN {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeTerrain(ChangeTerrain {
-                        new_terrain: Terrain::PSYCHICTERRAIN,
-                        new_terrain_turns_remaining: 5,
-                        previous_terrain: state.terrain.terrain_type,
-                        previous_terrain_turns_remaining: state.terrain.turns_remaining,
-                    }));
-                state.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
-                state.terrain.turns_remaining = 5;
+                set_terrain(state, Terrain::PSYCHICTERRAIN, 5, instructions);
             }
         }
         Choices::MISTYTERRAIN => {
             if state.terrain.terrain_type != Terrain::MISTYTERRAIN {
-                instructions
-                    .instruction_list
-                    .push(Instruction::ChangeTerrain(ChangeTerrain {
-                        new_terrain: Terrain::MISTYTERRAIN,
-                        new_terrain_turns_remaining: 5,
-                        previous_terrain: state.terrain.terrain_type,
-                        previous_terrain_turns_remaining: state.terrain.turns_remaining,
-                    }));
-                state.terrain.terrain_type = Terrain::MISTYTERRAIN;
-                state.terrain.turns_remaining = 5;
+                set_terrain(state, Terrain::MISTYTERRAIN, 5, instructions);
             }
         }
         _ => {}
