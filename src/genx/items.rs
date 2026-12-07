@@ -497,13 +497,13 @@ mod doubles {
         if cfg!(feature = "gen4") {
             return has_other_move;
         }
-        choice.priority <= 0
-            && !(choice.category == MoveCategory::Status
-                && effective_ability_at(state, actor) == Abilities::MYCELIUMMIGHT)
+        !(choice.category == MoveCategory::Status
+            && effective_ability_at(state, actor) == Abilities::MYCELIUMMIGHT)
     }
 
-    // `choice` carries the modified priority. The caller evaluates this only in the branch
-    // without a prior fractional advance.
+    // Their `priority <= 0` check reads the fractional priority relayed from 0
+    // (sim/battle-queue.ts:249), so the caller evaluates this only in the branch without a
+    // prior fractional advance.
     pub fn quick_claw_probability(
         state: &State,
         actor: &BattlePosition,

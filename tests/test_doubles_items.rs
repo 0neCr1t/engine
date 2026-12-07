@@ -700,14 +700,11 @@ fn quick_claw_and_custap_respect_fractional_priority_and_gen4_queue_rules() {
         quick_claw_probability(&state, &A0, tackle, false),
         if cfg!(feature = "gen4") { 0.0 } else { 0.2 }
     );
-    // Showdown 7aa073f data/items.ts:1259,5019 limit gen5+ activations to priority <= 0.
-    let gen4 = cfg!(feature = "gen4");
-    assert_eq!(
-        quick_claw_probability(&state, &A0, quick_attack, true),
-        if gen4 { 0.2 } else { 0.0 }
-    );
+    // data/items.ts:1259,5019 compare the fractional priority (sim/battle-queue.ts:249),
+    // not the move's priority.
+    assert_eq!(quick_claw_probability(&state, &A0, quick_attack, true), 0.2);
     assert!(custap_can_activate(&state, &A1, tackle, true));
-    assert_eq!(custap_can_activate(&state, &A1, quick_attack, true), gen4);
+    assert!(custap_can_activate(&state, &A1, quick_attack, true));
     let mut ins = StateInstructions::default();
     assert!(consume_custap(&mut state, &A1, &mut ins));
     assert_eq!(state.active_at(&A1).unwrap().item, Items::NONE);

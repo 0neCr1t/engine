@@ -25,7 +25,7 @@ use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
 };
 #[cfg(feature = "doubles")]
-use crate::choices::{FlingEffect, VolatileStatus};
+use crate::choices::{FlingEffect, VolatileStatus, MOVES};
 #[cfg(feature = "doubles")]
 use crate::instruction::ChangeAbilityInstruction;
 use crate::instruction::{
@@ -76,6 +76,10 @@ pub fn modify_choice(
     defender_choice: &Choice,
     attacking_side_ref: &SideReference,
 ) {
+    #[cfg(all(feature = "champions", feature = "doubles"))]
+    if is_doubles_state(state) {
+        crate::choices::apply_champions_doubles_modifiers(attacker_choice);
+    }
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     match attacker_choice.move_id {
         Choices::ROOST => {
@@ -1797,6 +1801,8 @@ pub(crate) fn doubles_move_priority(move_id: Choices) -> Option<i8> {
             Some(3)
         }
         Choices::ALLYSWITCH if cfg!(any(feature = "gen5", feature = "gen6")) => Some(1),
+        // data/mods/gen4/moves.ts:446-449
+        Choices::FAKEOUT if cfg!(feature = "gen4") => Some(1),
         _ => None,
     }
 }
@@ -1819,6 +1825,12 @@ fn modify_choice_doubles(
     let def_ref = attacking_side_ref.get_other_side();
     let defending_side = state.get_side_immutable(&def_ref);
     match attacker_choice.move_id {
+        // Healing Wish's slot condition without the PP restore (data/moves.ts:10579-10605)
+        Choices::LUNARDANCE => {
+            let healing_wish = &MOVES[&Choices::HEALINGWISH];
+            attacker_choice.side_condition = healing_wish.side_condition.clone();
+            attacker_choice.heal = healing_wish.heal.clone();
+        }
         Choices::HELPINGHAND => {
             attacker_choice.accuracy = f32::INFINITY;
             if !attacker_choice.first_move {

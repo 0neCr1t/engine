@@ -24,7 +24,7 @@ use poke_engine::mcts_threaded::perform_mcts_shared_tree;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::search::iterative_deepen_expectiminimax;
 #[cfg(feature = "doubles")]
-use poke_engine::state::{pokemon_index_iter, ActiveSlot, DamageDealt};
+use poke_engine::state::{pokemon_index_iter, ActiveSlot, DamageDealt, DoublesSideEffects};
 use poke_engine::state::{
     LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoves, PokemonNature, PokemonStatus,
     PokemonType, Side, SideConditions, SidePokemon, SideReference, State, StateTerrain,
@@ -396,6 +396,10 @@ pub struct PySide {
     slot_b: Option<ActiveSlot>,
     #[cfg(feature = "doubles")]
     saved_move_target: String,
+    #[cfg(feature = "doubles")]
+    doubles_effects: DoublesSideEffects,
+    #[cfg(feature = "doubles")]
+    ally_switch: (i8, SlotTarget),
 }
 
 impl From<Side> for PySide {
@@ -433,6 +437,11 @@ impl From<Side> for PySide {
             volatile_statuses.insert(vs.to_string());
             remaining &= remaining - 1;
         }
+        #[cfg(feature = "doubles")]
+        let ally_switch = (
+            other.volatile_status_durations.ally_switch_streak,
+            other.volatile_status_durations.last_move_target,
+        );
         PySide {
             pokemon,
             side_conditions: PySideConditions::from(other.side_conditions),
@@ -466,6 +475,10 @@ impl From<Side> for PySide {
             slot_b: other.slot_b,
             #[cfg(feature = "doubles")]
             saved_move_target: other.saved_move_target.serialize(),
+            #[cfg(feature = "doubles")]
+            doubles_effects: other.doubles_effects,
+            #[cfg(feature = "doubles")]
+            ally_switch,
         }
     }
 }
@@ -560,7 +573,11 @@ impl PySide {
                 ],
             },
             side_conditions: self.side_conditions.clone().into(),
-            volatile_status_durations: self.volatile_status_durations.clone().into(),
+            volatile_status_durations: VolatileStatusDurations {
+                ally_switch_streak: self.ally_switch.0,
+                last_move_target: self.ally_switch.1,
+                ..self.volatile_status_durations.clone().into()
+            },
             wish: self.wish,
             future_sight: (self.future_sight.0, future_sight_index),
             force_switch: self.force_switch,
@@ -580,6 +597,7 @@ impl PySide {
             switch_out_move_second_saved_move: saved_move,
             slot_b: self.slot_b.clone(),
             saved_move_target,
+            doubles_effects: self.doubles_effects.clone(),
         })
     }
 }
@@ -832,6 +850,8 @@ impl PySide {
             damage_dealt: DamageDealt::default(),
             slot_b,
             saved_move_target: SlotTarget::None.serialize(),
+            doubles_effects: DoublesSideEffects::default(),
+            ally_switch: (0, SlotTarget::None),
         })
     }
 }
@@ -874,6 +894,10 @@ impl Into<VolatileStatusDurations> for PyVolatileStatusDurations {
             slowstart: self.slowstart,
             taunt: self.taunt,
             yawn: self.yawn,
+            #[cfg(feature = "doubles")]
+            ally_switch_streak: 0,
+            #[cfg(feature = "doubles")]
+            last_move_target: SlotTarget::None,
         }
     }
 }

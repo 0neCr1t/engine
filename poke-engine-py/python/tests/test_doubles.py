@@ -787,3 +787,40 @@ def test_default_state_kwargs_with_field_conditions_and_mcts():
     assert State.from_string(legacy_serialized).to_string() == legacy_serialized
     legacy_res = monte_carlo_tree_search(legacy_inactive, duration_ms=50, iterations=20)
     assert legacy_res.total_visits > 0
+
+
+def test_doubles_effects_and_ally_switch_streak_round_trip():
+    # Showdown 7aa073f data/moves.ts:330-346 (Ally Switch) and 8354 (Healing Wish slot).
+    def mon(species, move):
+        return Pokemon(
+            id=species, level=50, hp=100, maxhp=100, speed=100, moves=[Move(id=move)]
+        )
+
+    state = State(
+        side_one=Side(
+            pokemon=[
+                mon("clefairy", "healingwish"),
+                mon("kadabra", "allyswitch"),
+                mon("snorlax", "tackle"),
+            ],
+            active_indices=["0", "1"],
+        ),
+        side_two=Side(
+            pokemon=[mon("snorlax", "splash"), mon("snorlax", "splash")],
+            active_indices=["0", "1"],
+        ),
+    )
+    branch = generate_instructions(state, "healingwish;allyswitch", "splash;splash")[0]
+    after = state.apply_instructions(branch)
+    serialized = after.to_string()
+    assert ";d:" in serialized
+    assert len(serialized.split("/")[0].split("=")[9].split(";")) > 6
+    assert State.from_string(serialized).to_string() == serialized
+
+
+def test_double_ko_is_terminal():
+    # Showdown 7aa073f sim/battle.ts:2677-2681.
+    fainted = Side(
+        pokemon=[Pokemon(id="snorlax", hp=0, maxhp=100)] * 2, active_indices=["0", "1"]
+    )
+    assert battle_is_over(State(side_one=fainted, side_two=fainted)) != 0.0

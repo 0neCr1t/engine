@@ -47,7 +47,7 @@ use super::items::{
     item_on_switch_in, Items,
 };
 #[cfg(feature = "doubles")]
-use super::items::{item_before_move_against, item_before_move_user};
+use super::items::{item_before_move_against, item_before_move_user, item_blocks_move};
 use super::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{Choice, MoveCategory};
 use crate::instruction::{
@@ -2501,8 +2501,6 @@ pub(crate) fn generate_doubles_hit(
     side_ref: SideReference,
     recipient: DoublesRecipient<'_>,
 ) -> Vec<DoublesHit> {
-    #[cfg(feature = "champions")]
-    super::doubles::targets::apply_champions_move_data(&mut choice);
     if choice.move_id == Choices::ACUPRESSURE {
         choice.accuracy = f32::INFINITY;
     }
@@ -2630,6 +2628,18 @@ pub(crate) fn generate_doubles_hit(
     let ion_immunity = !absorbed || cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"));
     let immune = recipient.targeted
         && (recipient.psychic_blocked
+            || item_blocks_move(
+                state,
+                &BattlePosition {
+                    side: side_ref,
+                    slot: 0,
+                },
+                &BattlePosition {
+                    side: foe_ref,
+                    slot: 0,
+                },
+                &choice,
+            )
             || (choice.target == MoveTarget::Opponent
                 && ion_immunity
                 && move_has_no_effect(state, &choice, &side_ref, false))
@@ -6188,7 +6198,7 @@ pub(crate) fn doubles_after_action(
     let original_actor = state
         .get_side_immutable(&actor.side)
         .active_index_of(actor.slot);
-    let healing_wish_fails = move_id == Choices::HEALINGWISH
+    let healing_wish_fails = matches!(move_id, Choices::HEALINGWISH | Choices::LUNARDANCE)
         && !state.get_side_immutable(&actor.side).has_alive_reserve();
     let mut focused_slots = [0; 2];
     let mut fainted = Vec::new();

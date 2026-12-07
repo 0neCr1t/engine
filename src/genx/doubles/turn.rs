@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem::discriminant;
 
+use super::ally::run_ally_ability_start_hooks;
 use super::focus::{
     focused, focused_with_live_foe, with_focus, with_move_pair, wrap_actor, wrap_move_pair,
 };
@@ -11,19 +12,18 @@ use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileSt
 use crate::decision::SideAction;
 use crate::engine::abilities::{
     ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations,
-    effective_ability_at, extra_pressure_pp, foe_has_unnerve, ignores_target_ability_with,
-    is_commanded, is_commanding, is_dance_move, slot_volatiles, telepathy_blocks_ally_move,
+    effective_ability_at, extra_pressure_pp, ignores_target_ability_with, is_commanded,
+    is_commanding, is_dance_move, sheer_force_eligible, slot_volatiles, telepathy_blocks_ally_move,
     Abilities,
 };
-use crate::engine::choice_effects::guard_effect;
+use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
 use crate::engine::damage_calc::is_semi_invulnerable;
 use crate::engine::doubles::preview;
 use crate::engine::generate_instructions::{
-    add_doubles_end_of_turn_instructions, add_end_of_turn_instructions,
-    add_remove_status_instructions, after_move_finish, break_doubles_protection,
-    charge_doubles_move, combine_duplicate_instructions, damage_doubles_user,
-    doubles_active_is_grounded, doubles_after_action, doubles_after_hit, doubles_damaging_hit,
-    doubles_drag, doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active,
+    add_doubles_end_of_turn_instructions, add_end_of_turn_instructions, after_move_finish,
+    break_doubles_protection, charge_doubles_move, combine_duplicate_instructions,
+    damage_doubles_user, doubles_active_is_grounded, doubles_after_action, doubles_after_hit,
+    doubles_damaging_hit, doubles_drag, doubles_entry_hazards, doubles_hit_secondaries,
     doubles_move_is_locked, doubles_move_type, finish_doubles_move, generate_doubles_hit,
     generate_doubles_switch_in, generate_instructions_from_move,
     generate_instructions_from_move_impl, generate_instructions_from_switch, get_effective_speed,
@@ -32,7 +32,10 @@ use crate::engine::generate_instructions::{
     remove_doubles_guards, set_doubles_side_condition, spend_doubles_pp, white_herb_after_move,
     DoublesImpact, DoublesRecipient,
 };
-use crate::engine::items::Items;
+use crate::engine::items::{
+    after_hit_switch_items, custap_can_activate, quick_claw_probability, safety_goggles_applies,
+    AfterHitItemBranch, Items,
+};
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
 use crate::instruction::{
     ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
@@ -108,6 +111,7 @@ struct Branch {
     first: Option<SideReference>,
     swapped: u8,
     immediate: u8,
+    round: u8,
     quashed: u8,
     quash_order: [u8; 4],
     quash_count: u8,
@@ -134,6 +138,7 @@ enum MoveEffect {
     Quash(BattlePosition),
     Instruct(BattlePosition),
     Dance(Choices, BattlePosition),
+    Round,
     Stall,
 }
 
@@ -638,6 +643,7 @@ fn redirectors(
     let ability = effective_ability_at(state, &actor);
     let ignores_powder = !cfg!(any(feature = "gen4", feature = "gen5"))
         && (ability == Abilities::OVERCOAT
+            || safety_goggles_applies(state, &actor)
             || state
                 .active_at(&actor)
                 .is_some_and(|p| p.has_type(&PokemonType::GRASS)));
@@ -730,7 +736,10 @@ fn resolve_move_targets(
     let Some(user) = state.active_at(&actor) else {
         return Vec::new();
     };
-    let category = effective_target_category(choice.move_id, user);
+    let mut category = effective_target_category(choice.move_id, user);
+    if choice.move_id == Choices::EXPANDINGFORCE && expanding_force_is_spread(state, &actor) {
+        category = AllAdjacentFoes;
+    }
     let sides = state.live_active_positions();
     let foes: Vec<_> = sides
         .iter()
@@ -1074,34 +1083,84 @@ fn finalize_move_branch(
             white_herb_after_move(state, recipient.side, ins);
         });
     }
-    let results = if let Some((target, _)) = impacts.iter().find(|(_, hit)| hit.choice.flags.drag) {
-        let mut effects = with_move_pair(state, actor, *target, |state| {
-            doubles_drag(state, actor.side)
-        });
-        for effect in &mut effects {
-            wrap_move_pair(actor, *target, effect);
-        }
-        join(&ins.instruction_list, ins.percentage, effects, &[])
+    let move_drags: Vec<_> = impacts
+        .iter()
+        .filter(|(_, hit)| hit.choice.flags.drag)
+        .map(|(target, _)| *target)
+        .collect();
+    let hit_targets: Vec<_> = impacts
+        .iter()
+        .filter(|(_, hit)| hit.damage > 0 && !hit.hit_sub)
+        .map(|(target, _)| *target)
+        .collect();
+    // Eject Button and Red Card (data/items.ts:1692,5172), skipped by Sheer Force outside Champions
+    let sheer_force = !cfg!(feature = "champions")
+        && effective_ability_at(state, &actor) == Abilities::SHEERFORCE
+        && sheer_force_eligible(choice);
+    let item_branches = if sheer_force {
+        vec![AfterHitItemBranch {
+            instructions: StateInstructions::default(),
+            drag: None,
+        }]
     } else {
-        vec![ins.clone()]
+        after_hit_switch_items(state, actor, &hit_targets, &move_drags, choice.flags.pivot)
     };
+    let mut results = Vec::new();
+    for item in item_branches {
+        let mut base = ins.clone();
+        base.update_percentage(item.instructions.percentage / 100.0);
+        base.instruction_list
+            .extend_from_slice(&item.instructions.instruction_list);
+        state.apply_instructions(&item.instructions.instruction_list);
+        let red_card = item.drag.and_then(|attacker| {
+            state
+                .live_active_positions()
+                .into_iter()
+                .find(|holder| holder.side != attacker.side)
+                .map(|holder| (holder, attacker))
+        });
+        match move_drags
+            .first()
+            .map(|target| (actor, *target))
+            .or(red_card)
+        {
+            Some((dragger, dragged)) => {
+                let mut effects = with_move_pair(state, dragger, dragged, |state| {
+                    doubles_drag(state, dragger.side)
+                });
+                for effect in &mut effects {
+                    wrap_move_pair(dragger, dragged, effect);
+                }
+                results.extend(join(&base.instruction_list, base.percentage, effects, &[]));
+            }
+            None => results.push(base),
+        }
+        state.reverse_instructions(&item.instructions.instruction_list);
+    }
     state.reverse_instructions(&ins.instruction_list);
     results
 }
 
+// Perish Song: data/moves.ts:13247-13262 and Soundproof data/abilities.ts:4437-4443
 fn apply_field_move(
     state: &mut State,
+    actor: BattlePosition,
     targets: &[BattlePosition],
-    move_id: Choices,
+    choice: &Choice,
     ins: &mut StateInstructions,
 ) {
+    let actor_ability = effective_ability_at(state, &actor);
     for target in targets {
+        let soundproof = *target != actor
+            && !ignores_target_ability_with(actor_ability, choice, &Abilities::SOUNDPROOF)
+            && effective_ability_at(state, target) == Abilities::SOUNDPROOF;
         focused(state, ins, target, |state, ins| {
-            if move_id == Choices::HAZE {
+            if choice.move_id == Choices::HAZE {
                 state.reset_boosts(&target.side, &mut ins.instruction_list);
             } else {
                 let side = state.get_side_immutable(&target.side);
-                if side.get_active_immutable().ability != Abilities::SOUNDPROOF
+                if !soundproof
+                    && !is_semi_invulnerable(&side.volatile_statuses)
                     && ![
                         PokemonVolatileStatus::PERISH1,
                         PokemonVolatileStatus::PERISH2,
@@ -1122,61 +1181,6 @@ fn apply_field_move(
                 }
             }
         });
-    }
-}
-
-fn cure_team(
-    state: &mut State,
-    actor: BattlePosition,
-    move_id: Choices,
-    ins: &mut StateInstructions,
-) {
-    let source = state
-        .get_side_immutable(&actor.side)
-        .active_index_of(actor.slot);
-    let gas = state.live_active_positions().iter().any(|position| {
-        state
-            .active_at(position)
-            .is_some_and(|p| p.ability == Abilities::NEUTRALIZINGGAS)
-    });
-    let can_cure = |state: &State, recipient: PokemonIndex| {
-        let pokemon = &state.get_side_immutable(&actor.side).pokemon[recipient];
-        let protected = move_id == Choices::HEALBELL
-            && !gas
-            && (cfg!(feature = "gen4") || Some(recipient) != source)
-            && matches!(
-                pokemon.ability,
-                Abilities::SOUNDPROOF | Abilities::GOODASGOLD
-            );
-        pokemon.status != PokemonStatus::NONE && !protected
-    };
-    for slot in 0..2 {
-        let Some(index) = state.get_side_immutable(&actor.side).active_index_of(slot) else {
-            continue;
-        };
-        if can_cure(state, index) {
-            let position = BattlePosition {
-                side: actor.side,
-                slot,
-            };
-            focused(state, ins, &position, |state, ins| {
-                add_remove_status_instructions(ins, index, actor.side, state.get_side(&actor.side));
-            });
-        }
-    }
-    for index in pokemon_index_iter() {
-        let side = state.get_side_immutable(&actor.side);
-        if side.active_index_of(0) == Some(index)
-            || side.active_index_of(1) == Some(index)
-            || !can_cure(state, index)
-        {
-            continue;
-        }
-        let side = state.get_side(&actor.side);
-        // Toxic's counter belongs to the active slot, never to a reserve.
-        let toxic = std::mem::replace(&mut side.side_conditions.toxic_count, 0);
-        add_remove_status_instructions(ins, index, actor.side, side);
-        side.side_conditions.toxic_count = toxic;
     }
 }
 
@@ -1407,14 +1411,14 @@ fn run_target_set(
     }
 
     if targets.category == All && matches!(choice.move_id, Choices::HAZE | Choices::PERISHSONG) {
-        apply_field_move(state, &targets.apparent, choice.move_id, &mut ins);
+        apply_field_move(state, actor, &targets.apparent, &choice, &mut ins);
         state.reverse_instructions(&ins.instruction_list);
         return vec![ins.into()];
     }
     if targets.category == AllyTeam
         && matches!(choice.move_id, Choices::HEALBELL | Choices::AROMATHERAPY)
     {
-        cure_team(state, actor, choice.move_id, &mut ins);
+        cure_team_doubles(state, actor, choice.move_id, &mut ins);
         state.reverse_instructions(&ins.instruction_list);
         return vec![ins.into()];
     }
@@ -1468,7 +1472,10 @@ fn run_target_set(
             hit_choice.first_move = if aimed_at_pokemon {
                 pending
                     || (newly_switched
-                        && matches!(choice.move_id, Choices::FISHIOUSREND | Choices::BOLTBEAK))
+                        && matches!(
+                            choice.move_id,
+                            Choices::FISHIOUSREND | Choices::BOLTBEAK | Choices::HELPINGHAND
+                        ))
             } else {
                 choice.first_move
             };
@@ -1537,6 +1544,15 @@ fn run_target_set(
                     .ins
                     .instruction_list
                     .extend(result.ins.instruction_list);
+                if aimed_at_pokemon && target.side == actor.side {
+                    run_ally_ability_start_hooks(
+                        state,
+                        &actor,
+                        &target,
+                        choice.move_id,
+                        &mut next_branch.ins,
+                    );
+                }
                 if let Some(impact) = result.impact {
                     next_branch.impacts.push((pair_target, impact));
                 }
@@ -1547,33 +1563,36 @@ fn run_target_set(
     }
     let mut out = Vec::new();
     for branch in branches {
-        let effect = branch.impacts.first().and_then(|(target, _)| {
-            Some(match choice.move_id {
-                Choices::AFTERYOU => MoveEffect::AfterYou(*target),
-                Choices::QUASH => MoveEffect::Quash(*target),
-                Choices::INSTRUCT => MoveEffect::Instruct(*target),
-                _ if !external
-                    && is_dance_move(choice.move_id)
-                    && (choice.category != MoveCategory::Status
-                        || branch.ins.instruction_list.iter().any(|instruction| {
-                            matches!(
-                                instruction,
-                                Instruction::Boost(_)
-                                    | Instruction::Heal(_)
-                                    | Instruction::ApplyVolatileStatus(_)
-                            )
-                        })) =>
-                {
-                    MoveEffect::Dance(
-                        choice.move_id,
-                        if targets.category == SelfTarget {
-                            actor
-                        } else {
-                            *target
-                        },
-                    )
-                }
-                _ => return None,
+        let round = (choice.move_id == Choices::ROUND).then_some(MoveEffect::Round);
+        let effect = round.or_else(|| {
+            branch.impacts.first().and_then(|(target, _)| {
+                Some(match choice.move_id {
+                    Choices::AFTERYOU => MoveEffect::AfterYou(*target),
+                    Choices::QUASH => MoveEffect::Quash(*target),
+                    Choices::INSTRUCT => MoveEffect::Instruct(*target),
+                    _ if !external
+                        && is_dance_move(choice.move_id)
+                        && (choice.category != MoveCategory::Status
+                            || branch.ins.instruction_list.iter().any(|instruction| {
+                                matches!(
+                                    instruction,
+                                    Instruction::Boost(_)
+                                        | Instruction::Heal(_)
+                                        | Instruction::ApplyVolatileStatus(_)
+                                )
+                            })) =>
+                    {
+                        MoveEffect::Dance(
+                            choice.move_id,
+                            if targets.category == SelfTarget {
+                                actor
+                            } else {
+                                *target
+                            },
+                        )
+                    }
+                    _ => return None,
+                })
             })
         });
         for instructions in finish_target_secondaries(state, actor, branch.ins, &branch.impacts) {
@@ -2073,6 +2092,18 @@ fn apply_move_effect(
                 }
             }
         }
+        // Round promotes every queued Round, which then doubles its power
+        // (data/moves.ts:15506-15524, sim/battle-queue.ts:282)
+        MoveEffect::Round => {
+            for target in state.live_active_positions() {
+                let queued = queued_target(turn, &branch, state, target);
+                if queued.pending && queued.choice.move_id == Choices::ROUND {
+                    let index = branch.actor_at(target);
+                    branch.immediate |= bit(index);
+                    branch.round |= bit(index);
+                }
+            }
+        }
         MoveEffect::Instruct(target) => {
             if let Some((choice, previous_target)) = instructed_choice(state, target) {
                 followups.push((target, choice, previous_target, false));
@@ -2180,6 +2211,9 @@ fn move_step(
         }
         choice.first_move = others_pending;
         choice.priority = branch.keys[index].priority;
+        if branch.round & bit(index) != 0 {
+            choice.base_power *= 2.0;
+        }
         let results = execute_move(
             state,
             position,
@@ -2453,18 +2487,6 @@ fn finish_moves(
     }
 }
 
-fn custap_available(state: &State, position: BattlePosition) -> bool {
-    let Some(user) = state.active_at(&position) else {
-        return false;
-    };
-    let ability = effective_ability_at(state, &position);
-    user.item == Items::CUSTAPBERRY
-        && doubles_item_active(state, position)
-        && !foe_has_unnerve(state, &position.side)
-        && (i32::from(user.hp) * 4 <= i32::from(user.maxhp)
-            || (ability == Abilities::GLUTTONY && i32::from(user.hp) * 2 <= i32::from(user.maxhp)))
-}
-
 fn fractional_priorities(turn: &Turn, state: &mut State, branch: Branch) -> Vec<Branch> {
     if !is_doubles_state(state) || turn.kind != Kind::Normal {
         return vec![branch];
@@ -2484,21 +2506,25 @@ fn fractional_priorities(turn: &Turn, state: &mut State, branch: Branch) -> Vec<
         let position = position(index);
         let mut next = Vec::new();
         for mut branch in branches {
+            let mut choice = actor.choice.clone();
+            choice.priority = branch.keys[index].priority;
             state.apply_instructions(&branch.ins.instruction_list);
             let ability = effective_ability_at(state, &position);
-            let status = actor.choice.category == MoveCategory::Status;
-            let quick_draw = ability == Abilities::QUICKDRAW && !status;
-            let custap = !(status && ability == Abilities::MYCELIUMMIGHT)
-                && (!cfg!(feature = "gen4") || move_count > 1)
-                && custap_available(state, position);
+            let quick_draw =
+                ability == Abilities::QUICKDRAW && choice.category != MoveCategory::Status;
+            let quick_claw = quick_claw_probability(state, &position, &choice, move_count > 1);
+            let custap = custap_can_activate(state, &position, &choice, move_count > 1);
             state.reverse_instructions(&branch.ins.instruction_list);
-            if quick_draw {
-                let mut quick = branch.clone();
-                quick.fractional_advanced |= bit(index);
-                quick.keys[index].advanced = true;
-                quick.ins.update_percentage(0.3);
-                next.push(quick);
-                branch.ins.update_percentage(0.7);
+            // A fractional advance stops later handlers (data/items.ts:1247-1262)
+            for chance in [if quick_draw { 0.3 } else { 0.0 }, quick_claw] {
+                if chance > 0.0 {
+                    let mut quick = branch.clone();
+                    quick.fractional_advanced |= bit(index);
+                    quick.keys[index].advanced = true;
+                    quick.ins.update_percentage(chance);
+                    next.push(quick);
+                    branch.ins.update_percentage(1.0 - chance);
+                }
             }
             if custap {
                 branch.fractional_advanced |= bit(index);
@@ -2590,7 +2616,14 @@ fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<Sta
             for (mut branch, index) in split(branch, candidates, false) {
                 if branch.gen4_custap & bit(index) != 0 {
                     state.apply_instructions(&branch.ins.instruction_list);
-                    let can_eat = custap_available(state, branch.actor_position(index));
+                    let can_eat = turn.actors[index].as_ref().is_some_and(|actor| {
+                        custap_can_activate(
+                            state,
+                            &branch.actor_position(index),
+                            &actor.choice,
+                            true,
+                        )
+                    });
                     state.reverse_instructions(&branch.ins.instruction_list);
                     branch.gen4_custap &= !bit(index);
                     if !can_eat {
@@ -2742,6 +2775,7 @@ fn resolve_side_actions(
         first: None,
         swapped: 0,
         immediate: 0,
+        round: 0,
         quashed: 0,
         quash_order: [0; 4],
         quash_count: 0,

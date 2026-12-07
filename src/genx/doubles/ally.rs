@@ -64,11 +64,7 @@ pub fn generate_instructions_against_ally(
     if state.active_at(&ally).is_none() {
         return vec![StateInstructions::default()];
     }
-    let mut results = execute_ally_move(state, *attacker, ally, choice, branch_on_damage);
-    for branch in &mut results {
-        run_ally_ability_start_hooks(state, attacker, &ally, choice.move_id, branch);
-    }
-    results
+    execute_ally_move(state, *attacker, ally, choice, branch_on_damage)
 }
 
 // The pair kernel addresses the recipient as the opposite side. Run it on a

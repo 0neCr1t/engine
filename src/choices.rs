@@ -20802,37 +20802,35 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
     });
     moves.get_mut(&Choices::TRIPLEDIVE).unwrap().base_power = 35.0;
     moves.get_mut(&Choices::TROPKICK).unwrap().base_power = 85.0;
+}
 
-    #[cfg(feature = "doubles")]
-    {
-        for (move_id, base_power) in [
-            (Choices::MAKEITRAIN, 120.0),
-            (Choices::CRABHAMMER, 100.0),
-            (Choices::SYRUPBOMB, 60.0),
-            (Choices::DRAGONHAMMER, 100.0),
-            (Choices::METEORASSAULT, 170.0),
-            (Choices::SLASH, 80.0),
-        ] {
-            moves.get_mut(&move_id).unwrap().base_power = base_power;
+// Showdown 7aa073f data/mods/champions/moves.ts, applied only to doubles states so singles keeps the table above
+#[cfg(all(feature = "champions", feature = "doubles"))]
+pub fn apply_champions_doubles_modifiers(choice: &mut Choice) {
+    match choice.move_id {
+        Choices::MAKEITRAIN => (choice.base_power, choice.accuracy) = (120.0, 95.0),
+        Choices::CRABHAMMER => (choice.base_power, choice.accuracy) = (100.0, 95.0),
+        Choices::SYRUPBOMB => (choice.base_power, choice.accuracy) = (60.0, 90.0),
+        Choices::DRAGONHAMMER => choice.base_power = 100.0,
+        Choices::METEORASSAULT => choice.base_power = 170.0,
+        Choices::SLASH => choice.base_power = 80.0,
+        Choices::FROSTBREATH | Choices::METALSOUND | Choices::SCREECH | Choices::STEELWING => {
+            choice.accuracy = 100.0
         }
-        for (move_id, accuracy) in [
-            (Choices::MAKEITRAIN, 95.0),
-            (Choices::CRABHAMMER, 95.0),
-            (Choices::SYRUPBOMB, 90.0),
-            (Choices::FROSTBREATH, 100.0),
-            (Choices::METALSOUND, 100.0),
-            (Choices::SCREECH, 100.0),
-            (Choices::STEELWING, 100.0),
-            (Choices::CLANGOROUSSOUL, f32::INFINITY),
-        ] {
-            moves.get_mut(&move_id).unwrap().accuracy = accuracy;
+        Choices::CLANGOROUSSOUL => choice.accuracy = f32::INFINITY,
+        Choices::CRUSHCLAW | Choices::DIRECLAW | Choices::METALCLAW => choice.flags.slicing = true,
+        Choices::DOUBLESHOCK => choice.flags.punch = true,
+        Choices::DRAGONCHEER => choice.flags.sound = true,
+        Choices::FREEZEDRY => choice.secondaries = None,
+        Choices::GROWTH => choice.move_type = PokemonType::GRASS,
+        Choices::ROCKSLIDE => {
+            choice.accuracy = 95.0;
+            for secondary in choice.secondaries.iter_mut().flatten() {
+                if secondary.effect == Effect::VolatileStatus(PokemonVolatileStatus::FLINCH) {
+                    secondary.chance = 20.0;
+                }
+            }
         }
-        for move_id in [Choices::CRUSHCLAW, Choices::DIRECLAW, Choices::METALCLAW] {
-            moves.get_mut(&move_id).unwrap().flags.slicing = true;
-        }
-        moves.get_mut(&Choices::DOUBLESHOCK).unwrap().flags.punch = true;
-        moves.get_mut(&Choices::DRAGONCHEER).unwrap().flags.sound = true;
-        moves.get_mut(&Choices::FREEZEDRY).unwrap().secondaries = None;
-        moves.get_mut(&Choices::GROWTH).unwrap().move_type = PokemonType::GRASS;
+        _ => {}
     }
 }
