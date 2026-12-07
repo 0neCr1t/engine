@@ -3,7 +3,8 @@ use poke_engine::decision::root_get_all_side_options;
 use poke_engine::mcts::perform_mcts;
 use poke_engine::mcts_threaded::perform_mcts_shared_tree;
 use poke_engine::state::State;
-use std::process::exit;
+use std::panic::{catch_unwind, set_hook, take_hook};
+use std::process::ExitCode;
 
 #[derive(Parser)]
 struct Args {
@@ -17,11 +18,44 @@ struct Args {
     threads: usize,
 }
 
-fn main() {
-    let args = Args::parse();
+#[cfg(not(feature = "doubles"))]
+fn load_state(serialized: &str) -> Result<State, String> {
+    load_legacy_state(serialized)
+}
+
+#[cfg(feature = "doubles")]
+fn load_state(serialized: &str) -> Result<State, String> {
+    let fields = poke_engine::state::SINGLES_SIDE_FIELDS;
+    let parts: Vec<&str> = serialized.split('/').take(7).collect();
+    let singles_text = parts.len() == 6
+        && parts[..2]
+            .iter()
+            .all(|side| side.split('=').take(fields + 1).count() == fields);
+    if singles_text {
+        return load_legacy_state(serialized);
+    }
+    State::try_deserialize(serialized)
+}
+
+fn load_legacy_state(serialized: &str) -> Result<State, String> {
+    // The legacy codec can unwind. Load files before starting any search workers.
+    let hook = take_hook();
+    set_hook(Box::new(|_| {}));
+    let result = catch_unwind(|| State::deserialize(serialized));
+    set_hook(hook);
+    result.map_err(|error| {
+        error
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| error.downcast_ref::<&str>().copied())
+            .unwrap_or("could not deserialize legacy state")
+            .to_owned()
+    })
+}
+
+fn run(args: Args) -> Result<(), String> {
     if args.file_name.is_empty() {
-        eprintln!("File name is required");
-        exit(1);
+        return Err("File name is required".to_owned());
     }
 
     let file_path = {
@@ -29,12 +63,17 @@ fn main() {
         let this_dir = this_file.parent().unwrap();
         this_dir.join(&args.file_name)
     };
-    let contents = std::fs::read_to_string(file_path).expect("Failed to read the file");
-    let lines = contents.split("\n").collect::<Vec<&str>>();
+    let contents = std::fs::read_to_string(&file_path)
+        .map_err(|error| format!("{}: {}", file_path.display(), error))?;
 
-    let mut states = Vec::with_capacity(lines.len());
-    for line in lines {
-        states.push(State::deserialize(&line))
+    let mut states = Vec::new();
+    for (index, line) in contents.lines().enumerate() {
+        if line.is_empty() {
+            continue;
+        }
+        let state = load_state(line)
+            .map_err(|error| format!("Invalid state on line {}: {}", index + 1, error))?;
+        states.push(state);
     }
 
     let start_time = std::time::Instant::now();
@@ -64,5 +103,15 @@ fn main() {
 
     let elapsed_time = start_time.elapsed().as_secs_f64();
     println!("Took: {} seconds", elapsed_time);
-    exit(0);
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run(Args::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{}", error);
+            ExitCode::FAILURE
+        }
+    }
 }

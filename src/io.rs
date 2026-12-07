@@ -49,8 +49,13 @@ struct Expectiminimax {
     #[clap(short, long, default_value_t = false)]
     ab_prune: bool,
 
+    #[cfg(not(feature = "doubles"))]
     #[clap(short, long, default_value_t = 2)]
     depth: i8,
+
+    #[cfg(feature = "doubles")]
+    #[clap(short, long, help = "Search depth [default: 2; 1 for doubles states]")]
+    depth: Option<i8>,
 }
 
 #[derive(Parser)]
@@ -386,9 +391,16 @@ pub fn main() {
             SubCommand::Expectiminimax(expectiminimax) => {
                 state = or_exit(load_state(expectiminimax.state.as_str()));
                 (side_one_options, side_two_options) = root_get_all_side_options(&state);
+                #[cfg(feature = "doubles")]
+                let depth =
+                    expectiminimax
+                        .depth
+                        .unwrap_or_else(|| if has_slot_b(&state) { 1 } else { 2 });
+                #[cfg(not(feature = "doubles"))]
+                let depth = expectiminimax.depth;
                 result = expectiminimax_search(
                     &mut state,
-                    expectiminimax.depth,
+                    depth,
                     side_one_options.clone(),
                     side_two_options.clone(),
                     expectiminimax.ab_prune,

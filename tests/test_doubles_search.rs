@@ -554,3 +554,93 @@ fn test_cli_mcts_lists_doubles_results_one_per_line() {
         assert_eq!(iterations, visits);
     }
 }
+
+#[test]
+fn test_cli_expectiminimax_default_depth_doubles() {
+    let doubles_text = doubles_state().serialize();
+    let default_out = run_cli(&["expectiminimax", "-s", &doubles_text], "");
+    let depth1_out = run_cli(&["expectiminimax", "-s", &doubles_text, "-d", "1"], "");
+    assert!(default_out.status.success() && depth1_out.status.success());
+    assert_eq!(stdout(&depth1_out), stdout(&default_out));
+}
+
+#[test]
+fn test_cli_expectiminimax_default_depth_singles() {
+    let singles_text = legacy_state().serialize();
+    let default_out = run_cli(&["expectiminimax", "-s", &singles_text], "");
+    let depth2_out = run_cli(&["expectiminimax", "-s", &singles_text, "-d", "2"], "");
+    assert!(default_out.status.success() && depth2_out.status.success());
+    assert_eq!(depth2_out.stdout, default_out.stdout);
+
+    let help = run_cli(&["expectiminimax", "--help"], "");
+    assert!(help.status.success());
+    assert!(stdout(&help).contains("[default: 2; 1 for doubles states]"));
+}
+
+#[test]
+fn test_benchmark_reports_invalid_state_line() {
+    for (name, state) in [("doubles", doubles_state()), ("singles", legacy_state())] {
+        let valid = state.serialize();
+        let (prefix, _) = valid.rsplit_once('/').unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "poke-engine-benchmark-{}-{}.txt",
+            name,
+            std::process::id()
+        ));
+        std::fs::write(&path, format!("{}\n\n{}/invalid\n", valid, prefix)).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_benchmark"))
+            .arg("--file-name")
+            .arg(&path)
+            .output();
+        std::fs::remove_file(&path).unwrap();
+        let output = output.unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(Some(1), output.status.code());
+        assert!(output.stdout.is_empty());
+        assert!(
+            stderr.starts_with("Invalid state on line 3: "),
+            "{}",
+            stderr
+        );
+        assert_eq!(1, stderr.lines().count(), "{}", stderr);
+    }
+}
+
+#[test]
+fn test_doubles_champions_vgc_fixture_valid() {
+    let contents = std::fs::read_to_string("data/doubles_champions_vgc.txt")
+        .expect("data/doubles_champions_vgc.txt must exist");
+    let lines: Vec<&str> = contents.lines().filter(|l| !l.is_empty()).collect();
+    assert!(
+        lines.len() >= 20,
+        "expected >= 20 doubles Champions fixture states, got {}",
+        lines.len()
+    );
+    for (idx, line) in lines.iter().enumerate() {
+        let state = State::try_deserialize(line)
+            .unwrap_or_else(|e| panic!("fixture line {} invalid: {}", idx, e));
+        assert_eq!(
+            *line,
+            state.serialize(),
+            "fixture line {} not canonical",
+            idx
+        );
+        assert!(
+            state.side_one.slot_b.is_some() && state.side_two.slot_b.is_some(),
+            "fixture line {} missing slot_b",
+            idx
+        );
+        assert_eq!(
+            0.0,
+            state.battle_is_over(),
+            "fixture line {} is already terminal",
+            idx
+        );
+        let (s1, s2) = root_get_all_side_options(&state);
+        assert!(
+            !s1.is_empty() && !s2.is_empty(),
+            "fixture line {} has empty options",
+            idx
+        );
+    }
+}
