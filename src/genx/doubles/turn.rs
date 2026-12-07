@@ -12,8 +12,8 @@ use crate::decision::SideAction;
 use crate::engine::abilities::{
     ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations,
     effective_ability_at, extra_pressure_pp, foe_has_unnerve, ignores_target_ability_with,
-    is_commanded, is_commanding, is_dance_move, order_up_boost_stat, slot_volatiles,
-    telepathy_blocks_ally_move, Abilities,
+    is_commanded, is_commanding, is_dance_move, slot_volatiles, telepathy_blocks_ally_move,
+    Abilities,
 };
 use crate::engine::choice_effects::guard_effect;
 use crate::engine::damage_calc::is_semi_invulnerable;
@@ -1058,18 +1058,6 @@ fn finalize_move_branch(
     focused(state, &mut ins, &actor, |state, ins| {
         let impacts = impacts.iter().map(|(_, hit)| hit).collect::<Vec<_>>();
         finish_doubles_move(state, actor.side, choice, &impacts, ins);
-        if choice.move_id == Choices::ORDERUP && !impacts.is_empty() {
-            if let Some(stat) = order_up_boost_stat(state, &actor.side) {
-                crate::engine::generate_instructions::apply_boost_instruction(
-                    state.get_side(&actor.side),
-                    &stat,
-                    &1,
-                    &actor.side,
-                    &actor.side,
-                    ins,
-                );
-            }
-        }
     });
     for recipient in state.live_active_positions() {
         focused(state, &mut ins, &recipient, |state, ins| {
@@ -1466,6 +1454,7 @@ fn run_target_set(
             if is_commanded(state, &target) {
                 hit_choice.flags.drag = false;
             }
+            hit_choice.ally_target = pair_target.side == actor.side;
             hit_choice.first_move = if aimed_at_pokemon {
                 pending
                     || (newly_switched

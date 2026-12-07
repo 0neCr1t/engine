@@ -20517,6 +20517,17 @@ impl Choices {
     }
 }
 
+#[cfg(feature = "doubles")]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum FlingEffect {
+    #[default]
+    None,
+    SitrusBerry,
+    CureAnyStatus,
+    CureStatus(PokemonStatus),
+    WhiteHerb,
+}
+
 #[derive(Clone)]
 pub struct Choice {
     // Basic move information
@@ -20545,6 +20556,10 @@ pub struct Choice {
     pub sleep_talk_move: bool,
     #[cfg(feature = "doubles")]
     pub spread_hit: bool,
+    #[cfg(feature = "doubles")]
+    pub ally_target: bool,
+    #[cfg(feature = "doubles")]
+    pub fling_effect: FlingEffect,
 }
 
 impl fmt::Debug for Choice {
@@ -20629,6 +20644,10 @@ impl Choice {
         self.volatile_status = None;
         self.side_condition = None;
         self.secondaries = None;
+        #[cfg(feature = "doubles")]
+        {
+            self.fling_effect = FlingEffect::None;
+        }
     }
     pub fn remove_all_effects(&mut self) {
         self.category = MoveCategory::Status;
@@ -20645,6 +20664,10 @@ impl Choice {
         self.volatile_status = None;
         self.side_condition = None;
         self.secondaries = None;
+        #[cfg(feature = "doubles")]
+        {
+            self.fling_effect = FlingEffect::None;
+        }
     }
 }
 
@@ -20676,6 +20699,10 @@ impl Default for Choice {
             sleep_talk_move: false,
             #[cfg(feature = "doubles")]
             spread_hit: false,
+            #[cfg(feature = "doubles")]
+            ally_target: false,
+            #[cfg(feature = "doubles")]
+            fling_effect: FlingEffect::None,
         }
     }
 }
@@ -20775,4 +20802,37 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
     });
     moves.get_mut(&Choices::TRIPLEDIVE).unwrap().base_power = 35.0;
     moves.get_mut(&Choices::TROPKICK).unwrap().base_power = 85.0;
+
+    #[cfg(feature = "doubles")]
+    {
+        for (move_id, base_power) in [
+            (Choices::MAKEITRAIN, 120.0),
+            (Choices::CRABHAMMER, 100.0),
+            (Choices::SYRUPBOMB, 60.0),
+            (Choices::DRAGONHAMMER, 100.0),
+            (Choices::METEORASSAULT, 170.0),
+            (Choices::SLASH, 80.0),
+        ] {
+            moves.get_mut(&move_id).unwrap().base_power = base_power;
+        }
+        for (move_id, accuracy) in [
+            (Choices::MAKEITRAIN, 95.0),
+            (Choices::CRABHAMMER, 95.0),
+            (Choices::SYRUPBOMB, 90.0),
+            (Choices::FROSTBREATH, 100.0),
+            (Choices::METALSOUND, 100.0),
+            (Choices::SCREECH, 100.0),
+            (Choices::STEELWING, 100.0),
+            (Choices::CLANGOROUSSOUL, f32::INFINITY),
+        ] {
+            moves.get_mut(&move_id).unwrap().accuracy = accuracy;
+        }
+        for move_id in [Choices::CRUSHCLAW, Choices::DIRECLAW, Choices::METALCLAW] {
+            moves.get_mut(&move_id).unwrap().flags.slicing = true;
+        }
+        moves.get_mut(&Choices::DOUBLESHOCK).unwrap().flags.punch = true;
+        moves.get_mut(&Choices::DRAGONCHEER).unwrap().flags.sound = true;
+        moves.get_mut(&Choices::FREEZEDRY).unwrap().secondaries = None;
+        moves.get_mut(&Choices::GROWTH).unwrap().move_type = PokemonType::GRASS;
+    }
 }

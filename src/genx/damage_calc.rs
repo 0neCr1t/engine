@@ -770,7 +770,7 @@ fn chain_mod(prev: i32, next: i32) -> i32 {
 
 #[cfg(feature = "doubles")]
 #[inline]
-fn poke_round(value: i32, modifier: i32) -> i32 {
+pub(crate) fn poke_round(value: i32, modifier: i32) -> i32 {
     (((value as i64 * modifier as i64) + 2047) / 4096).clamp(0, i32::MAX as i64) as i32
 }
 
