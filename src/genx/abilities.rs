@@ -9,6 +9,8 @@ use super::generate_instructions::{
     combine_duplicate_instructions, get_active_protosynthesis, get_active_quarkdrive,
     get_effective_speed, push_and_apply,
 };
+#[cfg(feature = "doubles")]
+use super::items::{ability_shield_active, has_ability_shield};
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
@@ -750,6 +752,7 @@ fn effective_ability(
     }
     if pkmn.ability == Abilities::NEUTRALIZINGGAS
         || volatiles.contains(&PokemonVolatileStatus::COMMANDING)
+        || ability_shield_active(pkmn, volatiles)
     {
         return pkmn.ability;
     }
@@ -1642,7 +1645,8 @@ fn neutralizing_gas_on_enter(state: &mut State, instructions: &mut StateInstruct
             Some(v) => v,
             None => continue,
         };
-        if volatiles.contains(&PokemonVolatileStatus::COMMANDING) {
+        if volatiles.contains(&PokemonVolatileStatus::COMMANDING) || has_ability_shield(state, pos)
+        {
             continue;
         }
         if volatiles.contains(&PokemonVolatileStatus::SLOWSTART) {
@@ -1711,7 +1715,7 @@ pub fn neutralizing_gas_on_end(
             continue;
         }
         let pkmn = &side.pokemon[idx];
-        if ability_cant_suppress(pkmn.ability) {
+        if ability_cant_suppress(pkmn.ability) || has_ability_shield(state, &pos) {
             continue;
         }
         let spe = if pos.slot == 1 {
@@ -2765,7 +2769,13 @@ fn ability_on_switch_in_branches_inner(
     }
 
     let mut candidates = vec![None];
-    if effective_ability_focused(state, side_ref) == Abilities::TRACE {
+    let trace_user = BattlePosition {
+        side: *side_ref,
+        slot: 0,
+    };
+    if effective_ability_focused(state, side_ref) == Abilities::TRACE
+        && !has_ability_shield(state, &trace_user)
+    {
         let foe_side = state.get_side_immutable(&side_ref.get_other_side());
         let living_foes: Vec<Abilities> = (0..2)
             .filter_map(|slot| {
