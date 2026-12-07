@@ -4115,6 +4115,10 @@ pub fn generate_instructions_from_move_pair(
         MoveChoice::TeamPreview(_, _, _) => {
             panic!("Team preview should not be handled in generate_instructions_from_move_pair");
         }
+        #[cfg(feature = "doubles")]
+        MoveChoice::TeamPreviewDoubles(_) => {
+            panic!("Team preview should not be handled in generate_instructions_from_move_pair");
+        }
         MoveChoice::None => {
             side_one_choice = Choice::default();
         }
@@ -4148,6 +4152,10 @@ pub fn generate_instructions_from_move_pair(
             s2_mega = true;
         }
         MoveChoice::TeamPreview(_, _, _) => {
+            panic!("Team preview should not be handled in generate_instructions_from_move_pair");
+        }
+        #[cfg(feature = "doubles")]
+        MoveChoice::TeamPreviewDoubles(_) => {
             panic!("Team preview should not be handled in generate_instructions_from_move_pair");
         }
         MoveChoice::None => {

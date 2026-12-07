@@ -93,6 +93,8 @@ pub enum Instruction {
     ToggleMegaEvolved(ToggleMegaEvolvedInstruction),
     TeamPreviewFaintIndex(SideReference, PokemonIndex),
     ToggleTeamPreview,
+    #[cfg(feature = "doubles")]
+    SwapSlots(SideReference),
 }
 
 impl fmt::Debug for Instruction {
@@ -351,6 +353,10 @@ impl fmt::Debug for Instruction {
             }
             Instruction::ToggleTeamPreview => {
                 write!(f, "ToggleTeamPreview")
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::SwapSlots(side_ref) => {
+                write!(f, "SwapSlots {:?}", side_ref)
             }
         }
     }

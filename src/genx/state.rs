@@ -56,7 +56,53 @@ pub enum MoveChoice {
     Move(PokemonMoveIndex),
     Switch(PokemonIndex),
     TeamPreview(PokemonIndex, PokemonIndex, PokemonIndex), // lead, second, third
+    #[cfg(feature = "doubles")]
+    TeamPreviewDoubles([PokemonIndex; 4]), // lead0, lead1, reserve0, reserve1
     None,
+}
+
+#[cfg(feature = "doubles")]
+#[derive(Debug, PartialEq, Eq, Copy, Clone, Hash)]
+pub enum SlotTarget {
+    None,
+    Foe(usize),
+    Own(usize),
+}
+
+#[cfg(feature = "doubles")]
+impl SlotTarget {
+    pub fn serialize(&self) -> String {
+        match self {
+            SlotTarget::None => "none".to_string(),
+            SlotTarget::Foe(slot) => slot.to_string(),
+            SlotTarget::Own(slot) => format!("-{}", slot + 1),
+        }
+    }
+    pub fn try_deserialize(serialized: &str) -> Result<SlotTarget, String> {
+        match serialized {
+            "none" => Ok(SlotTarget::None),
+            "0" => Ok(SlotTarget::Foe(0)),
+            "1" => Ok(SlotTarget::Foe(1)),
+            "-1" => Ok(SlotTarget::Own(0)),
+            "-2" => Ok(SlotTarget::Own(1)),
+            _ => Err(format!("invalid slot target: {}", serialized)),
+        }
+    }
+}
+
+#[cfg(feature = "doubles")]
+#[derive(Debug, PartialEq, Eq, Copy, Clone, Hash)]
+pub struct SlotChoice {
+    pub choice: MoveChoice,
+    pub target: SlotTarget,
+}
+
+#[cfg(feature = "doubles")]
+impl SlotChoice {
+    pub const NONE: SlotChoice = SlotChoice {
+        choice: MoveChoice::None,
+        target: SlotTarget::None,
+    };
 }
 
 impl MoveChoice {
@@ -77,6 +123,13 @@ impl MoveChoice {
                 side.pokemon[*lead].id, side.pokemon[*second].id, side.pokemon[*third].id
             )
             .to_lowercase(),
+            #[cfg(feature = "doubles")]
+            MoveChoice::TeamPreviewDoubles(indices) => indices
+                .iter()
+                .map(|i| side.pokemon[*i].id.to_string())
+                .collect::<Vec<String>>()
+                .join(",")
+                .to_lowercase(),
             MoveChoice::None => "No Move".to_string(),
         }
     }
@@ -1195,6 +1248,8 @@ impl State {
                 MoveChoice::Move(_) | MoveChoice::MoveTera(_) | MoveChoice::MoveMega(_) => true,
                 MoveChoice::Switch(_) => false,
                 MoveChoice::TeamPreview(_, _, _) => false,
+                #[cfg(feature = "doubles")]
+                MoveChoice::TeamPreviewDoubles(_) => false,
                 MoveChoice::None => true,
             });
         }
@@ -1223,6 +1278,8 @@ impl State {
                 MoveChoice::Move(_) | MoveChoice::MoveTera(_) | MoveChoice::MoveMega(_) => true,
                 MoveChoice::Switch(_) => false,
                 MoveChoice::TeamPreview(_, _, _) => false,
+                #[cfg(feature = "doubles")]
+                MoveChoice::TeamPreviewDoubles(_) => false,
                 MoveChoice::None => true,
             });
         }

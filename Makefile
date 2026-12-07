@@ -68,6 +68,15 @@ test: pytest
 	cargo test --no-default-features --features "gen3"
 	cargo test --no-default-features --features "gen2"
 	cargo test --no-default-features --features "gen1"
+	cargo test --no-default-features --features "champions,doubles"
+	cargo test --no-default-features --features "bss,doubles"
+	cargo test --no-default-features --features "terastallization,doubles"
+	cargo test --no-default-features --features "gen9,doubles"
+	cargo test --no-default-features --features "gen8,doubles"
+	cargo test --no-default-features --features "gen7,doubles"
+	cargo test --no-default-features --features "gen6,doubles"
+	cargo test --no-default-features --features "gen5,doubles"
+	cargo test --no-default-features --features "gen4,doubles"
 
 install_ci:
 	pip install -r poke-engine-py/requirements.txt
@@ -90,5 +99,14 @@ test_ci:
 	cargo test --no-default-features --features "gen3"
 	cargo test --no-default-features --features "gen2"
 	cargo test --no-default-features --features "gen1"
+	cargo test --no-default-features --features "champions,doubles"
+	cargo test --no-default-features --features "bss,doubles"
+	cargo test --no-default-features --features "terastallization,doubles"
+	cargo test --no-default-features --features "gen9,doubles"
+	cargo test --no-default-features --features "gen8,doubles"
+	cargo test --no-default-features --features "gen7,doubles"
+	cargo test --no-default-features --features "gen6,doubles"
+	cargo test --no-default-features --features "gen5,doubles"
+	cargo test --no-default-features --features "gen4,doubles"
 
 ci: install_ci fmt_ci test_ci
