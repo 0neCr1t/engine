@@ -178,22 +178,23 @@ impl MoveChoice {
             ));
         }
 
-        // check if s endswith `-tera`
-        // if it does, find the move with the name and return MoveChoice::MoveTera
-        // if it doesn't, find the move with the name and return MoveChoice::Move
-        let mut move_iter = side.get_active_immutable().moves.into_iter();
-        let mut move_name = s;
-        if move_name.ends_with("-tera") {
-            move_name = move_name[..move_name.len() - 5].to_string();
+        Self::move_choice_from_move_str(&s, side.get_active_immutable())
+    }
+
+    pub(crate) fn move_choice_from_move_str(
+        move_name: &str,
+        active: &Pokemon,
+    ) -> Option<MoveChoice> {
+        let mut move_iter = active.moves.into_iter();
+        if let Some(base) = move_name.strip_suffix("-tera") {
             while let Some(mv) = move_iter.next() {
-                if format!("{:?}", mv.id).to_lowercase() == move_name {
+                if format!("{:?}", mv.id).to_lowercase() == base {
                     return Some(MoveChoice::MoveTera(move_iter.pokemon_move_index));
                 }
             }
-        } else if move_name.ends_with("-mega") {
-            move_name = move_name[..move_name.len() - 5].to_string();
+        } else if let Some(base) = move_name.strip_suffix("-mega") {
             while let Some(mv) = move_iter.next() {
-                if format!("{:?}", mv.id).to_lowercase() == move_name {
+                if format!("{:?}", mv.id).to_lowercase() == base {
                     return Some(MoveChoice::MoveMega(move_iter.pokemon_move_index));
                 }
             }
