@@ -2489,6 +2489,11 @@ mod doubles {
 
     pub const SINGLES_SIDE_FIELDS: usize = 29;
     pub const DOUBLES_SIDE_FIELDS: usize = 55;
+    const MAX_HP: i16 = 2047;
+    const MAX_STAT: i16 = 4095;
+    const MIN_PP: i8 = -16;
+    const MAX_PP: i8 = 64;
+    const MAX_STREAK: i8 = 64;
 
     #[derive(Debug, PartialEq, Copy, Clone)]
     pub struct BattlePosition {
@@ -2500,11 +2505,11 @@ mod doubles {
         format!("invalid {}: {}", what, value)
     }
 
-    fn check(valid: bool, what: &str, value: impl Display) -> Result<(), String> {
+    fn check<D: Display>(valid: bool, what: &str, value: impl FnOnce() -> D) -> Result<(), String> {
         if valid {
             Ok(())
         } else {
-            Err(invalid(what, &value.to_string()))
+            Err(invalid(what, &value().to_string()))
         }
     }
 
@@ -2615,9 +2620,11 @@ mod doubles {
     impl SlotTarget {
         pub fn code(&self) -> i8 {
             match self {
-                SlotTarget::None => 0,
-                SlotTarget::Foe(slot) => *slot as i8 + 1,
-                SlotTarget::Own(slot) => -(*slot as i8) - 1,
+                SlotTarget::Foe(0) => 1,
+                SlotTarget::Foe(1) => 2,
+                SlotTarget::Own(0) => -1,
+                SlotTarget::Own(1) => -2,
+                _ => 0,
             }
         }
 
@@ -2627,6 +2634,13 @@ mod doubles {
                 -2 | -1 => SlotTarget::Own((-code - 1) as usize),
                 _ => SlotTarget::None,
             }
+        }
+
+        fn is_valid(&self) -> bool {
+            matches!(
+                self,
+                SlotTarget::None | SlotTarget::Foe(0 | 1) | SlotTarget::Own(0 | 1)
+            )
         }
     }
 
@@ -2654,13 +2668,13 @@ mod doubles {
             }
 
             impl ActiveSlot {
-                fn from_side(side: Side) -> ActiveSlot {
+                fn from_side(side: &Side) -> ActiveSlot {
                     ActiveSlot {
-                        $($field: side.$field,)+
+                        $($field: side.$field.clone(),)+
                         protect: side.side_conditions.protect,
                         toxic_count: side.side_conditions.toxic_count,
                         saved_move_target: side.saved_move_target,
-                        damage_dealt: side.damage_dealt,
+                        damage_dealt: side.damage_dealt.clone(),
                     }
                 }
 
@@ -2674,15 +2688,13 @@ mod doubles {
                 fn decode<'a>(
                     tokens: &mut impl Iterator<Item = &'a str>,
                 ) -> Result<ActiveSlot, String> {
-                    let slot = ActiveSlot {
+                    Ok(ActiveSlot {
                         $($field: SlotField::decode(tokens)?,)+
                         protect: SlotField::decode(tokens)?,
                         toxic_count: SlotField::decode(tokens)?,
                         saved_move_target: SlotField::decode(tokens)?,
                         damage_dealt: DamageDealt::default(),
-                    };
-                    slot.validate()?;
-                    Ok(slot)
+                    })
                 }
             }
 
@@ -2727,7 +2739,7 @@ mod doubles {
     );
 
     impl ActiveSlot {
-        fn validate(&self) -> Result<(), String> {
+        fn validate_common(&self) -> Result<(), String> {
             let boosts = [
                 self.attack_boost,
                 self.defense_boost,
@@ -2737,27 +2749,25 @@ mod doubles {
                 self.accuracy_boost,
                 self.evasion_boost,
             ];
+            let d = &self.volatile_status_durations;
             check(
                 boosts.iter().all(|boost| (-6..=6).contains(boost)),
                 "boosts",
-                format!("{:?}", boosts),
+                || format!("{:?}", boosts),
             )?;
-            let d = &self.volatile_status_durations;
             check(
-                [
-                    d.confusion,
-                    d.encore,
-                    d.lockedmove,
-                    d.slowstart,
-                    d.taunt,
-                    d.yawn,
-                ]
-                .iter()
-                .all(|duration| *duration >= 0)
-                    && d.taunt <= 2
-                    && d.yawn <= 1,
+                (0..=5).contains(&d.confusion)
+                    && (0..=2).contains(&d.encore)
+                    && (0..=2).contains(&d.lockedmove)
+                    && (0..=6).contains(&d.slowstart)
+                    && (!self
+                        .volatile_statuses
+                        .contains(&PokemonVolatileStatus::SLOWSTART)
+                        || d.slowstart >= 1)
+                    && (0..=2).contains(&d.taunt)
+                    && (0..=1).contains(&d.yawn),
                 "volatile durations",
-                d.serialize(),
+                || d.serialize(),
             )?;
             check(
                 !self
@@ -2765,14 +2775,46 @@ mod doubles {
                     .contains(&PokemonVolatileStatus::ENCORE)
                     || matches!(self.last_used_move, LastUsedMove::Move(_)),
                 "last used move with encore",
-                self.last_used_move.serialize(),
+                || self.last_used_move.serialize(),
+            )?;
+            check(
+                (0..=MAX_HP).contains(&self.substitute_health),
+                "substitute_health",
+                || self.substitute_health,
+            )?;
+            check(
+                (0..=2).contains(&self.wish.0) && (0..=MAX_HP).contains(&self.wish.1),
+                "wish",
+                || format!("{},{}", self.wish.0, self.wish.1),
+            )?;
+            check(
+                (0..=3).contains(&self.future_sight.0),
+                "future_sight turns",
+                || self.future_sight.0,
+            )?;
+            check(
+                self.saved_move_target.is_valid(),
+                "saved_move_target",
+                || format!("{:?}", self.saved_move_target),
+            )
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            self.validate_common()?;
+            check((0..=MAX_STREAK).contains(&self.protect), "protect", || {
+                self.protect
+            })?;
+            check(
+                (0..=MAX_STREAK).contains(&self.toxic_count),
+                "toxic_count",
+                || self.toxic_count,
             )
         }
     }
 
     impl Default for ActiveSlot {
         fn default() -> ActiveSlot {
-            ActiveSlot::from_side(Side::default())
+            ActiveSlot::from_side(&Side::default())
         }
     }
 
@@ -2840,12 +2882,15 @@ mod doubles {
                     .chain(fields[8..SINGLES_SIDE_FIELDS].iter().copied())
                     .chain([protect.as_str(), toxic_count.as_str(), slot_a_target]),
             )?;
+            slot_a.validate_common()?;
             let slot_b = if has_slot_b {
-                Some(ActiveSlot::decode(
+                let slot = ActiveSlot::decode(
                     &mut fields[SINGLES_SIDE_FIELDS..DOUBLES_SIDE_FIELDS - 1]
                         .iter()
                         .copied(),
-                )?)
+                )?;
+                slot.validate()?;
+                Some(slot)
             } else {
                 None
             };
@@ -2872,6 +2917,21 @@ mod doubles {
             }
             Ok(side)
         }
+
+        pub fn validate(&self) -> Result<(), String> {
+            self.side_conditions.validate()?;
+            for pkmn in self.pokemon.pkmn.iter() {
+                pkmn.validate()?;
+            }
+            ActiveSlot::from_side(self).validate_common()?;
+            if let Some(slot_b) = &self.slot_b {
+                slot_b.validate()?;
+                if slot_b.active_index == self.active_index {
+                    return Err("both slots have the same active pokemon".to_string());
+                }
+            }
+            Ok(())
+        }
     }
 
     impl State {
@@ -2881,6 +2941,14 @@ mod doubles {
             } else {
                 vec![]
             }
+        }
+
+        pub fn validate(&self) -> Result<(), String> {
+            self.side_one.validate()?;
+            self.side_two.validate()?;
+            self.weather.validate()?;
+            self.terrain.validate()?;
+            self.trick_room.validate()
         }
 
         pub fn try_deserialize(serialized: &str) -> Result<State, String> {
@@ -2903,37 +2971,67 @@ mod doubles {
     impl StateWeather {
         pub fn try_deserialize(serialized: &str) -> Result<StateWeather, String> {
             let fields = split_exact(serialized, ';', 2, "weather")?;
-            Ok(StateWeather {
+            let weather = StateWeather {
                 weather_type: parse_enum(Weather::try_from_str, fields[0])?,
                 turns_remaining: parse(fields[1])?,
-            })
+            };
+            weather.validate()?;
+            Ok(weather)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check(
+                (-1..=16).contains(&self.turns_remaining),
+                "weather turns_remaining",
+                || self.turns_remaining,
+            )
         }
     }
 
     impl StateTerrain {
         pub fn try_deserialize(serialized: &str) -> Result<StateTerrain, String> {
             let fields = split_exact(serialized, ';', 2, "terrain")?;
-            Ok(StateTerrain {
+            let terrain = StateTerrain {
                 terrain_type: parse_enum(Terrain::try_from_str, fields[0])?,
                 turns_remaining: parse(fields[1])?,
-            })
+            };
+            terrain.validate()?;
+            Ok(terrain)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check(
+                (0..=16).contains(&self.turns_remaining),
+                "terrain turns_remaining",
+                || self.turns_remaining,
+            )
         }
     }
 
     impl StateTrickRoom {
         pub fn try_deserialize(serialized: &str) -> Result<StateTrickRoom, String> {
             let fields = split_exact(serialized, ';', 2, "trick room")?;
-            Ok(StateTrickRoom {
+            let trick_room = StateTrickRoom {
                 active: parse(fields[0])?,
                 turns_remaining: parse(fields[1])?,
-            })
+            };
+            trick_room.validate()?;
+            Ok(trick_room)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check(
+                (0..=16).contains(&self.turns_remaining),
+                "trick_room turns_remaining",
+                || self.turns_remaining,
+            )
         }
     }
 
     impl SideConditions {
         pub fn try_deserialize(serialized: &str) -> Result<SideConditions, String> {
             let v: Vec<i8> = parse_all(serialized, ';', 19, "side conditions")?;
-            Ok(SideConditions {
+            let sc = SideConditions {
                 aurora_veil: v[0],
                 crafty_shield: v[1],
                 healing_wish: v[2],
@@ -2953,7 +3051,32 @@ mod doubles {
                 toxic_count: v[16],
                 toxic_spikes: v[17],
                 wide_guard: v[18],
-            })
+            };
+            sc.validate()?;
+            Ok(sc)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            let valid = (0..=8).contains(&self.aurora_veil)
+                && (0..=1).contains(&self.crafty_shield)
+                && (0..=1).contains(&self.healing_wish)
+                && (0..=8).contains(&self.light_screen)
+                && (0..=5).contains(&self.lucky_chant)
+                && (0..=1).contains(&self.lunar_dance)
+                && (0..=1).contains(&self.mat_block)
+                && (0..=5).contains(&self.mist)
+                && (0..=MAX_STREAK).contains(&self.protect)
+                && (0..=1).contains(&self.quick_guard)
+                && (0..=8).contains(&self.reflect)
+                && (0..=5).contains(&self.safeguard)
+                && (0..=3).contains(&self.spikes)
+                && (0..=1).contains(&self.stealth_rock)
+                && (0..=1).contains(&self.sticky_web)
+                && (0..=8).contains(&self.tailwind)
+                && (0..=MAX_STREAK).contains(&self.toxic_count)
+                && (0..=2).contains(&self.toxic_spikes)
+                && (0..=1).contains(&self.wide_guard);
+            check(valid, "side conditions", || self.serialize())
         }
     }
 
@@ -2996,7 +3119,7 @@ mod doubles {
         pub fn try_deserialize(serialized: &str) -> Result<Move, String> {
             let fields = split_exact(serialized, ';', 3, "move")?;
             let id = try_choice(fields[0])?;
-            Ok(Move {
+            let mv = Move {
                 id,
                 disabled: parse(fields[1])?,
                 pp: parse(fields[2])?,
@@ -3004,7 +3127,13 @@ mod doubles {
                     .get(&id)
                     .ok_or_else(|| invalid("move", fields[0]))?
                     .to_owned(),
-            })
+            };
+            mv.validate()?;
+            Ok(mv)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check((MIN_PP..=MAX_PP).contains(&self.pp), "pp", || self.pp)
         }
     }
 
@@ -3059,26 +3188,41 @@ mod doubles {
         }
 
         fn validate(&self) -> Result<(), String> {
+            check((1..=100).contains(&self.level), "level", || self.level)?;
             check(
-                self.maxhp > 0 && (0..=self.maxhp).contains(&self.hp),
+                (1..=MAX_HP).contains(&self.maxhp) && (0..=self.maxhp).contains(&self.hp),
                 "hp",
-                format!("{}/{}", self.hp, self.maxhp),
+                || format!("{}/{}", self.hp, self.maxhp),
+            )?;
+            let stats = [
+                self.attack,
+                self.defense,
+                self.special_attack,
+                self.special_defense,
+                self.speed,
+            ];
+            check(
+                stats.iter().all(|stat| (1..=MAX_STAT).contains(stat)),
+                "stats",
+                || format!("{:?}", stats),
             )?;
             check(
                 self.weight_kg.is_finite() && self.weight_kg >= 0.0,
                 "weight_kg",
-                self.weight_kg,
+                || self.weight_kg,
             )?;
-            check(
-                (0..=3).contains(&self.rest_turns),
-                "rest_turns",
-                self.rest_turns,
-            )?;
+            check((0..=3).contains(&self.rest_turns), "rest_turns", || {
+                self.rest_turns
+            })?;
             check(
                 (0..=MAX_SLEEP_TURNS).contains(&self.sleep_turns),
                 "sleep_turns",
-                self.sleep_turns,
-            )
+                || self.sleep_turns,
+            )?;
+            for mv in self.moves.into_iter() {
+                mv.validate()?;
+            }
+            Ok(())
         }
     }
 }

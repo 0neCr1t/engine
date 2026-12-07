@@ -32,7 +32,12 @@ fn slot_to_string(slot_choice: SlotChoice, side: &Side, slot: usize) -> String {
             let base = slot_choice.choice.to_string(&focused);
             let active = focused.get_active_immutable();
             let cat = effective_target_category(active.moves[&mv_index].id, active);
-            if category_requires_target(cat) && slot_choice.target != SlotTarget::None {
+            if category_requires_target(cat)
+                && matches!(
+                    slot_choice.target,
+                    SlotTarget::Foe(0 | 1) | SlotTarget::Own(0 | 1)
+                )
+            {
                 format!("{},{}", base, slot_choice.target.serialize())
             } else {
                 base

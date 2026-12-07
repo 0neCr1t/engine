@@ -13,6 +13,10 @@ pub fn generate_instructions_for_vgc_team_preview(
     s1: [PokemonIndex; 4],
     s2: [PokemonIndex; 4],
 ) -> Vec<StateInstructions> {
+    let distinct = |sel: &[PokemonIndex; 4]| (0..4).all(|i| !sel[..i].contains(&sel[i]));
+    if !distinct(&s1) || !distinct(&s2) || state.validate().is_err() {
+        return vec![StateInstructions::default()];
+    }
     let mut switches = StateInstructions::default();
     let mut leads = Vec::with_capacity(4);
     for (side_ref, selection) in [(SideReference::SideOne, s1), (SideReference::SideTwo, s2)] {

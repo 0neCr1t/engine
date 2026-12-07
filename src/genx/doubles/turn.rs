@@ -265,7 +265,7 @@ fn key(state: &mut State, index: usize, actor: &Actor) -> Key {
             priority: choice.priority,
             custap: active.item == Items::CUSTAPBERRY && active.hp < active.maxhp / 4,
             speed: if state.trick_room.active {
-                -speed
+                speed.saturating_neg()
             } else {
                 speed
             },
@@ -304,6 +304,9 @@ fn split(branch: Branch, candidates: u8, speed_only: bool) -> Vec<(Branch, usize
             Some(best_key) if key(index) == best_key => best.push(index),
             _ => best = vec![index],
         }
+    }
+    if best.is_empty() {
+        return vec![];
     }
     if best.len() == 1 {
         return vec![(branch, best[0])];
@@ -354,6 +357,11 @@ fn pursuers(turn: &Turn, state: &mut State, branch: &Branch, switching_side: Sid
     pursuers
 }
 
+fn can_mega(state: &State, side_ref: &SideReference) -> bool {
+    let side = state.get_side_immutable(side_ref);
+    side.can_use_mega() && side.get_active_immutable().can_mega_evolve()
+}
+
 fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) {
     branch.transformed |= bit(index);
     let position = position(index);
@@ -364,15 +372,10 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
     state.apply_instructions(&branch.ins.instruction_list);
     if acts(state, &position, actor) {
         focused(state, &mut branch.ins, &position, |state, ins| {
-            let side = state.get_side_immutable(&position.side);
-            let active = side.get_active_immutable();
-            let can_mega =
-                side.can_use_mega() && active.id.mega_evolve_target(active.item).is_some();
-            let can_tera = side.can_use_tera();
-            if actor.mega && can_mega {
+            if actor.mega && can_mega(state, &position.side) {
                 mega_evolve(state, position.side, ins);
             }
-            if actor.tera && can_tera {
+            if actor.tera && state.get_side_immutable(&position.side).can_use_tera() {
                 push_and_apply(
                     state,
                     ins,
@@ -406,6 +409,7 @@ fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
 fn select_target(state: &State, position: &BattlePosition, actor: &Actor) -> Target {
     let foes = state.get_side_immutable(&position.side.get_other_side());
     match actor.target {
+        SlotTarget::Own(slot) | SlotTarget::Foe(slot) if slot >= 2 => Target::Fail,
         SlotTarget::Own(slot) if slot != position.slot => {
             if state.get_side_immutable(&position.side).slot_alive(slot) {
                 Target::Ally
@@ -693,7 +697,25 @@ fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<Sta
             }
         }
         Phase::Transformations => {
-            let candidates = mask(turn, |actor| actor.mega) & !branch.transformed;
+            let mut candidates = mask(turn, |actor| actor.mega) & !branch.transformed;
+            if candidates != 0 {
+                state.apply_instructions(&branch.ins.instruction_list);
+                for index in 0..4 {
+                    if candidates & bit(index) == 0 {
+                        continue;
+                    }
+                    let pos = position(index);
+                    let eligible = turn.actors[index].as_ref().map_or(false, |actor| {
+                        acts(state, &pos, actor)
+                            && with_focus(state, &pos, |state| can_mega(state, &pos.side))
+                    });
+                    if !eligible {
+                        candidates &= !bit(index);
+                        branch.transformed |= bit(index);
+                    }
+                }
+                state.reverse_instructions(&branch.ins.instruction_list);
+            }
             if candidates != 0 {
                 for (mut branch, index) in split(branch, candidates, true) {
                     transform(turn, state, &mut branch, index);
@@ -759,6 +781,17 @@ pub fn generate_instructions_from_side_actions(
         };
     }
 
+    let mut out = resolve_side_actions(state, s1, s2, branch_on_damage);
+    combine_duplicate_instructions(&mut out);
+    out
+}
+
+fn resolve_side_actions(
+    state: &mut State,
+    s1: &SideAction,
+    s2: &SideAction,
+    branch_on_damage: bool,
+) -> Vec<StateInstructions> {
     let positions: Vec<BattlePosition> = (0..4)
         .map(position)
         .filter(|position| present(state, position))
@@ -810,6 +843,80 @@ pub fn generate_instructions_from_side_actions(
     compute_keys(&turn, state, &mut branch);
     let mut out = Vec::with_capacity(4);
     resolve(&turn, state, branch, &mut out);
-    combine_duplicate_instructions(&mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pokemon::PokemonName;
+    use crate::state::{ActiveSlot, Pokemon, PokemonMoveIndex};
+
+    fn make_state() -> State {
+        let mut state = State::default();
+        let make_mon = |id, speed, mv| {
+            let mut p = Pokemon::default();
+            p.id = id;
+            p.level = 50;
+            p.hp = 150;
+            p.maxhp = 150;
+            p.speed = speed;
+            p.replace_move(PokemonMoveIndex::M0, mv);
+            p
+        };
+        for side in [&mut state.side_one, &mut state.side_two] {
+            side.pokemon.pkmn[0] = make_mon(PokemonName::VENUSAUR, 100, Choices::PROTECT);
+            side.pokemon.pkmn[1] = make_mon(PokemonName::CHARIZARD, 100, Choices::PROTECT);
+            side.active_index = PokemonIndex::P0;
+            side.slot_b = Some(ActiveSlot {
+                active_index: PokemonIndex::P1,
+                ..ActiveSlot::default()
+            });
+        }
+        state
+    }
+
+    #[test]
+    fn illegal_and_duplicate_mega_do_not_multiply_transformation_branches() {
+        let sc = |choice, target| SlotChoice { choice, target };
+        let m0 = PokemonMoveIndex::M0;
+
+        // Two speed-tied illegal MoveMega (no stones) must not split in Phase::Transformations.
+        let mut state = make_state();
+        state.side_one.pokemon[PokemonIndex::P0].replace_move(m0, Choices::QUICKATTACK);
+        state.side_one.pokemon[PokemonIndex::P1].replace_move(m0, Choices::PROTECT);
+        state.side_two.pokemon[PokemonIndex::P0].speed = 90;
+        state.side_two.pokemon[PokemonIndex::P1].speed = 80;
+        let s1 = [
+            sc(MoveChoice::MoveMega(m0), SlotTarget::Foe(0)),
+            sc(MoveChoice::MoveMega(m0), SlotTarget::None),
+        ];
+        let s2 = [SlotChoice::NONE, SlotChoice::NONE];
+        let raw = resolve_side_actions(&mut state, &s1, &s2, false);
+        assert_eq!(1, raw.len());
+
+        // Duplicate MoveMega on side_one: P0 (faster) megas first, leaving P1 ineligible
+        // so P1 must not tie with side_two P0 at speed 100.
+        let mut state = make_state();
+        state.side_one.pokemon[PokemonIndex::P0].item = Items::VENUSAURITE;
+        state.side_one.pokemon[PokemonIndex::P0].speed = 120;
+        state.side_one.pokemon[PokemonIndex::P0].replace_move(m0, Choices::PROTECT);
+        state.side_one.pokemon[PokemonIndex::P1].item = Items::CHARIZARDITEX;
+        state.side_one.pokemon[PokemonIndex::P1].speed = 100;
+        state.side_one.pokemon[PokemonIndex::P1].replace_move(m0, Choices::QUICKATTACK);
+        state.side_two.pokemon[PokemonIndex::P0].item = Items::VENUSAURITE;
+        state.side_two.pokemon[PokemonIndex::P0].speed = 100;
+        state.side_two.pokemon[PokemonIndex::P0].replace_move(m0, Choices::SWORDSDANCE);
+        state.side_two.pokemon[PokemonIndex::P1].speed = 80;
+        let s1 = [
+            sc(MoveChoice::MoveMega(m0), SlotTarget::None),
+            sc(MoveChoice::MoveMega(m0), SlotTarget::Foe(0)),
+        ];
+        let s2 = [
+            sc(MoveChoice::MoveMega(m0), SlotTarget::None),
+            SlotChoice::NONE,
+        ];
+        let raw = resolve_side_actions(&mut state, &s1, &s2, false);
+        assert_eq!(1, raw.len());
+    }
 }

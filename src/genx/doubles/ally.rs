@@ -1,5 +1,7 @@
 use super::focus::with_focus;
-use crate::choices::{Boost, Choice, Heal, MoveTarget, Status, VolatileStatus};
+use crate::choices::{
+    Boost, Choice, Choices, Heal, MoveCategory, MoveTarget, Status, VolatileStatus,
+};
 use crate::engine::damage_calc::{
     calculate_damage_between_sides, type_effectiveness_modifier, DamageRolls,
 };
@@ -12,7 +14,9 @@ use crate::engine::generate_instructions::{
 };
 use crate::engine::items::{get_choice_move_disable_instructions, Items};
 use crate::instruction::{DamageInstruction, Instruction, StateInstructions};
-use crate::state::{BattlePosition, Pokemon, PokemonStatus, PokemonType, SideReference, State};
+use crate::state::{
+    BattlePosition, LastUsedMove, PokemonStatus, PokemonType, Side, SideReference, State,
+};
 
 pub fn generate_instructions_against_ally(
     state: &mut State,
@@ -20,6 +24,12 @@ pub fn generate_instructions_against_ally(
     choice: &mut Choice,
     branch_on_damage: bool,
 ) -> Vec<StateInstructions> {
+    if attacker.slot > 1
+        || choice.move_id == Choices::NONE
+        || choice.category == MoveCategory::Switch
+    {
+        return vec![StateInstructions::default()];
+    }
     let side_ref = attacker.side;
     let side = state.get_side_immutable(&side_ref);
     if !side.slot_alive(attacker.slot) || !side.slot_alive(1 - attacker.slot) {
@@ -115,7 +125,7 @@ fn use_move_on_ally(
     ally_side.swap_slots();
     let attacker = side.get_active_immutable();
     let ally = ally_side.get_active_immutable();
-    if ally_immune(choice, ally) {
+    if ally_immune(choice, &ally_side) {
         return None;
     }
     let fixed_damage = choice.move_id.fixed_damage(attacker, ally);
@@ -158,11 +168,14 @@ fn use_move_on_ally(
     })
 }
 
-fn ally_immune(choice: &Choice, ally: &Pokemon) -> bool {
+fn ally_immune(choice: &Choice, ally_side: &Side) -> bool {
+    let ally = ally_side.get_active_immutable();
     (choice.move_type == PokemonType::ELECTRIC && ally.has_type(&PokemonType::GROUND))
         || (cfg!(not(any(feature = "gen4", feature = "gen5")))
             && choice.flags.powder
             && ally.has_type(&PokemonType::GRASS))
+        || (choice.move_id == Choices::ENCORE
+            && !matches!(ally_side.last_used_move, LastUsedMove::Move(_)))
 }
 
 // Damage and target-directed effects land on the ally through a real slot swap;

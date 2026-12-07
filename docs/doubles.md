@@ -92,6 +92,21 @@ A `SlotTarget` is `none`, `0`, `1`, `-1` or `-2`. `damage_dealt` is not serializ
 - For `k = min(fainted slots, living bench)`, there are at most `C(fainted slots,k) × P(living bench,k)` distinct replacement choices when every assignment is legal.
 - Four actors give at most 24 move actor orders. At each tied ordering step, each of `m` tied choices receives weight `1/m`. Switch and transformation phases have their own ordering. A two-way Mega tie followed by a four-way move tie can give 48 paths before effect probabilities. Damage rolls, status branches and replacements add independent branching. Each generated action pair's final branch weights sum to 100 per cent within floating-point tolerance.
 
+## Security bounds and known limits
+
+### Doubles
+
+- **External entry validation:** Untrusted state text must enter through `State::try_deserialize`. Callers constructing a `State` directly in Rust must call `State::validate()` before invoking the engine; `doubles::turn` and `doubles::ally` omit per-turn `validate()` on the hot path, while `doubles::preview` validates once on entry. `State::try_deserialize` and `State::validate()` enforce the same bounds (including PP down to `-16` for Pressure, distinct slot occupants, bounded counters/stats/HP, and valid `SlotTarget`s).
+- **Runtime guards:** Out-of-range targets (`slot >= 2`) and illegal or duplicate `MoveMega` choices do not panic or multiply transformation branches.
+- **Pain Split (`hp > maxhp`, part 2):** Singles `choice_effects` sets `hp = (hp_a + hp_d) / 2` without clamping to `maxhp`. Hot paths tolerate this during search, but serializing and re-loading such a state via `State::try_deserialize` fails `hp <= maxhp` until Pain Split is clamped in part 2.
+- **Combinatorial worst case:** Under `branch_on_damage = true` with four speed-tied multi-outcome actors, branching can reach tens of thousands of outcomes deduplicated in `O(N^2)` by `combine_duplicate_instructions`; untrusted callers should enforce external time/budget limits.
+
+### Legacy singles (unchanged by singles contract)
+
+- `State::deserialize` panics on malformed input (legacy fixtures include `hp=0,maxhp=0`). The CLI/REPL routes 6-part, 29-field-per-side inputs to `State::deserialize` and everything else to `State::try_deserialize`.
+- When neither side has `slot_b`, `decision::generate_instructions_from_side_actions` routes to `generate_instructions_from_move_pair`, retaining legacy panics on `MoveChoice::TeamPreviewDoubles`, `MoveChoice::MoveMega` without a Mega Stone (also reachable via `side_action_from_string` on a singles side), and unvalidated `State` structs.
+- Under `champions`, `common_pkmn_stat_calc` uses `u16` arithmetic, so Mega-evolving a level-100 Pokémon with raw `ev = 252` (outside Champions' `0..=32` stat points) can overflow in debug builds.
+
 ## One-active oracle
 
 With `doubles`, `src/decision.rs` sends any state where neither side has `slot_b` through the singles path, so the golden corpus stays byte-identical. Keep a separate test that exercises the doubles driver directly on one-active sides. Compare canonical state transitions and branch probabilities to the singles result when the rules agree.
