@@ -94,6 +94,10 @@ pub enum Instruction {
     TeamPreviewFaintIndex(SideReference, PokemonIndex),
     ToggleTeamPreview,
     #[cfg(feature = "doubles")]
+    ChangeSideOneDamageReceived([u16; 2]),
+    #[cfg(feature = "doubles")]
+    ChangeSideTwoDamageReceived([u16; 2]),
+    #[cfg(feature = "doubles")]
     SwapSlots(SideReference),
     #[cfg(feature = "doubles")]
     SetSavedMoveTarget(SetSavedMoveTargetInstruction),
@@ -355,6 +359,14 @@ impl fmt::Debug for Instruction {
             }
             Instruction::ToggleTeamPreview => {
                 write!(f, "ToggleTeamPreview")
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideOneDamageReceived(change) => {
+                write!(f, "ChangeDamageReceived SideOne {:?}", change)
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideTwoDamageReceived(change) => {
+                write!(f, "ChangeDamageReceived SideTwo {:?}", change)
             }
             #[cfg(feature = "doubles")]
             Instruction::SwapSlots(side_ref) => {

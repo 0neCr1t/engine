@@ -34,7 +34,7 @@ fn doubles_state() -> State {
 fn assert_branches(state: &mut State, branches: &[StateInstructions]) {
     let total: f32 = branches.iter().map(|b| b.percentage).sum();
     assert!((total - 100.0).abs() < 1e-3, "branches sum to {}", total);
-    let before = state.serialize();
+    let before = format!("{state:?}");
     for branch in branches {
         for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
             let swaps = branch
@@ -46,7 +46,7 @@ fn assert_branches(state: &mut State, branches: &[StateInstructions]) {
         }
         state.apply_instructions(&branch.instruction_list);
         state.reverse_instructions(&branch.instruction_list);
-        assert_eq!(before, state.serialize());
+        assert_eq!(before, format!("{state:?}"));
     }
 }
 
@@ -187,8 +187,17 @@ fn expected_tackle_damage(state: &State) -> i16 {
     (max as f32 * 0.925) as i16
 }
 
+fn spend_ally_attack_pp() -> Instruction {
+    Instruction::DecrementPP(DecrementPPInstruction {
+        side_ref: SideReference::SideOne,
+        move_index: PokemonMoveIndex::M0,
+        amount: 1,
+    })
+}
+
 #[test]
 fn test_tackle_damages_only_the_ally() {
+    // Showdown 7aa073f sim/battle-actions.ts:334–348 spends the attacker's PP before hitting.
     let mut state = doubles_state();
     state.side_one.pokemon[PokemonIndex::P1].defense = 80;
     let damage = expected_tackle_damage(&state);
@@ -197,6 +206,7 @@ fn test_tackle_damages_only_the_ally() {
         vec![StateInstructions {
             percentage: 100.0,
             instruction_list: vec![
+                spend_ally_attack_pp(),
                 Instruction::SwapSlots(SideReference::SideOne),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
@@ -252,11 +262,17 @@ fn test_branch_on_damage_against_ally_splits_crits() {
 
 #[test]
 fn test_ground_move_has_no_effect_on_flying_ally() {
+    // Showdown 7aa073f sim/battle-actions.ts:339,720–730 spends PP before type immunity.
     let mut state = doubles_state();
     state.side_one.pokemon[PokemonIndex::P1].types = (PokemonType::FLYING, PokemonType::TYPELESS);
     let branches = use_on_ally(&mut state, 0, Choices::DRILLRUN, true);
-    assert_eq!(1, branches.len());
-    assert!(branches[0].instruction_list.is_empty());
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![spend_ally_attack_pp()],
+        }],
+        branches
+    );
 }
 
 #[test]
@@ -286,11 +302,18 @@ fn test_thunder_wave_paralyzes_the_ally() {
 
 #[test]
 fn test_thunder_wave_fails_on_ground_ally() {
+    // Showdown 7aa073f data/moves.ts:19598–19611 sets ignoreImmunity to false.
+    // sim/battle-actions.ts:339,720–730 spends PP before checking immunity.
     let mut state = doubles_state();
     state.side_one.pokemon[PokemonIndex::P1].types = (PokemonType::GROUND, PokemonType::TYPELESS);
     let branches = use_on_ally(&mut state, 0, Choices::THUNDERWAVE, false);
-    assert_eq!(1, branches.len());
-    assert!(branches[0].instruction_list.is_empty());
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![spend_ally_attack_pp()],
+        }],
+        branches
+    );
 }
 
 #[test]

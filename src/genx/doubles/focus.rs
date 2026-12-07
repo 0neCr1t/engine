@@ -1,5 +1,5 @@
 use crate::engine::generate_instructions::push_and_apply;
-use crate::instruction::StateInstructions;
+use crate::instruction::{Instruction, StateInstructions};
 use crate::state::{BattlePosition, State};
 
 // Runs `f` with `position` in focus, then restores the previous focus
@@ -58,5 +58,43 @@ pub(crate) fn focused_with_live_foe(
         });
     } else {
         focused(state, ins, position, f);
+    }
+}
+
+pub(super) fn with_move_pair<T>(
+    state: &mut State,
+    actor: BattlePosition,
+    target: BattlePosition,
+    f: impl FnOnce(&mut State) -> T,
+) -> T {
+    if actor.side == target.side {
+        super::ally::with_ally_pair(state, actor, target, f)
+    } else {
+        with_focus(state, &actor, |state| with_focus(state, &target, f))
+    }
+}
+
+pub(super) fn wrap_move_pair(
+    actor: BattlePosition,
+    target: BattlePosition,
+    ins: &mut StateInstructions,
+) {
+    if actor.side == target.side {
+        super::ally::remap_ally_pair(actor, target, ins);
+    } else if !ins.instruction_list.is_empty() {
+        let swaps = IntoIterator::into_iter([actor, target])
+            .filter(|position| position.slot == 1)
+            .map(|position| Instruction::SwapSlots(position.side));
+        ins.instruction_list.splice(..0, swaps.clone());
+        ins.instruction_list.extend(swaps.rev());
+    }
+}
+
+pub(super) fn wrap_actor(actor: BattlePosition, ins: &mut StateInstructions) {
+    if actor.slot == 1 && !ins.instruction_list.is_empty() {
+        ins.instruction_list
+            .insert(0, Instruction::SwapSlots(actor.side));
+        ins.instruction_list
+            .push(Instruction::SwapSlots(actor.side));
     }
 }

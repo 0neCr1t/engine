@@ -8,9 +8,12 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain, Weather,
 };
-use poke_engine::instruction::{Instruction, StateInstructions};
+use poke_engine::instruction::{
+    BoostInstruction, DamageInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+};
 use poke_engine::state::{
-    ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType, Side, State,
+    ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
+    Side, SideReference, State,
 };
 
 fn slot(choice: MoveChoice, target: SlotTarget) -> SlotChoice {
@@ -70,13 +73,13 @@ fn doubles_state(s1_speeds: [i16; 2], s2_speeds: [i16; 2], bench: bool) -> State
 }
 
 fn assert_round_trip(state: &mut State, branches: &[StateInstructions]) {
-    let original = state.serialize();
+    let original = format!("{state:?}");
     let total: f32 = branches.iter().map(|b| b.percentage).sum();
     assert!((total - 100.0).abs() < 1e-3, "total percentage = {}", total);
     for branch in branches {
         state.apply_instructions(&branch.instruction_list);
         state.reverse_instructions(&branch.instruction_list);
-        assert_eq!(state.serialize(), original);
+        assert_eq!(format!("{state:?}"), original);
     }
 }
 
@@ -513,11 +516,18 @@ fn test_uturn_faint_from_rough_skin_does_not_force_switch() {
 }
 
 #[test]
-fn test_uturn_faint_from_rocky_helmet_does_not_force_switch() {
+fn test_uturn_faint_from_rocky_helmet_or_gen4_rough_skin_does_not_force_switch() {
+    // Showdown 7aa073f data/items.ts:5321–5335 introduces Rocky Helmet in gen5.
+    // Gen4 contact recoil comes from data/mods/gen4/abilities.ts:383–390.
+    // sim/battle-actions.ts:1370 requires U-turn's user to survive before it can switch.
     let mut state = doubles_state([150, 90], [100, 80], true);
     state.side_one.pokemon[PokemonIndex::P0].hp = 1;
     state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::UTURN);
-    state.side_two.pokemon[PokemonIndex::P0].item = Items::ROCKYHELMET;
+    if cfg!(feature = "gen4") {
+        state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::ROUGHSKIN;
+    } else {
+        state.side_two.pokemon[PokemonIndex::P0].item = Items::ROCKYHELMET;
+    }
 
     let s1: SideAction = [
         mv(PokemonMoveIndex::M0, SlotTarget::Foe(0)),
@@ -531,14 +541,60 @@ fn test_uturn_faint_from_rocky_helmet_does_not_force_switch() {
     let branches = generate_instructions_from_side_actions(&mut state, &s1, &s2, false);
     assert_round_trip(&mut state, &branches);
 
-    for branch in &branches {
-        let mut after = state.clone();
-        after.apply_instructions(&branch.instruction_list);
-        assert_eq!(after.side_one.pokemon[PokemonIndex::P0].hp, 0);
-        assert!(!after.side_one.force_switch);
-        assert_eq!(after.side_two.attack_boost, 2);
-        assert_eq!(after.side_one.slot_b.as_ref().unwrap().defense_boost, 2);
+    assert_eq!(1, branches.len());
+    let branch = &branches[0];
+    assert_eq!(100.0, branch.percentage);
+    let effects: Vec<_> = branch
+        .instruction_list
+        .iter()
+        .filter(|instruction| !matches!(instruction, Instruction::SwapSlots(_)))
+        .cloned()
+        .collect();
+    let a = SideReference::SideOne;
+    let b = SideReference::SideTwo;
+    let mut expected = vec![
+        Instruction::DecrementPP(DecrementPPInstruction {
+            side_ref: a,
+            move_index: PokemonMoveIndex::M0,
+            amount: 1,
+        }),
+        Instruction::Damage(DamageInstruction {
+            side_ref: b,
+            damage_amount: 55,
+        }),
+        Instruction::Damage(DamageInstruction {
+            side_ref: a,
+            damage_amount: 1,
+        }),
+    ];
+    for (side_ref, move_index, stat) in [
+        (b, PokemonMoveIndex::M1, PokemonBoostableStat::Attack),
+        (a, PokemonMoveIndex::M2, PokemonBoostableStat::Defense),
+        (b, PokemonMoveIndex::M2, PokemonBoostableStat::Defense),
+    ] {
+        expected.extend([
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref,
+                move_index,
+                amount: 1,
+            }),
+            Instruction::Boost(BoostInstruction {
+                side_ref,
+                stat,
+                amount: 2,
+            }),
+        ]);
     }
+    assert_eq!(expected, effects);
+
+    state.apply_instructions(&branch.instruction_list);
+    assert_eq!(state.side_one.pokemon[PokemonIndex::P0].hp, 0);
+    assert_eq!(state.side_two.pokemon[PokemonIndex::P0].hp, 145);
+    assert!(!state.side_one.force_switch);
+    assert!(!state.side_one.slot_b.as_ref().unwrap().force_switch);
+    assert_eq!(state.side_two.attack_boost, 2);
+    assert_eq!(state.side_one.slot_b.as_ref().unwrap().defense_boost, 2);
+    assert_eq!(state.side_two.slot_b.as_ref().unwrap().defense_boost, 2);
 }
 
 #[test]
