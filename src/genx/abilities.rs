@@ -4444,7 +4444,7 @@ fn is_priority_blocked_by_foe_ability(
     })
 }
 
-fn magic_bounce_reflect(attacker_choice: &mut Choice) {
+pub(crate) fn magic_bounce_reflect(attacker_choice: &mut Choice) {
     attacker_choice.target = MoveTarget::User;
     if let Some(side_condition) = &mut attacker_choice.side_condition {
         if side_condition.target == MoveTarget::Opponent {
@@ -4464,7 +4464,7 @@ fn magic_bounce_reflect(attacker_choice: &mut Choice) {
 }
 
 #[cfg(feature = "doubles")]
-fn foe_side_magic_bounce_active(
+pub(crate) fn foe_side_magic_bounce_active(
     defending_side: &Side,
     abilities: [Abilities; 2],
     attacking_ability: Abilities,

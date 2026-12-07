@@ -1127,6 +1127,7 @@ fn run_target_set(
                 newly_switched,
             } = queued(state, target);
             let mut hit_choice = choice.clone();
+            hit_choice.ally_target = pair_target.side == actor.side;
             let aimed_at_pokemon = !field_or_side && actor != target;
             hit_choice.first_move = if aimed_at_pokemon {
                 pending

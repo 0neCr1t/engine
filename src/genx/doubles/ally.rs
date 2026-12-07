@@ -1,7 +1,48 @@
+pub(crate) use super::focus::{focused, with_focus};
 use super::turn::execute_ally_move;
 use crate::choices::{Choice, Choices, MoveCategory};
+use crate::engine::abilities::{neutralizing_gas_on_end, Abilities};
+use crate::engine::choice_effects::trigger_ability_start_focused;
 use crate::instruction::{Instruction, StateInstructions};
 use crate::state::{BattlePosition, SideReference, State};
+
+pub fn run_ally_ability_start_hooks(
+    state: &mut State,
+    attacker: &BattlePosition,
+    ally: &BattlePosition,
+    move_id: Choices,
+    ins: &mut StateInstructions,
+) {
+    if !matches!(
+        move_id,
+        Choices::SKILLSWAP | Choices::ROLEPLAY | Choices::ENTRAINMENT
+    ) || !ins
+        .instruction_list
+        .iter()
+        .any(|i| matches!(i, Instruction::ChangeAbility(_)))
+    {
+        return;
+    }
+    let ally_ability = state.active_at(ally).map(|pkmn| pkmn.ability);
+    state.apply_instructions(&ins.instruction_list);
+    if move_id == Choices::ENTRAINMENT && ally_ability == Some(Abilities::NEUTRALIZINGGAS) {
+        neutralizing_gas_on_end(state, ally, ins);
+    }
+    let positions: &[BattlePosition] = match move_id {
+        Choices::SKILLSWAP => &[*ally, *attacker],
+        Choices::ROLEPLAY => &[*attacker],
+        Choices::ENTRAINMENT => &[*ally],
+        _ => &[],
+    };
+    for pos in positions {
+        if state.active_at(pos).is_some() {
+            focused(state, ins, pos, |state, ins| {
+                trigger_ability_start_focused(state, &pos.side, ins);
+            });
+        }
+    }
+    state.reverse_instructions(&ins.instruction_list);
+}
 
 pub fn generate_instructions_against_ally(
     state: &mut State,
@@ -23,7 +64,11 @@ pub fn generate_instructions_against_ally(
     if state.active_at(&ally).is_none() {
         return vec![StateInstructions::default()];
     }
-    execute_ally_move(state, *attacker, ally, choice, branch_on_damage)
+    let mut results = execute_ally_move(state, *attacker, ally, choice, branch_on_damage);
+    for branch in &mut results {
+        run_ally_ability_start_hooks(state, attacker, &ally, choice.move_id, branch);
+    }
+    results
 }
 
 // The pair kernel addresses the recipient as the opposite side. Run it on a

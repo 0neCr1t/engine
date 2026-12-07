@@ -4012,7 +4012,7 @@ pub(crate) fn get_effective_speed(state: &State, side_reference: &SideReference)
 }
 
 #[cfg(feature = "doubles")]
-fn active_is_grounded(side: &Side) -> bool {
+pub(crate) fn active_is_grounded(side: &Side) -> bool {
     let active_pkmn = side.get_active_immutable();
     let volatiles = &side.volatile_statuses;
     if active_pkmn.item == Items::IRONBALL
