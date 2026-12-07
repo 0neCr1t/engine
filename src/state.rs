@@ -2836,6 +2836,15 @@ mod doubles {
                 .map_or(false, |index| self.pokemon[index].hp > 0)
         }
 
+        pub fn partner_index(&self) -> Option<PokemonIndex> {
+            self.active_index_of(1)
+                .filter(|index| self.pokemon[*index].hp > 0)
+        }
+
+        pub fn partner(&self) -> Option<&Pokemon> {
+            self.partner_index().map(|index| &self.pokemon[index])
+        }
+
         pub fn bench_indices(&self) -> Vec<PokemonIndex> {
             pokemon_index_iter()
                 .filter(|index| {
@@ -2941,6 +2950,26 @@ mod doubles {
             } else {
                 vec![]
             }
+        }
+
+        pub fn live_active_positions(&self) -> Vec<BattlePosition> {
+            let mut positions = Vec::with_capacity(4);
+            for side in [SideReference::SideOne, SideReference::SideTwo] {
+                let side_ref = self.get_side_immutable(&side);
+                for slot in 0..2 {
+                    if side_ref.slot_alive(slot) {
+                        positions.push(BattlePosition { side, slot });
+                    }
+                }
+            }
+            positions
+        }
+
+        pub fn active_at(&self, position: &BattlePosition) -> Option<&Pokemon> {
+            let side = self.get_side_immutable(&position.side);
+            side.active_index_of(position.slot)
+                .map(|index| &side.pokemon[index])
+                .filter(|pkmn| pkmn.hp > 0)
         }
 
         pub fn validate(&self) -> Result<(), String> {

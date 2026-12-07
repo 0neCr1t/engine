@@ -20543,6 +20543,8 @@ pub struct Choice {
 
     pub first_move: bool,
     pub sleep_talk_move: bool,
+    #[cfg(feature = "doubles")]
+    pub spread_hit: bool,
 }
 
 impl fmt::Debug for Choice {
@@ -20672,6 +20674,8 @@ impl Default for Choice {
             target: MoveTarget::Opponent,
             first_move: true,
             sleep_talk_move: false,
+            #[cfg(feature = "doubles")]
+            spread_hit: false,
         }
     }
 }
