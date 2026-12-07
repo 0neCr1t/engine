@@ -29,13 +29,14 @@ Singles must stay identical bit for bit, including instructions and order, proba
 
 ### Open for part 2
 
-Spread moves and multi-target effects, redirection, guards, ally-specific move effects, real speed order between slots in end-of-turn pass B, grouped entry hooks, Pursuit interception of pivots, position-scoped Wish/Future Sight/Leech Seed, final double KO rules, and the `integration-api` adaptation to `-1`/`-2` targets. See the [mechanics matrix](docs/doubles.md).
+Spread moves and multi-target effects, redirection, guards, ally-specific move effects and the ally-target move prologue, real speed order between slots in end-of-turn pass B, grouped entry hooks, Intimidate on both foes and Trace's target set, Quick Claw and full Custap ordering, newly-switched target context (Fishious Rend, Upper Hand), Pursuit interception of pivots and its guaranteed hit, position-scoped Wish/Future Sight/Leech Seed, final double KO rules, the Pain Split `hp > maxhp` clamp, the PyO3 binding with `doubles`, and the `integration-api` adaptation to `-1`/`-2` targets. See the [mechanics matrix](docs/doubles.md).
 
 ### Invariants
 
 - Generate each branch from the same canonical input. Applying then reversing a branch must restore the complete state. Balance temporary focus changes on every branch, including misses, faints, and early returns.
 - Probability mass per action pair sums to 100 within floating-point tolerance. Preserve legal actions and account for all represented outcomes when coalescing branches.
 - New parsers return errors for malformed input and phase-invalid choices. Validate nested fields before indexing or invoking mechanics. Preserve legacy codec behavior for singles.
+- Untrusted state text enters through `State::try_deserialize`. Code that builds a doubles `State` directly must call `State::validate()` first: the turn driver does not re-validate on the search hot path, because the engine itself can reach states outside the bounds (Pain Split).
 - Bound joint actions by the per-slot product before pruning: 28 options per slot and 784 per side (40 and 1600 if a format exposed Mega and Tera together). A four-actor move phase has at most 24 actor orders.
 
 ## Conventions
@@ -109,7 +110,7 @@ $pokeExistingPyd = @(Get-ChildItem -LiteralPath $pokePackageDir -Filter 'poke_en
 try {
     Push-Location poke-engine-py
     try {
-        & $pokeMaturin develop --no-default-features --features 'poke-engine/gen4'
+        & $pokeMaturin develop --features 'poke-engine/gen4'
         if ($LASTEXITCODE -ne 0) { throw 'maturin develop failed' }
     } finally {
         Pop-Location
@@ -125,4 +126,4 @@ try {
 }
 ```
 
-Repeat the bindings gate with `--features 'poke-engine/champions,poke-engine/doubles'` for Champions doubles.
+The binding does not build with `doubles` yet (it constructs `Side` without the doubles fields); that gate arrives with the part 2 binding.
