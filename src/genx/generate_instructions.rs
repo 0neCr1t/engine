@@ -2473,7 +2473,7 @@ pub(crate) struct DoublesImpact {
     pub(crate) deferred_secondaries: bool,
     drain: i16,
     reactive_items: HitItems,
-    deferred_contact: bool,
+    pub(crate) deferred_contact: bool,
 }
 
 #[cfg(feature = "doubles")]
@@ -3405,16 +3405,14 @@ pub(crate) fn doubles_damaging_hit(
     impact: &DoublesImpact,
     ins: &mut StateInstructions,
 ) {
-    if impact.deferred_contact && impact.hp_damage > 0 {
-        run_doubles_damaging_hit(
-            state,
-            &impact.choice,
-            side_ref,
-            impact.hp_damage,
-            impact.reactive_items,
-            ins,
-        );
-    }
+    run_doubles_damaging_hit(
+        state,
+        &impact.choice,
+        side_ref,
+        impact.hp_damage,
+        impact.reactive_items,
+        ins,
+    );
 }
 
 #[cfg(feature = "doubles")]
@@ -3505,16 +3503,17 @@ pub(crate) fn finish_doubles_move(
     state: &mut State,
     side_ref: SideReference,
     choice: &Choice,
-    impacts: &[&DoublesImpact],
+    hits: &[(BattlePosition, DoublesImpact)],
     ins: &mut StateInstructions,
 ) {
     let user = state.get_side_immutable(&side_ref).get_active_immutable();
     if user.hp <= 0 {
         return;
     }
-    let drain: i16 = impacts.iter().map(|impact| impact.drain).sum();
+    let impacts = hits.iter().map(|(_, impact)| impact);
+    let drain: i16 = impacts.clone().map(|impact| impact.drain).sum();
     let recoil: f32 = impacts
-        .iter()
+        .clone()
         .map(|impact| {
             let damage = f32::from(impact.damage);
             match impact.choice.recoil {
@@ -3531,8 +3530,8 @@ pub(crate) fn finish_doubles_move(
     } else {
         (recoil.round() as i16).max(1)
     };
-    let substitute_only = impacts.iter().all(|impact| impact.hp_damage == 0);
-    let damaging_hit = impacts.iter().any(|impact| impact.damage > 0);
+    let substitute_only = impacts.clone().all(|impact| impact.hp_damage == 0);
+    let damaging_hit = impacts.clone().any(|impact| impact.damage > 0);
     let life_orb = damaging_hit
         && user.item == Items::LIFEORB
         && user.ability != Abilities::MAGICGUARD
@@ -3578,12 +3577,12 @@ pub(crate) fn finish_doubles_move(
         damage_doubles_user(state, side_ref, (hp / 10).max(1), ins);
     }
     if let Some(boost) = impacts
-        .iter()
+        .clone()
         .find_map(|impact| impact.choice.boost.as_ref())
     {
         get_instructions_from_boosts(state, boost, &side_ref, ins);
     }
-    if impacts.iter().any(|impact| impact.choice.flags.pivot)
+    if impacts.clone().any(|impact| impact.choice.flags.pivot)
         && state
             .get_side_immutable(&side_ref)
             .get_active_immutable()
@@ -4865,41 +4864,54 @@ pub(crate) fn modify_choice_priority(
     side_reference: &SideReference,
     choice: &mut Choice,
 ) {
+    choice.priority = move_priority(state, side_reference, choice);
+}
+
+pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choice: &Choice) -> i8 {
     let side = state.get_side_immutable(side_reference);
     let active_pkmn = side.get_active_immutable();
+    let mut priority = choice.priority;
 
     if choice.move_id == Choices::GRASSYGLIDE && state.terrain_is_active(&Terrain::GRASSYTERRAIN) {
         #[cfg(not(feature = "doubles"))]
         {
-            choice.priority += 1;
+            priority += 1;
         }
         #[cfg(feature = "doubles")]
         if !is_doubles_state(state) || doubles_active_is_grounded(state, side_reference) {
-            choice.priority += 1;
+            priority += 1;
         }
     }
 
     #[cfg(feature = "doubles")]
     let ability = if is_doubles_state(state) {
-        if let Some(priority) = super::choice_effects::doubles_move_priority(choice.move_id) {
-            choice.priority = priority;
+        if let Some(override_priority) =
+            super::choice_effects::doubles_move_priority(choice.move_id)
+        {
+            priority = override_priority;
         }
-        super::abilities::effective_ability_focused(state, side_reference)
+        match active_pkmn.ability {
+            Abilities::PRANKSTER | Abilities::GALEWINGS | Abilities::TRIAGE => {
+                super::abilities::effective_ability_focused(state, side_reference)
+            }
+            ability => ability,
+        }
     } else {
         active_pkmn.ability
     };
     #[cfg(not(feature = "doubles"))]
     let ability = active_pkmn.ability;
     match ability {
-        Abilities::PRANKSTER if choice.category == MoveCategory::Status => choice.priority += 1,
+        Abilities::PRANKSTER if choice.category == MoveCategory::Status => priority += 1,
         Abilities::GALEWINGS
             if choice.move_type == PokemonType::FLYING && active_pkmn.hp == active_pkmn.maxhp =>
         {
-            choice.priority += 1
+            priority += 1
         }
-        Abilities::TRIAGE if choice.flags.heal => choice.priority += 3,
+        Abilities::TRIAGE if choice.flags.heal => priority += 3,
         _ => {}
     }
+    priority
 }
 
 fn moves_first(
@@ -6197,11 +6209,12 @@ fn clear_linked_residuals(state: &mut State, source: i8, ins: &mut StateInstruct
 
 #[cfg(feature = "doubles")]
 fn doubles_hp(state: &State) -> [i16; 4] {
-    let mut hp = [0; 4];
-    for position in state.live_active_positions() {
-        hp[position_index(&position)] = state.active_at(&position).unwrap().hp;
-    }
-    hp
+    std::array::from_fn(|index| {
+        let side = RESIDUAL_SIDES[index / 2];
+        let side = state.get_side_immutable(side);
+        side.active_index_of(index % 2)
+            .map_or(0, |occupant| side.pokemon[occupant].hp.max(0))
+    })
 }
 
 #[cfg(feature = "doubles")]
@@ -6304,9 +6317,10 @@ pub(crate) fn doubles_after_action(
             | Choices::SWITCHEROO
     );
 
-    let mut suffix = ins.instruction_list.split_off(start);
-    for mut instruction in suffix.drain(..) {
-        if let Instruction::ChangeSideCondition(change) = &mut instruction {
+    let mut end = start;
+    for read in start..ins.instruction_list.len() {
+        let instruction = &mut ins.instruction_list[read];
+        if let Instruction::ChangeSideCondition(change) = instruction {
             if change.side_condition == PokemonSideCondition::HealingWish {
                 let condition = PokemonSideCondition::SlotHealingWish(actor.slot as u8);
                 if healing_wish_fails
@@ -6321,13 +6335,13 @@ pub(crate) fn doubles_after_action(
             }
         }
         if healing_wish_fails
-            && matches!(&instruction, Instruction::Heal(hit) if hit.side_ref == actor.side && hit.heal_amount < 0)
+            && matches!(instruction, Instruction::Heal(hit) if hit.side_ref == actor.side && hit.heal_amount < 0)
         {
             continue;
         }
         // Ally Switch also emits SetFutureSight to keep the slot's legacy counter in place
         if let (Instruction::SetFutureSight(future), Choices::FUTURESIGHT | Choices::DOOMDESIRE) =
-            (&instruction, move_id)
+            (&*instruction, move_id)
         {
             use crate::engine::state::SlotTarget;
             let source = roster_source_code(actor.side, future.pokemon_index);
@@ -6354,7 +6368,7 @@ pub(crate) fn doubles_after_action(
             }
             continue;
         }
-        let damage_side = match &instruction {
+        let damage_side = match &*instruction {
             Instruction::Damage(hit) if hit.damage_amount > 0 => Some(hit.side_ref),
             Instruction::Heal(hit) if hit.heal_amount < 0 => Some(hit.side_ref),
             Instruction::ChangeItem(change) if can_consume && change.new_item == Items::NONE => {
@@ -6422,8 +6436,11 @@ pub(crate) fn doubles_after_action(
         };
         let was_alive = damage_side
             .is_some_and(|side| state.get_side_immutable(&side).get_active_immutable().hp > 0);
-        state.apply_one_instruction(&instruction);
-        ins.instruction_list.push(instruction);
+        state.apply_one_instruction(instruction);
+        if end != read {
+            ins.instruction_list.swap(end, read);
+        }
+        end += 1;
         if let Some(side) = damage_side {
             let active = state.get_side_immutable(&side);
             let position = BattlePosition {
@@ -6435,6 +6452,7 @@ pub(crate) fn doubles_after_action(
             }
         }
     }
+    ins.instruction_list.truncate(end);
     for (side_ref, index, berry) in consumed_berries {
         set_doubles_condition(
             state,
@@ -6706,53 +6724,55 @@ fn expire_side_condition(
 }
 
 #[cfg(feature = "doubles")]
-fn residual_events() -> Vec<ResidualEvent> {
+fn residual_events() -> &'static [ResidualEvent] {
     use PokemonSideCondition as C;
     use Residual::*;
     use ResidualEvent::{Field, Slot};
 
-    let mut screens: [ResidualEvent; 7] = [
-        Field(|s, i| expire_side_condition(s, i, C::Reflect)),
-        Field(|s, i| expire_side_condition(s, i, C::LightScreen)),
-        Field(|s, i| expire_side_condition(s, i, C::Safeguard)),
-        Field(|s, i| expire_side_condition(s, i, C::Mist)),
-        Field(|s, i| expire_side_condition(s, i, C::Tailwind)),
-        Field(|s, i| expire_side_condition(s, i, C::LuckyChant)),
-        Field(|s, i| expire_side_condition(s, i, C::AuroraVeil)),
-    ];
+    const REFLECT: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::Reflect));
+    const LIGHT_SCREEN: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::LightScreen));
+    const SAFEGUARD: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::Safeguard));
+    const MIST: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::Mist));
+    const TAILWIND: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::Tailwind));
+    const LUCKY_CHANT: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::LuckyChant));
+    const AURORA_VEIL: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::AuroraVeil));
     if cfg!(feature = "gen4") {
-        screens.swap(2, 3);
-        return IntoIterator::into_iter(screens)
-            .chain([
-                Slot(&[Wish]),
-                Field(expire_weather),
-                Slot(&[WeatherChip]),
-                Slot(&[
-                    Ingrain,
-                    AquaRing,
-                    SpeedBoost,
-                    StatusCure,
-                    RecoveryItem,
-                    LeechSeed,
-                    Burn,
-                    Poison,
-                    Nightmare,
-                    Curse,
-                    Bind,
-                    BadDreams,
-                    Yawn,
-                    Orb,
-                ]),
-                Slot(&[FutureSight]),
-                Slot(&[Perish]),
-                Field(decrement_trick_room),
-                Field(expire_terrain),
-                Slot(&[Roost]),
-                Slot(&[Cleanup]),
-            ])
-            .collect();
+        return &[
+            REFLECT,
+            LIGHT_SCREEN,
+            MIST,
+            SAFEGUARD,
+            TAILWIND,
+            LUCKY_CHANT,
+            AURORA_VEIL,
+            Slot(&[Wish]),
+            Field(expire_weather),
+            Slot(&[WeatherChip]),
+            Slot(&[
+                Ingrain,
+                AquaRing,
+                SpeedBoost,
+                StatusCure,
+                RecoveryItem,
+                LeechSeed,
+                Burn,
+                Poison,
+                Nightmare,
+                Curse,
+                Bind,
+                BadDreams,
+                Yawn,
+                Orb,
+            ]),
+            Slot(&[FutureSight]),
+            Slot(&[Perish]),
+            Field(decrement_trick_room),
+            Field(expire_terrain),
+            Slot(&[Roost]),
+            Slot(&[Cleanup]),
+        ];
     }
-    IntoIterator::into_iter([
+    &[
         Field(expire_weather),
         Slot(&[WeatherChip]),
         Slot(&[FutureSight]),
@@ -6772,140 +6792,146 @@ fn residual_events() -> Vec<ResidualEvent> {
         Slot(&[Yawn]),
         Slot(&[Perish]),
         Slot(&[Roost]),
-    ])
-    .chain(screens)
-    .chain([
+        REFLECT,
+        LIGHT_SCREEN,
+        SAFEGUARD,
+        MIST,
+        TAILWIND,
+        LUCKY_CHANT,
+        AURORA_VEIL,
         Field(decrement_trick_room),
         Field(expire_terrain),
         Slot(&[BadDreams, Harvest, SlowStart, SpeedBoost, Moody]),
         Slot(&[Orb]),
         Slot(&[Form]),
         Slot(&[Cleanup]),
-    ])
-    .collect()
+    ]
 }
 
 #[cfg(feature = "doubles")]
 fn residual_pending(state: &mut State, pos: &BattlePosition, event: Residual) -> bool {
-    let harvest_available =
-        matches!(event, Residual::Harvest) && harvest_berry(state, pos).is_some();
-    with_focus(state, pos, |state| {
-        use PokemonVolatileStatus as V;
-        use Residual::*;
-        let side = state.get_side_immutable(&pos.side);
-        let active = side.get_active_immutable();
-        let has = |v| side.volatile_statuses.contains(&v);
-        if matches!(event, FutureSight) {
-            return side.future_sight.0 > 0
-                || side.doubles_effects.future_strike_turns[pos.slot] > 0;
+    use PokemonVolatileStatus as V;
+    use Residual::*;
+    let side = state.get_side_immutable(&pos.side);
+    let slot = if pos.slot == 1 {
+        side.slot_b.as_ref()
+    } else {
+        None
+    };
+    let active = &side.pokemon[slot.map_or(side.active_index, |slot| slot.active_index)];
+    let volatiles = slot.map_or(&side.volatile_statuses, |slot| &slot.volatile_statuses);
+    let has = |v| volatiles.contains(&v);
+    if matches!(event, FutureSight) {
+        return slot.map_or(side.future_sight.0, |slot| slot.future_sight.0) > 0
+            || side.doubles_effects.future_strike_turns[pos.slot] > 0;
+    }
+    if matches!(event, Wish) {
+        return slot.map_or(side.wish.0, |slot| slot.wish.0) > 0;
+    }
+    if active.hp <= 0 {
+        return false;
+    }
+    let has_ability = |abilities: &[Abilities]| {
+        abilities.contains(&active.ability) && abilities.contains(&effective_ability_at(state, pos))
+    };
+    match event {
+        WeatherChip => {
+            matches!(state.get_weather(), Weather::SAND | Weather::HAIL)
+                || has_ability(&[
+                    Abilities::SOLARPOWER,
+                    Abilities::DRYSKIN,
+                    Abilities::ICEBODY,
+                    Abilities::RAINDISH,
+                ])
+                || (cfg!(feature = "gen4") && has_ability(&[Abilities::HYDRATION]))
         }
-        if matches!(event, Wish) {
-            return side.wish.0 > 0;
+        FutureSight | Wish => unreachable!(),
+        GrassyTerrain => {
+            state.terrain_is_active(&Terrain::GRASSYTERRAIN)
+                && active.hp < active.maxhp
+                && with_focus(state, pos, |state| {
+                    doubles_active_is_grounded(state, &pos.side)
+                })
         }
-        if active.hp <= 0 {
-            return false;
+        StatusCure => {
+            (has_ability(&[Abilities::HEALER])
+                && state
+                    .active_at(&BattlePosition {
+                        slot: 1 - pos.slot,
+                        ..*pos
+                    })
+                    .is_some_and(|p| p.status != PokemonStatus::NONE))
+                || (active.status != PokemonStatus::NONE
+                    && has_ability(&[Abilities::HYDRATION, Abilities::SHEDSKIN]))
         }
-        let ability = effective_ability_focused(state, &pos.side);
-        match event {
-            WeatherChip => {
-                matches!(state.get_weather(), Weather::SAND | Weather::HAIL)
-                    || matches!(
-                        ability,
-                        Abilities::SOLARPOWER
-                            | Abilities::DRYSKIN
-                            | Abilities::ICEBODY
-                            | Abilities::RAINDISH
-                    )
-                    || (cfg!(feature = "gen4") && ability == Abilities::HYDRATION)
-            }
-            FutureSight | Wish => unreachable!(),
-            GrassyTerrain => {
-                state.terrain_is_active(&Terrain::GRASSYTERRAIN)
-                    && doubles_active_is_grounded(state, &pos.side)
-                    && active.hp < active.maxhp
-            }
-            StatusCure => {
-                (ability == Abilities::HEALER
-                    && side
-                        .partner()
-                        .is_some_and(|p| p.status != PokemonStatus::NONE))
-                    || (active.status != PokemonStatus::NONE
-                        && matches!(ability, Abilities::HYDRATION | Abilities::SHEDSKIN))
-            }
-            RecoveryItem => {
-                doubles_item_active(
-                    state,
-                    BattlePosition {
-                        side: pos.side,
-                        slot: 0,
-                    },
-                ) && matches!(active.item, Items::LEFTOVERS | Items::BLACKSLUDGE)
-            }
-            AquaRing => has(V::AQUARING),
-            Ingrain => has(V::INGRAIN),
-            LeechSeed => has(V::LEECHSEED),
-            Poison => matches!(active.status, PokemonStatus::POISON | PokemonStatus::TOXIC),
-            Burn => active.status == PokemonStatus::BURN,
-            Nightmare => has(V::NIGHTMARE) && active.status == PokemonStatus::SLEEP,
-            Curse => has(V::CURSE),
-            Bind => has(V::PARTIALLYTRAPPED) || has(V::SALTCURE),
-            Octolock => has(V::OCTOLOCK) || has(V::SYRUPBOMB),
-            Yawn => has(V::YAWN),
-            Perish => [V::PERISH1, V::PERISH2, V::PERISH3, V::PERISH4]
+        RecoveryItem => {
+            matches!(active.item, Items::LEFTOVERS | Items::BLACKSLUDGE)
+                && doubles_item_active(state, *pos)
+        }
+        AquaRing => has(V::AQUARING),
+        Ingrain => has(V::INGRAIN),
+        LeechSeed => has(V::LEECHSEED),
+        Poison => matches!(active.status, PokemonStatus::POISON | PokemonStatus::TOXIC),
+        Burn => active.status == PokemonStatus::BURN,
+        Nightmare => has(V::NIGHTMARE) && active.status == PokemonStatus::SLEEP,
+        Curse => has(V::CURSE),
+        Bind => has(V::PARTIALLYTRAPPED) || has(V::SALTCURE),
+        Octolock => has(V::OCTOLOCK) || has(V::SYRUPBOMB),
+        Yawn => has(V::YAWN),
+        Perish => [V::PERISH1, V::PERISH2, V::PERISH3, V::PERISH4]
+            .iter()
+            .copied()
+            .any(has),
+        Roost => has(V::ROOST),
+        SpeedBoost => {
+            slot.map_or(side.speed_boost, |slot| slot.speed_boost) < 6
+                && has_ability(&[Abilities::SPEEDBOOST])
+        }
+        SlowStart => has(V::SLOWSTART),
+        Moody => has_ability(&[Abilities::MOODY]),
+        Harvest => {
+            active.item == Items::NONE
+                && has_ability(&[Abilities::HARVEST])
+                && harvest_berry(state, pos).is_some()
+        }
+        BadDreams => has_ability(&[Abilities::BADDREAMS]),
+        Orb => {
+            matches!(
+                active.item,
+                Items::FLAMEORB
+                    | Items::TOXICORB
+                    | Items::LUMBERRY
+                    | Items::SITRUSBERRY
+                    | Items::ASPEARBERRY
+                    | Items::CHERIBERRY
+                    | Items::CHESTOBERRY
+                    | Items::PECHABERRY
+                    | Items::RAWSTBERRY
+            ) && doubles_item_active(state, *pos)
+        }
+        Form => has_ability(&[
+            Abilities::HUNGERSWITCH,
+            Abilities::SHIELDSDOWN,
+            Abilities::SCHOOLING,
+        ]),
+        Cleanup => {
+            slot.map_or(side.side_conditions.protect, |slot| slot.protect) > 0
+                || [
+                    V::LOCKEDMOVE,
+                    V::FLINCH,
+                    V::HELPINGHAND,
+                    V::PROTECT,
+                    V::BANEFULBUNKER,
+                    V::BURNINGBULWARK,
+                    V::SPIKYSHIELD,
+                    V::SILKTRAP,
+                    V::ENDURE,
+                ]
                 .iter()
                 .copied()
-                .any(has),
-            Roost => has(V::ROOST),
-            SpeedBoost => ability == Abilities::SPEEDBOOST && side.speed_boost < 6,
-            SlowStart => has(V::SLOWSTART),
-            Moody => ability == Abilities::MOODY,
-            Harvest => {
-                ability == Abilities::HARVEST && harvest_available && active.item == Items::NONE
-            }
-            BadDreams => ability == Abilities::BADDREAMS,
-            Orb => {
-                doubles_item_active(
-                    state,
-                    BattlePosition {
-                        side: pos.side,
-                        slot: 0,
-                    },
-                ) && matches!(
-                    active.item,
-                    Items::FLAMEORB
-                        | Items::TOXICORB
-                        | Items::LUMBERRY
-                        | Items::SITRUSBERRY
-                        | Items::ASPEARBERRY
-                        | Items::CHERIBERRY
-                        | Items::CHESTOBERRY
-                        | Items::PECHABERRY
-                        | Items::RAWSTBERRY
-                )
-            }
-            Form => matches!(
-                ability,
-                Abilities::HUNGERSWITCH | Abilities::SHIELDSDOWN | Abilities::SCHOOLING
-            ),
-            Cleanup => {
-                side.side_conditions.protect > 0
-                    || [
-                        V::LOCKEDMOVE,
-                        V::FLINCH,
-                        V::HELPINGHAND,
-                        V::PROTECT,
-                        V::BANEFULBUNKER,
-                        V::BURNINGBULWARK,
-                        V::SPIKYSHIELD,
-                        V::SILKTRAP,
-                        V::ENDURE,
-                    ]
-                    .iter()
-                    .copied()
-                    .any(has)
-            }
+                .any(has)
         }
-    })
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -6922,9 +6948,9 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
     }
     speeds.sort_by_key(|(_, speed)| std::cmp::Reverse(*speed));
     let mut branches = vec![StateInstructions::default()];
-    for event in residual_events() {
-        let mut next = Vec::new();
-        for mut branch in branches {
+    let mut next = Vec::new();
+    for &event in residual_events() {
+        for mut branch in branches.drain(..) {
             state.apply_instructions(&branch.instruction_list);
             if state.battle_has_ended() {
                 state.reverse_instructions(&branch.instruction_list);
@@ -6938,35 +6964,46 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
                     next.push(branch);
                 }
                 ResidualEvent::Slot(steps) => {
-                    let pending = speeds
-                        .iter()
-                        .copied()
-                        .filter(|(pos, _)| {
-                            steps.iter().any(|&step| residual_pending(state, pos, step))
-                        })
-                        .collect::<Vec<_>>();
+                    let mut pending = [(
+                        BattlePosition {
+                            side: SideReference::SideOne,
+                            slot: 0,
+                        },
+                        0,
+                    ); 4];
+                    let mut count = 0;
+                    for entry in speeds.iter().copied().filter(|(pos, _)| {
+                        steps.iter().any(|&step| residual_pending(state, pos, step))
+                    }) {
+                        pending[count] = entry;
+                        count += 1;
+                    }
                     state.reverse_instructions(&branch.instruction_list);
+                    let pending = &pending[..count];
                     if pending.is_empty() {
                         next.push(branch);
                         continue;
                     }
-                    let orders = speed_orders(&pending);
-                    let canonical = run_residual_order(state, branch.clone(), &orders[0], steps);
-                    if orders.len() == 1
-                        || !residual_order_observable(state, &branch, &pending, steps, &canonical)
-                    {
+                    let order = pending.iter().map(|(pos, _)| *pos);
+                    if !pending.windows(2).any(|pair| pair[0].1 == pair[1].1) {
+                        next.extend(run_residual_order(state, branch, order, steps));
+                        continue;
+                    }
+                    let canonical = run_residual_order(state, branch.clone(), order, steps);
+                    if !residual_order_observable(state, &branch, pending, steps, &canonical) {
                         next.extend(canonical);
                         continue;
                     }
+                    let orders = speed_orders(pending);
                     branch.percentage /= orders.len() as f32;
                     for order in orders {
-                        next.extend(run_residual_order(state, branch.clone(), &order, steps));
+                        next.extend(run_residual_order(state, branch.clone(), order, steps));
                     }
                 }
             }
         }
         combine_duplicate_instructions(&mut next);
-        branches = next;
+        std::mem::swap(&mut branches, &mut next);
     }
     let mut finished = Vec::with_capacity(branches.len());
     for mut branch in branches {
@@ -6990,7 +7027,7 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
 fn run_residual_order(
     state: &mut State,
     base: StateInstructions,
-    order: &[BattlePosition],
+    order: impl IntoIterator<Item = BattlePosition>,
     steps: &[Residual],
 ) -> Vec<StateInstructions> {
     let mut outcomes = vec![base];
@@ -6998,7 +7035,7 @@ fn run_residual_order(
         for &step in steps {
             outcomes = outcomes
                 .into_iter()
-                .flat_map(|branch| run_residual_slot(state, branch, pos, step))
+                .flat_map(|branch| run_residual_slot(state, branch, &pos, step))
                 .collect();
         }
     }
