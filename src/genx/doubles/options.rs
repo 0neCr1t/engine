@@ -4,7 +4,9 @@ use super::targets::{move_target_category, MoveTargetCategory};
 use crate::choices::Choices;
 use crate::decision::SideAction;
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
-use crate::state::{pokemon_index_iter, Pokemon, PokemonIndex, PokemonType, Side, State};
+use crate::state::{
+    pokemon_index_iter, LastUsedMove, Pokemon, PokemonIndex, PokemonType, Side, State,
+};
 
 pub(super) const STRUGGLE: SlotChoice = SlotChoice {
     choice: MoveChoice::Struggle,
@@ -390,6 +392,17 @@ fn available_move_slot_options(
         focused.can_use_tera(),
         focused.can_use_mega(),
     );
+    // Champions disables these after the user's first action
+    // (data/mods/champions/moves.ts:329-336,361-368)
+    if cfg!(feature = "champions") && matches!(focused.last_used_move, LastUsedMove::Move(_)) {
+        let moves = &focused.get_active_immutable().moves;
+        raw_moves.retain(|choice| match choice {
+            MoveChoice::Move(index) | MoveChoice::MoveTera(index) | MoveChoice::MoveMega(index) => {
+                !matches!(moves[index].id, Choices::FAKEOUT | Choices::FIRSTIMPRESSION)
+            }
+            _ => true,
+        });
+    }
     let mut out = Vec::with_capacity(28);
     let mut fallback = STRUGGLE;
     for choice in raw_moves {

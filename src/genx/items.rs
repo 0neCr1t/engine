@@ -359,9 +359,9 @@ pub use doubles::*;
 mod doubles {
     use super::*;
     use crate::engine::abilities::{
-        ability_on_ally_use_item, effective_ability_at, foe_has_unnerve, is_commanded,
-        is_commanding, protosynthesis_volatile_from_side, quarkdrive_volatile_from_side,
-        slot_volatiles,
+        ability_on_ally_use_item, ability_opportunist_on_boosts, effective_ability_at,
+        foe_has_unnerve, is_commanded, is_commanding, protosynthesis_volatile_from_side,
+        quarkdrive_volatile_from_side, slot_volatiles,
     };
     use crate::engine::generate_instructions::{
         apply_boost_focused, get_active_protosynthesis, get_active_quarkdrive, get_effective_speed,
@@ -755,6 +755,33 @@ mod doubles {
         }
     }
 
+    pub fn activate_terrain_seed(
+        state: &mut State,
+        position: &BattlePosition,
+        ins: &mut StateInstructions,
+    ) {
+        let stat = match (
+            state.active_at(position).map(|p| p.item),
+            state.get_terrain(),
+        ) {
+            (Some(Items::ELECTRICSEED), Terrain::ELECTRICTERRAIN)
+            | (Some(Items::GRASSYSEED), Terrain::GRASSYTERRAIN) => PokemonBoostableStat::Defense,
+            (Some(Items::MISTYSEED), Terrain::MISTYTERRAIN)
+            | (Some(Items::PSYCHICSEED), Terrain::PSYCHICTERRAIN) => {
+                PokemonBoostableStat::SpecialDefense
+            }
+            _ => return,
+        };
+        if item_active(state, position) {
+            focused(state, position, ins, |state, side, ins| {
+                if apply_boost_focused(state, &stat, &1, &side, &side, ins) {
+                    consume_focused(state, side, ins);
+                    ability_opportunist_on_boosts(state, &side, &[(stat, 1)], ins);
+                }
+            });
+        }
+    }
+
     pub fn activate_mirror_herb(
         state: &mut State,
         position: &BattlePosition,
@@ -928,6 +955,35 @@ mod doubles {
                 focused(state, &pos, &mut effect, eject_focused);
                 state.reverse_instructions(&effect.instruction_list);
                 effect
+            })
+            .collect()
+    }
+
+    // `state` has `ins` applied. Splits `ins` by the Eject Pack outcomes of the drops in
+    // ins[start..] and runs `then` on each outcome with it applied.
+    pub fn eject_pack_branches(
+        state: &mut State,
+        ins: &StateInstructions,
+        start: usize,
+        choice: Option<Choices>,
+        pivot: Option<BattlePosition>,
+        mut then: impl FnMut(&mut State, &mut StateInstructions),
+    ) -> Vec<StateInstructions> {
+        let applied = ins.instruction_list.len();
+        after_boost_switch_items(state, &ins.instruction_list[start..], choice, pivot)
+            .into_iter()
+            .map(|eject| {
+                let mut next = ins.clone();
+                next.update_percentage(eject.percentage / 100.0);
+                for instruction in &eject.instruction_list {
+                    state.apply_one_instruction(instruction);
+                }
+                next.instruction_list.extend(eject.instruction_list);
+                then(state, &mut next);
+                for instruction in next.instruction_list[applied..].iter().rev() {
+                    state.reverse_one_instruction(instruction);
+                }
+                next
             })
             .collect()
     }

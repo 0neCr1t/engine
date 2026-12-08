@@ -152,16 +152,28 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
     );
     let after = apply(&base, &with_hh[0]);
     let dmg_boosted = 200 - after.side_two.pokemon[P0].hp;
-    assert!(
-        after
-            .side_one
-            .slot_b
-            .as_ref()
-            .unwrap()
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::HELPINGHAND),
+    // The mark lasts until the end of the turn (data/moves.ts:8593).
+    let marks = |ins: &StateInstructions| {
+        ins.instruction_list
+            .iter()
+            .filter(|i| {
+                matches!(i, Instruction::ApplyVolatileStatus(v)
+                    if v.volatile_status == PokemonVolatileStatus::HELPINGHAND)
+            })
+            .count()
+    };
+    assert_eq!(
+        marks(&with_hh[0]),
+        1,
         "Helping Hand must bypass ally Substitute and mark partner"
     );
+    assert!(!after
+        .side_one
+        .slot_b
+        .as_ref()
+        .unwrap()
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::HELPINGHAND));
     assert!(
         dmg_boosted > dmg_normal,
         "{} vs {}",
@@ -180,10 +192,7 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
         false,
     );
     let rev_after = apply(&rev, &rev_out[0]);
-    assert!(rev_after
-        .side_one
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::HELPINGHAND));
+    assert_eq!(marks(&rev_out[0]), 1);
     assert_eq!(200 - rev_after.side_two.pokemon[P0].hp, dmg_boosted);
 
     // Fails when partner already acted earlier in the turn (faster partner used Helping Hand first)
@@ -200,10 +209,7 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
     );
     let aa_after = apply(&already_acted, &aa_out[0]);
     // Fast slot 1 succeeded on pending slot 0, then slow slot 0 failed on already-acted slot 1
-    assert!(aa_after
-        .side_one
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::HELPINGHAND));
+    assert_eq!(marks(&aa_out[0]), 1);
     assert!(!aa_after
         .side_one
         .slot_b

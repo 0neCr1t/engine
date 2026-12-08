@@ -33,7 +33,8 @@ use crate::engine::generate_instructions::{
     DoublesImpact, DoublesRecipient,
 };
 use crate::engine::items::{
-    after_hit_switch_items, custap_can_activate, quick_claw_probability, safety_goggles_applies,
+    activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
+    eject_pack_branches, quick_claw_probability, safety_goggles_applies, update_doubles_item,
     AfterHitItemBranch, Items,
 };
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
@@ -1074,6 +1075,10 @@ fn finalize_move_branch(
         ins.instruction_list.extend(effects.instruction_list);
     }
 
+    // Sitrus, Lum and Mental Herb right after the hits (sim/battle-actions.ts:1066)
+    for recipient in state.live_active_positions() {
+        update_doubles_item(state, &recipient, &mut ins);
+    }
     focused(state, &mut ins, &actor, |state, ins| {
         let impacts = impacts.iter().map(|(_, hit)| hit).collect::<Vec<_>>();
         finish_doubles_move(state, actor.side, choice, &impacts, ins);
@@ -2238,10 +2243,49 @@ fn move_step(
             actor.target,
             &actor.choice,
         );
-        if stop_after_move(turn, state, &mut next) {
-            out.push(next.ins);
+        state.apply_instructions(&next.ins.instruction_list);
+        // Room Service reacts to Trick Room starting (data/items.ts:5348-5353)
+        if next.ins.instruction_list[action_start..]
+            .iter()
+            .any(|i| matches!(i, Instruction::ToggleTrickRoom(t) if !t.currently_active))
+        {
+            for holder in state.live_active_positions() {
+                activate_room_service(state, &holder, &mut next.ins);
+            }
+        }
+        // Terrain seeds react to a terrain set by the action (data/items.ts:4941-4945)
+        if next.ins.instruction_list[action_start..]
+            .iter()
+            .any(|i| matches!(i, Instruction::ChangeTerrain(_)))
+        {
+            for holder in state.live_active_positions() {
+                activate_terrain_seed(state, &holder, &mut next.ins);
+            }
+        }
+        // Eject Pack at the end of the action (data/items.ts:1744-1748)
+        let ejects = if is_doubles_state(state) {
+            eject_pack_branches(
+                state,
+                &next.ins,
+                action_start,
+                Some(actor.choice.move_id),
+                actor.choice.flags.pivot.then_some(position),
+                |_, _| {},
+            )
         } else {
-            resolve(turn, state, next, out);
+            vec![next.ins.clone()]
+        };
+        state.reverse_instructions(&next.ins.instruction_list);
+        for ins in ejects {
+            let mut next = Branch {
+                ins,
+                ..next.clone()
+            };
+            if stop_after_move(turn, state, &mut next) {
+                out.push(next.ins);
+            } else {
+                resolve(turn, state, next, out);
+            }
         }
     }
 }

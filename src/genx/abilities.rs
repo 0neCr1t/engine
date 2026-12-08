@@ -10,7 +10,7 @@ use super::generate_instructions::{
     get_effective_speed, push_and_apply,
 };
 #[cfg(feature = "doubles")]
-use super::items::{ability_shield_active, has_ability_shield};
+use super::items::{ability_shield_active, activate_mirror_herb, has_ability_shield};
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
@@ -725,7 +725,7 @@ fn neutralizing_gas_active_excluding(
             return true;
         }
     }
-    false
+    state.ally_view_foes.contains(&Abilities::NEUTRALIZINGGAS)
 }
 
 #[cfg(feature = "doubles")]
@@ -859,7 +859,10 @@ pub fn weather_suppressed(state: &State) -> bool {
             .active_at(pos)
             .is_some_and(|p| matches!(p.ability, Abilities::AIRLOCK | Abilities::CLOUDNINE))
             && effective_ability_at(state, pos) != Abilities::NONE
-    })
+    }) || state
+        .ally_view_foes
+        .iter()
+        .any(|a| matches!(a, Abilities::AIRLOCK | Abilities::CLOUDNINE))
 }
 
 #[cfg(feature = "doubles")]
@@ -867,6 +870,7 @@ pub fn any_active_has_ability(state: &State, ability: Abilities) -> bool {
     ACTIVE_POSITIONS
         .iter()
         .any(|pos| effective_ability_at(state, pos) == ability)
+        || state.ally_view_foes.contains(&ability)
 }
 
 #[cfg(feature = "doubles")]
@@ -1355,6 +1359,14 @@ fn ability_opportunist_on_boosts_excluding(
                 apply_boost_focused(state, stat, amt, &opp_side_ref, &opp_side_ref, ins);
             }
         });
+    }
+    // Mirror Herb copies after Opportunist (data/items.ts:4170-4199)
+    for slot in 0..2 {
+        let pos = BattlePosition {
+            side: opp_side_ref,
+            slot,
+        };
+        activate_mirror_herb(state, &pos, &positive, instructions);
     }
 }
 

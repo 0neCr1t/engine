@@ -1640,6 +1640,9 @@ pub struct State {
     pub team_preview: bool,
     pub use_last_used_move: bool,
     pub use_damage_dealt: bool,
+    // Effective abilities of the real foes while an ally hit runs on a same-side view; not serialized
+    #[cfg(feature = "doubles")]
+    pub ally_view_foes: [Abilities; 2],
 }
 #[cfg(feature = "doubles")]
 #[inline]
@@ -1667,6 +1670,8 @@ impl Default for State {
             team_preview: false,
             use_damage_dealt: false,
             use_last_used_move: false,
+            #[cfg(feature = "doubles")]
+            ally_view_foes: [Abilities::NONE; 2],
         };
 
         // many tests rely on the speed of side 2's active pokemon being greater than side_one's
@@ -2803,6 +2808,8 @@ impl State {
             team_preview: split[5].parse::<bool>().unwrap(),
             use_damage_dealt: false,
             use_last_used_move: false,
+            #[cfg(feature = "doubles")]
+            ally_view_foes: [Abilities::NONE; 2],
         };
         state.set_conditional_mechanics();
         state
@@ -3485,6 +3492,7 @@ mod doubles {
                 team_preview: parse(fields[5])?,
                 use_damage_dealt: false,
                 use_last_used_move: false,
+                ally_view_foes: [Abilities::NONE; 2],
             };
             state.set_conditional_mechanics();
             Ok(state)

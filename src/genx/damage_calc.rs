@@ -788,7 +788,7 @@ fn poke_round_f32(value: f32, modifier: i32) -> i32 {
 
 #[cfg(feature = "doubles")]
 fn any_unignored_active_has_ability(
-    abilities: &[Abilities; 4],
+    abilities: &[Abilities; 6],
     choice: &Choice,
     ability: Abilities,
 ) -> bool {
@@ -819,7 +819,7 @@ fn doubles_base_power(
     choice: &Choice,
     field_weather: Weather,
     terrain: &Terrain,
-    abilities: &[Abilities; 4],
+    abilities: &[Abilities; 6],
     def_ab: Abilities,
 ) -> i32 {
     let atk_ab = abilities[0];
@@ -1049,7 +1049,7 @@ fn doubles_stats(
     choice: &Choice,
     field_weather: Weather,
     terrain: &Terrain,
-    abilities: &[Abilities; 4],
+    abilities: &[Abilities; 6],
     def_ab: Abilities,
 ) -> (i32, i32, i32, i32) {
     let atk_ab = abilities[0];
@@ -1529,7 +1529,7 @@ fn doubles_roll_damage(
     attacker_weather: Weather,
     type_steps: i8,
     stab_mod: i32,
-    abilities: &[Abilities; 4],
+    abilities: &[Abilities; 6],
     def_ab: Abilities,
 ) -> i16 {
     let atk_ab = abilities[0];
@@ -1742,6 +1742,8 @@ pub fn calculate_damage_16_rolls(
         effective_partner_ability(state, attacking_side_ref),
         effective_ability_focused(state, &defending_side_ref),
         effective_partner_ability(state, &defending_side_ref),
+        state.ally_view_foes[0],
+        state.ally_view_foes[1],
     ];
     let def_ab = if ignores_target_ability_with(abilities[0], choice, &abilities[2]) {
         Abilities::NONE

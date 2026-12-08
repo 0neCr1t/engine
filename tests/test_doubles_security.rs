@@ -368,7 +368,7 @@ fn test_negative_pp_from_pressure_roundtrips() {
 }
 
 #[test]
-fn test_pain_split_over_maxhp_continues_generating_branches() {
+fn test_pain_split_caps_at_maxhp_and_continues_generating_branches() {
     let mut state = make_doubles_state();
     state.side_one.pokemon[P0].maxhp = 100;
     state.side_one.pokemon[P0].hp = 90;
@@ -386,10 +386,13 @@ fn test_pain_split_over_maxhp_continues_generating_branches() {
     let turn1 = generate_instructions_from_side_actions(&mut state, &turn1_s1, &turn1_s2, false);
     assert_branches_valid(&mut state, &turn1);
 
+    // Showdown 7aa073f data/moves.ts:13142-13149: sethp caps the user at its maxhp.
     state.apply_instructions(&turn1[0].instruction_list);
-    assert_eq!(195, state.side_one.pokemon[P0].hp);
-    assert_eq!(100, state.side_one.pokemon[P0].maxhp);
+    let user = &state.side_one.pokemon[P0];
+    assert!(user.hp <= user.maxhp);
+    assert_eq!(100, user.hp);
     assert_eq!(195, state.side_two.pokemon[P0].hp);
+    assert!(State::try_deserialize(&state.serialize()).is_ok());
 
     let turn2_s1 = [
         sc(MoveChoice::Move(M1), SlotTarget::Foe(0)),
@@ -406,7 +409,7 @@ fn test_pain_split_over_maxhp_continues_generating_branches() {
         "turn after Pain Split must not collapse to a no-op"
     );
     state.apply_instructions(&turn2[0].instruction_list);
-    assert!(state.side_one.pokemon[P0].hp < 195);
+    assert!(state.side_one.pokemon[P0].hp < 100);
     assert!(state.side_two.pokemon[P0].hp < 195);
     state.reverse_instructions(&turn2[0].instruction_list);
 }

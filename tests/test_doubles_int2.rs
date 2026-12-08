@@ -428,4 +428,506 @@ mod doubles {
             assert!(after.side_one.doubles_effects.healing_wish[0]);
         }
     }
+
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
+    fn force_switch_at(state: &State, side: SideReference, slot: usize) -> bool {
+        let side = match side {
+            A => &state.side_one,
+            B => &state.side_two,
+        };
+        if slot == 0 {
+            side.force_switch
+        } else {
+            side.slot_b.as_ref().unwrap().force_switch
+        }
+    }
+
+    // Showdown 7aa073f data/items.ts:1717-1762 (Eject Pack, AfterMove), data/moves.ts:2574
+    // (Close Combat), 1975 (Bulldoze), 13170 (Parting Shot)
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
+    #[test]
+    fn eject_pack_switches_after_own_and_spread_drops_but_not_parting_shot() {
+        let mut state = battle();
+        state.side_one.pokemon[P0].item = Items::EJECTPACK;
+        set_move(&mut state, A, P0, Choices::CLOSECOMBAT);
+        set_move(&mut state, B, P0, Choices::TACKLE);
+        let out = simulate(
+            &state,
+            [action(SlotTarget::Foe(1)), PASS],
+            [action(SlotTarget::Foe(0)), PASS],
+        );
+        for (ins, after) in out {
+            assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+            assert!(force_switch_at(&after, A, 0));
+            let drop = ins
+                .instruction_list
+                .iter()
+                .position(|i| matches!(i, Instruction::Boost(b) if b.side_ref == A && b.amount < 0))
+                .unwrap();
+            let eject = ins
+                .instruction_list
+                .iter()
+                .position(|i| matches!(i, Instruction::ToggleSideOneForceSwitch))
+                .unwrap();
+            assert!(drop < eject);
+            assert!(
+                damage_to(&ins, A).is_empty(),
+                "the switch precedes the slower foe"
+            );
+        }
+
+        // Bulldoze lowers three actives; only the fastest holder ejects.
+        let mut state = battle();
+        state.side_one.pokemon[P1].item = Items::EJECTPACK;
+        state.side_two.pokemon[P1].item = Items::EJECTPACK;
+        set_move(&mut state, B, P0, Choices::BULLDOZE);
+        for (_, after) in simulate(&state, [PASS, PASS], [action(SlotTarget::None), PASS]) {
+            assert_eq!(after.side_one.pokemon[P1].item, Items::NONE);
+            assert!(force_switch_at(&after, A, 1));
+            assert_eq!(after.side_two.pokemon[P1].item, Items::EJECTPACK);
+            assert!(!force_switch_at(&after, B, 1));
+        }
+
+        let mut state = battle();
+        state.side_two.pokemon[P0].item = Items::EJECTPACK;
+        set_move(&mut state, A, P0, Choices::PARTINGSHOT);
+        for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+            assert_eq!(after.side_two.attack_boost, -1);
+            assert_eq!(after.side_two.pokemon[P0].item, Items::EJECTPACK);
+            assert!(!force_switch_at(&after, B, 0));
+        }
+    }
+
+    // Showdown 7aa073f data/items.ts:1733-1738 (onAnySwitchIn), data/abilities.ts:2194
+    // (Intimidate): a switch-in or a faint replacement with Intimidate ejects the holder.
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
+    #[test]
+    fn eject_pack_reacts_to_intimidate_on_switch_and_replacement() {
+        use poke_engine::decision::get_all_side_options;
+        let mut state = battle();
+        state.side_one.pokemon[P2].ability = Abilities::INTIMIDATE;
+        state.side_two.pokemon[P0].item = Items::EJECTPACK;
+        let switch = SlotChoice {
+            choice: MoveChoice::Switch(P2),
+            target: SlotTarget::None,
+        };
+        for (_, after) in simulate(&state, [PASS, switch], [PASS, PASS]) {
+            assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
+            assert!(force_switch_at(&after, B, 0));
+            assert!(!force_switch_at(&after, B, 1));
+        }
+
+        state.side_one.pokemon[P0].hp = 0;
+        let (options, _) = get_all_side_options(&state);
+        assert_eq!(options.len(), 1);
+        for (_, after) in simulate(&state, options[0], [PASS, PASS]) {
+            assert_eq!(after.side_one.active_index, P2);
+            assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
+            assert!(force_switch_at(&after, B, 0));
+        }
+    }
+
+    // Showdown 7aa073f data/items.ts:1749-1754 (Eject Pack, residual order 29),
+    // data/moves.ts:18768-18798 (Syrup Bomb lowers Speed at the residual)
+    #[cfg(any(feature = "gen9", feature = "champions"))]
+    #[test]
+    fn eject_pack_switches_after_a_residual_syrup_bomb_drop() {
+        let mut state = battle();
+        set_move(&mut state, A, P0, Choices::SYRUPBOMB);
+        let mut syruped = simulate(&state, [action(SlotTarget::Foe(1)), PASS], [PASS, PASS])
+            .into_iter()
+            .map(|(_, after)| after)
+            .find(|after| {
+                after
+                    .side_two
+                    .slot_b
+                    .as_ref()
+                    .unwrap()
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::SYRUPBOMB)
+            })
+            .unwrap();
+        syruped.side_two.pokemon[P1].item = Items::EJECTPACK;
+        for (ins, after) in simulate(&syruped, [PASS, PASS], [PASS, PASS]) {
+            assert_eq!(after.side_two.slot_b.as_ref().unwrap().speed_boost, -2);
+            assert_eq!(after.side_two.pokemon[P1].item, Items::NONE);
+            assert!(force_switch_at(&after, B, 1));
+            assert!(ins
+                .instruction_list
+                .iter()
+                .any(|i| matches!(i, Instruction::ToggleSideTwoForceSwitch)));
+        }
+    }
+
+    // Showdown 7aa073f data/moves.ts:18981 (Taunt), 302 (Ally Switch): the Taunt counter lives
+    // with the Pokemon, so it follows it through Ally Switch, expires after its third move and
+    // never reaches a replacement.
+    #[cfg(not(feature = "gen4"))]
+    #[test]
+    fn taunt_counter_follows_its_pokemon_through_ally_switch_and_switches() {
+        let mut state = battle();
+        set_move(&mut state, B, P0, Choices::ALLYSWITCH);
+        set_move(&mut state, B, P1, Choices::TACKLE);
+        let taunted = |state: &mut State| {
+            state
+                .side_two
+                .slot_b
+                .as_mut()
+                .unwrap()
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::TAUNT);
+        };
+        taunted(&mut state);
+        let switch = SlotChoice {
+            choice: MoveChoice::Switch(P2),
+            target: SlotTarget::None,
+        };
+        let (_, replaced) = simulate(&state, [PASS, PASS], [PASS, switch]).remove(0);
+        let slot_b = replaced.side_two.slot_b.as_ref().unwrap();
+        assert_eq!(slot_b.active_index, P2);
+        assert!(!slot_b
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::TAUNT));
+        assert_eq!(slot_b.volatile_status_durations.taunt, 0);
+
+        let (_, mut after) = simulate(
+            &state,
+            [PASS, PASS],
+            [action(SlotTarget::None), action(SlotTarget::Foe(0))],
+        )
+        .remove(0);
+        assert_eq!(after.side_two.active_index, P1);
+        assert_eq!(after.side_two.volatile_status_durations.taunt, 1);
+        let ally = after.side_two.slot_b.as_ref().unwrap();
+        assert!(!ally
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::TAUNT));
+        for taunt in [2, 0] {
+            after = simulate(&after, [PASS, PASS], [action(SlotTarget::Foe(0)), PASS])
+                .remove(0)
+                .1;
+            assert_eq!(after.side_two.volatile_status_durations.taunt, taunt);
+            assert_eq!(
+                after
+                    .side_two
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::TAUNT),
+                taunt != 0
+            );
+        }
+    }
+
+    fn ins_position(ins: &StateInstructions, f: impl Fn(&Instruction) -> bool) -> usize {
+        ins.instruction_list.iter().position(f).unwrap()
+    }
+
+    // Showdown 7aa073f data/items.ts:1213-1222 keeps self secondaries (data/moves.ts:5593,
+    // Flame Charge) and drops the ones aimed at the holder.
+    #[cfg(any(feature = "gen9", feature = "champions"))]
+    #[test]
+    fn covert_cloak_keeps_the_users_secondaries() {
+        let mut state = battle();
+        state.side_two.pokemon[P0].item = Items::COVERTCLOAK;
+        set_move(&mut state, A, P0, Choices::FLAMECHARGE);
+        set_move(&mut state, A, P1, Choices::NUZZLE);
+        for (_, after) in simulate(
+            &state,
+            [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(0))],
+            [PASS, PASS],
+        ) {
+            assert_eq!(after.side_one.speed_boost, 1);
+            assert_eq!(
+                after.side_two.pokemon[P0].status,
+                poke_engine::state::PokemonStatus::NONE
+            );
+        }
+    }
+
+    // Showdown 7aa073f sim/battle-actions.ts:1066 runs Update after the hit:
+    // Sitrus Berry (data/items.ts:5770) heals before the next action.
+    #[test]
+    fn sitrus_berry_heals_right_after_the_hit() {
+        let mut state = battle();
+        state.side_two.pokemon[P0].item = Items::SITRUSBERRY;
+        state.side_two.pokemon[P0].hp = 110;
+        set_move(&mut state, A, P0, Choices::TACKLE);
+        set_move(&mut state, A, P1, Choices::TACKLE);
+        for (ins, after) in simulate(
+            &state,
+            [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(1))],
+            [PASS, PASS],
+        ) {
+            assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
+            let heal = ins_position(
+                &ins,
+                |i| matches!(i, Instruction::Heal(h) if h.side_ref == B),
+            );
+            let second_hit = ins
+                .instruction_list
+                .iter()
+                .rposition(|i| matches!(i, Instruction::Damage(d) if d.side_ref == B))
+                .unwrap();
+            assert!(heal < second_hit);
+        }
+    }
+
+    // Showdown 7aa073f data/items.ts:7622 (Weakness Policy), data/abilities.ts:4849 (Symbiosis)
+    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+    #[test]
+    fn weakness_policy_consumption_triggers_symbiosis() {
+        let mut state = battle();
+        state.side_two.pokemon[P0].item = Items::WEAKNESSPOLICY;
+        state.side_two.pokemon[P1].item = Items::LEFTOVERS;
+        state.side_two.pokemon[P1].ability = Abilities::SYMBIOSIS;
+        set_move(&mut state, A, P0, Choices::CLOSECOMBAT);
+        for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+            assert_eq!(after.side_two.attack_boost, 2);
+            assert_eq!(after.side_two.pokemon[P0].item, Items::LEFTOVERS);
+            assert_eq!(after.side_two.pokemon[P1].item, Items::NONE);
+        }
+    }
+
+    // Showdown 7aa073f data/items.ts:5484-5492 (Safety Goggles blocks weather damage)
+    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+    #[test]
+    fn safety_goggles_block_sandstorm_damage() {
+        use poke_engine::engine::state::Weather;
+        let mut state = battle();
+        state.weather.weather_type = Weather::SAND;
+        state.weather.turns_remaining = 5;
+        state.side_two.pokemon[P0].item = Items::SAFETYGOGGLES;
+        for (_, after) in simulate(&state, [PASS, PASS], [PASS, PASS]) {
+            assert_eq!(after.side_two.pokemon[P0].hp, 200);
+            assert!(after.side_two.pokemon[P1].hp < 200);
+        }
+    }
+
+    // Showdown 7aa073f data/items.ts:5336-5353 (Room Service on entry and on Trick Room start),
+    // data/moves.ts:19947 (Trick Room)
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
+    #[test]
+    fn room_service_reacts_to_trick_room_and_to_entry_under_it() {
+        let mut state = battle();
+        state.side_two.pokemon[P1].item = Items::ROOMSERVICE;
+        set_move(&mut state, A, P0, Choices::TRICKROOM);
+        for (_, after) in simulate(&state, [action(SlotTarget::None), PASS], [PASS, PASS]) {
+            assert!(after.trick_room.active);
+            assert_eq!(after.side_two.slot_b.as_ref().unwrap().speed_boost, -1);
+            assert_eq!(after.side_two.pokemon[P1].item, Items::NONE);
+        }
+
+        let mut state = battle();
+        state.trick_room.active = true;
+        state.trick_room.turns_remaining = 3;
+        state.side_one.pokemon[P2].item = Items::ROOMSERVICE;
+        let switch = SlotChoice {
+            choice: MoveChoice::Switch(P2),
+            target: SlotTarget::None,
+        };
+        for (_, after) in simulate(&state, [switch, PASS], [PASS, PASS]) {
+            assert_eq!(after.side_one.active_index, P2);
+            assert_eq!(after.side_one.speed_boost, -1);
+            assert_eq!(after.side_one.pokemon[P2].item, Items::NONE);
+        }
+    }
+
+    // data/items.ts:4941-4945 (Psychic Seed onTerrainChange), data/moves.ts (psychicterrain)
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+    #[test]
+    fn terrain_seed_reacts_to_a_terrain_move_mid_turn() {
+        use poke_engine::engine::state::Terrain;
+        let mut state = battle();
+        state.side_one.pokemon[P1].item = Items::PSYCHICSEED;
+        state.side_two.pokemon[P0].item = Items::PSYCHICSEED;
+        set_move(&mut state, A, P0, Choices::PSYCHICTERRAIN);
+        for (_, after) in simulate(&state, [action(SlotTarget::None), PASS], [PASS, PASS]) {
+            assert_eq!(after.terrain.terrain_type, Terrain::PSYCHICTERRAIN);
+            assert_eq!(
+                after
+                    .side_one
+                    .slot_b
+                    .as_ref()
+                    .unwrap()
+                    .special_defense_boost,
+                1
+            );
+            assert_eq!(after.side_one.pokemon[P1].item, Items::NONE);
+            assert_eq!(after.side_two.special_defense_boost, 1);
+            assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
+        }
+    }
+
+    // Showdown 7aa073f data/items.ts:634-661 (Booster Energy at switch-in priority -2) runs after
+    // Drought (priority 0): a faster Protosynthesis entrant keeps its Booster Energy when a
+    // slower partner sets sun in the same batch.
+    #[cfg(any(feature = "gen9", feature = "champions"))]
+    #[test]
+    fn booster_energy_waits_for_a_slower_partners_sun_in_a_batched_entry() {
+        use poke_engine::decision::get_all_side_options;
+        use poke_engine::state::PokemonIndex::P3;
+        let mut state = battle();
+        state.side_one.pokemon[P0].hp = 0;
+        state.side_one.pokemon[P1].hp = 0;
+        let mut slow = state.side_one.pokemon[P2].clone();
+        slow.ability = Abilities::DROUGHT;
+        slow.speed = 10;
+        state.side_one.pokemon[P3] = slow;
+        let fast = &mut state.side_one.pokemon[P2];
+        fast.ability = Abilities::PROTOSYNTHESIS;
+        fast.item = Items::BOOSTERENERGY;
+        fast.speed = 300;
+        let (options, _) = get_all_side_options(&state);
+        assert!(!options.is_empty());
+        for option in options {
+            for (_, after) in simulate(&state, option, [PASS, PASS]) {
+                assert_eq!(after.side_one.pokemon[P2].item, Items::BOOSTERENERGY);
+                let fast_slot = if after.side_one.active_index == P2 {
+                    &after.side_one.volatile_statuses
+                } else {
+                    &after.side_one.slot_b.as_ref().unwrap().volatile_statuses
+                };
+                assert!(fast_slot.contains(&PokemonVolatileStatus::PROTOSYNTHESISSPE));
+            }
+        }
+    }
+
+    // Showdown 7aa073f data/moves.ts:15328 (Role Play) and 16594 (Skill Swap) carry bypasssub,
+    // so the Substitute check (data/moves.ts substitute onTryPrimaryHit) lets them through.
+    #[cfg(not(feature = "gen4"))]
+    #[test]
+    fn role_play_and_skill_swap_bypass_substitute() {
+        for attack in [Choices::ROLEPLAY, Choices::SKILLSWAP] {
+            let mut state = battle();
+            state.side_one.pokemon[P0].ability = Abilities::KEENEYE;
+            state.side_two.pokemon[P0].ability = Abilities::LEVITATE;
+            state.side_two.substitute_health = 50;
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::SUBSTITUTE);
+            set_move(&mut state, A, P0, attack);
+            for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+                assert_eq!(after.side_one.pokemon[P0].ability, Abilities::LEVITATE);
+            }
+        }
+    }
+
+    fn first_damaged_side(ins: &StateInstructions) -> SideReference {
+        ins.instruction_list
+            .iter()
+            .find_map(|i| match i {
+                Instruction::Damage(d) => Some(d.side_ref),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    // Showdown 7aa073f data/mods/gen4/moves.ts:442-445
+    #[test]
+    fn extreme_speed_priority_is_plus_one_only_in_gen4() {
+        let mut state = battle();
+        state.side_one.pokemon[P0].speed = 10;
+        set_move(&mut state, A, P0, Choices::EXTREMESPEED);
+        set_move(&mut state, B, P0, Choices::QUICKATTACK);
+        for (ins, _) in simulate(
+            &state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [action(SlotTarget::Foe(1)), PASS],
+        ) {
+            assert_eq!(
+                first_damaged_side(&ins),
+                if cfg!(feature = "gen4") { A } else { B }
+            );
+        }
+    }
+
+    // Showdown 7aa073f data/moves.ts:8593 (Helping Hand lasts one turn)
+    #[test]
+    fn unused_helping_hand_ends_with_the_turn() {
+        let mut state = battle();
+        set_move(&mut state, A, P0, Choices::HELPINGHAND);
+        for (_, after) in simulate(&state, [action(SlotTarget::Own(1)), PASS], [PASS, PASS]) {
+            let ally = after.side_one.slot_b.as_ref().unwrap();
+            assert!(!ally
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::HELPINGHAND));
+        }
+    }
+
+    // Showdown 7aa073f sim/battle-actions.ts:274 counts a flinched action, so Fake Out
+    // (data/moves.ts:5103) fails on the next turn.
+    #[test]
+    fn a_flinched_fake_out_user_counts_as_having_acted() {
+        use poke_engine::state::LastUsedMove;
+        let mut state = battle();
+        state.use_last_used_move = true;
+        state.side_two.last_used_move = LastUsedMove::Switch(P0);
+        set_move(&mut state, A, P0, Choices::FAKEOUT);
+        set_move(&mut state, B, P0, Choices::FAKEOUT);
+        for (_, after) in simulate(
+            &state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [action(SlotTarget::Foe(0)), PASS],
+        ) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 200);
+            assert_eq!(after.side_two.last_used_move, LastUsedMove::None);
+        }
+    }
+
+    // Showdown 7aa073f data/mods/champions/moves.ts:329-336,361-368
+    #[cfg(feature = "champions")]
+    #[test]
+    fn champions_disables_fake_out_after_the_first_action() {
+        use poke_engine::decision::get_all_side_options;
+        use poke_engine::state::LastUsedMove;
+        let mut state = battle();
+        set_move(&mut state, A, P0, Choices::FAKEOUT);
+        state.side_one.pokemon[P0].replace_move(PokemonMoveIndex::M1, Choices::TACKLE);
+        let offers_fake_out = |state: &State| {
+            get_all_side_options(state)
+                .0
+                .iter()
+                .any(|side| side[0].choice == MoveChoice::Move(M0))
+        };
+        state.side_one.last_used_move = LastUsedMove::Switch(P0);
+        assert!(offers_fake_out(&state));
+        state.side_one.last_used_move = LastUsedMove::Move(PokemonMoveIndex::M1);
+        assert!(!offers_fake_out(&state));
+    }
+
+    // Showdown 7aa073f data/abilities.ts:1250 triggers on the hit that crosses half HP, before
+    // the Sitrus Berry (data/items.ts:5770) heals it back above.
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+    #[test]
+    fn emergency_exit_triggers_even_if_sitrus_heals_above_half() {
+        let mut state = battle();
+        let holder = &mut state.side_two.pokemon[P0];
+        holder.ability = Abilities::EMERGENCYEXIT;
+        holder.item = Items::SITRUSBERRY;
+        holder.hp = 105;
+        set_move(&mut state, A, P0, Choices::TACKLE);
+        for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+            assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
+            assert!(after.side_two.pokemon[P0].hp > 100);
+            assert!(after.side_two.force_switch);
+        }
+    }
+
+    // Showdown 7aa073f data/mods/champions/abilities.ts:110-117, test/sim/champions.js:336-356
+    #[cfg(feature = "champions")]
+    #[test]
+    fn champions_stalwart_hits_through_substitute() {
+        let mut state = battle();
+        state.side_one.pokemon[P0].ability = Abilities::STALWART;
+        state.side_two.substitute_health = 50;
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        set_move(&mut state, A, P0, Choices::TACKLE);
+        for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+            assert_eq!(after.side_two.substitute_health, 50);
+            assert!(after.side_two.pokemon[P0].hp < 200);
+        }
+    }
 }

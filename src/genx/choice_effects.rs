@@ -1568,21 +1568,34 @@ pub fn choice_special_effect(
                 let target_hp = (attacking_side.get_active_immutable().hp
                     + defending_side.get_active_immutable().hp)
                     / 2;
+                #[cfg(feature = "doubles")]
+                let doubles = attacking_side.slot_b.is_some() || defending_side.slot_b.is_some();
+                #[cfg(not(feature = "doubles"))]
+                let doubles = false;
+                // sethp caps at maxhp in doubles (data/moves.ts:13142-13149)
+                let new_hp = |side: &Side| {
+                    if doubles {
+                        target_hp.min(side.get_active_immutable().maxhp)
+                    } else {
+                        target_hp
+                    }
+                };
+                let (attacker_hp, defender_hp) = (new_hp(attacking_side), new_hp(defending_side));
                 instructions
                     .instruction_list
                     .push(Instruction::Damage(DamageInstruction {
                         side_ref: *attacking_side_ref,
-                        damage_amount: attacking_side.get_active_immutable().hp - target_hp,
+                        damage_amount: attacking_side.get_active_immutable().hp - attacker_hp,
                     }));
                 instructions
                     .instruction_list
                     .push(Instruction::Damage(DamageInstruction {
                         side_ref: attacking_side_ref.get_other_side(),
-                        damage_amount: defending_side.get_active_immutable().hp - target_hp,
+                        damage_amount: defending_side.get_active_immutable().hp - defender_hp,
                     }));
 
-                attacking_side.get_active().hp = target_hp;
-                defending_side.get_active().hp = target_hp;
+                attacking_side.get_active().hp = attacker_hp;
+                defending_side.get_active().hp = defender_hp;
             }
         }
         Choices::SUBSTITUTE | Choices::SHEDTAIL => {
@@ -1801,8 +1814,8 @@ pub(crate) fn doubles_move_priority(move_id: Choices) -> Option<i8> {
             Some(3)
         }
         Choices::ALLYSWITCH if cfg!(any(feature = "gen5", feature = "gen6")) => Some(1),
-        // data/mods/gen4/moves.ts:446-449
-        Choices::FAKEOUT if cfg!(feature = "gen4") => Some(1),
+        // data/mods/gen4/moves.ts:442-449
+        Choices::EXTREMESPEED | Choices::FAKEOUT if cfg!(feature = "gen4") => Some(1),
         _ => None,
     }
 }
@@ -2588,6 +2601,14 @@ fn run_beat_up_doubles(
                                 current_item: Items::WEAKNESSPOLICY,
                                 new_item: Items::NONE,
                             }),
+                        );
+                        crate::engine::items::item_consumed(
+                            state,
+                            &BattlePosition {
+                                side: def_ref,
+                                slot: 0,
+                            },
+                            instructions,
                         );
                     }
                 }

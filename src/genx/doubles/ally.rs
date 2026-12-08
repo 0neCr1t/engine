@@ -1,7 +1,7 @@
 pub(crate) use super::focus::{focused, with_focus};
 use super::turn::execute_ally_move;
 use crate::choices::{Choice, Choices, MoveCategory};
-use crate::engine::abilities::{neutralizing_gas_on_end, Abilities};
+use crate::engine::abilities::{effective_ability_at, neutralizing_gas_on_end, Abilities};
 use crate::engine::choice_effects::trigger_ability_start_focused;
 use crate::instruction::{Instruction, StateInstructions};
 use crate::state::{BattlePosition, SideReference, State};
@@ -69,13 +69,18 @@ pub fn generate_instructions_against_ally(
 
 // The pair kernel addresses the recipient as the opposite side. Run it on a
 // temporary view of the same roster, then translate its instructions to the
-// actual slots. Team-wide effects run outside this view.
+// actual slots. Team-wide effects run outside this view; the real foes'
+// field abilities stay visible through `ally_view_foes`.
 pub(super) fn with_ally_pair<T>(
     state: &mut State,
     attacker: BattlePosition,
     defender: BattlePosition,
     f: impl FnOnce(&mut State) -> T,
 ) -> T {
+    let other = attacker.side.get_other_side();
+    let foes =
+        [0, 1].map(|slot| effective_ability_at(state, &BattlePosition { side: other, slot }));
+    let saved_foes = std::mem::replace(&mut state.ally_view_foes, foes);
     let source = state.get_side_immutable(&attacker.side);
     let mut target = source.clone();
     if defender.slot == 1 {
@@ -84,13 +89,13 @@ pub(super) fn with_ally_pair<T>(
     if attacker.slot == 1 {
         state.get_side(&attacker.side).swap_slots();
     }
-    let other = attacker.side.get_other_side();
     let original = std::mem::replace(state.get_side(&other), target);
     let result = f(state);
     *state.get_side(&other) = original;
     if attacker.slot == 1 {
         state.get_side(&attacker.side).swap_slots();
     }
+    state.ally_view_foes = saved_foes;
     result
 }
 

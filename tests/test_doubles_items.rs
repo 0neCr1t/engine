@@ -451,16 +451,18 @@ fn mirror_herb_copies_only_positive_foe_boosts_after_opportunist() {
     for (stat, amount) in &boosts {
         apply_boost_focused(&mut state, stat, amount, &A, &A, &mut ins);
     }
+    let before_opportunist = ins.instruction_list.len();
+    // The hook copies with Opportunist first, then Mirror Herb.
     ability_opportunist_on_boosts(&mut state, &A, &boosts, &mut ins);
-    let before_herb = ins.instruction_list.len();
     assert_eq!(state.side_two.special_attack_boost, 2);
-    activate_mirror_herb(&mut state, &B1, &boosts, &mut ins);
     let slot = state.side_two.slot_b.as_ref().unwrap();
     assert_eq!(slot.special_attack_boost, 2);
     assert_eq!(slot.speed_boost, 0);
     assert_eq!(state.active_at(&B1).unwrap().item, Items::NONE);
     assert_eq!(state.active_at(&A1).unwrap().item, Items::MIRRORHERB);
-    assert_eq!(ins.instruction_list[before_herb], Instruction::SwapSlots(B));
+    let copied = &ins.instruction_list[before_opportunist..];
+    assert!(matches!(copied[0], Instruction::Boost(ref b) if b.side_ref == B));
+    assert!(copied[1..].contains(&Instruction::SwapSlots(B)));
     replay(&mut state, &before, &ins);
 }
 

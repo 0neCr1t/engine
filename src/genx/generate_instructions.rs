@@ -42,12 +42,15 @@ use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
 
 use super::damage_calc::calculate_futuresight_damage;
 use super::damage_calc::{calculate_damage, type_effectiveness_modifier, DamageRolls};
+#[cfg(feature = "doubles")]
+use super::items::{
+    activate_room_service, covert_cloak_filters, eject_pack_branches, item_before_move_against,
+    item_before_move_user, item_blocks_move, item_consumed, safety_goggles_applies,
+};
 use super::items::{
     item_before_move, item_end_of_turn, item_modify_attack_against, item_modify_attack_being_used,
     item_on_switch_in, Items,
 };
-#[cfg(feature = "doubles")]
-use super::items::{item_before_move_against, item_before_move_user, item_blocks_move};
 use super::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{Choice, MoveCategory};
 use crate::instruction::{
@@ -831,11 +834,11 @@ pub(crate) fn generate_doubles_switch_in(
                 order_branches = next;
             }
         }
-        for branch in &mut order_branches {
+        for mut branch in order_branches {
             state.apply_instructions(&branch.instruction_list);
             for position in &order {
                 if state.active_at(position).is_some() {
-                    focused(state, branch, position, |state, ins| {
+                    focused(state, &mut branch, position, |state, ins| {
                         if doubles_item_active(
                             state,
                             BattlePosition {
@@ -866,13 +869,22 @@ pub(crate) fn generate_doubles_switch_in(
                 })
                 .collect::<Vec<_>>();
             for (side_ref, stat, amount) in seed_boosts {
-                ability_opportunist_on_boosts(state, &side_ref, &[(stat, amount)], branch);
+                ability_opportunist_on_boosts(state, &side_ref, &[(stat, amount)], &mut branch);
             }
-            doubles_emergency_exit(state, &original_hp, false, branch);
-            clear_unfillable_switches(state, branch);
+            let lowest_hp = doubles_hp(state);
+            doubles_emergency_exit(state, &original_hp, &lowest_hp, false, &mut branch);
+            // Eject Pack after the entry abilities (data/items.ts:1733-1738)
+            let start = base.instruction_list.len();
+            branches.extend(eject_pack_branches(
+                state,
+                &branch,
+                start,
+                None,
+                None,
+                clear_unfillable_switches,
+            ));
             state.reverse_instructions(&branch.instruction_list);
         }
-        branches.extend(order_branches);
     }
     combine_duplicate_instructions(&mut branches);
     branches
@@ -880,14 +892,13 @@ pub(crate) fn generate_doubles_switch_in(
 
 #[cfg(feature = "doubles")]
 fn doubles_entry_item(state: &mut State, side_ref: &SideReference, ins: &mut StateInstructions) {
-    if doubles_item_active(
-        state,
-        BattlePosition {
-            side: *side_ref,
-            slot: 0,
-        },
-    ) {
+    let position = BattlePosition {
+        side: *side_ref,
+        slot: 0,
+    };
+    if doubles_item_active(state, position) {
         item_on_switch_in(state, side_ref, ins);
+        activate_room_service(state, &position, ins);
     }
 }
 
@@ -1967,6 +1978,10 @@ fn generate_instructions_from_damage(
 
     if percent_hit > 0.0 {
         let should_use_damage_dealt = state.use_damage_dealt;
+        #[cfg(feature = "doubles")]
+        let stalwart = champions_stalwart(state, attacking_side_ref);
+        #[cfg(not(feature = "doubles"))]
+        let stalwart = false;
         let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
         let attacking_pokemon = attacking_side.get_active();
         let mut damage_dealt;
@@ -1975,6 +1990,7 @@ fn generate_instructions_from_damage(
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
             && !choice.flags.sound
             && attacking_pokemon.ability != Abilities::INFILTRATOR
+            && !stalwart
         {
             damage_dealt = cmp::min(calculated_damage, defending_side.substitute_health);
             let substitute_damage_dealt = cmp::min(calculated_damage, damage_dealt);
@@ -2143,6 +2159,29 @@ pub(crate) struct DoublesMoveAttempt {
     pub stopped: Vec<StateInstructions>,
 }
 
+// Champions gives Stalwart's moves bypasssub (data/mods/champions/abilities.ts:110-117)
+#[cfg(feature = "doubles")]
+fn champions_stalwart(state: &State, side_ref: &SideReference) -> bool {
+    cfg!(feature = "champions")
+        && is_doubles_state(state)
+        && effective_move_user_ability(state, side_ref) == Abilities::STALWART
+}
+
+// A move stopped before it runs still counts as the occupant's action
+// (sim/battle-actions.ts:274, activeMoveActions), so Fake Out fails afterwards.
+#[cfg(feature = "doubles")]
+fn mark_attempted_action(state: &State, side_ref: SideReference, ins: &mut StateInstructions) {
+    let previous_last_used_move = state.get_side_immutable(&side_ref).last_used_move;
+    if state.use_last_used_move && matches!(previous_last_used_move, LastUsedMove::Switch(_)) {
+        ins.instruction_list
+            .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
+                side_ref,
+                last_used_move: LastUsedMove::None,
+                previous_last_used_move,
+            }));
+    }
+}
+
 #[cfg(feature = "doubles")]
 pub(crate) fn prepare_doubles_move(
     state: &mut State,
@@ -2210,6 +2249,9 @@ pub(crate) fn prepare_doubles_move(
         encore_and_taunt_before_move::<false>(state, choice, side_ref, &mut ins);
     }
     if actor_cannot_move(state.get_side_immutable(&side_ref), choice) {
+        if !external {
+            mark_attempted_action(state, side_ref, &mut ins);
+        }
         state.reverse_instructions(&ins.instruction_list);
         return DoublesMoveAttempt {
             ready: None,
@@ -2285,6 +2327,11 @@ pub(crate) fn prepare_doubles_move(
     // sleep tick without applying it.
     let applied = ins.instruction_list.len();
     existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped);
+    if !external {
+        for attempt in &mut stopped {
+            mark_attempted_action(state, side_ref, attempt);
+        }
+    }
     let actor = state.get_side_immutable(&side_ref).get_active_immutable();
     if choice.move_id == Choices::SLEEPTALK && actor.status == PokemonStatus::SLEEP {
         if let [instruction @ Instruction::SetSleepTurns(change)] = &ins.instruction_list[applied..]
@@ -2605,14 +2652,20 @@ pub(crate) fn generate_doubles_hit(
         && !choice.flags.sound
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
+        && !champions_stalwart(state, &side_ref)
+        // Status moves with the bypasssub flag (data/moves.ts)
         && !matches!(
             choice.move_id,
             Choices::HELPINGHAND
-                | Choices::DECORATE
                 | Choices::AROMATICMIST
                 | Choices::COACHING
                 | Choices::INSTRUCT
                 | Choices::AFTERYOU
+                | Choices::LIFEDEW
+                | Choices::JUNGLEHEALING
+                | Choices::SKILLSWAP
+                | Choices::ROLEPLAY
+                | Choices::BESTOW
         );
     let absorbed = damaging_attempt
         && choice.category == MoveCategory::Status
@@ -3149,21 +3202,17 @@ fn run_doubles_hit_rolls(
                 };
                 total.add(dealt, choice.drain);
                 apply_doubles_hit_effects(state, &side_ref, &mut choice, &mut hit, dealt.hit_sub);
-                let cloak = state
-                    .get_side_immutable(&foe_ref)
-                    .get_active_immutable()
-                    .item
-                    == Items::COVERTCLOAK;
-                state.reverse_instructions(&hit.instruction_list);
-                let hits = if let Some(secondaries) = choice
+                let secondaries = choice
                     .secondaries
                     .as_ref()
-                    .filter(|_| !cloak && !deferred_secondaries)
-                {
+                    .filter(|_| !deferred_secondaries)
+                    .map(|secondaries| uncloaked_secondaries(state, foe_ref, secondaries));
+                state.reverse_instructions(&hit.instruction_list);
+                let hits = if let Some(secondaries) = secondaries {
                     get_instructions_from_secondaries(
                         state,
                         &choice,
-                        secondaries,
+                        &secondaries,
                         &side_ref,
                         hit,
                         dealt.hit_sub,
@@ -3289,6 +3338,33 @@ fn apply_doubles_hit_effects(
     apply_hit_effects(state, side_ref, &through_substitute, ins, false);
 }
 
+// Covert Cloak drops only the secondaries aimed at its holder (data/items.ts:1213-1222)
+#[cfg(feature = "doubles")]
+fn uncloaked_secondaries<'a>(
+    state: &State,
+    target_side: SideReference,
+    secondaries: &'a Vec<Secondary>,
+) -> std::borrow::Cow<'a, Vec<Secondary>> {
+    let target = BattlePosition {
+        side: target_side,
+        slot: 0,
+    };
+    if secondaries
+        .iter()
+        .any(|secondary| covert_cloak_filters(state, &target, secondary))
+    {
+        std::borrow::Cow::Owned(
+            secondaries
+                .iter()
+                .filter(|secondary| !covert_cloak_filters(state, &target, secondary))
+                .cloned()
+                .collect(),
+        )
+    } else {
+        std::borrow::Cow::Borrowed(secondaries)
+    }
+}
+
 #[cfg(feature = "doubles")]
 pub(crate) fn doubles_hit_secondaries(
     state: &mut State,
@@ -3296,20 +3372,14 @@ pub(crate) fn doubles_hit_secondaries(
     impact: &DoublesImpact,
 ) -> Vec<StateInstructions> {
     let baseline = StateInstructions::default();
-    let item = state
-        .get_side_immutable(&side_ref.get_other_side())
-        .get_active_immutable()
-        .item;
-    if item == Items::COVERTCLOAK {
-        return vec![baseline];
-    }
     let Some(secondaries) = &impact.choice.secondaries else {
         return vec![baseline];
     };
+    let secondaries = uncloaked_secondaries(state, side_ref.get_other_side(), secondaries);
     get_instructions_from_secondaries(
         state,
         &impact.choice,
-        secondaries,
+        &secondaries,
         &side_ref,
         baseline,
         impact.hit_sub,
@@ -3381,6 +3451,14 @@ fn run_doubles_damaging_hit(
                 current_item: Items::WEAKNESSPOLICY,
                 new_item: Items::NONE,
             }),
+        );
+        item_consumed(
+            state,
+            &BattlePosition {
+                side: foe_ref,
+                slot: 0,
+            },
+            ins,
         );
     }
 }
@@ -6193,6 +6271,7 @@ pub(crate) fn doubles_after_action(
         state.apply_one_instruction(instruction);
     }
     let original_hp = doubles_hp(state);
+    let mut lowest_hp = original_hp;
     let sheer_force = effective_ability_at(state, &actor) == Abilities::SHEERFORCE
         && sheer_force_eligible(choice);
     let original_actor = state
@@ -6336,14 +6415,15 @@ pub(crate) fn doubles_after_action(
         ins.instruction_list.push(instruction);
         if let Some(side) = damage_side {
             let active = state.get_side_immutable(&side);
-            if was_alive && active.get_active_immutable().hp <= 0 {
-                fainted.push((
-                    BattlePosition {
-                        side,
-                        slot: focused_slots[usize::from(side == SideReference::SideTwo)],
-                    },
-                    active.active_index,
-                ));
+            let position = BattlePosition {
+                side,
+                slot: focused_slots[usize::from(side == SideReference::SideTwo)],
+            };
+            let hp = active.get_active_immutable().hp;
+            let lowest = &mut lowest_hp[position_index(&position)];
+            *lowest = (*lowest).min(hp);
+            if was_alive && hp <= 0 {
+                fainted.push((position, active.active_index));
             }
         }
     }
@@ -6384,7 +6464,7 @@ pub(crate) fn doubles_after_action(
             doubles_on_faint(state, &position, ins);
         }
     }
-    doubles_emergency_exit(state, &original_hp, sheer_force, ins);
+    doubles_emergency_exit(state, &original_hp, &lowest_hp, sheer_force, ins);
     state.reverse_instructions(&ins.instruction_list);
 }
 
@@ -6417,9 +6497,12 @@ fn clear_unfillable_switches(state: &mut State, ins: &mut StateInstructions) {
 }
 
 #[cfg(feature = "doubles")]
+// `lowest_hp` is each position's lowest HP since `original_hp` (data/abilities.ts:1250 reacts to
+// the damage that crosses half, even if a berry heals it afterwards)
 fn doubles_emergency_exit(
     state: &mut State,
     original_hp: &[i16; 4],
+    lowest_hp: &[i16; 4],
     sheer_force: bool,
     ins: &mut StateInstructions,
 ) {
@@ -6429,7 +6512,7 @@ fn doubles_emergency_exit(
     for pos in state.live_active_positions() {
         let active = state.active_at(&pos).unwrap();
         let half = active.maxhp / 2;
-        if active.hp > half
+        if lowest_hp[position_index(&pos)] > half
             || original_hp[position_index(&pos)] <= half
             || !state.get_side_immutable(&pos.side).has_alive_reserve()
             || !matches!(
@@ -6804,6 +6887,7 @@ fn residual_pending(state: &mut State, pos: &BattlePosition, event: Residual) ->
                     || [
                         V::LOCKEDMOVE,
                         V::FLINCH,
+                        V::HELPINGHAND,
                         V::PROTECT,
                         V::BANEFULBUNKER,
                         V::BURNINGBULWARK,
@@ -6879,13 +6963,23 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
         combine_duplicate_instructions(&mut next);
         branches = next;
     }
-    for branch in &mut branches {
+    let mut finished = Vec::with_capacity(branches.len());
+    for mut branch in branches {
         state.apply_instructions(&branch.instruction_list);
-        doubles_emergency_exit(state, &original_hp, false, branch);
-        mark_post_turn_switch(state, branch);
+        let lowest_hp = doubles_hp(state);
+        doubles_emergency_exit(state, &original_hp, &lowest_hp, false, &mut branch);
+        // Eject Pack on a residual drop (data/items.ts:1749-1754)
+        finished.extend(eject_pack_branches(
+            state,
+            &branch,
+            0,
+            None,
+            None,
+            mark_post_turn_switch,
+        ));
         state.reverse_instructions(&branch.instruction_list);
     }
-    branches
+    finished
 }
 
 #[cfg(feature = "doubles")]
@@ -7255,7 +7349,14 @@ fn residual_on_focused_slot(
         WeatherChip => {
             use Abilities as A;
             let weather = state.get_weather();
-            let weather_guard = ability == A::OVERCOAT;
+            let weather_guard = ability == A::OVERCOAT
+                || safety_goggles_applies(
+                    state,
+                    &BattlePosition {
+                        side: side_ref,
+                        slot: 0,
+                    },
+                );
             match weather {
                 Weather::HAIL
                     if !weather_guard
@@ -7457,6 +7558,7 @@ fn residual_on_focused_slot(
         Cleanup => {
             residual_locked_move(state.get_side(&side_ref), &side_ref, ins);
             remove_residual_volatile(state, side_ref, V::FLINCH, ins);
+            remove_residual_volatile(state, side_ref, V::HELPINGHAND, ins);
             residual_protect(state.get_side(&side_ref), &side_ref, ins);
         }
         FutureSight | LeechSeed | Moody | Harvest => unreachable!(),

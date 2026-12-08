@@ -225,6 +225,7 @@ impl PyState {
             team_preview: self.team_preview,
             use_last_used_move: false,
             use_damage_dealt: false,
+            ally_view_foes: [Abilities::NONE; 2],
         };
         state.set_conditional_mechanics();
         state.validate().map_err(PyValueError::new_err)?;
