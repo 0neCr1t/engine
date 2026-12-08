@@ -1,5 +1,49 @@
 # Changelog
 
+## [Unreleased]
+
+### Features
+
+- Doubles Dragon Darts smart targeting and Ingrain blocking drag - ([8529517](https://github.com/pmariglia/poke-engine/commit/8529517c60cf5d9f68fed1837dfe30191a9d14fc))
+
+- Doubles item effects for forced switches, herbs, berries and blockers - ([748ba90](https://github.com/pmariglia/poke-engine/commit/748ba9016937d479bc206785d49b006e94238235))
+
+- Doubles simultaneous entries, positional end of turn and battle end - ([4ac08a5](https://github.com/pmariglia/poke-engine/commit/4ac08a5f6b6941da560f8cb8120e95fc7f62607a))
+
+- Doubles redirection, guards, action queue, Commander and Dancer - ([5ac631b](https://github.com/pmariglia/poke-engine/commit/5ac631b7d3d68a9f94d13378388fdee41eda4acd))
+
+- Doubles support moves, ally effects and Champions move data - ([fcc9dba](https://github.com/pmariglia/poke-engine/commit/fcc9dba8fb0a374002abea15589785bbbbbd6336))
+
+- Doubles Python API with slot actions, validation and examples - ([cefcf7c](https://github.com/pmariglia/poke-engine/commit/cefcf7c16fe9e3e025f954a98f86361db30eb5b5))
+
+- Doubles entry, exit, residual and status abilities - ([f62f95b](https://github.com/pmariglia/poke-engine/commit/f62f95b9b2403ebf4090ff107889fafb13bf829a))
+
+- Doubles damage modifiers with exact 4096 chain, spread, screens and ally abilities - ([a200ed8](https://github.com/pmariglia/poke-engine/commit/a200ed83238c1375726571867d34754847d23148))
+
+- Doubles multi-target move kernel with spread hits, retargeting and per-target resolution - ([4e771c2](https://github.com/pmariglia/poke-engine/commit/4e771c27ab12ca6eb262afa463c23a2b3ad1ded5))
+
+- Doubles evaluation, search depth, benchmark and VGC self-play harness - ([f08c406](https://github.com/pmariglia/poke-engine/commit/f08c4062be91fb8ad21b7ef9425c00cb7cfbe225))
+
+- Doubles partner and live active position helpers - ([645dd41](https://github.com/pmariglia/poke-engine/commit/645dd41f3b332d4c1cb3dba09956c30733d8aded))
+
+
+### Performance
+
+- Reduce doubles turn branching and end-of-turn replay cost - ([15b62b9](https://github.com/pmariglia/poke-engine/commit/15b62b95c3266c422b18597937e92b547c0ecc1c))
+
+
+### Bug Fixes
+
+- Doubles Cotton Down boost limit, ally Defog and Perish Song validation - ([aa72f46](https://github.com/pmariglia/poke-engine/commit/aa72f46bb0653b80e61ac4a2943e2724d2b90029))
+
+- Doubles Emergency Exit after berries and Fake Out after an aborted action - ([ea7aec9](https://github.com/pmariglia/poke-engine/commit/ea7aec92771dae5ec48854a7529eb2b027bbbbe0))
+
+- Wire doubles ally view, Eject Pack, item hooks and Champions move rules - ([7e52c4d](https://github.com/pmariglia/poke-engine/commit/7e52c4da05395503151635fc6a779ea2fa473167))
+
+- Integrate doubles moves, entries and items with shared helpers - ([83bf518](https://github.com/pmariglia/poke-engine/commit/83bf5186bdf8bcbf4736731ac14a264be1969158))
+
+- Integrate doubles kernel, damage and abilities with shared helpers - ([623f0c6](https://github.com/pmariglia/poke-engine/commit/623f0c6974053b23967aa91816f1c236edcaac30))
+
 ## [v0.0.48](https://github.com/pmariglia/poke-engine/releases/tag/v0.0.48) - 2026-07-19
 
 ### Features

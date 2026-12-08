@@ -1,6 +1,6 @@
 # Poke Engine
 
-An engine for searching through Pokémon battles (singles only).
+An engine for searching through Pokémon battles: singles, and doubles with the `doubles` feature (see [Doubles](#doubles)).
 
 **This is not a perfect engine**
 
@@ -170,3 +170,60 @@ When running directly, the engine parses the state of the game from a string.
 Properly representing the state of a Pokémon battle gets really complicated.
 See the doctest for `State::deserialize` in [state.rs](src/state.rs)
 for the source of truth on how to parse a state string.
+
+## Doubles
+
+The `doubles` feature adds two active Pokémon per side for gen4 through gen9, Champions and BSS. Champions VGC Regulation M-D is the priority format. Gen1–3 builds with `doubles` fail at compile time. [docs/doubles.md](docs/doubles.md) lists every supported mechanic with its tests, the deferred ones and the full text formats.
+
+### Building and testing
+
+```shell
+cargo build --release --no-default-features --features champions,doubles
+cargo test --no-default-features --features "champions,doubles"
+```
+
+Any gen4+ feature combines with `doubles`. `make test` runs every singles and doubles gate, the gen1–3 `compile_error!` check and pytest for both Python builds. A doubles-enabled binary still reads singles states and produces the same output as a singles build.
+
+### Actions
+
+A doubles action is `<slot 0>;<slot 1>`. Each slot is `none`, `switch <pokemon>`, `struggle` or `<move>[-mega|-tera][,<target>]`, where targets `0`/`1` are foe slots and `-1`/`-2` are your own slots. A target is written only when the move needs one. Team preview picks two leads and two reserves as `<lead0>,<lead1>,<reserve0>,<reserve1>`.
+
+```shell
+poke-engine generate-instructions --state <doubles-state> -o "fakeout,1;earthquake" -t "protect;switch garchomp"
+```
+
+### State text
+
+Each side has 55 `=`-separated fields instead of 29: the 29 singles fields describe slot 0, then 25 fields describe slot 1 and one field holds slot 0's saved target. A side with 29 fields has one active slot. In doubles builds the side-conditions field can end with an optional `;d:` block of position and occupant effects (Healing Wish and Future Sight by position, Leech Seed sources, Harvest berries), omitted when all its values are 0. `data/doubles_champions_vgc.txt` has 24 example states, one per line. Load doubles states with `State::try_deserialize`, which returns an error instead of panicking.
+
+### Python
+
+Build the binding with doubles enabled:
+
+```shell
+cd poke-engine-py
+maturin develop --no-default-features --features "champions,doubles"
+```
+
+Sides take `active_indices` for their two active slots, and every engine call accepts and returns doubles action text. Adapted from [examples/doubles_mcts.py](poke-engine-py/examples/doubles_mcts.py) and [examples/doubles_selfplay.py](poke-engine-py/examples/doubles_selfplay.py):
+
+```python
+from poke_engine import Side, State, generate_instructions, get_options, monte_carlo_tree_search
+
+team = build_champions_team()  # six Pokemon(...) objects, see the example
+state = State(
+    side_one=Side(pokemon=team[:4], active_indices=["0", "1"]),
+    side_two=Side(pokemon=team[2:], active_indices=["1", "0"]),
+    terrain="grassyterrain",
+)
+
+result = monte_carlo_tree_search(state, iterations=200)
+best = max(result.side_one, key=lambda r: r.visits)
+print(best.move_choice)  # e.g. "fakeout,1;protect"
+
+s1_options, s2_options = get_options(state)
+branches = generate_instructions(state, s1_options[0], s2_options[0])
+state = state.apply_instructions(branches[0])
+```
+
+Invalid states and actions raise `ValueError`. `battle_is_over(state)` returns 0 while the battle continues.

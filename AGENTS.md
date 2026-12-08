@@ -9,7 +9,7 @@ poke-engine is a Rust battle simulator and search library with a CLI and PyO3 bi
 | `src/choices.rs`, `src/genx/state.rs` | Move data, action types, and legal options. |
 | `src/genx/generate_instructions.rs` | Turn resolution and move, switch, and residual effects. |
 | `src/decision.rs` | Side actions, options, turn resolution and action text for search and CLI (singles and doubles). |
-| `src/genx/doubles/` | Doubles options, codec, turn driver, VGC preview, ally targets and move target categories (`doubles` feature). |
+| `src/genx/doubles/` | Doubles options, codec, turn driver (recipients, redirection, guards, queue changes, entries and residual order), VGC preview, focus helpers, ally view and move target categories (`doubles` feature). |
 | `src/search.rs`, `src/mcts.rs`, `src/mcts_threaded.rs` | Expectiminimax and both MCTS implementations. |
 | `src/io.rs`, `src/main.rs`, `data/benchmark.rs` | CLI, REPL, and benchmark. |
 | `poke-engine-py/` | PyO3 extension, Python API, type stubs, and tests. |
@@ -27,16 +27,34 @@ Singles must stay identical bit for bit, including instructions and order, proba
 - **Action text.** Slot: `none` | `switch <pokemon>` | `<move>[-mega|-tera][,<t>]`. `t` is `0`/`1` for a foe slot and `-1`/`-2` for own slot 0/1 (Showdown style), printed only when the move's target category requires one. Side: `<slot0>;<slot1>`. Preview (`MoveChoice::TeamPreviewDoubles`): `<lead0>,<lead1>,<reserve0>,<reserve1>`. Parsers return `Err`, never panic.
 - **State text.** See [State text](docs/doubles.md#state-text): 29 `=` fields per side without `slot_b`, 55 with it. Load doubles states with `State::try_deserialize`; the legacy `State::deserialize` is unchanged and ignores the suffix.
 
-### Open for part 2
+## Doubles contracts (v3 — frozen)
 
-Spread moves and multi-target effects, redirection, guards, ally-specific move effects and the ally-target move prologue, real speed order between slots in end-of-turn pass B, grouped entry hooks, Intimidate on both foes and Trace's target set, Quick Claw and full Custap ordering, newly-switched target context (Fishious Rend, Upper Hand), Pursuit interception of pivots and its guaranteed hit, position-scoped Wish/Future Sight/Leech Seed, final double KO rules, the Pain Split `hp > maxhp` clamp, the PyO3 binding with `doubles`, and the `integration-api` adaptation to `-1`/`-2` targets. See the [mechanics matrix](docs/doubles.md).
+The v2 contracts above still apply.
+
+- **Multi-target kernel (v3).** Helpers in `src/state.rs`, all `cfg(feature = "doubles")` and with focus semantics: `Side::partner_index`, `Side::partner` (the live `slot_b` occupant), `State::live_active_positions` (side one slot 0, slot 1, side two slot 0, slot 1) and `State::active_at`. `Choice` gains `spread_hit` (set on each hit of a move with more than one apparent recipient; Champions excludes a commanding Tatsugiri) and `ally_target`. A move with several recipients prepares the actor once (status checks, PP plus Pressure per apparent recipient, `before_move`, charge), hits each recipient in order, and closes once (recoil, drain, Life Orb, `after_move`, pivot).
+- **Python build (v3.1).** Singles: `maturin develop --features poke-engine/gen4`, upstream API unchanged. Doubles: `maturin develop --no-default-features --features "champions,doubles"` (any genx feature plus `doubles`, through the features forwarded in `poke-engine-py/Cargo.toml`); `--features poke-engine/doubles` does not enable the Python doubles API. No Python input may panic: errors raise `ValueError`.
+- **Persistent doubles effects (v3.2).** The side-conditions field may end with `;d:<side>:<slot 0>[:<slot 1>]`, omitted when every value is 0 (see [State text](docs/doubles.md#state-text)). Occupant data lives in `DamageDealt.occupant_effects` and moves with `SwapSlots`; position, side and battle data live in `Side.doubles_effects`, which `SwapSlots` does not move. `battle_is_over` keeps its values (a gen4 double KO reports -1, as upstream); `State::battle_has_ended()` is true for every terminal state, including the gen4 draw. `battle_is_over() != 0` exactly when `battle_has_ended()`, so search, MCTS and Python treat every final KO, the gen4 draw included, as terminal.
+- **Ally view (v3.3).** `State.ally_view_foes: [Abilities; 2]` holds the real foes' effective abilities while `with_ally_pair` runs an ally hit on a same-side view, and is `NONE` elsewhere. It is not serialized, validated or exposed to Python. `neutralizing_gas_active_excluding`, `weather_suppressed`, `any_active_has_ability` and the damage calculation's ability array read it.
+- **Inherited timers (decision).** Disable, Throat Chop, Heal Block, Magnet Rise, Embargo and partial trapping keep the upstream singles model (no duration). Changing it needs per-occupant counters in both state formats and would break the singles contract, so the matrix lists it as an explicit `deferred` exception. Taunt and Encore expire per Pokémon.
+
+### Shared code rules
+
+- **Runtime guard.** Doubles behavior in code shared with singles goes behind `cfg(feature = "doubles")` and, at runtime, `is_doubles_state(state)` (true when either side has `slot_b`). A singles state in a doubles-enabled binary must take exactly the singles path.
+- **Damage modifiers.** Doubles damage uses the 4096-based chain in `damage_calc.rs`. Every ability or item damage modifier in `ability_modify_attack_being_used`, `ability_modify_attack_against`, `item_modify_attack_being_used` and `item_modify_attack_against` that the chain also applies sits behind `if !is_doubles`, so it applies once. Add a new modifier to both routes.
+- **Champions data.** Champions move data that only applies to doubles (`apply_champions_doubles_modifiers` in `src/choices.rs`) runs from `modify_choice` only when `is_doubles_state` is true. Do not write doubles values into the shared `MOVES` table.
+- **Effective abilities and items.** In doubles, read abilities through the suppression-aware helpers (`effective_ability_at`, `effective_ability_focused`) and held items through `doubles_item_active`, so Neutralizing Gas, Klutz, Embargo and Ability Shield are seen from every slot.
+- **Terminal states.** The doubles turn driver stops actions and residuals with `battle_has_ended()`; scoring keeps `battle_is_over()`.
+
+### Status
+
+Parts 1 and 2 are complete. The [mechanics matrix](docs/doubles.md) lists each mechanic as `done+tested` with its tests or as `deferred` with its reason, including the remaining approximations.
 
 ### Invariants
 
 - Generate each branch from the same canonical input. Applying then reversing a branch must restore the complete state. Balance temporary focus changes on every branch, including misses, faints, and early returns.
 - Probability mass per action pair sums to 100 within floating-point tolerance. Preserve legal actions and account for all represented outcomes when coalescing branches.
 - New parsers return errors for malformed input and phase-invalid choices. Validate nested fields before indexing or invoking mechanics. Preserve legacy codec behavior for singles.
-- Untrusted state text enters through `State::try_deserialize`. Code that builds a doubles `State` directly must call `State::validate()` first: the turn driver does not re-validate on the search hot path, because the engine itself can reach states outside the bounds (Pain Split).
+- Untrusted state text enters through `State::try_deserialize`. Code that builds a doubles `State` directly must call `State::validate()` first: the turn driver does not re-validate on the search hot path.
 - Bound joint actions by the per-slot product before pruning: 28 options per slot and 784 per side (40 and 1600 if a format exposed Mega and Tera together). A four-actor move phase has at most 24 actor orders.
 
 ## Conventions
@@ -107,23 +125,35 @@ $pokeMaturin = Join-Path $pokeVenv 'Scripts/maturin.exe'
 $pokePackageDir = Resolve-Path -LiteralPath poke-engine-py/python/poke_engine
 $pokeExistingPyd = @(Get-ChildItem -LiteralPath $pokePackageDir -Filter 'poke_engine*.pyd' -File |
     Select-Object -ExpandProperty FullName)
+$pokeBuilds = @(
+    @{ Args = @('--features', 'poke-engine/gen4'); ExpectDoubles = '0' },
+    @{ Args = @('--no-default-features', '--features', 'champions,doubles'); ExpectDoubles = '1' }
+)
 try {
-    Push-Location poke-engine-py
-    try {
-        & $pokeMaturin develop --features 'poke-engine/gen4'
-        if ($LASTEXITCODE -ne 0) { throw 'maturin develop failed' }
-    } finally {
-        Pop-Location
+    foreach ($pokeBuild in $pokeBuilds) {
+        Push-Location poke-engine-py
+        try {
+            & $pokeMaturin develop @($pokeBuild.Args)
+            if ($LASTEXITCODE -ne 0) { throw 'maturin develop failed' }
+        } finally {
+            Pop-Location
+        }
+        $env:POKE_ENGINE_EXPECT_DOUBLES = $pokeBuild.ExpectDoubles
+        & $pokePython -m pytest -p no:cacheprovider --rootdir=poke-engine-py/python poke-engine-py/python/tests
+        if ($LASTEXITCODE -ne 0) { throw 'pytest failed' }
     }
-    & $pokePython -m pytest -p no:cacheprovider --rootdir=poke-engine-py/python poke-engine-py/python/tests
-    if ($LASTEXITCODE -ne 0) { throw 'pytest failed' }
+    foreach ($pokeExample in @('doubles_mcts.py', 'doubles_selfplay.py')) {
+        & $pokePython (Join-Path 'poke-engine-py/examples' $pokeExample)
+        if ($LASTEXITCODE -ne 0) { throw "example $pokeExample failed" }
+    }
     & $pokePython -m ruff format --check poke-engine-py
     if ($LASTEXITCODE -ne 0) { throw 'ruff format --check failed' }
 } finally {
+    Remove-Item Env:POKE_ENGINE_EXPECT_DOUBLES -ErrorAction SilentlyContinue
     Get-ChildItem -LiteralPath $pokePackageDir -Filter 'poke_engine*.pyd' -File |
         Where-Object { $_.FullName -notin $pokeExistingPyd } |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName }
 }
 ```
 
-The binding does not build with `doubles` yet (it constructs `Side` without the doubles fields); that gate arrives with the part 2 binding.
+The singles build skips `test_doubles.py`. With `POKE_ENGINE_EXPECT_DOUBLES=1` those tests run even if the build silently lacks doubles, so a broken doubles build fails instead of skipping. The doubles examples need the doubles build, which is the last one installed.
