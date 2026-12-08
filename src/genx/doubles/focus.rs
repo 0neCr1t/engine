@@ -8,10 +8,12 @@ pub(crate) fn with_focus<T>(
     position: &BattlePosition,
     f: impl FnOnce(&mut State) -> T,
 ) -> T {
-    let swaps = state.focus_instructions(position);
-    state.apply_instructions(&swaps);
+    if position.slot != 1 || state.get_side_immutable(&position.side).slot_b.is_none() {
+        return f(state);
+    }
+    state.get_side(&position.side).swap_slots();
     let value = f(state);
-    state.reverse_instructions(&swaps);
+    state.get_side(&position.side).swap_slots();
     value
 }
 
@@ -23,20 +25,19 @@ pub(crate) fn focused(
     position: &BattlePosition,
     f: impl FnOnce(&mut State, &mut StateInstructions),
 ) {
-    let swaps = state.focus_instructions(position);
-    let start = ins.instruction_list.len();
-    for swap in swaps.iter() {
-        push_and_apply(state, ins, swap.clone());
+    if position.slot != 1 || state.get_side_immutable(&position.side).slot_b.is_none() {
+        f(state, ins);
+        return;
     }
-    let focused_len = ins.instruction_list.len();
+    let swap = Instruction::SwapSlots(position.side);
+    let start = ins.instruction_list.len();
+    push_and_apply(state, ins, swap.clone());
     f(state, ins);
-    if ins.instruction_list.len() == focused_len {
+    if ins.instruction_list.len() == start + 1 {
         ins.instruction_list.truncate(start);
-        state.reverse_instructions(&swaps);
+        state.reverse_one_instruction(&swap);
     } else {
-        for swap in swaps {
-            push_and_apply(state, ins, swap);
-        }
+        push_and_apply(state, ins, swap);
     }
 }
 
@@ -79,9 +80,12 @@ pub(super) fn wrap_move_pair(
     target: BattlePosition,
     ins: &mut StateInstructions,
 ) {
+    if ins.instruction_list.is_empty() {
+        return;
+    }
     if actor.side == target.side {
         super::ally::remap_ally_pair(actor, target, ins);
-    } else if !ins.instruction_list.is_empty() {
+    } else {
         let swaps = IntoIterator::into_iter([actor, target])
             .filter(|position| position.slot == 1)
             .map(|position| Instruction::SwapSlots(position.side));

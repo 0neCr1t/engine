@@ -711,15 +711,17 @@ fn neutralizing_gas_active_excluding(
             None => continue,
         };
         let pkmn = &side.pokemon[idx];
-        if pkmn.hp <= 0 || excluded == Some((pos.side, idx)) {
+        if pkmn.ability != Abilities::NEUTRALIZINGGAS
+            || pkmn.hp <= 0
+            || excluded == Some((pos.side, idx))
+        {
             continue;
         }
         let volatiles = match slot_volatiles(side, pos.slot) {
             Some(v) => v,
             None => continue,
         };
-        if pkmn.ability == Abilities::NEUTRALIZINGGAS
-            && !volatiles.contains(&PokemonVolatileStatus::GASTROACID)
+        if !volatiles.contains(&PokemonVolatileStatus::GASTROACID)
             && !volatiles.contains(&PokemonVolatileStatus::TRANSFORMED)
         {
             return true;
@@ -740,6 +742,9 @@ fn effective_ability(
     volatiles: &VolatileStatusBitset,
     excluded_gas: Option<(SideReference, PokemonIndex)>,
 ) -> Abilities {
+    if pkmn.ability == Abilities::NONE {
+        return Abilities::NONE;
+    }
     if volatiles.contains(&PokemonVolatileStatus::TRANSFORMED) && ability_no_transform(pkmn.ability)
     {
         return Abilities::NONE;
