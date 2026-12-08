@@ -2492,6 +2492,7 @@ pub(crate) struct DoublesRecipient<'a> {
     pub(crate) fixed_damage: Option<i16>,
     pub(crate) branch_on_damage: bool,
     pub(crate) user_ability_before_hooks: Abilities,
+    pub(crate) single_hit: bool,
 }
 
 #[cfg(feature = "doubles")]
@@ -2888,6 +2889,7 @@ pub(crate) fn generate_doubles_hit(
             does_damage: damage.is_some(),
             reactive_items,
             self_boost,
+            single_hit: recipient.single_hit,
         },
     ));
     out
@@ -3152,6 +3154,7 @@ struct DoublesRolls {
     does_damage: bool,
     reactive_items: HitItems,
     self_boost: Option<Boost>,
+    single_hit: bool,
 }
 
 #[cfg(feature = "doubles")]
@@ -3169,8 +3172,13 @@ fn run_doubles_hit_rolls(
         does_damage,
         reactive_items,
         self_boost,
+        single_hit,
     } = rolls;
-    let hit_count = move_hit_count(state, &choice, &side_ref);
+    let hit_count = if single_hit {
+        1
+    } else {
+        move_hit_count(state, &choice, &side_ref)
+    };
     let per_hit_contact = hit_count > 1;
     let deferred_secondaries = choice.spread_hit && hit_count == 1;
     for (roll_chance, damage_amount) in values {

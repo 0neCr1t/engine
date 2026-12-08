@@ -707,6 +707,26 @@ fn redirectors(
     best
 }
 
+// Dragon Darts aims one hit at the target and one at its live partner (sim/pokemon.ts:778)
+fn smart_targets(state: &State, actor: BattlePosition, choice: &Choice, targets: &mut MoveTargets) {
+    if let [target] = targets.apparent[..] {
+        let partner = BattlePosition {
+            slot: 1 - target.slot,
+            ..target
+        };
+        if choice.move_id == Choices::DRAGONDARTS
+            && partner != actor
+            && eligible_recipient(state, partner)
+        {
+            targets.apparent.push(partner);
+        }
+    }
+}
+
+fn is_smart_target(choice: &Choice, targets: &MoveTargets) -> bool {
+    choice.move_id == Choices::DRAGONDARTS && targets.apparent.len() > 1
+}
+
 fn retaliation(state: &mut State, actor: BattlePosition, move_id: Choices) -> Option<ReceivedHit> {
     with_focus(state, &actor, |state| {
         let side = state.get_side_immutable(&actor.side);
@@ -1441,130 +1461,177 @@ fn run_target_set(
     };
     let auxiliary = auxiliary();
     state.reverse_instructions(&ins.instruction_list);
-    choice.spread_hit = targets.apparent.len() > 1;
-    let mut branches = vec![MoveBranch {
+    let smart = is_smart_target(&choice, &targets);
+    choice.spread_hit = targets.apparent.len() > 1 && !smart;
+    let start = MoveBranch {
         ins,
         impacts: Vec::new(),
-    }];
-    for target in recipients {
-        let pair_target = if actor == target { auxiliary } else { target };
-        let mut next = Vec::new();
-        for branch in branches {
-            state.apply_instructions(&branch.ins.instruction_list);
-            let aimed_at_pokemon = !field_or_side && actor != target;
-            if aimed_at_pokemon
-                && (state.active_at(&target).is_none()
-                    || is_commanding(state, &target)
-                    || (actor.side == target.side
-                        && choice.move_id != Choices::POLLENPUFF
-                        && telepathy_blocks_ally_move(state, &actor, &target, &choice)))
-            {
-                state.reverse_instructions(&branch.ins.instruction_list);
-                next.push(branch);
-                continue;
-            }
+    };
+    let hit_recipients = |state: &mut State,
+                          mut branches: Vec<MoveBranch>,
+                          recipients: &[BattlePosition],
+                          choice: &Choice,
+                          single_hit: bool| {
+        for &target in recipients {
+            let pair_target = if actor == target { auxiliary } else { target };
+            let mut next = Vec::new();
+            for branch in branches {
+                state.apply_instructions(&branch.ins.instruction_list);
+                let aimed_at_pokemon = !field_or_side && actor != target;
+                if aimed_at_pokemon
+                    && (state.active_at(&target).is_none()
+                        || is_commanding(state, &target)
+                        || (actor.side == target.side
+                            && choice.move_id != Choices::POLLENPUFF
+                            && telepathy_blocks_ally_move(state, &actor, &target, choice)))
+                {
+                    state.reverse_instructions(&branch.ins.instruction_list);
+                    next.push(branch);
+                    continue;
+                }
 
-            let QueueTarget {
-                choice: target_choice,
-                pending,
-                newly_switched,
-            } = queued(state, target);
-            let mut hit_choice = choice.clone();
-            if is_commanded(state, &target) {
-                hit_choice.flags.drag = false;
-            }
-            hit_choice.ally_target = pair_target.side == actor.side;
-            hit_choice.first_move = if aimed_at_pokemon {
-                pending
-                    || (newly_switched
-                        && matches!(
-                            choice.move_id,
-                            Choices::FISHIOUSREND | Choices::BOLTBEAK | Choices::HELPINGHAND
-                        ))
-            } else {
-                choice.first_move
-            };
-            if forced && hit_choice.move_id == Choices::PURSUIT {
-                hit_choice.accuracy = f32::INFINITY;
-            }
-            if aimed_at_pokemon {
-                if hit_choice.target == MoveTarget::User {
-                    retarget_ally_effects(&mut hit_choice);
+                let QueueTarget {
+                    choice: target_choice,
+                    pending,
+                    newly_switched,
+                } = queued(state, target);
+                let mut hit_choice = choice.clone();
+                // Ingrain blocks a move's drag (data/moves.ts:9636)
+                if is_commanded(state, &target)
+                    || slot_volatiles(state.get_side_immutable(&target.side), target.slot)
+                        .is_some_and(|volatiles| {
+                            volatiles.contains(&PokemonVolatileStatus::INGRAIN)
+                        })
+                {
+                    hit_choice.flags.drag = false;
                 }
-                hit_choice.target = MoveTarget::Opponent;
-            }
-            if hit_choice.move_id == Choices::UPPERHAND
-                && (!pending
-                    || !matches!(
-                        target_choice.category,
-                        MoveCategory::Physical | MoveCategory::Special
-                    )
-                    || target_choice.priority <= 0)
-            {
-                state.reverse_instructions(&branch.ins.instruction_list);
-                next.push(branch);
-                continue;
-            }
-            let psychic_blocked = aimed_at_pokemon
-                && actor.side != target.side
-                && hit_choice.priority > 0
-                && state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
-                && with_focus(state, &target, |state| {
-                    let volatiles = &state.get_side_immutable(&target.side).volatile_statuses;
-                    !is_semi_invulnerable(volatiles)
-                        && !volatiles.contains(&PokemonVolatileStatus::SKYDROP)
-                        && doubles_active_is_grounded(state, &target.side)
-                });
-            let results = with_move_pair(state, actor, pair_target, |state| {
-                if hit_choice.move_id == Choices::CURSE {
-                    if !aimed_at_pokemon {
-                        hit_choice.target = MoveTarget::User;
+                hit_choice.ally_target = pair_target.side == actor.side;
+                hit_choice.first_move = if aimed_at_pokemon {
+                    pending
+                        || (newly_switched
+                            && matches!(
+                                choice.move_id,
+                                Choices::FISHIOUSREND | Choices::BOLTBEAK | Choices::HELPINGHAND
+                            ))
+                } else {
+                    choice.first_move
+                };
+                if forced && hit_choice.move_id == Choices::PURSUIT {
+                    hit_choice.accuracy = f32::INFINITY;
+                }
+                if aimed_at_pokemon {
+                    if hit_choice.target == MoveTarget::User {
+                        retarget_ally_effects(&mut hit_choice);
                     }
-                    prepare_curse(state, actor.side, &mut hit_choice);
+                    hit_choice.target = MoveTarget::Opponent;
                 }
-                generate_doubles_hit(
-                    state,
-                    hit_choice,
-                    actor.side,
-                    DoublesRecipient {
-                        choice: &target_choice,
-                        allied: target.side == actor.side,
-                        targeted: aimed_at_pokemon,
-                        target_category: targets.category,
-                        psychic_blocked,
-                        fixed_damage: targets.fixed_damage,
-                        branch_on_damage,
-                        user_ability_before_hooks,
-                    },
-                )
-            });
-            state.reverse_instructions(&branch.ins.instruction_list);
-            for mut result in results {
-                wrap_move_pair(actor, pair_target, &mut result.ins);
-                let mut next_branch = branch.clone();
-                next_branch
-                    .ins
-                    .update_percentage(result.ins.percentage / 100.0);
-                next_branch
-                    .ins
-                    .instruction_list
-                    .extend(result.ins.instruction_list);
-                if aimed_at_pokemon && target.side == actor.side {
-                    run_ally_ability_start_hooks(
+                if hit_choice.move_id == Choices::UPPERHAND
+                    && (!pending
+                        || !matches!(
+                            target_choice.category,
+                            MoveCategory::Physical | MoveCategory::Special
+                        )
+                        || target_choice.priority <= 0)
+                {
+                    state.reverse_instructions(&branch.ins.instruction_list);
+                    next.push(branch);
+                    continue;
+                }
+                let psychic_blocked = aimed_at_pokemon
+                    && actor.side != target.side
+                    && hit_choice.priority > 0
+                    && state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
+                    && with_focus(state, &target, |state| {
+                        let volatiles = &state.get_side_immutable(&target.side).volatile_statuses;
+                        !is_semi_invulnerable(volatiles)
+                            && !volatiles.contains(&PokemonVolatileStatus::SKYDROP)
+                            && doubles_active_is_grounded(state, &target.side)
+                    });
+                let results = with_move_pair(state, actor, pair_target, |state| {
+                    if hit_choice.move_id == Choices::CURSE {
+                        if !aimed_at_pokemon {
+                            hit_choice.target = MoveTarget::User;
+                        }
+                        prepare_curse(state, actor.side, &mut hit_choice);
+                    }
+                    generate_doubles_hit(
                         state,
-                        &actor,
-                        &target,
-                        choice.move_id,
-                        &mut next_branch.ins,
-                    );
+                        hit_choice,
+                        actor.side,
+                        DoublesRecipient {
+                            choice: &target_choice,
+                            allied: target.side == actor.side,
+                            targeted: aimed_at_pokemon,
+                            target_category: targets.category,
+                            psychic_blocked,
+                            fixed_damage: targets.fixed_damage,
+                            branch_on_damage,
+                            user_ability_before_hooks,
+                            single_hit,
+                        },
+                    )
+                });
+                state.reverse_instructions(&branch.ins.instruction_list);
+                for mut result in results {
+                    wrap_move_pair(actor, pair_target, &mut result.ins);
+                    let mut next_branch = branch.clone();
+                    next_branch
+                        .ins
+                        .update_percentage(result.ins.percentage / 100.0);
+                    next_branch
+                        .ins
+                        .instruction_list
+                        .extend(result.ins.instruction_list);
+                    if aimed_at_pokemon && target.side == actor.side {
+                        run_ally_ability_start_hooks(
+                            state,
+                            &actor,
+                            &target,
+                            choice.move_id,
+                            &mut next_branch.ins,
+                        );
+                    }
+                    if let Some(impact) = result.impact {
+                        next_branch.impacts.push((pair_target, impact));
+                    }
+                    next.push(next_branch);
                 }
-                if let Some(impact) = result.impact {
-                    next_branch.impacts.push((pair_target, impact));
-                }
-                next.push(next_branch);
             }
+            branches = next;
         }
-        branches = next;
+        branches
+    };
+    let mut branches = hit_recipients(state, vec![start.clone()], &recipients, &choice, smart);
+    if smart {
+        // A Dragon Darts target that fails its pre-hit checks leaves both hits to the other
+        // (sim/battle-actions.ts:673, sim/battle-actions.ts:959)
+        let mut survivors: Vec<(BattlePosition, f32)> = Vec::new();
+        branches.retain(|branch| {
+            let [(target, _)] = &branch.impacts[..] else {
+                return true;
+            };
+            match survivors
+                .iter_mut()
+                .find(|(survivor, _)| survivor == target)
+            {
+                Some((_, percentage)) => *percentage += branch.ins.percentage,
+                None => survivors.push((*target, branch.ins.percentage)),
+            }
+            false
+        });
+        let mut sure_hit = choice.clone();
+        sure_hit.accuracy = f32::INFINITY;
+        for (target, percentage) in survivors {
+            let mut start = start.clone();
+            start.ins.percentage = percentage;
+            branches.extend(hit_recipients(
+                state,
+                vec![start],
+                &[target],
+                &sure_hit,
+                false,
+            ));
+        }
     }
     let mut out = Vec::new();
     for branch in branches {
@@ -1759,18 +1826,26 @@ fn execute_move(
                     Vec::new()
                 };
             if redirected.is_empty() {
+                let mut targets = targets;
+                smart_targets(state, actor, &choice, &mut targets);
                 executions.push((choice.clone(), targets, target_chance));
             } else {
                 let chance = target_chance / redirected.len() as f32;
                 executions.extend(redirected.into_iter().map(|position| {
-                    (
-                        choice.clone(),
-                        MoveTargets {
-                            apparent: vec![position],
-                            ..targets
-                        },
-                        chance,
-                    )
+                    let mut targets = MoveTargets {
+                        apparent: vec![position],
+                        ..targets
+                    };
+                    // Spotlight keeps the Dragon Darts split, Follow Me and Rage Powder cancel it
+                    // (data/moves.ts:6070, data/moves.ts:14627, data/moves.ts:17791)
+                    if slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+                        .is_some_and(|volatiles| {
+                            volatiles.contains(&PokemonVolatileStatus::SPOTLIGHT)
+                        })
+                    {
+                        smart_targets(state, actor, &choice, &mut targets);
+                    }
+                    (choice.clone(), targets, chance)
                 }));
             }
         }
