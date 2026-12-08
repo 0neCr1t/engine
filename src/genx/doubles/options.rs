@@ -4,7 +4,9 @@ use super::targets::{move_target_category, MoveTargetCategory};
 use crate::choices::Choices;
 use crate::decision::SideAction;
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
-use crate::state::{pokemon_index_iter, Pokemon, PokemonIndex, PokemonType, Side, State};
+use crate::state::{
+    pokemon_index_iter, LastUsedMove, Pokemon, PokemonIndex, PokemonType, Side, State,
+};
 
 pub(super) const STRUGGLE: SlotChoice = SlotChoice {
     choice: MoveChoice::Struggle,
@@ -319,7 +321,7 @@ fn normal_slot_options(
     slot: usize,
     is_root: bool,
 ) -> (Vec<SlotChoice>, SlotChoice) {
-    if !side.slot_alive(slot) {
+    if !targetable_slot(side, slot) {
         return (vec![SlotChoice::NONE], SlotChoice::NONE);
     }
 
@@ -350,7 +352,11 @@ fn normal_slot_options(
     let (mut out, fallback) = available_move_slot_options(&focused, side, opp, slot);
     let trapped = is_slot_trapped(&focused, opp)
         || (is_root && (focused.force_trapped || focused.slow_uturn_move));
-    if !trapped {
+    if !trapped
+        && !focused
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::COMMANDED)
+    {
         for idx in side.bench_indices() {
             out.push(SlotChoice {
                 choice: MoveChoice::Switch(idx),
@@ -386,6 +392,17 @@ fn available_move_slot_options(
         focused.can_use_tera(),
         focused.can_use_mega(),
     );
+    // Champions disables these after the user's first action
+    // (data/mods/champions/moves.ts:329-336,361-368)
+    if cfg!(feature = "champions") && matches!(focused.last_used_move, LastUsedMove::Move(_)) {
+        let moves = &focused.get_active_immutable().moves;
+        raw_moves.retain(|choice| match choice {
+            MoveChoice::Move(index) | MoveChoice::MoveTera(index) | MoveChoice::MoveMega(index) => {
+                !matches!(moves[index].id, Choices::FAKEOUT | Choices::FIRSTIMPRESSION)
+            }
+            _ => true,
+        });
+    }
     let mut out = Vec::with_capacity(28);
     let mut fallback = STRUGGLE;
     for choice in raw_moves {
@@ -430,8 +447,8 @@ fn expand_move_choice(
     }
     for &target in candidates {
         let alive = match target {
-            SlotTarget::Foe(s) => opp.slot_alive(s),
-            SlotTarget::Own(s) => side.slot_alive(s),
+            SlotTarget::Foe(s) => targetable_slot(opp, s),
+            SlotTarget::Own(s) => targetable_slot(side, s),
             SlotTarget::None => false,
         };
         if alive {
@@ -439,6 +456,12 @@ fn expand_move_choice(
         }
     }
     true
+}
+
+fn targetable_slot(side: &Side, slot: usize) -> bool {
+    side.slot_alive(slot)
+        && !crate::engine::abilities::slot_volatiles(side, slot)
+            .is_some_and(|volatiles| volatiles.contains(&PokemonVolatileStatus::COMMANDING))
 }
 
 fn is_slot_trapped(focused: &Side, opp: &Side) -> bool {

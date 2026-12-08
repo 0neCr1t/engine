@@ -1,7 +1,48 @@
+pub(crate) use super::focus::{focused, with_focus};
 use super::turn::execute_ally_move;
 use crate::choices::{Choice, Choices, MoveCategory};
+use crate::engine::abilities::{effective_ability_at, neutralizing_gas_on_end, Abilities};
+use crate::engine::choice_effects::trigger_ability_start_focused;
 use crate::instruction::{Instruction, StateInstructions};
 use crate::state::{BattlePosition, SideReference, State};
+
+pub fn run_ally_ability_start_hooks(
+    state: &mut State,
+    attacker: &BattlePosition,
+    ally: &BattlePosition,
+    move_id: Choices,
+    ins: &mut StateInstructions,
+) {
+    if !matches!(
+        move_id,
+        Choices::SKILLSWAP | Choices::ROLEPLAY | Choices::ENTRAINMENT
+    ) || !ins
+        .instruction_list
+        .iter()
+        .any(|i| matches!(i, Instruction::ChangeAbility(_)))
+    {
+        return;
+    }
+    let ally_ability = state.active_at(ally).map(|pkmn| pkmn.ability);
+    state.apply_instructions(&ins.instruction_list);
+    if move_id == Choices::ENTRAINMENT && ally_ability == Some(Abilities::NEUTRALIZINGGAS) {
+        neutralizing_gas_on_end(state, ally, ins);
+    }
+    let positions: &[BattlePosition] = match move_id {
+        Choices::SKILLSWAP => &[*ally, *attacker],
+        Choices::ROLEPLAY => &[*attacker],
+        Choices::ENTRAINMENT => &[*ally],
+        _ => &[],
+    };
+    for pos in positions {
+        if state.active_at(pos).is_some() {
+            focused(state, ins, pos, |state, ins| {
+                trigger_ability_start_focused(state, &pos.side, ins);
+            });
+        }
+    }
+    state.reverse_instructions(&ins.instruction_list);
+}
 
 pub fn generate_instructions_against_ally(
     state: &mut State,
@@ -28,13 +69,18 @@ pub fn generate_instructions_against_ally(
 
 // The pair kernel addresses the recipient as the opposite side. Run it on a
 // temporary view of the same roster, then translate its instructions to the
-// actual slots. Team-wide effects run outside this view.
+// actual slots. Team-wide effects run outside this view; the real foes'
+// field abilities stay visible through `ally_view_foes`.
 pub(super) fn with_ally_pair<T>(
     state: &mut State,
     attacker: BattlePosition,
     defender: BattlePosition,
     f: impl FnOnce(&mut State) -> T,
 ) -> T {
+    let other = attacker.side.get_other_side();
+    let foes =
+        [0, 1].map(|slot| effective_ability_at(state, &BattlePosition { side: other, slot }));
+    let saved_foes = std::mem::replace(&mut state.ally_view_foes, foes);
     let source = state.get_side_immutable(&attacker.side);
     let mut target = source.clone();
     if defender.slot == 1 {
@@ -43,13 +89,13 @@ pub(super) fn with_ally_pair<T>(
     if attacker.slot == 1 {
         state.get_side(&attacker.side).swap_slots();
     }
-    let other = attacker.side.get_other_side();
     let original = std::mem::replace(state.get_side(&other), target);
     let result = f(state);
     *state.get_side(&other) = original;
     if attacker.slot == 1 {
         state.get_side(&attacker.side).swap_slots();
     }
+    state.ally_view_foes = saved_foes;
     result
 }
 
@@ -112,7 +158,7 @@ pub(super) fn remap_ally_pair(
             DecrementPP(i) => &mut i.side_ref,
             ToggleTerastallized(i) => &mut i.side_ref,
             ToggleMegaEvolved(i) => &mut i.side_ref,
-            TeamPreviewFaintIndex(s, _) => s,
+            TeamPreviewFaintIndex(s, _) | TeamPreviewFaintHp(s, ..) => s,
             SetSavedMoveTarget(i) => &mut i.side_ref,
             ToggleSideOneForceSwitch | ToggleSideTwoForceSwitch => {
                 let slot = if (instruction == ToggleSideOneForceSwitch)

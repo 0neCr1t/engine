@@ -90,7 +90,7 @@ pub(super) fn wrap_move_pair(
     }
 }
 
-pub(super) fn wrap_actor(actor: BattlePosition, ins: &mut StateInstructions) {
+pub(crate) fn wrap_actor(actor: BattlePosition, ins: &mut StateInstructions) {
     if actor.slot == 1 && !ins.instruction_list.is_empty() {
         ins.instruction_list
             .insert(0, Instruction::SwapSlots(actor.side));

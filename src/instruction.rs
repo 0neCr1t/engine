@@ -101,6 +101,9 @@ pub enum Instruction {
     SwapSlots(SideReference),
     #[cfg(feature = "doubles")]
     SetSavedMoveTarget(SetSavedMoveTargetInstruction),
+    // Faints a benched Pokemon at team preview; reversing restores its previous HP
+    #[cfg(feature = "doubles")]
+    TeamPreviewFaintHp(SideReference, PokemonIndex, i16),
 }
 
 impl fmt::Debug for Instruction {
@@ -361,6 +364,10 @@ impl fmt::Debug for Instruction {
                 write!(f, "ToggleTeamPreview")
             }
             #[cfg(feature = "doubles")]
+            Instruction::TeamPreviewFaintHp(side_ref, index, hp) => {
+                write!(f, "TeamPreviewFaintHp: {:?}, {:?}, {}", side_ref, index, hp)
+            }
+            #[cfg(feature = "doubles")]
             Instruction::ChangeSideOneDamageReceived(change) => {
                 write!(f, "ChangeDamageReceived SideOne {:?}", change)
             }
@@ -376,8 +383,15 @@ impl fmt::Debug for Instruction {
             Instruction::SetSavedMoveTarget(s) => {
                 write!(
                     f,
-                    "SetSavedMoveTarget {:?}: {:?} -> {:?}",
-                    s.side_ref, s.previous_target, s.new_target
+                    "{} {:?}: {:?} -> {:?}",
+                    if s.last_used {
+                        "SetLastMoveTarget"
+                    } else {
+                        "SetSavedMoveTarget"
+                    },
+                    s.side_ref,
+                    s.previous_target,
+                    s.new_target
                 )
             }
         }
@@ -450,6 +464,7 @@ pub struct SetSecondMoveSwitchOutMoveInstruction {
 #[derive(Debug, PartialEq, Clone)]
 pub struct SetSavedMoveTargetInstruction {
     pub side_ref: SideReference,
+    pub last_used: bool,
     pub new_target: i8,
     pub previous_target: i8,
 }

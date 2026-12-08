@@ -2,34 +2,52 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem::discriminant;
 
+use super::ally::run_ally_ability_start_hooks;
 use super::focus::{
     focused, focused_with_live_foe, with_focus, with_move_pair, wrap_actor, wrap_move_pair,
 };
-use super::options::effective_target_category;
+use super::options::{candidate_targets, effective_target_category};
 use super::targets::MoveTargetCategory;
 use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileStatus, MOVES};
 use crate::decision::SideAction;
-use crate::engine::abilities::{any_active_has_damp, Abilities};
+use crate::engine::abilities::{
+    ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations,
+    effective_ability_at, extra_pressure_pp, ignores_target_ability_with, is_commanded,
+    is_commanding, is_dance_move, sheer_force_eligible, slot_volatiles, telepathy_blocks_ally_move,
+    Abilities,
+};
+use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
+use crate::engine::damage_calc::is_semi_invulnerable;
 use crate::engine::doubles::preview;
 use crate::engine::generate_instructions::{
-    add_end_of_turn_instructions, add_remove_status_instructions, after_move_finish,
-    charge_doubles_move, combine_duplicate_instructions, damage_doubles_user, doubles_after_hit,
-    doubles_damaging_hit, doubles_drag, doubles_hit_secondaries, doubles_move_is_locked,
-    finish_doubles_move, generate_doubles_hit, generate_instructions_from_move,
+    add_doubles_end_of_turn_instructions, add_end_of_turn_instructions, after_move_finish,
+    break_doubles_protection, charge_doubles_move, combine_duplicate_instructions,
+    damage_doubles_user, doubles_active_is_grounded, doubles_after_action, doubles_after_hit,
+    doubles_damaging_hit, doubles_drag, doubles_entry_hazards, doubles_hit_secondaries,
+    doubles_move_is_locked, doubles_move_type, finish_doubles_move, generate_doubles_hit,
+    generate_doubles_switch_in, generate_instructions_from_move,
     generate_instructions_from_move_impl, generate_instructions_from_switch, get_effective_speed,
-    mega_evolve, modify_choice_priority, prepare_doubles_move, push_and_apply, spend_doubles_pp,
-    white_herb_after_move, DoublesImpact, DoublesRecipient,
+    has_stalling_shield, install_switch, mark_post_turn_switch, mega_evolve,
+    modify_choice_priority, prepare_doubles_move, protection_volatile, push_and_apply,
+    remove_doubles_guards, set_doubles_side_condition, spend_doubles_pp, white_herb_after_move,
+    DoublesImpact, DoublesRecipient,
 };
-use crate::engine::items::Items;
-use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
+use crate::engine::items::{
+    activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
+    eject_pack_branches, quick_claw_probability, safety_goggles_applies, update_doubles_item,
+    AfterHitItemBranch, Items,
+};
+use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
 use crate::instruction::{
-    ApplyVolatileStatusInstruction, ChangeItemInstruction, Instruction,
-    SetSavedMoveTargetInstruction, SetSecondMoveSwitchOutMoveInstruction, StateInstructions,
-    ToggleTerastallizedInstruction,
+    ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
+    ChangeWishInstruction, DecrementFutureSightInstruction, DecrementWishInstruction, Instruction,
+    RemoveVolatileStatusInstruction, SetFutureSightInstruction, SetSavedMoveTargetInstruction,
+    SetSecondMoveSwitchOutMoveInstruction, StateInstructions, ToggleTerastallizedInstruction,
 };
 use crate::state::{
-    is_doubles_state, pokemon_index_iter, BattlePosition, DamageReceived, PokemonIndex,
-    PokemonMoveIndex, PokemonStatus, PokemonType, ReceivedHit, SideReference, State,
+    is_doubles_state, pokemon_index_iter, BattlePosition, DamageReceived, LastUsedMove,
+    PokemonIndex, PokemonMoveIndex, PokemonSideCondition, PokemonStatus, PokemonType, ReceivedHit,
+    SideReference, State,
 };
 
 const DYNAMIC_ORDER: bool = cfg!(any(
@@ -48,6 +66,7 @@ const PURSUIT_INTERCEPTS: bool = cfg!(any(
 enum Kind {
     Normal,
     Pivot,
+    ResidualSwitch,
     Replacement,
 }
 
@@ -61,13 +80,14 @@ enum Phase {
 #[derive(Clone, Copy, Default, PartialEq, PartialOrd)]
 struct Key {
     priority: i8,
-    custap: bool,
+    advanced: bool,
     speed: i16,
 }
 
 struct Actor {
     choice: Choice,
     target: SlotTarget,
+    target_occupant: Option<(SideReference, PokemonIndex)>,
     occupant: PokemonIndex,
     mega: bool,
     tera: bool,
@@ -77,6 +97,7 @@ struct Turn {
     kind: Kind,
     actors: [Option<Actor>; 4],
     branch_on_damage: bool,
+    track_last_target: bool,
 }
 
 #[derive(Clone)]
@@ -87,7 +108,50 @@ struct Branch {
     transformed: u8,
     keys: [Key; 4],
     switching: Option<usize>,
+    entrants: u8,
     first: Option<SideReference>,
+    swapped: u8,
+    immediate: u8,
+    round: u8,
+    quashed: u8,
+    quash_order: [u8; 4],
+    quash_count: u8,
+    refreshed_stall: u8,
+    gen4_custap: u8,
+    fractional_advanced: u8,
+}
+
+impl Branch {
+    fn actor_position(&self, index: usize) -> BattlePosition {
+        position(index ^ usize::from((self.swapped & bit(index)) != 0))
+    }
+
+    fn actor_at(&self, position: BattlePosition) -> usize {
+        let index = actor_index(&position);
+        index ^ usize::from((self.swapped & bit(index)) != 0)
+    }
+}
+
+#[derive(Clone)]
+enum MoveEffect {
+    AllySwitch,
+    AfterYou(BattlePosition),
+    Quash(BattlePosition),
+    Instruct(BattlePosition),
+    Dance(Choices, BattlePosition),
+    Round,
+    Stall,
+}
+
+struct MoveOutcome {
+    ins: StateInstructions,
+    effect: Option<MoveEffect>,
+}
+
+impl From<StateInstructions> for MoveOutcome {
+    fn from(ins: StateInstructions) -> Self {
+        Self { ins, effect: None }
+    }
 }
 
 struct MoveTargets {
@@ -145,6 +209,7 @@ fn acts(state: &State, position: &BattlePosition, actor: &Actor) -> bool {
     let side = state.get_side_immutable(&position.side);
     side.active_index_of(position.slot) == Some(actor.occupant)
         && side.pokemon[actor.occupant].hp > 0
+        && !is_commanding(state, position)
 }
 
 fn join(
@@ -249,6 +314,12 @@ fn new_actor(state: &State, position: &BattlePosition, slot_choice: &SlotChoice)
     Some(Actor {
         choice,
         target,
+        target_occupant: chosen_position(*position, target).and_then(|target| {
+            state
+                .get_side_immutable(&target.side)
+                .active_index_of(target.slot)
+                .map(|occupant| (target.side, occupant))
+        }),
         occupant,
         mega,
         tera,
@@ -288,6 +359,7 @@ fn set_saved_action(
                 ins,
                 Instruction::SetSavedMoveTarget(SetSavedMoveTargetInstruction {
                     side_ref: position.side,
+                    last_used: false,
                     new_target: target.code(),
                     previous_target: previous_target.code(),
                 }),
@@ -337,33 +409,40 @@ fn resume(
     new_actor(state, position, &SlotChoice { choice, target })
 }
 
-fn key(state: &mut State, index: usize, actor: &Actor) -> Key {
-    let side_ref = position(index).side;
-    with_focus(state, &position(index), |state| {
+fn key(state: &mut State, position: BattlePosition, actor: &Actor) -> Key {
+    let side_ref = position.side;
+    with_focus(state, &position, |state| {
         let mut choice = actor.choice.clone();
         modify_choice_priority(state, &side_ref, &mut choice);
-        let speed = get_effective_speed(state, &side_ref);
-        let speed = if cfg!(any(feature = "gen4", feature = "champions")) {
-            if state.trick_room.active {
-                speed.saturating_neg()
-            } else {
-                speed
-            }
-        } else {
-            let speed = speed.min(10000);
-            (if state.trick_room.active {
-                10000 - speed
-            } else {
-                speed
-            }) & 0x1fff
-        };
+        let speed = focused_action_speed(state, &side_ref);
         let active = state.get_side_immutable(&side_ref).get_active_immutable();
         Key {
             priority: choice.priority,
-            custap: active.item == Items::CUSTAPBERRY && active.hp < active.maxhp / 4,
+            advanced: !is_doubles_state(state)
+                && active.item == Items::CUSTAPBERRY
+                && active.hp < active.maxhp / 4,
             speed,
         }
     })
+}
+
+// Speed used to order actions and residuals, with Trick Room applied
+pub(crate) fn focused_action_speed(state: &State, side_ref: &SideReference) -> i16 {
+    let speed = get_effective_speed(state, side_ref);
+    if cfg!(any(feature = "gen4", feature = "champions")) {
+        if state.trick_room.active {
+            speed.saturating_neg()
+        } else {
+            speed
+        }
+    } else {
+        let speed = speed.min(10000);
+        (if state.trick_room.active {
+            10000 - speed
+        } else {
+            speed
+        }) & 0x1fff
+    }
 }
 
 fn compute_keys(turn: &Turn, state: &mut State, branch: &mut Branch) {
@@ -371,7 +450,8 @@ fn compute_keys(turn: &Turn, state: &mut State, branch: &mut Branch) {
     for (index, actor) in turn.actors.iter().enumerate() {
         if let Some(actor) = actor {
             if branch.pending & bit(index) != 0 {
-                branch.keys[index] = key(state, index, actor);
+                branch.keys[index] = key(state, branch.actor_position(index), actor);
+                branch.keys[index].advanced |= branch.fractional_advanced & bit(index) != 0;
             }
         }
     }
@@ -421,7 +501,7 @@ fn ready(turn: &Turn, state: &mut State, branch: &mut Branch) -> u8 {
     for (index, actor) in turn.actors.iter().enumerate() {
         if let Some(actor) = actor {
             if branch.pending & bit(index) != 0 && !is_switch(actor) {
-                if acts(state, &position(index), actor) {
+                if acts(state, &branch.actor_position(index), actor) {
                     candidates |= bit(index);
                 } else {
                     branch.pending &= !bit(index);
@@ -481,7 +561,7 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
             }
         });
         if cfg!(feature = "gen7") && mega_evolved {
-            let updated = key(state, index, actor);
+            let updated = key(state, position, actor);
             branch.keys[index].priority = updated.priority;
             branch.keys[index].speed = updated.speed;
         }
@@ -490,7 +570,7 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
 }
 
 fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
-    let position = position(index);
+    let position = branch.actor_position(index);
     state.apply_instructions(&branch.ins.instruction_list);
     focused(state, &mut branch.ins, &position, |state, ins| {
         push_and_apply(
@@ -503,6 +583,9 @@ fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
             }),
         )
     });
+    if is_doubles_state(state) && !cfg!(any(feature = "gen4", feature = "gen5")) {
+        ability_on_ally_use_item(state, &position, &mut branch.ins);
+    }
     state.reverse_instructions(&branch.ins.instruction_list);
 }
 
@@ -514,8 +597,114 @@ fn foe_position(actor: BattlePosition, slot: usize) -> BattlePosition {
 }
 
 fn eligible_recipient(state: &State, position: BattlePosition) -> bool {
-    // Champions' Commander volatile belongs in this check once it is modeled.
     state.active_at(&position).is_some()
+        && !(cfg!(feature = "champions") && is_commanding(state, &position))
+}
+
+fn chosen_position(actor: BattlePosition, target: SlotTarget) -> Option<BattlePosition> {
+    match target {
+        SlotTarget::Foe(slot) if slot < 2 => Some(foe_position(actor, slot)),
+        SlotTarget::Own(slot) if slot < 2 => Some(BattlePosition { slot, ..actor }),
+        _ => None,
+    }
+}
+
+fn target_slot(actor: BattlePosition, target: BattlePosition) -> SlotTarget {
+    if actor.side == target.side {
+        SlotTarget::Own(target.slot)
+    } else {
+        SlotTarget::Foe(target.slot)
+    }
+}
+
+fn bypasses_redirection(state: &State, actor: BattlePosition, choice: &Choice) -> bool {
+    choice.move_id == Choices::SNIPESHOT
+        || matches!(
+            effective_ability_at(state, &actor),
+            Abilities::STALWART | Abilities::PROPELLERTAIL
+        )
+}
+
+fn redirectors(
+    state: &mut State,
+    actor: BattlePosition,
+    choice: &Choice,
+    category: MoveTargetCategory,
+) -> Vec<BattlePosition> {
+    use MoveTargetCategory::*;
+    use PokemonVolatileStatus::*;
+
+    if !matches!(
+        category,
+        Normal | Any | AdjacentFoe | RandomNormal | Scripted
+    ) || (category != Scripted && bypasses_redirection(state, actor, choice))
+    {
+        return Vec::new();
+    }
+    let ability = effective_ability_at(state, &actor);
+    let ignores_powder = !cfg!(any(feature = "gen4", feature = "gen5"))
+        && (ability == Abilities::OVERCOAT
+            || safety_goggles_applies(state, &actor)
+            || state
+                .active_at(&actor)
+                .is_some_and(|p| p.has_type(&PokemonType::GRASS)));
+    let mut move_type = None;
+    let mut best_key = None;
+    let mut best = Vec::new();
+    for position in state.live_active_positions() {
+        if actor == position || is_commanding(state, &position) {
+            continue;
+        }
+        let target = target_slot(actor, position);
+        let volatiles = slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+            .expect("live active slot");
+        let natural_target = match category {
+            RandomNormal | Scripted => position.side != actor.side,
+            _ => candidate_targets(category, actor.slot).contains(&target),
+        };
+        let priority =
+            if position.side != actor.side && natural_target && volatiles.contains(&SPOTLIGHT) {
+                2
+            } else if position.side != actor.side
+                && natural_target
+                && !volatiles.contains(&SKYDROP)
+                && (volatiles.contains(&FOLLOWME)
+                    || (!ignores_powder && volatiles.contains(&RAGEPOWDER)))
+            {
+                1
+            } else {
+                let redirector = effective_ability_at(state, &position);
+                let redirect_type = match redirector {
+                    Abilities::LIGHTNINGROD => PokemonType::ELECTRIC,
+                    Abilities::STORMDRAIN => PokemonType::WATER,
+                    _ => continue,
+                };
+                if ignores_target_ability_with(ability, choice, &redirector) {
+                    continue;
+                }
+                let move_type = move_type.get_or_insert_with(|| {
+                    with_focus(state, &actor, |state| {
+                        doubles_move_type(state, choice, actor.side)
+                    })
+                });
+                if *move_type != redirect_type {
+                    continue;
+                }
+                0
+            };
+        let speed = with_focus(state, &position, |state| {
+            get_effective_speed(state, &position.side)
+        });
+        let key = (priority, speed);
+        if best_key.is_none_or(|previous| key > previous) {
+            best.clear();
+            best_key = Some(key);
+        }
+        if best_key == Some(key) {
+            best.push(position);
+        }
+    }
+    best
 }
 
 fn retaliation(state: &mut State, actor: BattlePosition, move_id: Choices) -> Option<ReceivedHit> {
@@ -548,7 +737,10 @@ fn resolve_move_targets(
     let Some(user) = state.active_at(&actor) else {
         return Vec::new();
     };
-    let category = effective_target_category(choice.move_id, user);
+    let mut category = effective_target_category(choice.move_id, user);
+    if choice.move_id == Choices::EXPANDINGFORCE && expanding_force_is_spread(state, &actor) {
+        category = AllAdjacentFoes;
+    }
     let sides = state.live_active_positions();
     let foes: Vec<_> = sides
         .iter()
@@ -617,6 +809,9 @@ fn resolve_move_targets(
                     side: actor.side,
                     slot,
                 };
+                if target == actor && matches!(category, Normal | Any) {
+                    return vec![set(Vec::new())];
+                }
                 if eligible_recipient(state, target) {
                     vec![target]
                 } else if category == AdjacentAllyOrSelf && !cfg!(feature = "gen5") {
@@ -651,37 +846,15 @@ fn pressure_cost(
     choice: &Choice,
     targets: &MoveTargets,
 ) -> i8 {
-    let mandatory;
-    let apparent = if matches!(
-        choice.move_id,
-        Choices::IMPRISON
-            | Choices::SNATCH
-            | Choices::SPIKES
-            | Choices::STEALTHROCK
-            | Choices::TERASTARSTORM
-            | Choices::TOXICSPIKES
-    ) {
-        mandatory = state
-            .live_active_positions()
-            .into_iter()
-            .filter(|position| position.side != actor.side && eligible_recipient(state, *position))
-            .collect::<Vec<_>>();
-        &mandatory
-    } else if targets.category == MoveTargetCategory::FoeSide {
+    if targets.category == MoveTargetCategory::FoeSide
+        && !matches!(
+            choice.move_id,
+            Choices::SPIKES | Choices::STEALTHROCK | Choices::TOXICSPIKES
+        )
+    {
         return 0;
-    } else {
-        &targets.apparent
-    };
-    apparent
-        .iter()
-        .filter(|target| {
-            **target != actor
-                && (target.side != actor.side || cfg!(feature = "gen4"))
-                && state
-                    .active_at(target)
-                    .is_some_and(|p| p.ability == Abilities::PRESSURE)
-        })
-        .count() as i8
+    }
+    extra_pressure_pp(state, &actor, &targets.apparent, choice)
 }
 
 fn prepare_curse(state: &State, side_ref: SideReference, choice: &mut Choice) {
@@ -872,6 +1045,13 @@ fn finalize_move_branch(
 ) -> Vec<StateInstructions> {
     state.apply_instructions(&ins.instruction_list);
     for (target, hit) in impacts {
+        if choice.move_id == Choices::FEINT {
+            let break_guards =
+                target.side != actor.side || !cfg!(any(feature = "gen4", feature = "gen5"));
+            focused(state, &mut ins, target, |state, ins| {
+                break_doubles_protection(state, target.side, break_guards, ins);
+            });
+        }
         remember_damage(state, &mut ins, actor, *target, hit);
         let mut effects = with_move_pair(state, actor, *target, |state| {
             let mut effects = StateInstructions::default();
@@ -895,6 +1075,10 @@ fn finalize_move_branch(
         ins.instruction_list.extend(effects.instruction_list);
     }
 
+    // Sitrus, Lum and Mental Herb right after the hits (sim/battle-actions.ts:1066)
+    for recipient in state.live_active_positions() {
+        update_doubles_item(state, &recipient, &mut ins);
+    }
     focused(state, &mut ins, &actor, |state, ins| {
         let impacts = impacts.iter().map(|(_, hit)| hit).collect::<Vec<_>>();
         finish_doubles_move(state, actor.side, choice, &impacts, ins);
@@ -904,34 +1088,84 @@ fn finalize_move_branch(
             white_herb_after_move(state, recipient.side, ins);
         });
     }
-    let results = if let Some((target, _)) = impacts.iter().find(|(_, hit)| hit.choice.flags.drag) {
-        let mut effects = with_move_pair(state, actor, *target, |state| {
-            doubles_drag(state, actor.side)
-        });
-        for effect in &mut effects {
-            wrap_move_pair(actor, *target, effect);
-        }
-        join(&ins.instruction_list, ins.percentage, effects, &[])
+    let move_drags: Vec<_> = impacts
+        .iter()
+        .filter(|(_, hit)| hit.choice.flags.drag)
+        .map(|(target, _)| *target)
+        .collect();
+    let hit_targets: Vec<_> = impacts
+        .iter()
+        .filter(|(_, hit)| hit.damage > 0 && !hit.hit_sub)
+        .map(|(target, _)| *target)
+        .collect();
+    // Eject Button and Red Card (data/items.ts:1692,5172), skipped by Sheer Force outside Champions
+    let sheer_force = !cfg!(feature = "champions")
+        && effective_ability_at(state, &actor) == Abilities::SHEERFORCE
+        && sheer_force_eligible(choice);
+    let item_branches = if sheer_force {
+        vec![AfterHitItemBranch {
+            instructions: StateInstructions::default(),
+            drag: None,
+        }]
     } else {
-        vec![ins.clone()]
+        after_hit_switch_items(state, actor, &hit_targets, &move_drags, choice.flags.pivot)
     };
+    let mut results = Vec::new();
+    for item in item_branches {
+        let mut base = ins.clone();
+        base.update_percentage(item.instructions.percentage / 100.0);
+        base.instruction_list
+            .extend_from_slice(&item.instructions.instruction_list);
+        state.apply_instructions(&item.instructions.instruction_list);
+        let red_card = item.drag.and_then(|attacker| {
+            state
+                .live_active_positions()
+                .into_iter()
+                .find(|holder| holder.side != attacker.side)
+                .map(|holder| (holder, attacker))
+        });
+        match move_drags
+            .first()
+            .map(|target| (actor, *target))
+            .or(red_card)
+        {
+            Some((dragger, dragged)) => {
+                let mut effects = with_move_pair(state, dragger, dragged, |state| {
+                    doubles_drag(state, dragger.side)
+                });
+                for effect in &mut effects {
+                    wrap_move_pair(dragger, dragged, effect);
+                }
+                results.extend(join(&base.instruction_list, base.percentage, effects, &[]));
+            }
+            None => results.push(base),
+        }
+        state.reverse_instructions(&item.instructions.instruction_list);
+    }
     state.reverse_instructions(&ins.instruction_list);
     results
 }
 
+// Perish Song: data/moves.ts:13247-13262 and Soundproof data/abilities.ts:4437-4443
 fn apply_field_move(
     state: &mut State,
+    actor: BattlePosition,
     targets: &[BattlePosition],
-    move_id: Choices,
+    choice: &Choice,
     ins: &mut StateInstructions,
 ) {
+    let actor_ability = effective_ability_at(state, &actor);
     for target in targets {
+        let soundproof = *target != actor
+            && !ignores_target_ability_with(actor_ability, choice, &Abilities::SOUNDPROOF)
+            && effective_ability_at(state, target) == Abilities::SOUNDPROOF;
         focused(state, ins, target, |state, ins| {
-            if move_id == Choices::HAZE {
+            if choice.move_id == Choices::HAZE {
                 state.reset_boosts(&target.side, &mut ins.instruction_list);
             } else {
                 let side = state.get_side_immutable(&target.side);
-                if side.get_active_immutable().ability != Abilities::SOUNDPROOF
+                if !soundproof
+                    && !is_semi_invulnerable(&side.volatile_statuses)
                     && ![
                         PokemonVolatileStatus::PERISH1,
                         PokemonVolatileStatus::PERISH2,
@@ -955,61 +1189,6 @@ fn apply_field_move(
     }
 }
 
-fn cure_team(
-    state: &mut State,
-    actor: BattlePosition,
-    move_id: Choices,
-    ins: &mut StateInstructions,
-) {
-    let source = state
-        .get_side_immutable(&actor.side)
-        .active_index_of(actor.slot);
-    let gas = state.live_active_positions().iter().any(|position| {
-        state
-            .active_at(position)
-            .is_some_and(|p| p.ability == Abilities::NEUTRALIZINGGAS)
-    });
-    let can_cure = |state: &State, recipient: PokemonIndex| {
-        let pokemon = &state.get_side_immutable(&actor.side).pokemon[recipient];
-        let protected = move_id == Choices::HEALBELL
-            && !gas
-            && (cfg!(feature = "gen4") || Some(recipient) != source)
-            && matches!(
-                pokemon.ability,
-                Abilities::SOUNDPROOF | Abilities::GOODASGOLD
-            );
-        pokemon.status != PokemonStatus::NONE && !protected
-    };
-    for slot in 0..2 {
-        let Some(index) = state.get_side_immutable(&actor.side).active_index_of(slot) else {
-            continue;
-        };
-        if can_cure(state, index) {
-            let position = BattlePosition {
-                side: actor.side,
-                slot,
-            };
-            focused(state, ins, &position, |state, ins| {
-                add_remove_status_instructions(ins, index, actor.side, state.get_side(&actor.side));
-            });
-        }
-    }
-    for index in pokemon_index_iter() {
-        let side = state.get_side_immutable(&actor.side);
-        if side.active_index_of(0) == Some(index)
-            || side.active_index_of(1) == Some(index)
-            || !can_cure(state, index)
-        {
-            continue;
-        }
-        let side = state.get_side(&actor.side);
-        // Toxic's counter belongs to the active slot, never to a reserve.
-        let toxic = std::mem::replace(&mut side.side_conditions.toxic_count, 0);
-        add_remove_status_instructions(ins, index, actor.side, side);
-        side.side_conditions.toxic_count = toxic;
-    }
-}
-
 struct QueueTarget {
     choice: Choice,
     pending: bool,
@@ -1026,6 +1205,153 @@ impl Default for QueueTarget {
     }
 }
 
+fn run_protection(
+    state: &mut State,
+    actor: BattlePosition,
+    choice: &Choice,
+    ins: &mut StateInstructions,
+    first_action: bool,
+) -> Option<Vec<MoveOutcome>> {
+    let guard = guard_effect(choice.move_id);
+    let shield = protection_volatile(choice.move_id);
+    if guard.is_none() && shield.is_none() {
+        return None;
+    }
+    let side = state.get_side_immutable(&actor.side);
+    let duplicate = guard.is_some_and(|guard| side.get_side_condition(guard) > 0);
+    if !choice.first_move || duplicate || (choice.move_id == Choices::MATBLOCK && !first_action) {
+        state.reverse_instructions(&ins.instruction_list);
+        return Some(vec![ins.clone().into()]);
+    }
+    let streak = with_focus(state, &actor, |state| {
+        state
+            .get_side_immutable(&actor.side)
+            .side_conditions
+            .protect
+    });
+    let stalling_guard = matches!(
+        guard,
+        Some(PokemonSideCondition::WideGuard | PokemonSideCondition::QuickGuard)
+    );
+    let stalling = shield.is_some() || stalling_guard;
+    let chance = if shield.is_some() || (stalling_guard && cfg!(feature = "gen5")) {
+        match streak {
+            _ if cfg!(feature = "gen4") => 0.5_f32.powi(i32::from(streak.min(3))),
+            8.. if cfg!(feature = "gen5") => 0.5_f32.powi(32),
+            _ if cfg!(feature = "gen5") => 0.5_f32.powi(i32::from(streak)),
+            _ => (1.0_f32 / 3.0).powi(i32::from(streak.min(6))),
+        }
+    } else {
+        1.0
+    };
+    let mut out = Vec::new();
+    if chance < 1.0 {
+        let reset = (!cfg!(any(feature = "gen4", feature = "gen5")))
+            .then_some(PokemonSideCondition::Protect);
+        out.push(roll_failure(state, actor, ins, chance, reset));
+    }
+    if let Some(guard) = guard {
+        set_doubles_side_condition(state, actor.side, guard, 1, ins);
+    }
+    focused(state, ins, &actor, |state, ins| {
+        if let Some(volatile_status) = shield {
+            if !state
+                .get_side_immutable(&actor.side)
+                .volatile_statuses
+                .contains(&volatile_status)
+            {
+                push_and_apply(
+                    state,
+                    ins,
+                    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                        side_ref: actor.side,
+                        volatile_status,
+                    }),
+                );
+            }
+        }
+    });
+    state.reverse_instructions(&ins.instruction_list);
+    out.push(MoveOutcome {
+        ins: ins.clone(),
+        effect: stalling.then_some(MoveEffect::Stall),
+    });
+    Some(out)
+}
+
+fn roll_failure(
+    state: &mut State,
+    actor: BattlePosition,
+    ins: &mut StateInstructions,
+    chance: f32,
+    reset: Option<PokemonSideCondition>,
+) -> MoveOutcome {
+    let mut failed = ins.clone();
+    if let Some(condition) = reset {
+        focused(state, &mut failed, &actor, |state, failed| {
+            set_doubles_side_condition(state, actor.side, condition, 0, failed);
+        });
+        for instruction in failed.instruction_list[ins.instruction_list.len()..]
+            .iter()
+            .rev()
+        {
+            state.reverse_one_instruction(instruction);
+        }
+    }
+    failed.update_percentage(1.0 - chance);
+    ins.update_percentage(chance);
+    failed.into()
+}
+
+fn run_ally_switch(
+    state: &mut State,
+    actor: BattlePosition,
+    mut ins: StateInstructions,
+    first_action: bool,
+) -> Vec<MoveOutcome> {
+    let partner = BattlePosition {
+        slot: 1 - actor.slot,
+        ..actor
+    };
+    let success = state.active_at(&partner).is_some()
+        && !is_commanding(state, &partner)
+        && !is_commanded(state, &actor);
+    let mut outcomes = Vec::new();
+    if cfg!(any(feature = "gen9", feature = "champions")) {
+        let streak = if first_action {
+            0
+        } else {
+            with_focus(state, &actor, |state| {
+                state
+                    .get_side_immutable(&actor.side)
+                    .volatile_status_durations
+                    .ally_switch_streak
+                    .abs()
+            })
+        };
+        let condition = PokemonSideCondition::AllySwitchStreak;
+        if streak > 0 {
+            let chance = 1.0 / 3.0_f32.powi(i32::from(streak));
+            outcomes.push(roll_failure(
+                state,
+                actor,
+                &mut ins,
+                chance,
+                Some(condition),
+            ));
+        }
+        focused(state, &mut ins, &actor, |state, ins| {
+            set_doubles_side_condition(state, actor.side, condition, -(streak + 1).min(6), ins);
+        });
+    }
+    state.reverse_instructions(&ins.instruction_list);
+    outcomes.push(MoveOutcome {
+        ins,
+        effect: success.then_some(MoveEffect::AllySwitch),
+    });
+    outcomes
+}
+
 fn run_target_set(
     state: &mut State,
     actor: BattlePosition,
@@ -1035,19 +1361,22 @@ fn run_target_set(
     base_pp: Option<(PokemonMoveIndex, i8)>,
     branch_on_damage: bool,
     forced: bool,
+    external: bool,
+    first_action: bool,
     queued: &impl Fn(&State, BattlePosition) -> QueueTarget,
-) -> Vec<StateInstructions> {
+) -> Vec<MoveOutcome> {
     use MoveTargetCategory::*;
 
     let Some(user) = state.active_at(&actor) else {
-        return vec![ins];
+        return vec![ins.into()];
     };
     let user_ability_before_hooks = user.ability;
     state.apply_instructions(&ins.instruction_list);
     if state.active_at(&actor).is_none() {
         state.reverse_instructions(&ins.instruction_list);
-        return vec![ins];
+        return vec![ins.into()];
     }
+
     let pressure = pressure_cost(state, actor, &choice, &targets);
     let explosive = matches!(
         choice.move_id,
@@ -1076,20 +1405,27 @@ fn run_target_set(
     });
     if damp || charging || choice.move_id == Choices::SLEEPTALK {
         state.reverse_instructions(&ins.instruction_list);
-        return vec![ins];
+        return vec![ins.into()];
+    }
+
+    if let Some(result) = run_protection(state, actor, &choice, &mut ins, first_action) {
+        return result;
+    }
+    if choice.move_id == Choices::ALLYSWITCH {
+        return run_ally_switch(state, actor, ins, first_action);
     }
 
     if targets.category == All && matches!(choice.move_id, Choices::HAZE | Choices::PERISHSONG) {
-        apply_field_move(state, &targets.apparent, choice.move_id, &mut ins);
+        apply_field_move(state, actor, &targets.apparent, &choice, &mut ins);
         state.reverse_instructions(&ins.instruction_list);
-        return vec![ins];
+        return vec![ins.into()];
     }
     if targets.category == AllyTeam
         && matches!(choice.move_id, Choices::HEALBELL | Choices::AROMATHERAPY)
     {
-        cure_team(state, actor, choice.move_id, &mut ins);
+        cure_team_doubles(state, actor, choice.move_id, &mut ins);
         state.reverse_instructions(&ins.instruction_list);
-        return vec![ins];
+        return vec![ins.into()];
     }
     let field_or_side = matches!(targets.category, All | AllySide | FoeSide | AllyTeam);
     let auxiliary = || {
@@ -1115,7 +1451,14 @@ fn run_target_set(
         let mut next = Vec::new();
         for branch in branches {
             state.apply_instructions(&branch.ins.instruction_list);
-            if actor != target && state.active_at(&target).is_none() {
+            let aimed_at_pokemon = !field_or_side && actor != target;
+            if aimed_at_pokemon
+                && (state.active_at(&target).is_none()
+                    || is_commanding(state, &target)
+                    || (actor.side == target.side
+                        && choice.move_id != Choices::POLLENPUFF
+                        && telepathy_blocks_ally_move(state, &actor, &target, &choice)))
+            {
                 state.reverse_instructions(&branch.ins.instruction_list);
                 next.push(branch);
                 continue;
@@ -1127,11 +1470,17 @@ fn run_target_set(
                 newly_switched,
             } = queued(state, target);
             let mut hit_choice = choice.clone();
-            let aimed_at_pokemon = !field_or_side && actor != target;
+            if is_commanded(state, &target) {
+                hit_choice.flags.drag = false;
+            }
+            hit_choice.ally_target = pair_target.side == actor.side;
             hit_choice.first_move = if aimed_at_pokemon {
                 pending
                     || (newly_switched
-                        && matches!(choice.move_id, Choices::FISHIOUSREND | Choices::BOLTBEAK))
+                        && matches!(
+                            choice.move_id,
+                            Choices::FISHIOUSREND | Choices::BOLTBEAK | Choices::HELPINGHAND
+                        ))
             } else {
                 choice.first_move
             };
@@ -1156,6 +1505,16 @@ fn run_target_set(
                 next.push(branch);
                 continue;
             }
+            let psychic_blocked = aimed_at_pokemon
+                && actor.side != target.side
+                && hit_choice.priority > 0
+                && state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
+                && with_focus(state, &target, |state| {
+                    let volatiles = &state.get_side_immutable(&target.side).volatile_statuses;
+                    !is_semi_invulnerable(volatiles)
+                        && !volatiles.contains(&PokemonVolatileStatus::SKYDROP)
+                        && doubles_active_is_grounded(state, &target.side)
+                });
             let results = with_move_pair(state, actor, pair_target, |state| {
                 if hit_choice.move_id == Choices::CURSE {
                     if !aimed_at_pokemon {
@@ -1171,6 +1530,8 @@ fn run_target_set(
                         choice: &target_choice,
                         allied: target.side == actor.side,
                         targeted: aimed_at_pokemon,
+                        target_category: targets.category,
+                        psychic_blocked,
                         fixed_damage: targets.fixed_damage,
                         branch_on_damage,
                         user_ability_before_hooks,
@@ -1188,6 +1549,15 @@ fn run_target_set(
                     .ins
                     .instruction_list
                     .extend(result.ins.instruction_list);
+                if aimed_at_pokemon && target.side == actor.side {
+                    run_ally_ability_start_hooks(
+                        state,
+                        &actor,
+                        &target,
+                        choice.move_id,
+                        &mut next_branch.ins,
+                    );
+                }
                 if let Some(impact) = result.impact {
                     next_branch.impacts.push((pair_target, impact));
                 }
@@ -1198,14 +1568,47 @@ fn run_target_set(
     }
     let mut out = Vec::new();
     for branch in branches {
+        let round = (choice.move_id == Choices::ROUND).then_some(MoveEffect::Round);
+        let effect = round.or_else(|| {
+            branch.impacts.first().and_then(|(target, _)| {
+                Some(match choice.move_id {
+                    Choices::AFTERYOU => MoveEffect::AfterYou(*target),
+                    Choices::QUASH => MoveEffect::Quash(*target),
+                    Choices::INSTRUCT => MoveEffect::Instruct(*target),
+                    _ if !external
+                        && is_dance_move(choice.move_id)
+                        && (choice.category != MoveCategory::Status
+                            || branch.ins.instruction_list.iter().any(|instruction| {
+                                matches!(
+                                    instruction,
+                                    Instruction::Boost(_)
+                                        | Instruction::Heal(_)
+                                        | Instruction::ApplyVolatileStatus(_)
+                                )
+                            })) =>
+                    {
+                        MoveEffect::Dance(
+                            choice.move_id,
+                            if targets.category == SelfTarget {
+                                actor
+                            } else {
+                                *target
+                            },
+                        )
+                    }
+                    _ => return None,
+                })
+            })
+        });
         for instructions in finish_target_secondaries(state, actor, branch.ins, &branch.impacts) {
-            out.extend(finalize_move_branch(
-                state,
-                actor,
-                &choice,
-                instructions,
-                &branch.impacts,
-            ));
+            out.extend(
+                finalize_move_branch(state, actor, &choice, instructions, &branch.impacts)
+                    .into_iter()
+                    .map(|ins| MoveOutcome {
+                        ins,
+                        effect: effect.clone(),
+                    }),
+            );
         }
     }
     out
@@ -1231,18 +1634,27 @@ fn execute_move(
     actor: BattlePosition,
     mut choice: Choice,
     selected: SlotTarget,
+    original_target: Option<(SideReference, PokemonIndex)>,
     forced_target: Option<usize>,
     branch_on_damage: bool,
+    external: bool,
+    track_last_target: bool,
     queued: impl Fn(&State, BattlePosition) -> QueueTarget,
-) -> Vec<StateInstructions> {
+) -> Vec<MoveOutcome> {
+    let first_action = with_focus(state, &actor, |state| {
+        !matches!(
+            state.get_side_immutable(&actor.side).last_used_move,
+            LastUsedMove::Move(_)
+        )
+    });
     let mut attempt = with_focus(state, &actor, |state| {
-        prepare_doubles_move(state, &mut choice, actor.side)
+        prepare_doubles_move(state, &mut choice, actor.side, external)
     });
     for stopped in &mut attempt.stopped {
         wrap_actor(actor, stopped);
     }
     let Some(mut ready) = attempt.ready else {
-        return attempt.stopped;
+        return attempt.stopped.into_iter().map(MoveOutcome::from).collect();
     };
     wrap_actor(actor, &mut ready);
     state.apply_instructions(&ready.instruction_list);
@@ -1252,11 +1664,11 @@ fn execute_move(
     let Some(user) = state.active_at(&actor) else {
         state.reverse_instructions(&ready.instruction_list);
         attempt.stopped.push(ready);
-        return attempt.stopped;
+        return attempt.stopped.into_iter().map(MoveOutcome::from).collect();
     };
     let struggle = choice.move_id == Choices::STRUGGLE;
     let sleeping = user.status == PokemonStatus::SLEEP;
-    let base_pp = if struggle || locked {
+    let base_pp = if struggle || locked || external {
         None
     } else {
         Some((choice.move_index, 1))
@@ -1286,10 +1698,43 @@ fn execute_move(
     } else {
         vec![choice]
     };
+    if !struggle && !external && track_last_target {
+        focused(state, &mut ready, &actor, |state, ins| {
+            let previous_target = state
+                .get_side_immutable(&actor.side)
+                .volatile_status_durations
+                .last_move_target;
+            if selected != previous_target {
+                push_and_apply(
+                    state,
+                    ins,
+                    Instruction::SetSavedMoveTarget(SetSavedMoveTargetInstruction {
+                        side_ref: actor.side,
+                        last_used: true,
+                        new_target: selected.code(),
+                        previous_target: previous_target.code(),
+                    }),
+                );
+            }
+        });
+    }
     let move_chance = 1.0 / choices.len() as f32;
     let mut executions = Vec::new();
     for mut choice in choices {
         choice.sleep_talk_move = sleeping && choice.move_id != Choices::SLEEPTALK;
+        let selected = if bypasses_redirection(state, actor, &choice) {
+            original_target
+                .and_then(|(side, occupant)| {
+                    state.live_active_positions().into_iter().find(|pos| {
+                        pos.side == side
+                            && state.get_side_immutable(&side).active_index_of(pos.slot)
+                                == Some(occupant)
+                    })
+                })
+                .map_or(selected, |target| target_slot(actor, target))
+        } else {
+            selected
+        };
         let mut targets = resolve_move_targets(state, actor, &choice, selected, forced_target);
         if choice.move_id == Choices::SLEEPTALK {
             targets.clear();
@@ -1307,14 +1752,39 @@ fn execute_move(
         }
         let target_chance = move_chance / targets.len() as f32;
         for targets in targets {
-            executions.push((choice.clone(), targets, target_chance));
+            let redirected =
+                if forced_target.is_none() && chosen_position(actor, selected) != Some(actor) {
+                    redirectors(state, actor, &choice, targets.category)
+                } else {
+                    Vec::new()
+                };
+            if redirected.is_empty() {
+                executions.push((choice.clone(), targets, target_chance));
+            } else {
+                let chance = target_chance / redirected.len() as f32;
+                executions.extend(redirected.into_iter().map(|position| {
+                    (
+                        choice.clone(),
+                        MoveTargets {
+                            apparent: vec![position],
+                            ..targets
+                        },
+                        chance,
+                    )
+                }));
+            }
         }
     }
     state.reverse_instructions(&ready.instruction_list);
+    let mut outcomes = attempt
+        .stopped
+        .into_iter()
+        .map(MoveOutcome::from)
+        .collect::<Vec<_>>();
     for (choice, targets, chance) in executions {
         let mut start = ready.clone();
         start.update_percentage(chance);
-        attempt.stopped.extend(run_target_set(
+        outcomes.extend(run_target_set(
             state,
             actor,
             choice,
@@ -1323,11 +1793,12 @@ fn execute_move(
             base_pp,
             branch_on_damage,
             forced_target.is_some(),
+            external,
+            first_action,
             &queued,
         ));
     }
-    combine_move_branches(&mut attempt.stopped);
-    attempt.stopped
+    outcomes
 }
 
 pub(super) fn execute_ally_move(
@@ -1343,12 +1814,18 @@ pub(super) fn execute_ally_move(
         choice.clone(),
         SlotTarget::Own(ally.slot),
         None,
+        None,
         branch_on_damage,
+        false,
+        false,
         |_, _| QueueTarget {
             pending: choice.first_move,
             ..QueueTarget::default()
         },
     )
+    .into_iter()
+    .map(|outcome| outcome.ins)
+    .collect()
 }
 
 fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool {
@@ -1365,7 +1842,7 @@ fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool 
     });
     if pivoting {
         for (index, actor) in turn.actors.iter().enumerate() {
-            let position = position(index);
+            let position = branch.actor_position(index);
             let actor = match actor {
                 Some(actor)
                     if branch.pending & bit(index) != 0
@@ -1395,6 +1872,297 @@ fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool 
     pivoting
 }
 
+fn queued_target(
+    turn: &Turn,
+    branch: &Branch,
+    state: &State,
+    target: BattlePosition,
+) -> QueueTarget {
+    let index = branch.actor_at(target);
+    let mut context = QueueTarget::default();
+    if let Some(actor) = &turn.actors[index] {
+        context.newly_switched = is_switch(actor) || !acts(state, &target, actor);
+        if !context.newly_switched || is_switch(actor) {
+            context.choice = actor.choice.clone();
+            context.choice.flags.drag = false;
+            context.choice.priority = branch.keys[index].priority;
+        }
+        context.pending = !context.newly_switched && branch.pending & bit(index) != 0;
+    }
+    context
+}
+
+fn swap_occupants(state: &mut State, branch: &mut Branch, side: SideReference) {
+    let affected = actor_index(&BattlePosition { side, slot: 0 });
+    let slots = state.get_side_immutable(&side);
+    let other = slots
+        .slot_b
+        .as_ref()
+        .expect("Ally Switch requires two active slots");
+    let wishes = [slots.wish, other.wish];
+    let future_sights = [slots.future_sight, other.future_sight];
+    push_and_apply(state, &mut branch.ins, Instruction::SwapSlots(side));
+    branch.swapped ^= bit(affected) | bit(affected + 1);
+
+    for slot in 0..2 {
+        focused(
+            state,
+            &mut branch.ins,
+            &BattlePosition { side, slot },
+            |state, ins| {
+                let (turns, amount) = wishes[slot];
+                let (old_turns, old_amount) = wishes[1 - slot];
+                if (turns, amount) != (old_turns, old_amount) {
+                    for _ in 0..old_turns {
+                        push_and_apply(
+                            state,
+                            ins,
+                            Instruction::DecrementWish(DecrementWishInstruction { side_ref: side }),
+                        );
+                    }
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::ChangeWish(ChangeWishInstruction {
+                            side_ref: side,
+                            wish_amount_change: amount - old_amount,
+                        }),
+                    );
+                    for _ in turns..2 {
+                        push_and_apply(
+                            state,
+                            ins,
+                            Instruction::DecrementWish(DecrementWishInstruction { side_ref: side }),
+                        );
+                    }
+                }
+                let (turns, source) = future_sights[slot];
+                let (old_turns, old_source) = future_sights[1 - slot];
+                if (turns, source) != (old_turns, old_source) {
+                    for _ in 0..old_turns {
+                        push_and_apply(
+                            state,
+                            ins,
+                            Instruction::DecrementFutureSight(DecrementFutureSightInstruction {
+                                side_ref: side,
+                            }),
+                        );
+                    }
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::SetFutureSight(SetFutureSightInstruction {
+                            side_ref: side,
+                            pokemon_index: source,
+                            previous_pokemon_index: old_source,
+                        }),
+                    );
+                    for _ in turns..3 {
+                        push_and_apply(
+                            state,
+                            ins,
+                            Instruction::DecrementFutureSight(DecrementFutureSightInstruction {
+                                side_ref: side,
+                            }),
+                        );
+                    }
+                }
+            },
+        );
+    }
+}
+
+fn can_instruct(choice: &Choice) -> bool {
+    use Choices::*;
+    !choice.flags.charge
+        && !choice.flags.recharge
+        && !matches!(
+            choice.move_id,
+            NONE | ASSIST
+                | BEAKBLAST
+                | BELCH
+                | BIDE
+                | BLAZINGTORQUE
+                | CELEBRATE
+                | CHATTER
+                | COMBATTORQUE
+                | COPYCAT
+                | DYNAMAXCANNON
+                | FOCUSPUNCH
+                | HOLDHANDS
+                | ICEBALL
+                | INSTRUCT
+                | KINGSSHIELD
+                | MAGICALTORQUE
+                | MEFIRST
+                | METEORASSAULT
+                | METRONOME
+                | MIMIC
+                | MIRRORMOVE
+                | NATUREPOWER
+                | NOXIOUSTORQUE
+                | OBSTRUCT
+                | OUTRAGE
+                | PETALDANCE
+                | ROLLOUT
+                | SHELLTRAP
+                | SKETCH
+                | SLEEPTALK
+                | STRUGGLE
+                | THRASH
+                | TRANSFORM
+                | UPROAR
+                | WICKEDTORQUE
+        )
+}
+
+fn instructed_choice(state: &mut State, target: BattlePosition) -> Option<(Choice, SlotTarget)> {
+    with_focus(state, &target, |state| {
+        let side = state.get_side_immutable(&target.side);
+        let LastUsedMove::Move(index) = side.last_used_move else {
+            return None;
+        };
+        let last = &side.get_active_immutable().moves[&index];
+        if last.pp <= 0
+            || side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::MUSTRECHARGE)
+            || !can_instruct(&last.choice)
+        {
+            return None;
+        }
+        let mut choice = last.choice.clone();
+        choice.move_index = index;
+        Some((choice, side.volatile_status_durations.last_move_target))
+    })
+}
+
+fn execute_immediate(
+    turn: &Turn,
+    state: &mut State,
+    branch: Branch,
+    actor: BattlePosition,
+    mut choice: Choice,
+    selected: SlotTarget,
+    external: bool,
+) -> Vec<Branch> {
+    state.apply_instructions(&branch.ins.instruction_list);
+    if state.active_at(&actor).is_none() || is_commanding(state, &actor) {
+        state.reverse_instructions(&branch.ins.instruction_list);
+        return vec![branch];
+    }
+    choice.first_move = branch.pending != 0;
+    with_focus(state, &actor, |state| {
+        modify_choice_priority(state, &actor.side, &mut choice)
+    });
+    let results = execute_move(
+        state,
+        actor,
+        choice,
+        selected,
+        None,
+        None,
+        turn.branch_on_damage,
+        external,
+        turn.track_last_target,
+        |state, target| queued_target(turn, &branch, state, target),
+    );
+    state.reverse_instructions(&branch.ins.instruction_list);
+    extend_move_outcomes(turn, state, branch, actor, results)
+}
+
+fn apply_move_effect(
+    turn: &Turn,
+    state: &mut State,
+    mut branch: Branch,
+    actor: BattlePosition,
+    effect: MoveEffect,
+) -> Vec<Branch> {
+    let mut followups: Vec<(BattlePosition, Choice, SlotTarget, bool)> = Vec::new();
+    state.apply_instructions(&branch.ins.instruction_list);
+    match effect {
+        MoveEffect::Stall => branch.refreshed_stall |= bit(branch.actor_at(actor)),
+        MoveEffect::AllySwitch => swap_occupants(state, &mut branch, actor.side),
+        MoveEffect::AfterYou(target) | MoveEffect::Quash(target) => {
+            let index = branch.actor_at(target);
+            let queued = queued_target(turn, &branch, state, target);
+            if queued.pending && queued.choice.move_id != Choices::NONE {
+                if matches!(effect, MoveEffect::AfterYou(_)) {
+                    branch.immediate |= bit(index);
+                    branch.quashed &= !bit(index);
+                } else {
+                    branch.quashed |= bit(index);
+                    branch.quash_count += 1;
+                    branch.quash_order[index] = branch.quash_count;
+                }
+            }
+        }
+        // Round promotes every queued Round, which then doubles its power
+        // (data/moves.ts:15506-15524, sim/battle-queue.ts:282)
+        MoveEffect::Round => {
+            for target in state.live_active_positions() {
+                let queued = queued_target(turn, &branch, state, target);
+                if queued.pending && queued.choice.move_id == Choices::ROUND {
+                    let index = branch.actor_at(target);
+                    branch.immediate |= bit(index);
+                    branch.round |= bit(index);
+                }
+            }
+        }
+        MoveEffect::Instruct(target) => {
+            if let Some((choice, previous_target)) = instructed_choice(state, target) {
+                followups.push((target, choice, previous_target, false));
+            }
+        }
+        MoveEffect::Dance(move_id, target) => {
+            let choice = &MOVES[&move_id];
+            for dancer in collect_dancer_activations(state, &actor, &target, choice) {
+                followups.push((
+                    dancer.dancer,
+                    choice.clone(),
+                    target_slot(dancer.dancer, dancer.target),
+                    true,
+                ));
+            }
+        }
+    }
+    state.reverse_instructions(&branch.ins.instruction_list);
+    let mut branches = vec![branch];
+    for (actor, choice, target, external) in followups {
+        branches = branches
+            .into_iter()
+            .flat_map(|branch| {
+                execute_immediate(turn, state, branch, actor, choice.clone(), target, external)
+            })
+            .collect();
+    }
+    branches
+}
+
+fn extend_move_outcomes(
+    turn: &Turn,
+    state: &mut State,
+    branch: Branch,
+    actor: BattlePosition,
+    results: Vec<MoveOutcome>,
+) -> Vec<Branch> {
+    results
+        .into_iter()
+        .flat_map(|result| {
+            let mut next = branch.clone();
+            next.ins.update_percentage(result.ins.percentage / 100.0);
+            next.ins
+                .instruction_list
+                .extend(result.ins.instruction_list);
+            if let Some(effect) = result.effect {
+                apply_move_effect(turn, state, next, actor, effect)
+            } else {
+                vec![next]
+            }
+        })
+        .collect()
+}
+
 fn move_step(
     turn: &Turn,
     state: &mut State,
@@ -1403,28 +2171,30 @@ fn move_step(
     forced_target: Option<usize>,
     out: &mut Vec<StateInstructions>,
 ) {
-    let position = position(index);
-    let actor = match &turn.actors[index] {
-        Some(actor) => actor,
-        None => return,
+    let position = branch.actor_position(index);
+    let Some(actor) = &turn.actors[index] else {
+        return;
     };
     if (actor.mega || actor.tera) && branch.transformed & bit(index) == 0 {
         transform(turn, state, &mut branch, index);
     }
     branch.pending &= !bit(index);
+    branch.immediate &= !bit(index);
     branch.first.get_or_insert(position.side);
 
     state.apply_instructions(&branch.ins.instruction_list);
     let active = acts(state, &position, actor);
     let others_pending = turn.actors.iter().enumerate().any(|(other, actor)| {
         branch.pending & bit(other) != 0
-            && actor
-                .as_ref()
-                .is_some_and(|actor| acts(state, &self::position(other), actor))
+            && actor.as_ref().is_some_and(|actor| {
+                (!is_doubles_state(state) || actor.choice.move_id != Choices::NONE)
+                    && acts(state, &branch.actor_position(other), actor)
+            })
     });
-    let results = if !active {
+    let action_start = branch.ins.instruction_list.len();
+    let branches = if !active {
         state.reverse_instructions(&branch.ins.instruction_list);
-        vec![branch.ins.clone()]
+        vec![branch]
     } else if !is_doubles_state(state) {
         state.reverse_instructions(&branch.ins.instruction_list);
         let first = if actor.choice.target == MoveTarget::User {
@@ -1433,48 +2203,89 @@ fn move_step(
             branch.pending & bit(actor_index(&foe_position(position, 0))) != 0
         };
         resolve_one_active_move(turn, state, &branch, index, first)
+            .into_iter()
+            .map(|ins| Branch {
+                ins,
+                ..branch.clone()
+            })
+            .collect()
     } else {
         let mut choice = actor.choice.clone();
+        if is_commanded(state, &position) {
+            choice.flags.pivot = false;
+        }
         choice.first_move = others_pending;
         choice.priority = branch.keys[index].priority;
+        if branch.round & bit(index) != 0 {
+            choice.base_power *= 2.0;
+        }
         let results = execute_move(
             state,
             position,
             choice,
             actor.target,
+            actor.target_occupant,
             forced_target,
             turn.branch_on_damage,
-            |state, target| {
-                let index = actor_index(&target);
-                let mut context = QueueTarget::default();
-                if let Some(actor) = &turn.actors[index] {
-                    context.newly_switched = is_switch(actor) || !acts(state, &target, actor);
-                    if !context.newly_switched || is_switch(actor) {
-                        context.choice = actor.choice.clone();
-                        context.choice.flags.drag = false;
-                        context.choice.priority = branch.keys[index].priority;
-                    }
-                    context.pending = !context.newly_switched && branch.pending & bit(index) != 0;
-                }
-                context
-            },
+            false,
+            turn.track_last_target,
+            |state, target| queued_target(turn, &branch, state, target),
         );
         state.reverse_instructions(&branch.ins.instruction_list);
-        join(
-            &branch.ins.instruction_list,
-            branch.ins.percentage,
-            results,
-            &[],
-        )
+        extend_move_outcomes(turn, state, branch, position, results)
     };
-    branch.ins.instruction_list = Vec::new();
-    for ins in results {
-        let mut next = branch.clone();
-        next.ins = ins;
-        if stop_after_move(turn, state, &mut next) {
-            out.push(next.ins);
+    for mut next in branches {
+        doubles_after_action(
+            state,
+            &mut next.ins,
+            action_start,
+            position,
+            actor.target,
+            &actor.choice,
+        );
+        state.apply_instructions(&next.ins.instruction_list);
+        // Room Service reacts to Trick Room starting (data/items.ts:5348-5353)
+        if next.ins.instruction_list[action_start..]
+            .iter()
+            .any(|i| matches!(i, Instruction::ToggleTrickRoom(t) if !t.currently_active))
+        {
+            for holder in state.live_active_positions() {
+                activate_room_service(state, &holder, &mut next.ins);
+            }
+        }
+        // Terrain seeds react to a terrain set by the action (data/items.ts:4941-4945)
+        if next.ins.instruction_list[action_start..]
+            .iter()
+            .any(|i| matches!(i, Instruction::ChangeTerrain(_)))
+        {
+            for holder in state.live_active_positions() {
+                activate_terrain_seed(state, &holder, &mut next.ins);
+            }
+        }
+        // Eject Pack at the end of the action (data/items.ts:1744-1748)
+        let ejects = if is_doubles_state(state) {
+            eject_pack_branches(
+                state,
+                &next.ins,
+                action_start,
+                Some(actor.choice.move_id),
+                actor.choice.flags.pivot.then_some(position),
+                |_, _| {},
+            )
         } else {
-            resolve(turn, state, next, out);
+            vec![next.ins.clone()]
+        };
+        state.reverse_instructions(&next.ins.instruction_list);
+        for ins in ejects {
+            let mut next = Branch {
+                ins,
+                ..next.clone()
+            };
+            if stop_after_move(turn, state, &mut next) {
+                out.push(next.ins);
+            } else {
+                resolve(turn, state, next, out);
+            }
         }
     }
 }
@@ -1506,38 +2317,273 @@ fn switch_step(
         if (turn.kind != Kind::Normal || side.slot_alive(position.slot))
             && side.bench_indices().contains(&actor.choice.switch_id)
         {
-            focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
-                generate_instructions_from_switch(state, actor.choice.switch_id, position.side, ins)
-            });
+            if is_doubles_state(state) {
+                focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
+                    install_switch(state, actor.choice.switch_id, position.side, ins);
+                });
+                if cfg!(feature = "gen4") {
+                    doubles_entry_hazards(state, &position, &mut branch.ins);
+                }
+                branch.entrants |= bit(index);
+            } else {
+                focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
+                    generate_instructions_from_switch(
+                        state,
+                        actor.choice.switch_id,
+                        position.side,
+                        ins,
+                    )
+                });
+            }
         }
         let ended = state.battle_is_over() != 0.0;
         state.reverse_instructions(&branch.ins.instruction_list);
-        if ended {
+        if ended && branch.entrants == 0 {
             out.push(branch.ins);
             return;
         }
     }
-    resolve(turn, state, branch, out);
+    if turn.kind == Kind::Normal && branch.entrants != 0 {
+        branch.entrants = 0;
+        for ins in
+            generate_doubles_switch_in(state, std::mem::take(&mut branch.ins), &[position], true)
+        {
+            let mut next = Branch {
+                ins,
+                ..branch.clone()
+            };
+            if stop_after_move(turn, state, &mut next) {
+                out.push(next.ins);
+            } else {
+                resolve(turn, state, next, out);
+            }
+        }
+    } else {
+        resolve(turn, state, branch, out);
+    }
 }
 
 fn finish(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<StateInstructions>) {
-    if turn.kind != Kind::Replacement {
+    if matches!(turn.kind, Kind::Replacement | Kind::ResidualSwitch) {
+        out.push(branch.ins);
+        return;
+    }
+    let branches = if is_doubles_state(state) {
+        state.apply_instructions(&branch.ins.instruction_list);
+        let suffixes = add_doubles_end_of_turn_instructions(state);
+        state.reverse_instructions(&branch.ins.instruction_list);
+        join(
+            &branch.ins.instruction_list,
+            branch.ins.percentage,
+            suffixes,
+            &[],
+        )
+    } else {
         state.apply_instructions(&branch.ins.instruction_list);
         add_end_of_turn_instructions(
             state,
             &mut branch.ins,
             &branch.first.unwrap_or(SideReference::SideOne),
         );
+        state.reverse_instructions(&branch.ins.instruction_list);
+        vec![branch.ins]
+    };
+    for mut ins in branches {
+        state.apply_instructions(&ins.instruction_list);
         for position in (0..4)
             .map(position)
             .filter(|position| present(state, position))
             .collect::<Vec<_>>()
         {
-            set_damage_received(state, &mut branch.ins, position, DamageReceived::default());
+            set_damage_received(state, &mut ins, position, DamageReceived::default());
         }
-        state.reverse_instructions(&branch.ins.instruction_list);
+        state.reverse_instructions(&ins.instruction_list);
+        out.push(ins);
     }
-    out.push(branch.ins);
+}
+
+fn finish_switch_phase(
+    turn: &Turn,
+    state: &mut State,
+    mut branch: Branch,
+    out: &mut Vec<StateInstructions>,
+) {
+    let entrants = (0..4)
+        .filter(|&index| branch.entrants & bit(index) != 0)
+        .map(position)
+        .collect::<Vec<_>>();
+    branch.entrants = 0;
+    let outcomes = if entrants.is_empty() {
+        vec![branch.ins.clone()]
+    } else {
+        generate_doubles_switch_in(state, std::mem::take(&mut branch.ins), &entrants, true)
+    };
+    for ins in outcomes {
+        let mut next = Branch {
+            ins,
+            ..branch.clone()
+        };
+        if matches!(turn.kind, Kind::Replacement | Kind::ResidualSwitch) {
+            state.apply_instructions(&next.ins.instruction_list);
+            mark_post_turn_switch(state, &mut next.ins);
+            state.reverse_instructions(&next.ins.instruction_list);
+            out.push(next.ins);
+        } else if stop_after_move(turn, state, &mut next) {
+            out.push(next.ins);
+        } else {
+            next.phase = Phase::Transformations;
+            if DYNAMIC_ORDER {
+                compute_keys(turn, state, &mut next);
+            }
+            resolve(turn, state, next, out);
+        }
+    }
+}
+
+fn finish_moves(
+    turn: &Turn,
+    state: &mut State,
+    mut branch: Branch,
+    out: &mut Vec<StateInstructions>,
+) {
+    if !is_doubles_state(state) {
+        finish(turn, state, branch, out);
+        return;
+    }
+    state.apply_instructions(&branch.ins.instruction_list);
+    let mut desired_stall = [0; 4];
+    for (index, desired) in desired_stall.iter_mut().enumerate() {
+        let position = branch.actor_position(index);
+        if !present(state, &position) {
+            continue;
+        }
+        let refreshed = branch.refreshed_stall & bit(index) != 0;
+        focused(state, &mut branch.ins, &position, |state, ins| {
+            let side = state.get_side_immutable(&position.side);
+            let ally_switch_streak = side.volatile_status_durations.ally_switch_streak;
+            let next_ally_switch_streak = if matches!(side.last_used_move, LastUsedMove::Switch(_))
+            {
+                0
+            } else {
+                (-ally_switch_streak).max(0)
+            };
+            let protect = side.side_conditions.protect;
+            let guard = side.side_conditions.wide_guard > 0 || side.side_conditions.quick_guard > 0;
+            if has_stalling_shield(side)
+                || (refreshed && (guard || cfg!(any(feature = "gen4", feature = "gen5"))))
+            {
+                *desired = (protect + 1).min(64);
+            }
+            set_doubles_side_condition(
+                state,
+                position.side,
+                PokemonSideCondition::AllySwitchStreak,
+                next_ally_switch_streak,
+                ins,
+            );
+            for volatile_status in [
+                PokemonVolatileStatus::FOLLOWME,
+                PokemonVolatileStatus::RAGEPOWDER,
+                PokemonVolatileStatus::SPOTLIGHT,
+                PokemonVolatileStatus::KINGSSHIELD,
+            ] {
+                if state
+                    .get_side_immutable(&position.side)
+                    .volatile_statuses
+                    .contains(&volatile_status)
+                {
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                            side_ref: position.side,
+                            volatile_status,
+                        }),
+                    );
+                }
+            }
+        });
+    }
+    for side in [SideReference::SideOne, SideReference::SideTwo] {
+        remove_doubles_guards(state, side, &mut branch.ins);
+    }
+    state.reverse_instructions(&branch.ins.instruction_list);
+    let start = out.len();
+    let swapped = branch.swapped;
+    finish(turn, state, branch, out);
+    for ins in &mut out[start..] {
+        state.apply_instructions(&ins.instruction_list);
+        for (index, desired) in desired_stall.iter().copied().enumerate() {
+            let position = position(index ^ usize::from((swapped & bit(index)) != 0));
+            if present(state, &position) {
+                focused(state, ins, &position, |state, ins| {
+                    set_doubles_side_condition(
+                        state,
+                        position.side,
+                        PokemonSideCondition::Protect,
+                        desired,
+                        ins,
+                    );
+                });
+            }
+        }
+        state.reverse_instructions(&ins.instruction_list);
+    }
+}
+
+fn fractional_priorities(turn: &Turn, state: &mut State, branch: Branch) -> Vec<Branch> {
+    if !is_doubles_state(state) || turn.kind != Kind::Normal {
+        return vec![branch];
+    }
+    let move_count = mask(turn, |actor| {
+        !is_switch(actor) && actor.choice.move_id != Choices::NONE
+    })
+    .count_ones();
+    let mut branches = vec![branch];
+    for (index, actor) in turn.actors.iter().enumerate() {
+        let Some(actor) = actor
+            .as_ref()
+            .filter(|actor| !is_switch(actor) && actor.choice.move_id != Choices::NONE)
+        else {
+            continue;
+        };
+        let position = position(index);
+        let mut next = Vec::new();
+        for mut branch in branches {
+            let mut choice = actor.choice.clone();
+            choice.priority = branch.keys[index].priority;
+            state.apply_instructions(&branch.ins.instruction_list);
+            let ability = effective_ability_at(state, &position);
+            let quick_draw =
+                ability == Abilities::QUICKDRAW && choice.category != MoveCategory::Status;
+            let quick_claw = quick_claw_probability(state, &position, &choice, move_count > 1);
+            let custap = custap_can_activate(state, &position, &choice, move_count > 1);
+            state.reverse_instructions(&branch.ins.instruction_list);
+            // A fractional advance stops later handlers (data/items.ts:1247-1262)
+            for chance in [if quick_draw { 0.3 } else { 0.0 }, quick_claw] {
+                if chance > 0.0 {
+                    let mut quick = branch.clone();
+                    quick.fractional_advanced |= bit(index);
+                    quick.keys[index].advanced = true;
+                    quick.ins.update_percentage(chance);
+                    next.push(quick);
+                    branch.ins.update_percentage(1.0 - chance);
+                }
+            }
+            if custap {
+                branch.fractional_advanced |= bit(index);
+                branch.keys[index].advanced = true;
+                if cfg!(feature = "gen4") {
+                    branch.gen4_custap |= bit(index);
+                } else {
+                    consume_custap(state, &mut branch, index);
+                }
+            }
+            next.push(branch);
+        }
+        branches = next;
+    }
+    branches
 }
 
 fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<StateInstructions>) {
@@ -1551,14 +2597,8 @@ fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<Sta
                 for (branch, index) in split(branch, candidates, true) {
                     switch_step(turn, state, branch, index, out);
                 }
-            } else if turn.kind == Kind::Replacement {
-                finish(turn, state, branch, out);
             } else {
-                branch.phase = Phase::Transformations;
-                if DYNAMIC_ORDER {
-                    compute_keys(turn, state, &mut branch);
-                }
-                resolve(turn, state, branch, out);
+                finish_switch_phase(turn, state, branch, out);
             }
         }
         Phase::Transformations => {
@@ -1597,22 +2637,54 @@ fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<Sta
             resolve(turn, state, branch, out);
         }
         Phase::Moves => {
-            let candidates = ready(turn, state, &mut branch);
+            let mut candidates = ready(turn, state, &mut branch);
             if candidates == 0 {
-                return finish(turn, state, branch, out);
+                return finish_moves(turn, state, branch, out);
             }
             if DYNAMIC_ORDER {
                 compute_keys(turn, state, &mut branch);
             }
+            if branch.immediate & candidates != 0 {
+                candidates &= branch.immediate;
+            } else if candidates & !branch.quashed != 0 {
+                candidates &= !branch.quashed;
+            } else if !DYNAMIC_ORDER {
+                if let Some(index) = (0..4)
+                    .filter(|index| candidates & bit(*index) != 0)
+                    .min_by_key(|index| branch.quash_order[*index])
+                {
+                    candidates = bit(index);
+                }
+            }
             let keys = branch.keys;
             for (mut branch, index) in split(branch, candidates, false) {
-                let custap = keys[index].custap
+                if branch.gen4_custap & bit(index) != 0 {
+                    state.apply_instructions(&branch.ins.instruction_list);
+                    let can_eat = turn.actors[index].as_ref().is_some_and(|actor| {
+                        custap_can_activate(
+                            state,
+                            &branch.actor_position(index),
+                            &actor.choice,
+                            true,
+                        )
+                    });
+                    state.reverse_instructions(&branch.ins.instruction_list);
+                    branch.gen4_custap &= !bit(index);
+                    if !can_eat {
+                        branch.keys[index].advanced = false;
+                        branch.fractional_advanced &= !bit(index);
+                        resolve(turn, state, branch, out);
+                        continue;
+                    }
+                    consume_custap(state, &mut branch, index);
+                } else if !is_doubles_state(state)
+                    && keys[index].advanced
                     && (0..4).any(|other| {
                         other != index
                             && candidates & bit(other) != 0
                             && keys[other].priority == keys[index].priority
-                    });
-                if custap {
+                    })
+                {
                     consume_custap(state, &mut branch, index);
                 }
                 move_step(turn, state, branch, index, None, out);
@@ -1643,7 +2715,28 @@ pub fn generate_instructions_from_side_actions(
         };
     }
 
-    let mut out = resolve_side_actions(state, s1, s2, branch_on_damage);
+    let previous_history = state.use_last_used_move;
+    let mut track_last_target = false;
+    if is_doubles_state(state) {
+        'rosters: for side in [&state.side_one, &state.side_two] {
+            for index in pokemon_index_iter() {
+                for mv in &side.pokemon[index].moves {
+                    if mv.id == Choices::INSTRUCT {
+                        track_last_target = true;
+                        state.use_last_used_move = true;
+                        break 'rosters;
+                    } else if matches!(
+                        mv.id,
+                        Choices::MATBLOCK | Choices::ALLYSWITCH | Choices::OBSTRUCT
+                    ) {
+                        state.use_last_used_move = true;
+                    }
+                }
+            }
+        }
+    }
+    let mut out = resolve_side_actions(state, s1, s2, branch_on_damage, track_last_target);
+    state.use_last_used_move = previous_history;
     if is_doubles_state(state) {
         combine_move_branches(&mut out);
     } else {
@@ -1657,6 +2750,7 @@ fn resolve_side_actions(
     s1: &SideAction,
     s2: &SideAction,
     branch_on_damage: bool,
+    track_last_target: bool,
 ) -> Vec<StateInstructions> {
     let positions: Vec<BattlePosition> = (0..4)
         .map(position)
@@ -1667,7 +2761,11 @@ fn resolve_side_actions(
             state.get_side_immutable(&position.side).force_switch
         })
     }) {
-        Kind::Pivot
+        if state.side_one.doubles_effects.residual_switch {
+            Kind::ResidualSwitch
+        } else {
+            Kind::Pivot
+        }
     } else if positions.iter().any(|position| {
         let side = state.get_side_immutable(&position.side);
         !side.slot_alive(position.slot) && !side.bench_indices().is_empty()
@@ -1678,16 +2776,28 @@ fn resolve_side_actions(
     };
 
     let mut ins = StateInstructions::default();
+    if kind == Kind::ResidualSwitch {
+        push_and_apply(
+            state,
+            &mut ins,
+            Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                side_ref: SideReference::SideOne,
+                side_condition: PokemonSideCondition::ResidualSwitch,
+                amount: -1,
+            }),
+        );
+    }
     let mut actors = [None, None, None, None];
     for position in positions.iter() {
         let slot_choice = [s1, s2][actor_index(position) / 2][position.slot];
         let switching = matches!(slot_choice.choice, MoveChoice::Switch(_));
         actors[actor_index(position)] = match kind {
-            Kind::Normal => new_actor(state, position, &slot_choice)
-                .filter(|actor| switching || acts(state, position, actor)),
+            Kind::Normal => new_actor(state, position, &slot_choice).filter(|actor| {
+                acts(state, position, actor) && (!switching || !is_commanded(state, position))
+            }),
             _ if switching => new_actor(state, position, &slot_choice),
             Kind::Pivot => resume(state, &mut ins, position),
-            Kind::Replacement => None,
+            Kind::Replacement | Kind::ResidualSwitch => None,
         };
     }
     state.reverse_instructions(&ins.instruction_list);
@@ -1696,6 +2806,7 @@ fn resolve_side_actions(
         kind,
         actors,
         branch_on_damage,
+        track_last_target,
     };
     let mut branch = Branch {
         ins,
@@ -1704,11 +2815,23 @@ fn resolve_side_actions(
         transformed: 0,
         keys: [Key::default(); 4],
         switching: None,
+        entrants: 0,
         first: None,
+        swapped: 0,
+        immediate: 0,
+        round: 0,
+        quashed: 0,
+        quash_order: [0; 4],
+        quash_count: 0,
+        refreshed_stall: 0,
+        gen4_custap: 0,
+        fractional_advanced: 0,
     };
     compute_keys(&turn, state, &mut branch);
     let mut out = Vec::with_capacity(4);
-    resolve(&turn, state, branch, &mut out);
+    for branch in fractional_priorities(&turn, state, branch) {
+        resolve(&turn, state, branch, &mut out);
+    }
     out
 }
 
@@ -1758,7 +2881,7 @@ mod tests {
             sc(MoveChoice::MoveMega(m0), SlotTarget::None),
         ];
         let s2 = [SlotChoice::NONE, SlotChoice::NONE];
-        let raw = resolve_side_actions(&mut state, &s1, &s2, false);
+        let raw = resolve_side_actions(&mut state, &s1, &s2, false, false);
         assert_eq!(1, raw.len());
 
         // Duplicate MoveMega on side_one: P0 (faster) megas first, leaving P1 ineligible
@@ -1782,7 +2905,7 @@ mod tests {
             sc(MoveChoice::MoveMega(m0), SlotTarget::None),
             SlotChoice::NONE,
         ];
-        let raw = resolve_side_actions(&mut state, &s1, &s2, false);
+        let raw = resolve_side_actions(&mut state, &s1, &s2, false, false);
         assert_eq!(1, raw.len());
     }
 }

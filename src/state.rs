@@ -54,6 +54,31 @@ pub enum PokemonSideCondition {
     ToxicCount,
     ToxicSpikes,
     WideGuard,
+    #[cfg(feature = "doubles")]
+    AllySwitchStreak,
+    #[cfg(feature = "doubles")]
+    LastFaint,
+    #[cfg(feature = "doubles")]
+    LeechSeedSource,
+    #[cfg(feature = "doubles")]
+    SyrupBombTurns,
+    #[cfg(feature = "doubles")]
+    SyrupBombSource,
+    #[cfg(feature = "doubles")]
+    OctolockSource,
+    #[cfg(feature = "doubles")]
+    ResidualSwitch,
+    // Position conditions, by physical slot (0 or 1)
+    #[cfg(feature = "doubles")]
+    FutureStrikeTurns(u8),
+    #[cfg(feature = "doubles")]
+    FutureStrikeSource(u8),
+    #[cfg(feature = "doubles")]
+    SlotHealingWish(u8),
+    #[cfg(feature = "doubles")]
+    BoosterActivated,
+    #[cfg(feature = "doubles")]
+    HarvestBerry(PokemonIndex),
 }
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
@@ -555,6 +580,8 @@ impl Default for Side {
             slot_b: None,
             #[cfg(feature = "doubles")]
             saved_move_target: SlotTarget::None,
+            #[cfg(feature = "doubles")]
+            doubles_effects: DoublesSideEffects::default(),
         }
     }
 }
@@ -685,10 +712,35 @@ impl Default for DamageReceived {
     }
 }
 
+// Effects of the occupant of a slot; they move with it on `SwapSlots`
+#[cfg(feature = "doubles")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DoublesOccupantEffects {
+    pub leech_seed_source: i8,
+    pub syrup_bomb_turns: i8,
+    pub syrup_bomb_source: i8,
+    pub octolock_source: i8,
+    pub booster_activated: bool,
+}
+
+// Effects of the side, its positions and the battle; `SwapSlots` does not move them
+#[cfg(feature = "doubles")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DoublesSideEffects {
+    pub last_faint: bool,
+    pub residual_switch: bool,
+    pub harvest_berries: [i8; 6],
+    pub healing_wish: [bool; 2],
+    pub future_strike_turns: [i8; 2],
+    pub future_strike_source: [i8; 2],
+}
+
 #[derive(Debug, Clone)]
 pub struct DamageDealt {
     #[cfg(feature = "doubles")]
     pub received: DamageReceived,
+    #[cfg(feature = "doubles")]
+    pub occupant_effects: DoublesOccupantEffects,
     pub damage: i16,
     pub move_category: MoveCategory,
     pub hit_substitute: bool,
@@ -699,6 +751,8 @@ impl Default for DamageDealt {
         DamageDealt {
             #[cfg(feature = "doubles")]
             received: DamageReceived::default(),
+            #[cfg(feature = "doubles")]
+            occupant_effects: DoublesOccupantEffects::default(),
             damage: 0,
             move_category: MoveCategory::Physical,
             hit_substitute: false,
@@ -908,6 +962,11 @@ pub struct VolatileStatusDurations {
     pub slowstart: i8,
     pub taunt: i8,
     pub yawn: i8,
+    // A negative streak was refreshed this turn.
+    #[cfg(feature = "doubles")]
+    pub ally_switch_streak: i8,
+    #[cfg(feature = "doubles")]
+    pub last_move_target: SlotTarget,
 }
 
 impl Default for VolatileStatusDurations {
@@ -919,6 +978,10 @@ impl Default for VolatileStatusDurations {
             slowstart: 0,
             taunt: 0,
             yawn: 0,
+            #[cfg(feature = "doubles")]
+            ally_switch_streak: 0,
+            #[cfg(feature = "doubles")]
+            last_move_target: SlotTarget::None,
         }
     }
 }
@@ -947,13 +1010,34 @@ impl VolatileStatusDurations {
     }
 
     pub fn serialize(&self) -> String {
-        format!(
+        let serialized = format!(
             "{};{};{};{};{};{}",
             self.confusion, self.encore, self.lockedmove, self.slowstart, self.taunt, self.yawn
-        )
+        );
+        #[cfg(feature = "doubles")]
+        if self.last_move_target != SlotTarget::None {
+            return format!(
+                "{};{};{}",
+                serialized,
+                self.ally_switch_streak,
+                self.last_move_target.code()
+            );
+        }
+        #[cfg(feature = "doubles")]
+        if self.ally_switch_streak != 0 {
+            return format!("{};{}", serialized, self.ally_switch_streak);
+        }
+        serialized
     }
     pub fn deserialize(serialized: &str) -> VolatileStatusDurations {
         let split: Vec<&str> = serialized.split(";").collect();
+        #[cfg(feature = "doubles")]
+        let component = |index: usize| {
+            split
+                .get(index)
+                .and_then(|value| value.parse::<i8>().ok())
+                .unwrap_or_default()
+        };
         VolatileStatusDurations {
             confusion: split[0].parse::<i8>().unwrap(),
             encore: split[1].parse::<i8>().unwrap(),
@@ -961,6 +1045,10 @@ impl VolatileStatusDurations {
             slowstart: split[3].parse::<i8>().unwrap(),
             taunt: split[4].parse::<i8>().unwrap(),
             yawn: split[5].parse::<i8>().unwrap(),
+            #[cfg(feature = "doubles")]
+            ally_switch_streak: component(6),
+            #[cfg(feature = "doubles")]
+            last_move_target: SlotTarget::from_code(component(7)),
         }
     }
 }
@@ -1198,6 +1286,8 @@ pub struct Side {
     pub slot_b: Option<ActiveSlot>,
     #[cfg(feature = "doubles")]
     pub saved_move_target: SlotTarget,
+    #[cfg(feature = "doubles")]
+    pub doubles_effects: DoublesSideEffects,
 }
 impl Side {
     fn io_conditional_print(&self) -> String {
@@ -1266,6 +1356,9 @@ impl Side {
         )
     }
     pub fn serialize(&self) -> String {
+        let side_conditions = self.side_conditions.serialize();
+        #[cfg(feature = "doubles")]
+        let side_conditions = self.serialize_doubles_effects(side_conditions);
         let serialized = format!(
             "{}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}",
             self.pokemon.pkmn[0].serialize(),
@@ -1275,7 +1368,7 @@ impl Side {
             self.pokemon.pkmn[4].serialize(),
             self.pokemon.pkmn[5].serialize(),
             self.active_index.serialize(),
-            self.side_conditions.serialize(),
+            side_conditions,
             self.volatile_statuses.serialize(),
             self.volatile_status_durations.serialize(),
             self.substitute_health,
@@ -1356,6 +1449,8 @@ impl Side {
             slot_b: None,
             #[cfg(feature = "doubles")]
             saved_move_target: SlotTarget::None,
+            #[cfg(feature = "doubles")]
+            doubles_effects: DoublesSideEffects::default(),
         }
     }
 }
@@ -1387,6 +1482,10 @@ impl Side {
     }
     pub fn get_side_condition(&self, side_condition: PokemonSideCondition) -> i8 {
         match side_condition {
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::AllySwitchStreak => {
+                self.volatile_status_durations.ally_switch_streak
+            }
             PokemonSideCondition::AuroraVeil => self.side_conditions.aurora_veil,
             PokemonSideCondition::CraftyShield => self.side_conditions.crafty_shield,
             PokemonSideCondition::HealingWish => self.side_conditions.healing_wish,
@@ -1406,10 +1505,54 @@ impl Side {
             PokemonSideCondition::ToxicCount => self.side_conditions.toxic_count,
             PokemonSideCondition::ToxicSpikes => self.side_conditions.toxic_spikes,
             PokemonSideCondition::WideGuard => self.side_conditions.wide_guard,
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::LastFaint => i8::from(self.doubles_effects.last_faint),
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::LeechSeedSource => {
+                self.damage_dealt.occupant_effects.leech_seed_source
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SyrupBombTurns => {
+                self.damage_dealt.occupant_effects.syrup_bomb_turns
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SyrupBombSource => {
+                self.damage_dealt.occupant_effects.syrup_bomb_source
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::OctolockSource => {
+                self.damage_dealt.occupant_effects.octolock_source
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::ResidualSwitch => i8::from(self.doubles_effects.residual_switch),
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::FutureStrikeTurns(slot) => {
+                self.doubles_effects.future_strike_turns[slot as usize]
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::FutureStrikeSource(slot) => {
+                self.doubles_effects.future_strike_source[slot as usize]
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotHealingWish(slot) => {
+                i8::from(self.doubles_effects.healing_wish[slot as usize])
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::BoosterActivated => {
+                i8::from(self.damage_dealt.occupant_effects.booster_activated)
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::HarvestBerry(index) => {
+                self.doubles_effects.harvest_berries[index as usize]
+            }
         }
     }
     pub fn update_side_condition(&mut self, side_condition: PokemonSideCondition, amount: i8) {
         match side_condition {
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::AllySwitchStreak => {
+                self.volatile_status_durations.ally_switch_streak += amount
+            }
             PokemonSideCondition::AuroraVeil => self.side_conditions.aurora_veil += amount,
             PokemonSideCondition::CraftyShield => self.side_conditions.crafty_shield += amount,
             PokemonSideCondition::HealingWish => self.side_conditions.healing_wish += amount,
@@ -1429,6 +1572,48 @@ impl Side {
             PokemonSideCondition::ToxicCount => self.side_conditions.toxic_count += amount,
             PokemonSideCondition::ToxicSpikes => self.side_conditions.toxic_spikes += amount,
             PokemonSideCondition::WideGuard => self.side_conditions.wide_guard += amount,
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::LastFaint => self.doubles_effects.last_faint = amount > 0,
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::LeechSeedSource => {
+                self.damage_dealt.occupant_effects.leech_seed_source += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SyrupBombTurns => {
+                self.damage_dealt.occupant_effects.syrup_bomb_turns += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SyrupBombSource => {
+                self.damage_dealt.occupant_effects.syrup_bomb_source += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::OctolockSource => {
+                self.damage_dealt.occupant_effects.octolock_source += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::ResidualSwitch => {
+                self.doubles_effects.residual_switch = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::FutureStrikeTurns(slot) => {
+                self.doubles_effects.future_strike_turns[slot as usize] += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::FutureStrikeSource(slot) => {
+                self.doubles_effects.future_strike_source[slot as usize] += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotHealingWish(slot) => {
+                self.doubles_effects.healing_wish[slot as usize] = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::BoosterActivated => {
+                self.damage_dealt.occupant_effects.booster_activated = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::HarvestBerry(index) => {
+                self.doubles_effects.harvest_berries[index as usize] += amount
+            }
         }
     }
     pub fn get_alive_pkmn_indices(&self) -> Vec<PokemonIndex> {
@@ -1455,6 +1640,9 @@ pub struct State {
     pub team_preview: bool,
     pub use_last_used_move: bool,
     pub use_damage_dealt: bool,
+    // Effective abilities of the real foes while an ally hit runs on a same-side view; not serialized
+    #[cfg(feature = "doubles")]
+    pub ally_view_foes: [Abilities; 2],
 }
 #[cfg(feature = "doubles")]
 #[inline]
@@ -1482,6 +1670,8 @@ impl Default for State {
             team_preview: false,
             use_damage_dealt: false,
             use_last_used_move: false,
+            #[cfg(feature = "doubles")]
+            ally_view_foes: [Abilities::NONE; 2],
         };
 
         // many tests rely on the speed of side 2's active pokemon being greater than side_one's
@@ -1495,12 +1685,23 @@ impl State {
         //  1 if side one has won
         // -1 if side two has won
         if self.side_one.pokemon.into_iter().all(|p| p.hp <= 0) {
+            #[cfg(feature = "doubles")]
+            if self.side_one.doubles_effects.last_faint {
+                return 1.0;
+            }
             return -1.0;
         }
         if self.side_two.pokemon.into_iter().all(|p| p.hp <= 0) {
             return 1.0;
         }
         0.0
+    }
+
+    // Also true for the gen4 draw, where `battle_is_over` keeps reporting -1
+    #[cfg(feature = "doubles")]
+    pub fn battle_has_ended(&self) -> bool {
+        self.side_one.pokemon.into_iter().all(|p| p.hp <= 0)
+            || self.side_two.pokemon.into_iter().all(|p| p.hp <= 0)
     }
 
     pub fn get_side(&mut self, side_ref: &SideReference) -> &mut Side {
@@ -1715,29 +1916,8 @@ impl State {
         side_condition: &PokemonSideCondition,
         amount: i8,
     ) {
-        let side = self.get_side(&side_ref);
-
-        match side_condition {
-            PokemonSideCondition::AuroraVeil => side.side_conditions.aurora_veil += amount,
-            PokemonSideCondition::CraftyShield => side.side_conditions.crafty_shield += amount,
-            PokemonSideCondition::HealingWish => side.side_conditions.healing_wish += amount,
-            PokemonSideCondition::LightScreen => side.side_conditions.light_screen += amount,
-            PokemonSideCondition::LuckyChant => side.side_conditions.lucky_chant += amount,
-            PokemonSideCondition::LunarDance => side.side_conditions.lunar_dance += amount,
-            PokemonSideCondition::MatBlock => side.side_conditions.mat_block += amount,
-            PokemonSideCondition::Mist => side.side_conditions.mist += amount,
-            PokemonSideCondition::Protect => side.side_conditions.protect += amount,
-            PokemonSideCondition::QuickGuard => side.side_conditions.quick_guard += amount,
-            PokemonSideCondition::Reflect => side.side_conditions.reflect += amount,
-            PokemonSideCondition::Safeguard => side.side_conditions.safeguard += amount,
-            PokemonSideCondition::Spikes => side.side_conditions.spikes += amount,
-            PokemonSideCondition::Stealthrock => side.side_conditions.stealth_rock += amount,
-            PokemonSideCondition::StickyWeb => side.side_conditions.sticky_web += amount,
-            PokemonSideCondition::Tailwind => side.side_conditions.tailwind += amount,
-            PokemonSideCondition::ToxicCount => side.side_conditions.toxic_count += amount,
-            PokemonSideCondition::ToxicSpikes => side.side_conditions.toxic_spikes += amount,
-            PokemonSideCondition::WideGuard => side.side_conditions.wide_guard += amount,
-        }
+        self.get_side(side_ref)
+            .update_side_condition(*side_condition, amount);
     }
 
     fn increment_volatile_status_duration(
@@ -1892,6 +2072,17 @@ impl State {
         match side_reference {
             SideReference::SideOne => self.side_one.last_used_move = last_used_move,
             SideReference::SideTwo => self.side_two.last_used_move = last_used_move,
+        }
+    }
+
+    #[cfg(feature = "doubles")]
+    fn set_move_target(&mut self, side_ref: &SideReference, last_used: bool, code: i8) {
+        let side = self.get_side(side_ref);
+        let target = SlotTarget::from_code(code);
+        if last_used {
+            side.volatile_status_durations.last_move_target = target;
+        } else {
+            side.saved_move_target = target;
         }
     }
 
@@ -2129,6 +2320,10 @@ impl State {
             Instruction::TeamPreviewFaintIndex(side_ref, pkmn_index) => {
                 self.get_side(&side_ref).pokemon[*pkmn_index].hp = 0;
             }
+            #[cfg(feature = "doubles")]
+            Instruction::TeamPreviewFaintHp(side_ref, pkmn_index, _) => {
+                self.get_side(side_ref).pokemon[*pkmn_index].hp = 0;
+            }
             Instruction::ToggleTeamPreview => {
                 self.team_preview = !self.team_preview;
             }
@@ -2136,8 +2331,11 @@ impl State {
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
             #[cfg(feature = "doubles")]
             Instruction::SetSavedMoveTarget(instruction) => {
-                self.get_side(&instruction.side_ref).saved_move_target =
-                    SlotTarget::from_code(instruction.new_target);
+                self.set_move_target(
+                    &instruction.side_ref,
+                    instruction.last_used,
+                    instruction.new_target,
+                );
             }
         }
     }
@@ -2353,6 +2551,10 @@ impl State {
                 let pkmn = &mut self.get_side(side_ref).pokemon[*pkmn_index];
                 pkmn.hp = pkmn.maxhp;
             }
+            #[cfg(feature = "doubles")]
+            Instruction::TeamPreviewFaintHp(side_ref, pkmn_index, hp) => {
+                self.get_side(side_ref).pokemon[*pkmn_index].hp = *hp;
+            }
             Instruction::ToggleTeamPreview => {
                 self.team_preview = !self.team_preview;
             }
@@ -2360,8 +2562,11 @@ impl State {
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
             #[cfg(feature = "doubles")]
             Instruction::SetSavedMoveTarget(instruction) => {
-                self.get_side(&instruction.side_ref).saved_move_target =
-                    SlotTarget::from_code(instruction.previous_target);
+                self.set_move_target(
+                    &instruction.side_ref,
+                    instruction.last_used,
+                    instruction.previous_target,
+                );
             }
         }
     }
@@ -2603,6 +2808,8 @@ impl State {
             team_preview: split[5].parse::<bool>().unwrap(),
             use_damage_dealt: false,
             use_last_used_move: false,
+            #[cfg(feature = "doubles")]
+            ally_view_foes: [Abilities::NONE; 2],
         };
         state.set_conditional_mechanics();
         state
@@ -2680,6 +2887,108 @@ mod doubles {
             .into_iter()
             .map(parse)
             .collect()
+    }
+
+    fn is_flag(value: &i8) -> bool {
+        matches!(value, 0 | 1)
+    }
+
+    impl DoublesOccupantEffects {
+        const FIELDS: usize = 5;
+
+        fn encode(&self) -> Vec<i8> {
+            vec![
+                self.leech_seed_source,
+                self.syrup_bomb_turns,
+                self.syrup_bomb_source,
+                self.octolock_source,
+                i8::from(self.booster_activated),
+            ]
+        }
+
+        fn decode(values: &[i8]) -> Result<Self, String> {
+            check(is_flag(&values[4]), "doubles occupant flags", || {
+                format!("{:?}", values)
+            })?;
+            let effects = Self {
+                leech_seed_source: values[0],
+                syrup_bomb_turns: values[1],
+                syrup_bomb_source: values[2],
+                octolock_source: values[3],
+                booster_activated: values[4] == 1,
+            };
+            effects.validate()?;
+            Ok(effects)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check(
+                (0..=4).contains(&self.leech_seed_source)
+                    && (0..=3).contains(&self.syrup_bomb_turns)
+                    && (0..=12).contains(&self.syrup_bomb_source)
+                    && (0..=12).contains(&self.octolock_source),
+                "doubles occupant effects",
+                || format!("{:?}", self.encode()),
+            )
+        }
+    }
+
+    impl DoublesSideEffects {
+        const FIELDS: usize = 13;
+
+        // `last_faint` only matters in terminal states and is not serialized
+        fn encode(&self) -> Vec<i8> {
+            let mut values = vec![
+                i8::from(self.residual_switch),
+                i8::from(self.healing_wish[0]),
+                i8::from(self.healing_wish[1]),
+                self.future_strike_turns[0],
+                self.future_strike_source[0],
+                self.future_strike_turns[1],
+                self.future_strike_source[1],
+            ];
+            values.extend(self.harvest_berries);
+            values
+        }
+
+        fn decode(values: &[i8]) -> Result<Self, String> {
+            check(
+                values[..3].iter().all(is_flag),
+                "doubles side flags",
+                || format!("{:?}", values),
+            )?;
+            let mut effects = Self {
+                residual_switch: values[0] == 1,
+                healing_wish: [values[1] == 1, values[2] == 1],
+                future_strike_turns: [values[3], values[5]],
+                future_strike_source: [values[4], values[6]],
+                ..Self::default()
+            };
+            effects.harvest_berries.copy_from_slice(&values[7..]);
+            effects.validate()?;
+            Ok(effects)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            use crate::engine::generate_instructions::HARVEST_BERRIES;
+
+            check(
+                (0..2).all(|slot| {
+                    let (turns, source) = (
+                        self.future_strike_turns[slot],
+                        self.future_strike_source[slot],
+                    );
+                    (0..=3).contains(&turns)
+                        && (0..=12).contains(&source)
+                        && (turns == 0) == (source == 0)
+                }) && self
+                    .harvest_berries
+                    .iter()
+                    .all(|code| (0..=HARVEST_BERRIES.len() as i8).contains(code)),
+                "doubles side effects",
+                || format!("{:?}", self.encode()),
+            )
+        }
     }
 
     fn try_pokemon_index(value: &str) -> Result<PokemonIndex, String> {
@@ -2894,7 +3203,9 @@ mod doubles {
                         .contains(&PokemonVolatileStatus::SLOWSTART)
                         || d.slowstart >= 1)
                     && (0..=2).contains(&d.taunt)
-                    && (0..=1).contains(&d.yawn),
+                    && (0..=1).contains(&d.yawn)
+                    && (-6..=6).contains(&d.ally_switch_streak)
+                    && d.last_move_target.is_valid(),
                 "volatile durations",
                 || d.serialize(),
             )?;
@@ -2948,6 +3259,33 @@ mod doubles {
     }
 
     impl Side {
+        // Optional `;d:<side>:<slot 0>[:<slot 1>]` suffix, omitted when every value is 0
+        pub(super) fn serialize_doubles_effects(&self, mut conditions: String) -> String {
+            let blocks: Vec<Vec<i8>> = once(self.doubles_effects.encode())
+                .chain(once(self.damage_dealt.occupant_effects.encode()))
+                .chain(
+                    self.slot_b
+                        .iter()
+                        .map(|slot| slot.damage_dealt.occupant_effects.encode()),
+                )
+                .collect();
+            if blocks.iter().flatten().any(|value| *value != 0) {
+                let blocks: Vec<String> = blocks
+                    .iter()
+                    .map(|block| {
+                        block
+                            .iter()
+                            .map(i8::to_string)
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    })
+                    .collect();
+                conditions.push_str(";d:");
+                conditions.push_str(&blocks.join(":"));
+            }
+            conditions
+        }
+
         pub fn active_index_of(&self, slot: usize) -> Option<PokemonIndex> {
             match slot {
                 0 => Some(self.active_index),
@@ -3007,7 +3345,12 @@ mod doubles {
                 ));
             }
             let has_slot_b = fields.len() == DOUBLES_SIDE_FIELDS;
-            let side_conditions = SideConditions::try_deserialize(fields[7])?;
+            let (conditions, effects) = fields[7]
+                .split_once(";d:")
+                .map_or((fields[7], None), |(conditions, effects)| {
+                    (conditions, Some(effects))
+                });
+            let side_conditions = SideConditions::try_deserialize(conditions)?;
             let protect = side_conditions.protect.to_string();
             let toxic_count = side_conditions.toxic_count.to_string();
             let slot_a_target = if has_slot_b {
@@ -3015,13 +3358,13 @@ mod doubles {
             } else {
                 "none"
             };
-            let slot_a = ActiveSlot::decode(
+            let mut slot_a = ActiveSlot::decode(
                 &mut once(fields[6])
                     .chain(fields[8..SINGLES_SIDE_FIELDS].iter().copied())
                     .chain([protect.as_str(), toxic_count.as_str(), slot_a_target]),
             )?;
             slot_a.validate_common()?;
-            let slot_b = if has_slot_b {
+            let mut slot_b = if has_slot_b {
                 let slot = ActiveSlot::decode(
                     &mut fields[SINGLES_SIDE_FIELDS..DOUBLES_SIDE_FIELDS - 1]
                         .iter()
@@ -3032,8 +3375,34 @@ mod doubles {
             } else {
                 None
             };
+            let mut doubles_effects = DoublesSideEffects::default();
+            if let Some(effects) = effects {
+                let blocks = split_exact(
+                    effects,
+                    ':',
+                    if has_slot_b { 3 } else { 2 },
+                    "doubles effect blocks",
+                )?;
+                let side_values = parse_all(
+                    blocks[0],
+                    ',',
+                    DoublesSideEffects::FIELDS,
+                    "doubles side effects",
+                )?;
+                doubles_effects = DoublesSideEffects::decode(&side_values)?;
+                for (slot, block) in once(&mut slot_a).chain(slot_b.as_mut()).zip(&blocks[1..]) {
+                    let values = parse_all(
+                        block,
+                        ',',
+                        DoublesOccupantEffects::FIELDS,
+                        "doubles occupant effects",
+                    )?;
+                    slot.damage_dealt.occupant_effects = DoublesOccupantEffects::decode(&values)?;
+                }
+            }
 
             let mut side = Side {
+                doubles_effects,
                 pokemon: SidePokemon {
                     pkmn: [
                         Pokemon::try_deserialize(fields[0])?,
@@ -3058,12 +3427,15 @@ mod doubles {
 
         pub fn validate(&self) -> Result<(), String> {
             self.side_conditions.validate()?;
+            self.doubles_effects.validate()?;
+            self.damage_dealt.occupant_effects.validate()?;
             for pkmn in self.pokemon.pkmn.iter() {
                 pkmn.validate()?;
             }
             ActiveSlot::from_side(self).validate_common()?;
             if let Some(slot_b) = &self.slot_b {
                 slot_b.validate()?;
+                slot_b.damage_dealt.occupant_effects.validate()?;
                 if slot_b.active_index == self.active_index {
                     return Err("both slots have the same active pokemon".to_string());
                 }
@@ -3120,6 +3492,7 @@ mod doubles {
                 team_preview: parse(fields[5])?,
                 use_damage_dealt: false,
                 use_last_used_move: false,
+                ally_view_foes: [Abilities::NONE; 2],
             };
             state.set_conditional_mechanics();
             Ok(state)
@@ -3240,7 +3613,15 @@ mod doubles {
 
     impl VolatileStatusDurations {
         pub fn try_deserialize(serialized: &str) -> Result<VolatileStatusDurations, String> {
-            let v: Vec<i8> = parse_all(serialized, ';', 6, "volatile durations")?;
+            let count = serialized.split(';').count();
+            if !(6..=8).contains(&count) {
+                return Err(invalid("volatile durations", serialized));
+            }
+            let v: Vec<i8> = parse_all(serialized, ';', count, "volatile durations")?;
+            let target = v.get(7).copied().unwrap_or_default();
+            if !(-2..=2).contains(&target) {
+                return Err(invalid("last move target", serialized));
+            }
             Ok(VolatileStatusDurations {
                 confusion: v[0],
                 encore: v[1],
@@ -3248,6 +3629,8 @@ mod doubles {
                 slowstart: v[3],
                 taunt: v[4],
                 yawn: v[5],
+                ally_switch_streak: v.get(6).copied().unwrap_or_default(),
+                last_move_target: SlotTarget::from_code(target),
             })
         }
     }

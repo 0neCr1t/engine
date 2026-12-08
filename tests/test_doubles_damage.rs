@@ -257,7 +257,6 @@ fn test_earthquake_turn_applies_spread_only_with_multiple_recipients() {
 // Showdown 7aa073f data/abilities.ts:4831–4842 applies 3072/4096 to the ally's Defense.
 #[cfg(any(feature = "gen9", feature = "champions"))]
 #[test]
-#[ignore = "K2: ally-hit view lacks foe-side global effects"]
 fn test_earthquake_on_ally_observes_foe_sword_of_ruin() {
     let mut foe = neutral_pkmn();
     foe.ability = Abilities::SWORDOFRUIN;
@@ -289,6 +288,114 @@ fn test_earthquake_on_ally_observes_foe_sword_of_ruin() {
         // 75 Defense gives 45 max spread damage, averaged to 41 by the turn driver.
         assert_eq!(ally_hp, 159);
     }
+}
+
+// Runs one move of side one's slot 0 at `target` and returns the ally's HP loss per branch,
+// checking that every branch restores the original state.
+fn ally_hp_losses(state: &mut State, move_id: Choices, target: SlotTarget) -> Vec<i16> {
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, move_id);
+    state.validate().unwrap();
+    let before = format!("{state:?}");
+    let slot = SlotChoice {
+        choice: MoveChoice::Move(PokemonMoveIndex::M0),
+        target,
+    };
+    let branches = generate_instructions_from_side_actions(
+        state,
+        &[slot, SlotChoice::NONE],
+        &[SlotChoice::NONE; 2],
+        false,
+    );
+    assert_eq!(before, format!("{state:?}"));
+    let mass: f32 = branches.iter().map(|branch| branch.percentage).sum();
+    assert!((mass - 100.0).abs() < 0.001);
+    let ally_hp = state.side_one.pokemon[PokemonIndex::P1].hp;
+    branches
+        .iter()
+        .map(|branch| {
+            state.apply_instructions(&branch.instruction_list);
+            let loss = ally_hp - state.side_one.pokemon[PokemonIndex::P1].hp;
+            state.reverse_instructions(&branch.instruction_list);
+            assert_eq!(before, format!("{state:?}"));
+            loss
+        })
+        .collect()
+}
+
+fn with_abilities(abilities: [Abilities; 4]) -> State {
+    let [a0, a1, b0, b1] = abilities.map(|ability| {
+        let mut pkmn = neutral_pkmn();
+        pkmn.ability = ability;
+        pkmn.base_ability = ability;
+        pkmn
+    });
+    make_doubles_state(a0, a1, b0, b1)
+}
+
+// Showdown 7aa073f data/abilities.ts:2906 (Neutralizing Gas, sim/pokemon.ts:879 ignoringAbility)
+// and data/abilities.ts:2312 (Levitate): a foe's gas lets Earthquake hit a Levitate ally.
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn test_earthquake_on_levitate_ally_observes_foe_neutralizing_gas() {
+    use Abilities::{LEVITATE, NEUTRALIZINGGAS, NONE};
+    let immune = ally_hp_losses(
+        &mut with_abilities([NONE, LEVITATE, NONE, NONE]),
+        Choices::EARTHQUAKE,
+        SlotTarget::None,
+    );
+    assert!(immune.iter().all(|loss| *loss == 0));
+    let gassed = ally_hp_losses(
+        &mut with_abilities([NONE, LEVITATE, NEUTRALIZINGGAS, NONE]),
+        Choices::EARTHQUAKE,
+        SlotTarget::None,
+    );
+    let plain = ally_hp_losses(
+        &mut with_abilities([NONE, NONE, NEUTRALIZINGGAS, NONE]),
+        Choices::EARTHQUAKE,
+        SlotTarget::None,
+    );
+    assert!(gassed[0] > 0);
+    assert_eq!(gassed, plain);
+}
+
+// Showdown 7aa073f data/abilities.ts:836-851 (Dark Aura), 297-303 (Aura Break): a foe's aura
+// boosts a Dark move at the ally like the user's own aura, and a foe's Aura Break reverses it.
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_dark_move_on_ally_observes_foe_dark_aura_and_aura_break() {
+    use Abilities::{AURABREAK, DARKAURA, NONE};
+    let at_ally = SlotTarget::Own(1);
+    let losses =
+        |abilities| ally_hp_losses(&mut with_abilities(abilities), Choices::DARKPULSE, at_ally);
+    let plain = losses([NONE, NONE, NONE, NONE]);
+    let foe_aura = losses([NONE, NONE, DARKAURA, NONE]);
+    let broken = losses([NONE, NONE, DARKAURA, AURABREAK]);
+    assert!(foe_aura[0] > plain[0] && broken[0] < plain[0]);
+    assert_eq!(foe_aura, losses([DARKAURA, NONE, NONE, NONE]));
+    assert_eq!(broken, losses([DARKAURA, AURABREAK, NONE, NONE]));
+}
+
+// Showdown 7aa073f data/abilities.ts:90 (Air Lock), sim/field.ts:102 suppressingWeather: a foe's Air Lock removes the rain boost
+// from Surf on the ally.
+#[test]
+fn test_surf_on_ally_observes_foe_air_lock() {
+    use Abilities::{AIRLOCK, NONE};
+    let rain = |abilities| {
+        let mut state = with_abilities(abilities);
+        state.weather.weather_type = Weather::RAIN;
+        state.weather.turns_remaining = 5;
+        ally_hp_losses(&mut state, Choices::SURF, SlotTarget::None)
+    };
+    let clear = ally_hp_losses(
+        &mut with_abilities([NONE, NONE, NONE, NONE]),
+        Choices::SURF,
+        SlotTarget::None,
+    );
+    assert!(rain([NONE, NONE, NONE, NONE])[0] > clear[0]);
+    assert_eq!(rain([NONE, NONE, AIRLOCK, NONE]), clear);
 }
 
 // =========================================================================

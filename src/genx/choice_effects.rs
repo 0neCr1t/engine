@@ -1,13 +1,33 @@
+#[cfg(feature = "doubles")]
+use super::abilities::{
+    ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
+    ability_on_side_condition_start, ability_on_switch_in, effective_ability_at,
+    effective_ability_focused, foe_side_magic_bounce_active, ignores_target_ability_with,
+    magic_bounce_reflect, neutralizing_gas_on_end, order_up_boost_stat, slot_volatiles,
+    veil_blocks_volatile,
+};
 use super::abilities::{ignores_target_ability, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
+#[cfg(feature = "doubles")]
+use super::damage_calc::{calculate_damage, poke_round, DamageRolls};
+#[cfg(feature = "doubles")]
+use super::doubles::ally::{focused, with_focus};
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_instruction, set_terrain, set_weather,
+};
+#[cfg(feature = "doubles")]
+use super::generate_instructions::{
+    apply_boost_focused, doubles_active_is_grounded, push_and_apply,
 };
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
 };
+#[cfg(feature = "doubles")]
+use crate::choices::{FlingEffect, VolatileStatus, MOVES};
+#[cfg(feature = "doubles")]
+use crate::instruction::ChangeAbilityInstruction;
 use crate::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
     ChangeSideConditionInstruction, ChangeStatusInstruction, ChangeSubsituteHealthInstruction,
@@ -16,6 +36,8 @@ use crate::instruction::{
     StateInstructions, ToggleTrickRoomInstruction,
 };
 use crate::pokemon::PokemonName;
+#[cfg(feature = "doubles")]
+use crate::state::{is_doubles_state, BattlePosition, PokemonIndex, PokemonNature};
 use crate::state::{
     pokemon_index_iter, LastUsedMove, Pokemon, PokemonBoostableStat, PokemonSideCondition,
     PokemonStatus, PokemonType, Side, SideReference, State,
@@ -54,6 +76,10 @@ pub fn modify_choice(
     defender_choice: &Choice,
     attacking_side_ref: &SideReference,
 ) {
+    #[cfg(all(feature = "champions", feature = "doubles"))]
+    if is_doubles_state(state) {
+        crate::choices::apply_champions_doubles_modifiers(attacker_choice);
+    }
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     match attacker_choice.move_id {
         Choices::ROOST => {
@@ -219,7 +245,16 @@ pub fn modify_choice(
             }
         }
         Choices::EXPANDINGFORCE => {
-            if state.terrain.terrain_type == Terrain::PSYCHICTERRAIN {
+            #[cfg(feature = "doubles")]
+            let boosted = if is_doubles_state(state) {
+                state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
+                    && doubles_active_is_grounded(state, attacking_side_ref)
+            } else {
+                state.terrain.terrain_type == Terrain::PSYCHICTERRAIN
+            };
+            #[cfg(not(feature = "doubles"))]
+            let boosted = state.terrain.terrain_type == Terrain::PSYCHICTERRAIN;
+            if boosted {
                 attacker_choice.base_power *= 1.5;
             }
         }
@@ -243,10 +278,19 @@ pub fn modify_choice(
                 });
             }
         }
-        Choices::FAKEOUT | Choices::FIRSTIMPRESSION => match attacking_side.last_used_move {
-            LastUsedMove::Move(_) => attacker_choice.remove_all_effects(),
-            _ => {}
-        },
+        Choices::FAKEOUT | Choices::FIRSTIMPRESSION => {
+            #[cfg(feature = "doubles")]
+            if !is_doubles_state(state) {
+                if matches!(attacking_side.last_used_move, LastUsedMove::Move(_)) {
+                    attacker_choice.remove_all_effects();
+                }
+            }
+            #[cfg(not(feature = "doubles"))]
+            match attacking_side.last_used_move {
+                LastUsedMove::Move(_) => attacker_choice.remove_all_effects(),
+                _ => {}
+            }
+        }
         Choices::GROWTH => {
             // as of writing this, growth should fail in champions if mega-sol is active
             // not that the 2x boost fails to activate, it literally fails to do anything
@@ -348,6 +392,17 @@ pub fn modify_choice(
             }
         }
         Choices::RISINGVOLTAGE => {
+            #[cfg(feature = "doubles")]
+            if is_doubles_state(state) {
+                if state.terrain_is_active(&Terrain::ELECTRICTERRAIN)
+                    && doubles_active_is_grounded(state, &attacking_side_ref.get_other_side())
+                {
+                    attacker_choice.base_power *= 2.0;
+                }
+            } else if state.terrain.terrain_type == Terrain::ELECTRICTERRAIN {
+                attacker_choice.base_power *= 1.5;
+            }
+            #[cfg(not(feature = "doubles"))]
             if state.terrain.terrain_type == Terrain::ELECTRICTERRAIN {
                 attacker_choice.base_power *= 1.5;
             }
@@ -683,6 +738,10 @@ pub fn modify_choice(
         }
         _ => {}
     }
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        modify_choice_doubles(state, attacker_choice, attacking_side_ref);
+    }
 }
 
 pub fn choice_after_damage_hit(
@@ -883,17 +942,35 @@ pub fn choice_after_damage_hit(
             }
         }
         Choices::CLEARSMOG => {
-            state.reset_boosts(
-                &attacking_side_ref.get_other_side(),
-                &mut instructions.instruction_list,
-            );
+            #[cfg(feature = "doubles")]
+            let skip = is_doubles_state(state) && hit_sub;
+            #[cfg(not(feature = "doubles"))]
+            let skip = false;
+            if !skip {
+                state.reset_boosts(
+                    &attacking_side_ref.get_other_side(),
+                    &mut instructions.instruction_list,
+                );
+            }
         }
         Choices::ICESPINNER => {
-            if state.terrain.terrain_type != Terrain::NONE && state.terrain.turns_remaining > 0 {
+            #[cfg(feature = "doubles")]
+            let skip =
+                hit_sub && attacking_side.get_active_immutable().hp == 0 && is_doubles_state(state);
+            #[cfg(not(feature = "doubles"))]
+            let skip = false;
+            if !skip
+                && state.terrain.terrain_type != Terrain::NONE
+                && state.terrain.turns_remaining > 0
+            {
                 set_terrain(state, Terrain::NONE, 0, instructions);
             }
         }
         _ => {}
+    }
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        choice_after_damage_hit_doubles(state, choice, attacking_side_ref, instructions, hit_sub);
     }
 }
 
@@ -1058,6 +1135,10 @@ pub fn choice_before_move(
             }
         }
     }
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        choice_before_move_doubles(state, choice, attacking_side_ref, instructions);
+    }
 }
 
 pub fn choice_hazard_clear(
@@ -1080,9 +1161,21 @@ pub fn choice_hazard_clear(
                 PokemonSideCondition::AuroraVeil,
                 PokemonSideCondition::Tailwind,
             ];
+            #[cfg(feature = "doubles")]
+            let doubles_swaps: &[PokemonSideCondition] = if is_doubles_state(state) {
+                &[
+                    PokemonSideCondition::Mist,
+                    PokemonSideCondition::Safeguard,
+                    PokemonSideCondition::LuckyChant,
+                ]
+            } else {
+                &[]
+            };
+            #[cfg(not(feature = "doubles"))]
+            let doubles_swaps: &[PokemonSideCondition] = &[];
 
             for side in [SideReference::SideOne, SideReference::SideTwo] {
-                for side_condition in courtchange_swaps {
+                for &side_condition in courtchange_swaps.iter().chain(doubles_swaps) {
                     let side_condition_num = state
                         .get_side_immutable(&side)
                         .get_side_condition(side_condition);
@@ -1281,6 +1374,12 @@ pub fn choice_special_effect(
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state)
+        && choice_special_effect_doubles(state, choice, attacking_side_ref, instructions)
+    {
+        return;
+    }
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
     match choice.move_id {
         Choices::BELLYDRUM => {
@@ -1456,6 +1555,10 @@ pub fn choice_special_effect(
                     previous_trickroom_turns_remaining: state.trick_room.turns_remaining,
                 }));
             state.trick_room.active = !state.trick_room.active;
+            #[cfg(feature = "doubles")]
+            if is_doubles_state(state) {
+                state.trick_room.turns_remaining = new_turns_remaining;
+            }
         }
         Choices::PAINSPLIT => {
             if !defending_side
@@ -1465,21 +1568,34 @@ pub fn choice_special_effect(
                 let target_hp = (attacking_side.get_active_immutable().hp
                     + defending_side.get_active_immutable().hp)
                     / 2;
+                #[cfg(feature = "doubles")]
+                let doubles = attacking_side.slot_b.is_some() || defending_side.slot_b.is_some();
+                #[cfg(not(feature = "doubles"))]
+                let doubles = false;
+                // sethp caps at maxhp in doubles (data/moves.ts:13142-13149)
+                let new_hp = |side: &Side| {
+                    if doubles {
+                        target_hp.min(side.get_active_immutable().maxhp)
+                    } else {
+                        target_hp
+                    }
+                };
+                let (attacker_hp, defender_hp) = (new_hp(attacking_side), new_hp(defending_side));
                 instructions
                     .instruction_list
                     .push(Instruction::Damage(DamageInstruction {
                         side_ref: *attacking_side_ref,
-                        damage_amount: attacking_side.get_active_immutable().hp - target_hp,
+                        damage_amount: attacking_side.get_active_immutable().hp - attacker_hp,
                     }));
                 instructions
                     .instruction_list
                     .push(Instruction::Damage(DamageInstruction {
                         side_ref: attacking_side_ref.get_other_side(),
-                        damage_amount: defending_side.get_active_immutable().hp - target_hp,
+                        damage_amount: defending_side.get_active_immutable().hp - defender_hp,
                     }));
 
-                attacking_side.get_active().hp = target_hp;
-                defending_side.get_active().hp = target_hp;
+                attacking_side.get_active().hp = attacker_hp;
+                defending_side.get_active().hp = defender_hp;
             }
         }
         Choices::SUBSTITUTE | Choices::SHEDTAIL => {
@@ -1561,6 +1677,12 @@ pub fn choice_special_effect(
             }
         }
         Choices::TRICK | Choices::SWITCHEROO => {
+            #[cfg(feature = "doubles")]
+            let doubles_sticky_hold = is_doubles_state(state).then(|| {
+                effective_ability_focused(state, &attacking_side_ref.get_other_side())
+                    == Abilities::STICKYHOLD
+            });
+            let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
             let defender_has_sub = defending_side
                 .volatile_statuses
                 .contains(&PokemonVolatileStatus::SUBSTITUTE);
@@ -1568,8 +1690,16 @@ pub fn choice_special_effect(
             let defender = defending_side.get_active();
             let attacker_item = attacker.item;
             let defender_item = defender.item;
-            if attacker_item == defender_item || !defender.item_can_be_removed() || defender_has_sub
-            {
+            #[cfg(feature = "doubles")]
+            let removable = match doubles_sticky_hold {
+                Some(sticky_hold) => {
+                    !sticky_hold && !defender.item_is_permanent() && !attacker.item_is_permanent()
+                }
+                None => defender.item_can_be_removed(),
+            };
+            #[cfg(not(feature = "doubles"))]
+            let removable = defender.item_can_be_removed();
+            if attacker_item == defender_item || !removable || defender_has_sub {
                 return;
             }
             let change_attacker_item_instruction = Instruction::ChangeItem(ChangeItemInstruction {
@@ -1672,5 +1802,1217 @@ pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
         _ => {
             panic!("Invalid choice for charge: {:?}", choice)
         }
+    }
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn doubles_move_priority(move_id: Choices) -> Option<i8> {
+    match move_id {
+        Choices::FOLLOWME | Choices::RAGEPOWDER
+            if cfg!(any(feature = "gen4", feature = "gen5")) =>
+        {
+            Some(3)
+        }
+        Choices::ALLYSWITCH if cfg!(any(feature = "gen5", feature = "gen6")) => Some(1),
+        // data/mods/gen4/moves.ts:442-449
+        Choices::EXTREMESPEED | Choices::FAKEOUT if cfg!(feature = "gen4") => Some(1),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "doubles")]
+pub fn expanding_force_is_spread(state: &mut State, actor: &BattlePosition) -> bool {
+    state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
+        && state.active_at(actor).is_some()
+        && with_focus(state, actor, |state| {
+            doubles_active_is_grounded(state, &actor.side)
+        })
+}
+
+#[cfg(feature = "doubles")]
+fn modify_choice_doubles(
+    state: &State,
+    attacker_choice: &mut Choice,
+    attacking_side_ref: &SideReference,
+) {
+    let def_ref = attacking_side_ref.get_other_side();
+    let defending_side = state.get_side_immutable(&def_ref);
+    match attacker_choice.move_id {
+        // Healing Wish's slot condition without the PP restore (data/moves.ts:10579-10605)
+        Choices::LUNARDANCE => {
+            let healing_wish = &MOVES[&Choices::HEALINGWISH];
+            attacker_choice.side_condition = healing_wish.side_condition.clone();
+            attacker_choice.heal = healing_wish.heal.clone();
+        }
+        Choices::HELPINGHAND => {
+            attacker_choice.accuracy = f32::INFINITY;
+            if !attacker_choice.first_move {
+                attacker_choice.remove_all_effects();
+            }
+        }
+        Choices::DECORATE => {
+            attacker_choice.accuracy = f32::INFINITY;
+            if defending_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SUBSTITUTE)
+                && effective_ability_focused(state, attacking_side_ref) != Abilities::INFILTRATOR
+            {
+                attacker_choice.remove_all_effects();
+            }
+        }
+        Choices::COACHING
+        | Choices::AROMATICMIST
+        | Choices::HEALPULSE
+        | Choices::FLORALHEALING
+        | Choices::LIFEDEW
+        | Choices::JUNGLEHEALING
+        | Choices::HOWL
+        | Choices::GEARUP
+        | Choices::MAGNETICFLUX
+        | Choices::SKILLSWAP
+        | Choices::ROLEPLAY
+        | Choices::TAILWIND
+        | Choices::TRICKROOM
+        | Choices::CLEARSMOG => {
+            attacker_choice.accuracy = f32::INFINITY;
+        }
+        Choices::BESTOW => {
+            attacker_choice.accuracy = f32::INFINITY;
+            #[cfg(feature = "gen5")]
+            {
+                attacker_choice.flags.protect = true;
+            }
+        }
+        #[cfg(feature = "gen4")]
+        Choices::BEATUP => {
+            attacker_choice.move_type = PokemonType::TYPELESS;
+        }
+        Choices::DRAGONCHEER => {
+            attacker_choice.base_power = 0.0;
+            attacker_choice.accuracy = f32::INFINITY;
+            if !defending_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::FOCUSENERGY)
+            {
+                attacker_choice.volatile_status = Some(VolatileStatus {
+                    target: MoveTarget::Opponent,
+                    volatile_status: PokemonVolatileStatus::FOCUSENERGY,
+                });
+            }
+        }
+        Choices::POLLENPUFF if attacker_choice.category == MoveCategory::Status => {
+            let blocked_gen7_sub = cfg!(feature = "gen7")
+                && defending_side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::SUBSTITUTE)
+                && effective_ability_focused(state, attacking_side_ref) != Abilities::INFILTRATOR;
+            if defending_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::HEALBLOCK)
+                || blocked_gen7_sub
+            {
+                attacker_choice.heal = None;
+            }
+        }
+        Choices::MILKDRINK => {
+            attacker_choice.accuracy = f32::INFINITY;
+            if attacker_choice
+                .heal
+                .as_ref()
+                .is_some_and(|h| h.target == MoveTarget::Opponent)
+                && defending_side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::HEALBLOCK)
+            {
+                attacker_choice.heal = None;
+            }
+        }
+        _ => {}
+    }
+
+    let attacking_ability = effective_ability_focused(state, attacking_side_ref);
+    let foe_abilities = [0, 1].map(|slot| {
+        effective_ability_at(
+            state,
+            &BattlePosition {
+                side: def_ref,
+                slot,
+            },
+        )
+    });
+    if foe_side_magic_bounce_active(
+        defending_side,
+        foe_abilities,
+        attacking_ability,
+        attacker_choice,
+    ) {
+        magic_bounce_reflect(attacker_choice);
+    }
+    if !ignores_target_ability_with(attacking_ability, attacker_choice, &Abilities::AROMAVEIL) {
+        if let Some(vs) = &attacker_choice.volatile_status {
+            if vs.target == MoveTarget::Opponent
+                && veil_blocks_volatile(state, &def_ref, vs.volatile_status)
+            {
+                attacker_choice.volatile_status = None;
+            }
+        }
+        if let Some(secondaries) = &mut attacker_choice.secondaries {
+            secondaries.retain(|sec| {
+                !(sec.target == MoveTarget::Opponent
+                    && matches!(
+                        sec.effect,
+                        Effect::VolatileStatus(vs) if veil_blocks_volatile(state, &def_ref, vs)
+                    ))
+            });
+        }
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn ability_fail_skill_swap(ability: Abilities) -> bool {
+    if matches!(ability, Abilities::NONE | Abilities::NOABILITY) {
+        return true;
+    }
+    ability_no_receiver(ability)
+        && !matches!(
+            ability,
+            Abilities::FLOWERGIFT
+                | Abilities::FORECAST
+                | Abilities::IMPOSTER
+                | Abilities::POWEROFALCHEMY
+                | Abilities::RECEIVER
+                | Abilities::TRACE
+        )
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn trigger_ability_start_focused(
+    state: &mut State,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let ability = effective_ability_focused(state, side_ref);
+    if matches!(
+        ability,
+        Abilities::NONE | Abilities::NOABILITY | Abilities::IMPOSTER
+    ) {
+        return;
+    }
+    ability_on_switch_in(state, side_ref, instructions);
+}
+
+#[cfg(feature = "doubles")]
+fn set_ability_focused(
+    state: &mut State,
+    side_ref: &SideReference,
+    new_ability: Abilities,
+    instructions: &mut StateInstructions,
+) -> Abilities {
+    let active = state.get_side(side_ref).get_active();
+    let old_ability = active.ability;
+    if old_ability == new_ability {
+        return old_ability;
+    }
+    instructions
+        .instruction_list
+        .push(Instruction::ChangeAbility(ChangeAbilityInstruction {
+            side_ref: *side_ref,
+            ability_change: new_ability as i16 - old_ability as i16,
+        }));
+    active.ability = new_ability;
+    old_ability
+}
+
+#[cfg(feature = "doubles")]
+fn heal_target_doubles(
+    state: &mut State,
+    target_side_ref: &SideReference,
+    amount: i32,
+    instructions: &mut StateInstructions,
+) {
+    let side = state.get_side(target_side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::HEALBLOCK)
+    {
+        return;
+    }
+    let pkmn = side.get_active();
+    if pkmn.hp <= 0 || pkmn.hp >= pkmn.maxhp {
+        return;
+    }
+    let heal_amount = amount.min(i32::from(pkmn.maxhp - pkmn.hp)) as i16;
+    if heal_amount > 0 {
+        pkmn.hp += heal_amount;
+        instructions
+            .instruction_list
+            .push(Instruction::Heal(HealInstruction {
+                side_ref: *target_side_ref,
+                heal_amount,
+            }));
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn fling_item_base_power(item: Items) -> Option<f32> {
+    match item {
+        Items::IRONBALL => Some(130.0),
+        Items::HARDSTONE => Some(100.0),
+        Items::THICKCLUB
+        | Items::DREADPLATE
+        | Items::EARTHPLATE
+        | Items::FISTPLATE
+        | Items::SKYPLATE
+        | Items::TOXICPLATE
+        | Items::STONEPLATE
+        | Items::INSECTPLATE
+        | Items::SPOOKYPLATE
+        | Items::IRONPLATE
+        | Items::FLAMEPLATE
+        | Items::SPLASHPLATE
+        | Items::MEADOWPLATE
+        | Items::ZAPPLATE
+        | Items::MINDPLATE
+        | Items::ICICLEPLATE
+        | Items::DRACOPLATE
+        | Items::PIXIEPLATE => Some(90.0),
+        Items::ASSAULTVEST
+        | Items::BLUNDERPOLICY
+        | Items::HEAVYDUTYBOOTS
+        | Items::WEAKNESSPOLICY => Some(80.0),
+        Items::DRAGONFANG | Items::POISONBARB => Some(70.0),
+        Items::ADAMANTORB
+        | Items::GRISEOUSORB
+        | Items::LUSTROUSORB
+        | Items::ROCKYHELMET
+        | Items::WELLSPRINGMASK
+        | Items::HEARTHFLAMEMASK
+        | Items::CORNERSTONEMASK => Some(60.0),
+        Items::SHARPBEAK
+        | Items::BUGMEMORY
+        | Items::FIGHTINGMEMORY
+        | Items::GHOSTMEMORY
+        | Items::PSYCHICMEMORY
+        | Items::FLYINGMEMORY
+        | Items::STEELMEMORY
+        | Items::ICEMEMORY
+        | Items::POISONMEMORY
+        | Items::FIREMEMORY
+        | Items::DRAGONMEMORY
+        | Items::GROUNDMEMORY
+        | Items::WATERMEMORY
+        | Items::DARKMEMORY
+        | Items::ROCKMEMORY
+        | Items::GRASSMEMORY
+        | Items::FAIRYMEMORY
+        | Items::ELECTRICMEMORY => Some(50.0),
+        Items::EVIOLITE => Some(40.0),
+        Items::ABSORBBULB
+        | Items::ADRENALINEORB
+        | Items::BLACKBELT
+        | Items::BLACKGLASSES
+        | Items::BLACKSLUDGE
+        | Items::BOOSTERENERGY
+        | Items::CELLBATTERY
+        | Items::CHARCOAL
+        | Items::CLEARAMULET
+        | Items::COVERTCLOAK
+        | Items::DRAGONSCALE
+        | Items::FLAMEORB
+        | Items::LIFEORB
+        | Items::LIGHTBALL
+        | Items::LOADEDDICE
+        | Items::MAGNET
+        | Items::METALCOAT
+        | Items::MIRACLESEED
+        | Items::MYSTICWATER
+        | Items::NEVERMELTICE
+        | Items::PROTECTIVEPADS
+        | Items::PUNCHINGGLOVE
+        | Items::SHELLBELL
+        | Items::SOULDEW
+        | Items::SPELLTAG
+        | Items::THROATSPRAY
+        | Items::TOXICORB
+        | Items::TWISTEDSPOON => Some(30.0),
+        Items::AIRBALLOON
+        | Items::CHOICEBAND
+        | Items::CHOICESCARF
+        | Items::CHOICESPECS
+        | Items::ELECTRICSEED
+        | Items::EXPERTBELT
+        | Items::FAIRYFEATHER
+        | Items::FOCUSSASH
+        | Items::GRASSYSEED
+        | Items::LEFTOVERS
+        | Items::METALPOWDER
+        | Items::MISTYSEED
+        | Items::MUSCLEBAND
+        | Items::ODDINCENSE
+        | Items::PINKBOW
+        | Items::POLKADOTBOW
+        | Items::POWERHERB
+        | Items::PSYCHICSEED
+        | Items::SEAINCENSE
+        | Items::SHEDSHELL
+        | Items::SILKSCARF
+        | Items::SILVERPOWDER
+        | Items::SOFTSAND
+        | Items::WAVEINCENSE
+        | Items::WHITEHERB
+        | Items::WIDELENS
+        | Items::WISEGLASSES
+        | Items::ASPEARBERRY
+        | Items::BABIRIBERRY
+        | Items::CHARTIBERRY
+        | Items::CHERIBERRY
+        | Items::CHESTOBERRY
+        | Items::CHILANBERRY
+        | Items::CHOPLEBERRY
+        | Items::COBABERRY
+        | Items::COLBURBERRY
+        | Items::CUSTAPBERRY
+        | Items::HABANBERRY
+        | Items::KASIBBERRY
+        | Items::KEBIABERRY
+        | Items::LIECHIBERRY
+        | Items::LUMBERRY
+        | Items::OCCABERRY
+        | Items::PASSHOBERRY
+        | Items::PAYAPABERRY
+        | Items::PECHABERRY
+        | Items::PETAYABERRY
+        | Items::RAWSTBERRY
+        | Items::RINDOBERRY
+        | Items::ROSELIBERRY
+        | Items::SALACBERRY
+        | Items::SHUCABERRY
+        | Items::SITRUSBERRY
+        | Items::TANGABERRY
+        | Items::WACANBERRY
+        | Items::YACHEBERRY => Some(10.0),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn guard_effect(move_id: Choices) -> Option<PokemonSideCondition> {
+    Some(match move_id {
+        Choices::WIDEGUARD => PokemonSideCondition::WideGuard,
+        Choices::QUICKGUARD => PokemonSideCondition::QuickGuard,
+        Choices::CRAFTYSHIELD => PokemonSideCondition::CraftyShield,
+        Choices::MATBLOCK => PokemonSideCondition::MatBlock,
+        _ => return None,
+    })
+}
+
+#[cfg(feature = "doubles")]
+fn choice_before_move_doubles(
+    state: &mut State,
+    choice: &mut Choice,
+    attacking_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    if matches!(choice.move_id, Choices::FAKEOUT | Choices::FIRSTIMPRESSION) {
+        if matches!(
+            state.get_side_immutable(attacking_side_ref).last_used_move,
+            LastUsedMove::Move(_)
+        ) {
+            choice.remove_all_effects();
+        }
+        return;
+    }
+    if choice.move_id != Choices::FLING {
+        return;
+    }
+    let embargo = state
+        .get_side_immutable(attacking_side_ref)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::EMBARGO);
+    let klutz = effective_ability_focused(state, attacking_side_ref) == Abilities::KLUTZ;
+    let attacker = state
+        .get_side_immutable(attacking_side_ref)
+        .get_active_immutable();
+    let item = attacker.item;
+    let Some(bp) = (!embargo && !klutz && !attacker.item_is_permanent())
+        .then(|| fling_item_base_power(item))
+        .flatten()
+    else {
+        choice.remove_all_effects();
+        return;
+    };
+    choice.base_power = bp;
+    match item {
+        Items::FLAMEORB => choice.add_or_create_secondaries(Secondary {
+            chance: 100.0,
+            target: MoveTarget::Opponent,
+            effect: Effect::Status(PokemonStatus::BURN),
+        }),
+        Items::TOXICORB => choice.add_or_create_secondaries(Secondary {
+            chance: 100.0,
+            target: MoveTarget::Opponent,
+            effect: Effect::Status(PokemonStatus::TOXIC),
+        }),
+        Items::LIGHTBALL => choice.add_or_create_secondaries(Secondary {
+            chance: 100.0,
+            target: MoveTarget::Opponent,
+            effect: Effect::Status(PokemonStatus::PARALYZE),
+        }),
+        Items::POISONBARB => choice.add_or_create_secondaries(Secondary {
+            chance: 100.0,
+            target: MoveTarget::Opponent,
+            effect: Effect::Status(PokemonStatus::POISON),
+        }),
+        Items::SITRUSBERRY => choice.fling_effect = FlingEffect::SitrusBerry,
+        Items::LIECHIBERRY => {
+            choice.boost = Some(Boost {
+                target: MoveTarget::Opponent,
+                boosts: StatBoosts {
+                    attack: 1,
+                    defense: 0,
+                    special_attack: 0,
+                    special_defense: 0,
+                    speed: 0,
+                    accuracy: 0,
+                },
+            });
+        }
+        Items::PETAYABERRY => {
+            choice.boost = Some(Boost {
+                target: MoveTarget::Opponent,
+                boosts: StatBoosts {
+                    attack: 0,
+                    defense: 0,
+                    special_attack: 1,
+                    special_defense: 0,
+                    speed: 0,
+                    accuracy: 0,
+                },
+            });
+        }
+        Items::SALACBERRY => {
+            choice.boost = Some(Boost {
+                target: MoveTarget::Opponent,
+                boosts: StatBoosts {
+                    attack: 0,
+                    defense: 0,
+                    special_attack: 0,
+                    special_defense: 0,
+                    speed: 1,
+                    accuracy: 0,
+                },
+            });
+        }
+        Items::LUMBERRY => choice.fling_effect = FlingEffect::CureAnyStatus,
+        Items::CHERIBERRY => choice.fling_effect = FlingEffect::CureStatus(PokemonStatus::PARALYZE),
+        Items::CHESTOBERRY => choice.fling_effect = FlingEffect::CureStatus(PokemonStatus::SLEEP),
+        Items::PECHABERRY => choice.fling_effect = FlingEffect::CureStatus(PokemonStatus::POISON),
+        Items::RAWSTBERRY => choice.fling_effect = FlingEffect::CureStatus(PokemonStatus::BURN),
+        Items::ASPEARBERRY => choice.fling_effect = FlingEffect::CureStatus(PokemonStatus::FREEZE),
+        Items::WHITEHERB => choice.fling_effect = FlingEffect::WhiteHerb,
+        _ => {}
+    }
+    push_and_apply(
+        state,
+        instructions,
+        Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: *attacking_side_ref,
+            current_item: item,
+            new_item: Items::NONE,
+        }),
+    );
+}
+
+#[cfg(feature = "doubles")]
+fn choice_after_damage_hit_doubles(
+    state: &mut State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+    hit_sub: bool,
+) {
+    match choice.move_id {
+        Choices::STEELROLLER => {
+            if state.terrain.terrain_type != Terrain::NONE && state.terrain.turns_remaining > 0 {
+                set_terrain(state, Terrain::NONE, 0, instructions);
+            }
+        }
+        Choices::ORDERUP => {
+            if let Some(stat) = order_up_boost_stat(state, attacking_side_ref) {
+                apply_boost_focused(
+                    state,
+                    &stat,
+                    &1,
+                    attacking_side_ref,
+                    attacking_side_ref,
+                    instructions,
+                );
+            }
+        }
+        Choices::FLING if !hit_sub => {
+            let def_ref = attacking_side_ref.get_other_side();
+            if state.get_side_immutable(&def_ref).get_active_immutable().hp <= 0 {
+                return;
+            }
+            match choice.fling_effect {
+                FlingEffect::None => {}
+                FlingEffect::SitrusBerry => {
+                    let maxhp = state
+                        .get_side_immutable(&def_ref)
+                        .get_active_immutable()
+                        .maxhp;
+                    heal_target_doubles(state, &def_ref, (maxhp / 4).max(1).into(), instructions);
+                }
+                FlingEffect::CureAnyStatus => {
+                    let side = state.get_side(&def_ref);
+                    let idx = side.active_index;
+                    if side.get_active_immutable().status != PokemonStatus::NONE {
+                        add_remove_status_instructions(instructions, idx, def_ref, side);
+                    }
+                }
+                FlingEffect::CureStatus(status) => {
+                    let side = state.get_side(&def_ref);
+                    let idx = side.active_index;
+                    let current = side.get_active_immutable().status;
+                    let matches_status = current == status
+                        || (status == PokemonStatus::POISON && current == PokemonStatus::TOXIC);
+                    if matches_status {
+                        add_remove_status_instructions(instructions, idx, def_ref, side);
+                    }
+                }
+                FlingEffect::WhiteHerb => {
+                    let side = state.get_side(&def_ref);
+                    for stat in [
+                        PokemonBoostableStat::Attack,
+                        PokemonBoostableStat::Defense,
+                        PokemonBoostableStat::SpecialAttack,
+                        PokemonBoostableStat::SpecialDefense,
+                        PokemonBoostableStat::Speed,
+                        PokemonBoostableStat::Accuracy,
+                        PokemonBoostableStat::Evasion,
+                    ] {
+                        let current = side.get_boost_from_boost_enum(&stat);
+                        if current < 0 {
+                            let restore = -current;
+                            match stat {
+                                PokemonBoostableStat::Attack => side.attack_boost = 0,
+                                PokemonBoostableStat::Defense => side.defense_boost = 0,
+                                PokemonBoostableStat::SpecialAttack => {
+                                    side.special_attack_boost = 0
+                                }
+                                PokemonBoostableStat::SpecialDefense => {
+                                    side.special_defense_boost = 0
+                                }
+                                PokemonBoostableStat::Speed => side.speed_boost = 0,
+                                PokemonBoostableStat::Accuracy => side.accuracy_boost = 0,
+                                PokemonBoostableStat::Evasion => side.evasion_boost = 0,
+                            }
+                            instructions.instruction_list.push(Instruction::Boost(
+                                BoostInstruction {
+                                    side_ref: def_ref,
+                                    stat,
+                                    amount: restore,
+                                },
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+// 5 + base Atk / 10. `PokemonName::base_stats` only covers alternate formes, so the
+// base Atk is recovered by inverting the engine's stat formula (31 IVs)
+#[cfg(feature = "doubles")]
+fn beat_up_hit_bp(pkmn: &Pokemon) -> f32 {
+    if cfg!(feature = "gen4") {
+        return 10.0;
+    }
+    let ev = i32::from(pkmn.evs.1);
+    #[cfg(feature = "champions")]
+    let ev = if ev == 0 { 0 } else { 8 * ev - 4 };
+    let level = i32::from(pkmn.level);
+    let nature = match pkmn.nature {
+        PokemonNature::LONELY
+        | PokemonNature::ADAMANT
+        | PokemonNature::NAUGHTY
+        | PokemonNature::BRAVE => 11,
+        PokemonNature::BOLD
+        | PokemonNature::MODEST
+        | PokemonNature::CALM
+        | PokemonNature::TIMID => 9,
+        _ => 10,
+    };
+    let base_atk = (1..=255)
+        .find(|base| {
+            ((2 * base + 31 + ev / 4) * level / 100 + 5) * nature / 10 >= i32::from(pkmn.attack)
+        })
+        .unwrap_or(255);
+    (5 + base_atk / 10) as f32
+}
+
+// Power of each Beat Up hit, in roster order, for the focused user's side
+#[cfg(feature = "doubles")]
+pub fn beat_up_hit_powers(side: &Side) -> Vec<f32> {
+    pokemon_index_iter()
+        .filter(|&idx| {
+            let pkmn = &side.pokemon[idx];
+            (!cfg!(feature = "gen4") && idx == side.active_index)
+                || (pkmn.hp > 0 && pkmn.status == PokemonStatus::NONE)
+        })
+        .map(|idx| beat_up_hit_bp(&side.pokemon[idx]))
+        .collect()
+}
+
+#[cfg(feature = "doubles")]
+fn run_beat_up_doubles(
+    state: &mut State,
+    choice: &mut Choice,
+    attacking_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let def_ref = attacking_side_ref.get_other_side();
+    let bps = beat_up_hit_powers(state.get_side_immutable(attacking_side_ref));
+    if bps.is_empty() {
+        choice.remove_all_effects();
+        return;
+    }
+    if cfg!(feature = "gen4") {
+        choice.move_type = PokemonType::TYPELESS;
+    }
+    let last_idx = bps.len() - 1;
+    let mut dealt_any = false;
+    for &bp in &bps[..last_idx] {
+        let defender_hp = state.get_side_immutable(&def_ref).get_active_immutable().hp;
+        if defender_hp <= 0 {
+            break;
+        }
+        let mut hit_choice = choice.clone();
+        hit_choice.base_power = bp;
+        hit_choice.secondaries = None;
+        let Some((dmg, _)) =
+            calculate_damage(state, attacking_side_ref, &hit_choice, DamageRolls::Average)
+        else {
+            continue;
+        };
+        if dmg <= 0 {
+            continue;
+        }
+        dealt_any = true;
+        let hit_sub = state
+            .get_side_immutable(&def_ref)
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+            && effective_ability_focused(state, attacking_side_ref) != Abilities::INFILTRATOR;
+        if hit_sub {
+            let sub_hp = state.get_side_immutable(&def_ref).substitute_health;
+            let dealt = dmg.min(sub_hp);
+            if dealt > 0 {
+                push_and_apply(
+                    state,
+                    instructions,
+                    Instruction::DamageSubstitute(DamageInstruction {
+                        side_ref: def_ref,
+                        damage_amount: dealt,
+                    }),
+                );
+            }
+            if state.get_side_immutable(&def_ref).substitute_health == 0 {
+                push_and_apply(
+                    state,
+                    instructions,
+                    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                        side_ref: def_ref,
+                        volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+                    }),
+                );
+            }
+        } else {
+            let sturdy = effective_ability_focused(state, &def_ref) == Abilities::STURDY;
+            let def_side = state.get_side_immutable(&def_ref);
+            let def_pkmn = def_side.get_active_immutable();
+            let mut dealt = dmg.min(def_pkmn.hp);
+            let endure = def_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::ENDURE);
+            let full_hp = def_pkmn.hp == def_pkmn.maxhp;
+            let sash = full_hp && !endure && !sturdy && def_pkmn.item == Items::FOCUSSASH;
+            if dealt >= def_pkmn.hp && (endure || (full_hp && sturdy) || sash) {
+                dealt -= 1;
+                if sash {
+                    push_and_apply(
+                        state,
+                        instructions,
+                        Instruction::ChangeItem(ChangeItemInstruction {
+                            side_ref: def_ref,
+                            current_item: Items::FOCUSSASH,
+                            new_item: Items::NONE,
+                        }),
+                    );
+                }
+            }
+            if dealt > 0 {
+                push_and_apply(
+                    state,
+                    instructions,
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: def_ref,
+                        damage_amount: dealt,
+                    }),
+                );
+                if state.get_side_immutable(&def_ref).get_active_immutable().hp > 0 {
+                    if hit_choice.move_type == PokemonType::DARK
+                        && effective_ability_focused(state, &def_ref) == Abilities::JUSTIFIED
+                    {
+                        apply_boost_focused(
+                            state,
+                            &PokemonBoostableStat::Attack,
+                            &1,
+                            attacking_side_ref,
+                            &def_ref,
+                            instructions,
+                        );
+                    }
+                    ability_after_damage_hit(
+                        state,
+                        &mut hit_choice,
+                        attacking_side_ref,
+                        dealt,
+                        instructions,
+                    );
+                    let def_pkmn = state.get_side_immutable(&def_ref).get_active_immutable();
+                    if def_pkmn.item == Items::WEAKNESSPOLICY
+                        && !cfg!(any(feature = "gen4", feature = "gen5"))
+                        && type_effectiveness_modifier(&hit_choice.move_type, def_pkmn) > 1.0
+                    {
+                        for stat in [
+                            PokemonBoostableStat::Attack,
+                            PokemonBoostableStat::SpecialAttack,
+                        ] {
+                            apply_boost_focused(state, &stat, &2, &def_ref, &def_ref, instructions);
+                        }
+                        push_and_apply(
+                            state,
+                            instructions,
+                            Instruction::ChangeItem(ChangeItemInstruction {
+                                side_ref: def_ref,
+                                current_item: Items::WEAKNESSPOLICY,
+                                new_item: Items::NONE,
+                            }),
+                        );
+                        crate::engine::items::item_consumed(
+                            state,
+                            &BattlePosition {
+                                side: def_ref,
+                                slot: 0,
+                            },
+                            instructions,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    if state.get_side_immutable(&def_ref).get_active_immutable().hp <= 0 {
+        if dealt_any {
+            let user = state
+                .get_side_immutable(attacking_side_ref)
+                .get_active_immutable();
+            if user.item == Items::LIFEORB
+                && effective_ability_focused(state, attacking_side_ref) != Abilities::MAGICGUARD
+            {
+                let recoil = (user.maxhp / 10).max(1).min(user.hp);
+                if recoil > 0 {
+                    push_and_apply(
+                        state,
+                        instructions,
+                        Instruction::Damage(DamageInstruction {
+                            side_ref: *attacking_side_ref,
+                            damage_amount: recoil,
+                        }),
+                    );
+                }
+            }
+        }
+        choice.remove_all_effects();
+    } else {
+        choice.base_power = bps[last_idx];
+    }
+}
+
+#[cfg(feature = "doubles")]
+pub fn cure_team_doubles(
+    state: &mut State,
+    actor: BattlePosition,
+    move_id: Choices,
+    ins: &mut StateInstructions,
+) {
+    let source_idx = state
+        .get_side_immutable(&actor.side)
+        .active_index_of(actor.slot);
+    let infiltrator = effective_ability_at(state, &actor) == Abilities::INFILTRATOR;
+
+    let can_cure = |state: &State, idx: PokemonIndex, active_slot: Option<usize>| -> bool {
+        let side = state.get_side_immutable(&actor.side);
+        let pkmn = &side.pokemon[idx];
+        if pkmn.status == PokemonStatus::NONE {
+            return false;
+        }
+        let is_source = Some(idx) == source_idx;
+        let ability = match active_slot {
+            Some(slot) => effective_ability_at(
+                state,
+                &BattlePosition {
+                    side: actor.side,
+                    slot,
+                },
+            ),
+            None if cfg!(feature = "gen4") => pkmn.ability,
+            None => Abilities::NONE,
+        };
+        if move_id == Choices::HEALBELL {
+            if cfg!(feature = "gen5") {
+                return true;
+            }
+            if cfg!(any(feature = "gen4", feature = "gen6", feature = "gen7")) {
+                return ability != Abilities::SOUNDPROOF;
+            }
+            return is_source || !matches!(ability, Abilities::SOUNDPROOF | Abilities::GOODASGOLD);
+        }
+        if cfg!(any(feature = "gen4", feature = "gen5")) {
+            return true;
+        }
+        if is_source {
+            return true;
+        }
+        let sub_blocks = active_slot.is_some_and(|s| {
+            !infiltrator
+                && slot_volatiles(side, s)
+                    .map_or(false, |v| v.contains(&PokemonVolatileStatus::SUBSTITUTE))
+        });
+        !matches!(ability, Abilities::SAPSIPPER | Abilities::GOODASGOLD) && !sub_blocks
+    };
+
+    for slot in 0..2 {
+        let Some(idx) = state.get_side_immutable(&actor.side).active_index_of(slot) else {
+            continue;
+        };
+        if can_cure(state, idx, Some(slot)) {
+            let pos = BattlePosition {
+                side: actor.side,
+                slot,
+            };
+            focused(state, ins, &pos, |state, ins| {
+                add_remove_status_instructions(ins, idx, actor.side, state.get_side(&actor.side));
+            });
+        }
+    }
+    for idx in pokemon_index_iter() {
+        let side = state.get_side_immutable(&actor.side);
+        if side.active_index_of(0) == Some(idx)
+            || side.active_index_of(1) == Some(idx)
+            || !can_cure(state, idx, None)
+        {
+            continue;
+        }
+        let side = state.get_side(&actor.side);
+        if side.pokemon[idx].status == PokemonStatus::TOXIC {
+            // A reserve has no Toxic counter: only its status changes
+            push_and_apply(
+                state,
+                ins,
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: actor.side,
+                    pokemon_index: idx,
+                    old_status: PokemonStatus::TOXIC,
+                    new_status: PokemonStatus::NONE,
+                }),
+            );
+        } else {
+            add_remove_status_instructions(ins, idx, actor.side, side);
+        }
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn choice_special_effect_doubles(
+    state: &mut State,
+    choice: &mut Choice,
+    attacking_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) -> bool {
+    let def_ref = attacking_side_ref.get_other_side();
+    match choice.move_id {
+        Choices::FLORALHEALING => {
+            let maxhp = state
+                .get_side_immutable(&def_ref)
+                .get_active_immutable()
+                .maxhp;
+            let amount = if state.terrain_is_active(&Terrain::GRASSYTERRAIN) {
+                poke_round(maxhp.into(), 2732)
+            } else {
+                (i32::from(maxhp) + 1) / 2
+            };
+            heal_target_doubles(state, &def_ref, amount, instructions);
+            true
+        }
+        Choices::HEALPULSE => {
+            let maxhp = state
+                .get_side_immutable(&def_ref)
+                .get_active_immutable()
+                .maxhp;
+            let mega_launcher = !cfg!(feature = "gen5")
+                && effective_ability_focused(state, attacking_side_ref) == Abilities::MEGALAUNCHER;
+            let amount = if mega_launcher {
+                poke_round(maxhp.into(), 3072)
+            } else {
+                (i32::from(maxhp) + 1) / 2
+            };
+            heal_target_doubles(state, &def_ref, amount, instructions);
+            true
+        }
+        Choices::LIFEDEW => {
+            let target_ref = if choice.target == MoveTarget::Opponent {
+                def_ref
+            } else {
+                *attacking_side_ref
+            };
+            let maxhp = state
+                .get_side_immutable(&target_ref)
+                .get_active_immutable()
+                .maxhp;
+            let amount = ((i32::from(maxhp) + 2) / 4).max(1);
+            heal_target_doubles(state, &target_ref, amount, instructions);
+            choice.heal = None;
+            true
+        }
+        Choices::JUNGLEHEALING => {
+            let target_ref = if choice.target == MoveTarget::Opponent {
+                def_ref
+            } else {
+                *attacking_side_ref
+            };
+            let maxhp = state
+                .get_side_immutable(&target_ref)
+                .get_active_immutable()
+                .maxhp;
+            let amount = poke_round(maxhp.into(), 1024);
+            heal_target_doubles(state, &target_ref, amount, instructions);
+            choice.heal = None;
+            true
+        }
+        Choices::GEARUP | Choices::MAGNETICFLUX => {
+            let stats = if choice.move_id == Choices::GEARUP {
+                [
+                    PokemonBoostableStat::Attack,
+                    PokemonBoostableStat::SpecialAttack,
+                ]
+            } else {
+                [
+                    PokemonBoostableStat::Defense,
+                    PokemonBoostableStat::SpecialDefense,
+                ]
+            };
+            for slot in 0..2 {
+                let pos = BattlePosition {
+                    side: *attacking_side_ref,
+                    slot,
+                };
+                if matches!(
+                    effective_ability_at(state, &pos),
+                    Abilities::PLUS | Abilities::MINUS
+                ) {
+                    focused(state, instructions, &pos, |state, ins| {
+                        for stat in stats {
+                            apply_boost_focused(
+                                state,
+                                &stat,
+                                &1,
+                                attacking_side_ref,
+                                attacking_side_ref,
+                                ins,
+                            );
+                        }
+                    });
+                }
+            }
+            true
+        }
+        Choices::TAILWIND => {
+            choice.side_condition = None;
+            let duration = if cfg!(feature = "gen4") { 3 } else { 4 };
+            if state
+                .get_side_immutable(attacking_side_ref)
+                .side_conditions
+                .tailwind
+                == 0
+            {
+                push_and_apply(
+                    state,
+                    instructions,
+                    Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                        side_ref: *attacking_side_ref,
+                        side_condition: PokemonSideCondition::Tailwind,
+                        amount: duration,
+                    }),
+                );
+                ability_on_side_condition_start(
+                    state,
+                    attacking_side_ref,
+                    PokemonSideCondition::Tailwind,
+                    instructions,
+                );
+            }
+            true
+        }
+        Choices::BEATUP => {
+            run_beat_up_doubles(state, choice, attacking_side_ref, instructions);
+            true
+        }
+        Choices::SKILLSWAP => {
+            let src_ab = state
+                .get_side_immutable(attacking_side_ref)
+                .get_active_immutable()
+                .ability;
+            let dst_ab = state
+                .get_side_immutable(&def_ref)
+                .get_active_immutable()
+                .ability;
+            let same_blocked = cfg!(any(feature = "gen4", feature = "gen5")) && src_ab == dst_ab;
+            if !same_blocked && !ability_fail_skill_swap(src_ab) && !ability_fail_skill_swap(dst_ab)
+            {
+                set_ability_focused(state, attacking_side_ref, dst_ab, instructions);
+                set_ability_focused(state, &def_ref, src_ab, instructions);
+                if !choice.ally_target {
+                    trigger_ability_start_focused(state, &def_ref, instructions);
+                    trigger_ability_start_focused(state, attacking_side_ref, instructions);
+                }
+            }
+            true
+        }
+        Choices::ROLEPLAY => {
+            let src_ab = state
+                .get_side_immutable(attacking_side_ref)
+                .get_active_immutable()
+                .ability;
+            let dst_ab = state
+                .get_side_immutable(&def_ref)
+                .get_active_immutable()
+                .ability;
+            if src_ab != dst_ab && !ability_no_receiver(dst_ab) && !ability_cant_suppress(src_ab) {
+                set_ability_focused(state, attacking_side_ref, dst_ab, instructions);
+                if !choice.ally_target {
+                    trigger_ability_start_focused(state, attacking_side_ref, instructions);
+                }
+            }
+            true
+        }
+        Choices::ENTRAINMENT => {
+            let src_ab = state
+                .get_side_immutable(attacking_side_ref)
+                .get_active_immutable()
+                .ability;
+            let dst_ab = state
+                .get_side_immutable(&def_ref)
+                .get_active_immutable()
+                .ability;
+            if src_ab != dst_ab
+                && !ability_cant_suppress(dst_ab)
+                && dst_ab != Abilities::TRUANT
+                && !ability_no_receiver(src_ab)
+            {
+                let old_dst = set_ability_focused(state, &def_ref, src_ab, instructions);
+                if !choice.ally_target {
+                    if old_dst == Abilities::NEUTRALIZINGGAS {
+                        neutralizing_gas_on_end(
+                            state,
+                            &BattlePosition {
+                                side: def_ref,
+                                slot: 0,
+                            },
+                            instructions,
+                        );
+                    }
+                    trigger_ability_start_focused(state, &def_ref, instructions);
+                }
+            }
+            true
+        }
+        Choices::DOODLE => {
+            let dst_ab = state
+                .get_side_immutable(&def_ref)
+                .get_active_immutable()
+                .ability;
+            if !ability_no_receiver(dst_ab) {
+                for slot in 0..2 {
+                    let pos = BattlePosition {
+                        side: *attacking_side_ref,
+                        slot,
+                    };
+                    let Some(pkmn) = state.active_at(&pos) else {
+                        continue;
+                    };
+                    if pkmn.ability == dst_ab || ability_cant_suppress(pkmn.ability) {
+                        continue;
+                    }
+                    focused(state, instructions, &pos, |state, ins| {
+                        let old = set_ability_focused(state, attacking_side_ref, dst_ab, ins);
+                        if old == Abilities::NEUTRALIZINGGAS {
+                            neutralizing_gas_on_end(
+                                state,
+                                &BattlePosition {
+                                    side: *attacking_side_ref,
+                                    slot: 0,
+                                },
+                                ins,
+                            );
+                        }
+                        trigger_ability_start_focused(state, attacking_side_ref, ins);
+                    });
+                }
+            }
+            true
+        }
+        Choices::BESTOW => {
+            let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
+            let attacker = attacking_side.get_active();
+            let defender = defending_side.get_active();
+            let item = attacker.item;
+            if item == Items::NONE || defender.item != Items::NONE || attacker.item_is_permanent() {
+                return true;
+            }
+            attacker.item = Items::NONE;
+            defender.item = item;
+            instructions
+                .instruction_list
+                .push(Instruction::ChangeItem(ChangeItemInstruction {
+                    side_ref: *attacking_side_ref,
+                    current_item: item,
+                    new_item: Items::NONE,
+                }));
+            instructions
+                .instruction_list
+                .push(Instruction::ChangeItem(ChangeItemInstruction {
+                    side_ref: def_ref,
+                    current_item: Items::NONE,
+                    new_item: item,
+                }));
+            true
+        }
+        Choices::HEALBELL | Choices::AROMATHERAPY => {
+            cure_team_doubles(
+                state,
+                BattlePosition {
+                    side: *attacking_side_ref,
+                    slot: 0,
+                },
+                choice.move_id,
+                instructions,
+            );
+            true
+        }
+        _ => false,
     }
 }

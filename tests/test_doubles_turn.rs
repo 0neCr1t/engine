@@ -396,9 +396,11 @@ fn test_end_of_turn_runs_once_per_slot() {
         .volatile_statuses
         .insert(PokemonVolatileStatus::FLINCH);
     let none = SlotChoice::NONE;
-    let branches = run(&mut state, [none, third(SlotTarget::None)], [none, none]);
+    // Protect needs a later action (data/moves.ts:13978, sim/battle-queue.ts:315-322)
+    let branches = run(&mut state, [none, third(SlotTarget::None)], [boost(), none]);
     assert_eq!(1, branches.len());
     let next = after(&state, &branches[0]);
+    assert_eq!(2, next.side_two.attack_boost);
     assert_eq!(2, next.weather.turns_remaining);
     assert_eq!(2, next.side_one.side_conditions.reflect);
     let burn = (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16;
