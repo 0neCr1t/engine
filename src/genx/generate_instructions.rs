@@ -12,6 +12,8 @@ use super::abilities::{
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
+#[cfg(feature = "doubles")]
+use super::choice_effects::run_beat_up_doubles;
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
     choice_special_effect, modify_choice,
@@ -2480,6 +2482,18 @@ pub(crate) struct DoublesImpact {
 pub(crate) struct DoublesHit {
     pub(crate) ins: StateInstructions,
     pub(crate) impact: Option<DoublesImpact>,
+    pub(crate) ally_cotton_down_triggers: u8,
+}
+
+#[cfg(feature = "doubles")]
+impl DoublesHit {
+    fn no_impact(ins: StateInstructions) -> Self {
+        Self {
+            ins,
+            impact: None,
+            ally_cotton_down_triggers: 0,
+        }
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -2579,7 +2593,7 @@ pub(crate) fn generate_doubles_hit(
             .volatile_statuses
             .contains(&PokemonVolatileStatus::HEALBLOCK)
         {
-            return vec![DoublesHit { ins, impact: None }];
+            return vec![DoublesHit::no_impact(ins)];
         }
         choice.category = MoveCategory::Status;
         choice.heal = Some(Heal {
@@ -2715,11 +2729,7 @@ pub(crate) fn generate_doubles_hit(
     if cfg!(feature = "gen4") && !immune {
         let mut misses = Vec::new();
         check_move_hit_or_miss(state, &choice, &side_ref, None, &mut ins, &mut misses);
-        out.extend(
-            misses
-                .into_iter()
-                .map(|ins| DoublesHit { ins, impact: None }),
-        );
+        out.extend(misses.into_iter().map(DoublesHit::no_impact));
         did_accuracy = true;
     }
     let protected = ins.percentage > 0.0
@@ -2731,18 +2741,14 @@ pub(crate) fn generate_doubles_hit(
         if choice.crash.is_some() {
             let mut misses = Vec::new();
             check_move_hit_or_miss(state, &choice, &side_ref, None, &mut ins, &mut misses);
-            out.extend(
-                misses
-                    .into_iter()
-                    .map(|ins| DoublesHit { ins, impact: None }),
-            );
+            out.extend(misses.into_iter().map(DoublesHit::no_impact));
         } else {
             apply_hit_effects(state, &side_ref, &choice, &mut ins, false);
             if let Some(boost) = &choice.boost {
                 get_instructions_from_boosts(state, boost, &side_ref, &mut ins);
             }
             state.reverse_instructions(&ins.instruction_list);
-            out.push(DoublesHit { ins, impact: None });
+            out.push(DoublesHit::no_impact(ins));
         }
         return out;
     }
@@ -2754,17 +2760,13 @@ pub(crate) fn generate_doubles_hit(
             generate_instructions_from_damage(state, &mut choice, 0, &side_ref, &mut ins, true);
             state.reverse_instructions(&ins.instruction_list);
         }
-        out.push(DoublesHit { ins, impact: None });
+        out.push(DoublesHit::no_impact(ins));
         return out;
     }
     if !did_accuracy {
         let mut misses = Vec::new();
         check_move_hit_or_miss(state, &choice, &side_ref, None, &mut ins, &mut misses);
-        out.extend(
-            misses
-                .into_iter()
-                .map(|ins| DoublesHit { ins, impact: None }),
-        );
+        out.extend(misses.into_iter().map(DoublesHit::no_impact));
     }
     if ins.percentage <= 0.0 {
         return out;
@@ -2773,7 +2775,7 @@ pub(crate) fn generate_doubles_hit(
         && cfg!(feature = "gen4")
         && slot_protection(state.get_side_immutable(&foe_ref)) != Some(Choices::PROTECT)
     {
-        out.push(DoublesHit { ins, impact: None });
+        out.push(DoublesHit::no_impact(ins));
         return out;
     }
     if choice.move_id == Choices::ACUPRESSURE {
@@ -2796,7 +2798,7 @@ pub(crate) fn generate_doubles_hit(
         .filter(|stat| side.get_boost_from_boost_enum(stat) < 6)
         .collect::<Vec<_>>();
         if stats.is_empty() {
-            out.push(DoublesHit { ins, impact: None });
+            out.push(DoublesHit::no_impact(ins));
         } else {
             let weight = 1.0 / stats.len() as f32;
             for stat in stats {
@@ -2811,10 +2813,7 @@ pub(crate) fn generate_doubles_hit(
                     &mut branch,
                 );
                 state.reverse_instructions(&branch.instruction_list);
-                out.push(DoublesHit {
-                    ins: branch,
-                    impact: None,
-                });
+                out.push(DoublesHit::no_impact(branch));
             }
         }
         return out;
@@ -2836,10 +2835,16 @@ pub(crate) fn generate_doubles_hit(
     if recipient.targeted && choice.category != MoveCategory::Status {
         before_doubles_recipient(state, &mut choice, side_ref, &mut ins);
     }
+    let mut ally_cotton_down_triggers = 0;
     if choice.move_id == Choices::FUTURESIGHT {
         choice_before_move(state, &mut choice, &side_ref, &mut ins);
     } else if recipient.fixed_damage.is_none() {
-        choice_special_effect(state, &mut choice, &side_ref, &mut ins);
+        if choice.ally_target && choice.move_id == Choices::BEATUP {
+            ally_cotton_down_triggers =
+                run_beat_up_doubles(state, &mut choice, &side_ref, &mut ins);
+        } else {
+            choice_special_effect(state, &mut choice, &side_ref, &mut ins);
+        }
     }
     let (attacker, defender) = state.get_both_sides_immutable(&side_ref);
     let target = defender.get_active_immutable();
@@ -2854,7 +2859,11 @@ pub(crate) fn generate_doubles_hit(
     if damage == Some((0, 0)) {
         generate_instructions_from_damage(state, &mut choice, 0, &side_ref, &mut ins, true);
         state.reverse_instructions(&ins.instruction_list);
-        out.push(DoublesHit { ins, impact: None });
+        out.push(DoublesHit {
+            ins,
+            impact: None,
+            ally_cotton_down_triggers,
+        });
         return out;
     }
     let rolls = dice_for_doubles_hit(
@@ -2890,6 +2899,7 @@ pub(crate) fn generate_doubles_hit(
             reactive_items,
             self_boost,
             single_hit: recipient.single_hit,
+            ally_cotton_down_triggers,
         },
     ));
     out
@@ -3155,6 +3165,7 @@ struct DoublesRolls {
     reactive_items: HitItems,
     self_boost: Option<Boost>,
     single_hit: bool,
+    ally_cotton_down_triggers: u8,
 }
 
 #[cfg(feature = "doubles")]
@@ -3173,6 +3184,7 @@ fn run_doubles_hit_rolls(
         reactive_items,
         self_boost,
         single_hit,
+        ally_cotton_down_triggers,
     } = rolls;
     let hit_count = if single_hit {
         1
@@ -3233,16 +3245,17 @@ fn run_doubles_hit_rolls(
                     vec![hit]
                 };
                 for mut hit in hits {
+                    let mut total = total;
                     if per_hit_contact && !dealt.hit_sub && dealt.amount > 0 {
                         state.apply_instructions(&hit.instruction_list);
-                        run_doubles_damaging_hit(
+                        total.ally_cotton_down_triggers += u8::from(run_doubles_damaging_hit(
                             state,
                             &choice,
                             side_ref,
                             dealt.amount,
                             reactive_items,
                             &mut hit,
-                        );
+                        ));
                         state.reverse_instructions(&hit.instruction_list);
                     }
                     next.push((hit, total));
@@ -3275,6 +3288,8 @@ fn run_doubles_hit_rolls(
                     deferred_contact: !per_hit_contact,
                     deferred_secondaries,
                 }),
+                ally_cotton_down_triggers: ally_cotton_down_triggers
+                    + total.ally_cotton_down_triggers,
             });
         }
     }
@@ -3289,6 +3304,7 @@ struct HitTotal {
     last_hp_damage: Option<i16>,
     drain: i16,
     hit_sub: bool,
+    ally_cotton_down_triggers: u8,
 }
 
 #[cfg(feature = "doubles")]
@@ -3404,7 +3420,7 @@ pub(crate) fn doubles_damaging_hit(
     side_ref: SideReference,
     impact: &DoublesImpact,
     ins: &mut StateInstructions,
-) {
+) -> bool {
     run_doubles_damaging_hit(
         state,
         &impact.choice,
@@ -3412,7 +3428,7 @@ pub(crate) fn doubles_damaging_hit(
         impact.hp_damage,
         impact.reactive_items,
         ins,
-    );
+    )
 }
 
 #[cfg(feature = "doubles")]
@@ -3423,12 +3439,14 @@ fn run_doubles_damaging_hit(
     hp_damage: i16,
     reactive_items: HitItems,
     ins: &mut StateInstructions,
-) {
+) -> bool {
+    let foe_ref = side_ref.get_other_side();
+    let mut ally_cotton_down = false;
     let user = state.get_side_immutable(&side_ref).get_active_immutable();
     if user.hp > 0 || cfg!(feature = "champions") {
         let mut choice = choice.clone();
         let target_ability = state
-            .get_side_immutable(&side_ref.get_other_side())
+            .get_side_immutable(&foe_ref)
             .get_active_immutable()
             .ability;
         if user.ability == Abilities::MAGICGUARD
@@ -3436,6 +3454,8 @@ fn run_doubles_damaging_hit(
         {
             choice.flags.contact = false;
         }
+        ally_cotton_down = choice.ally_target
+            && effective_ability_focused(state, &foe_ref) == Abilities::COTTONDOWN;
         ability_after_damage_hit(state, &mut choice, &side_ref, hp_damage, ins);
     }
     if reactive_items.helmet {
@@ -3444,7 +3464,6 @@ fn run_doubles_damaging_hit(
             damage_doubles_user(state, side_ref, (user.maxhp / 6).max(1), ins);
         }
     }
-    let foe_ref = side_ref.get_other_side();
     let target = state.get_side_immutable(&foe_ref).get_active_immutable();
     if reactive_items.weakness_policy && target.hp > 0 && target.item == Items::WEAKNESSPOLICY {
         for stat in [
@@ -3471,6 +3490,7 @@ fn run_doubles_damaging_hit(
             ins,
         );
     }
+    ally_cotton_down
 }
 
 #[cfg(feature = "doubles")]

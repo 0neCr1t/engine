@@ -11,7 +11,7 @@ use super::targets::MoveTargetCategory;
 use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileStatus, MOVES};
 use crate::decision::SideAction;
 use crate::engine::abilities::{
-    ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations,
+    ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations, cotton_down_on_foes,
     effective_ability_at, extra_pressure_pp, ignores_target_ability_with, is_commanded,
     is_commanding, is_dance_move, sheer_force_eligible, slot_volatiles, telepathy_blocks_ally_move,
     Abilities,
@@ -1100,15 +1100,18 @@ fn finalize_move_branch(
         }
         remember_damage(state, &mut ins, actor, *target, hit);
         if hit.deferred_contact && hit.hp_damage > 0 {
-            let mut effects = with_move_pair(state, actor, *target, |state| {
+            let (mut effects, ally_cotton_down) = with_move_pair(state, actor, *target, |state| {
                 let mut effects = StateInstructions::default();
-                doubles_damaging_hit(state, actor.side, hit, &mut effects);
+                let ally_cotton_down = doubles_damaging_hit(state, actor.side, hit, &mut effects);
                 state.reverse_instructions(&effects.instruction_list);
-                effects
+                (effects, ally_cotton_down)
             });
             wrap_move_pair(actor, *target, &mut effects);
             state.apply_instructions(&effects.instruction_list);
             ins.instruction_list.extend(effects.instruction_list);
+            if ally_cotton_down {
+                cotton_down_on_foes(state, target.side, &mut ins);
+            }
         }
     }
     if let Some((target, hit)) = impacts.iter().find(|(_, hit)| hit.damage > 0) {
@@ -1632,6 +1635,13 @@ fn run_target_set(
                         .ins
                         .instruction_list
                         .extend(result.ins.instruction_list);
+                    if result.ally_cotton_down_triggers > 0 {
+                        state.apply_instructions(&next_branch.ins.instruction_list);
+                        for _ in 0..result.ally_cotton_down_triggers {
+                            cotton_down_on_foes(state, target.side, &mut next_branch.ins);
+                        }
+                        state.reverse_instructions(&next_branch.ins.instruction_list);
+                    }
                     if aimed_at_pokemon && target.side == actor.side {
                         run_ally_ability_start_hooks(
                             state,
