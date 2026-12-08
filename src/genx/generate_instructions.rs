@@ -871,8 +871,7 @@ pub(crate) fn generate_doubles_switch_in(
             for (side_ref, stat, amount) in seed_boosts {
                 ability_opportunist_on_boosts(state, &side_ref, &[(stat, amount)], &mut branch);
             }
-            let lowest_hp = doubles_hp(state);
-            doubles_emergency_exit(state, &original_hp, &lowest_hp, false, &mut branch);
+            doubles_emergency_exit(state, &original_hp, false, &mut branch);
             // Eject Pack after the entry abilities (data/items.ts:1733-1738)
             let start = base.instruction_list.len();
             branches.extend(eject_pack_branches(
@@ -2170,13 +2169,18 @@ fn champions_stalwart(state: &State, side_ref: &SideReference) -> bool {
 // A move stopped before it runs still counts as the occupant's action
 // (sim/battle-actions.ts:274, activeMoveActions), so Fake Out fails afterwards.
 #[cfg(feature = "doubles")]
-fn mark_attempted_action(state: &State, side_ref: SideReference, ins: &mut StateInstructions) {
+fn mark_attempted_action(
+    state: &State,
+    choice: &Choice,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
     let previous_last_used_move = state.get_side_immutable(&side_ref).last_used_move;
     if state.use_last_used_move && matches!(previous_last_used_move, LastUsedMove::Switch(_)) {
         ins.instruction_list
             .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
                 side_ref,
-                last_used_move: LastUsedMove::None,
+                last_used_move: LastUsedMove::Move(choice.move_index),
                 previous_last_used_move,
             }));
     }
@@ -2250,7 +2254,7 @@ pub(crate) fn prepare_doubles_move(
     }
     if actor_cannot_move(state.get_side_immutable(&side_ref), choice) {
         if !external {
-            mark_attempted_action(state, side_ref, &mut ins);
+            mark_attempted_action(state, choice, side_ref, &mut ins);
         }
         state.reverse_instructions(&ins.instruction_list);
         return DoublesMoveAttempt {
@@ -2329,7 +2333,7 @@ pub(crate) fn prepare_doubles_move(
     existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped);
     if !external {
         for attempt in &mut stopped {
-            mark_attempted_action(state, side_ref, attempt);
+            mark_attempted_action(state, choice, side_ref, attempt);
         }
     }
     let actor = state.get_side_immutable(&side_ref).get_active_immutable();
@@ -6271,7 +6275,6 @@ pub(crate) fn doubles_after_action(
         state.apply_one_instruction(instruction);
     }
     let original_hp = doubles_hp(state);
-    let mut lowest_hp = original_hp;
     let sheer_force = effective_ability_at(state, &actor) == Abilities::SHEERFORCE
         && sheer_force_eligible(choice);
     let original_actor = state
@@ -6419,10 +6422,7 @@ pub(crate) fn doubles_after_action(
                 side,
                 slot: focused_slots[usize::from(side == SideReference::SideTwo)],
             };
-            let hp = active.get_active_immutable().hp;
-            let lowest = &mut lowest_hp[position_index(&position)];
-            *lowest = (*lowest).min(hp);
-            if was_alive && hp <= 0 {
+            if was_alive && active.get_active_immutable().hp <= 0 {
                 fainted.push((position, active.active_index));
             }
         }
@@ -6464,7 +6464,7 @@ pub(crate) fn doubles_after_action(
             doubles_on_faint(state, &position, ins);
         }
     }
-    doubles_emergency_exit(state, &original_hp, &lowest_hp, sheer_force, ins);
+    doubles_emergency_exit(state, &original_hp, sheer_force, ins);
     state.reverse_instructions(&ins.instruction_list);
 }
 
@@ -6497,12 +6497,9 @@ fn clear_unfillable_switches(state: &mut State, ins: &mut StateInstructions) {
 }
 
 #[cfg(feature = "doubles")]
-// `lowest_hp` is each position's lowest HP since `original_hp` (data/abilities.ts:1250 reacts to
-// the damage that crosses half, even if a berry heals it afterwards)
 fn doubles_emergency_exit(
     state: &mut State,
     original_hp: &[i16; 4],
-    lowest_hp: &[i16; 4],
     sheer_force: bool,
     ins: &mut StateInstructions,
 ) {
@@ -6512,7 +6509,7 @@ fn doubles_emergency_exit(
     for pos in state.live_active_positions() {
         let active = state.active_at(&pos).unwrap();
         let half = active.maxhp / 2;
-        if lowest_hp[position_index(&pos)] > half
+        if active.hp > half
             || original_hp[position_index(&pos)] <= half
             || !state.get_side_immutable(&pos.side).has_alive_reserve()
             || !matches!(
@@ -6966,8 +6963,7 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
     let mut finished = Vec::with_capacity(branches.len());
     for mut branch in branches {
         state.apply_instructions(&branch.instruction_list);
-        let lowest_hp = doubles_hp(state);
-        doubles_emergency_exit(state, &original_hp, &lowest_hp, false, &mut branch);
+        doubles_emergency_exit(state, &original_hp, false, &mut branch);
         // Eject Pack on a residual drop (data/items.ts:1749-1754)
         finished.extend(eject_pack_branches(
             state,

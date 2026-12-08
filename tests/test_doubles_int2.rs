@@ -857,20 +857,30 @@ mod doubles {
     // Showdown 7aa073f sim/battle-actions.ts:274 counts a flinched action, so Fake Out
     // (data/moves.ts:5103) fails on the next turn.
     #[test]
-    fn a_flinched_fake_out_user_counts_as_having_acted() {
+    fn a_flinched_fake_out_user_cannot_fake_out_next_turn() {
         use poke_engine::state::LastUsedMove;
         let mut state = battle();
         state.use_last_used_move = true;
         state.side_two.last_used_move = LastUsedMove::Switch(P0);
         set_move(&mut state, A, P0, Choices::FAKEOUT);
         set_move(&mut state, B, P0, Choices::FAKEOUT);
-        for (_, after) in simulate(
+        for (_, turn_two) in simulate(
             &state,
             [action(SlotTarget::Foe(0)), PASS],
             [action(SlotTarget::Foe(0)), PASS],
         ) {
-            assert_eq!(after.side_one.pokemon[P0].hp, 200);
-            assert_eq!(after.side_two.last_used_move, LastUsedMove::None);
+            assert_eq!(turn_two.side_one.pokemon[P0].hp, 200);
+            #[cfg(feature = "champions")]
+            {
+                use poke_engine::decision::get_all_side_options;
+                assert!(!get_all_side_options(&turn_two)
+                    .1
+                    .iter()
+                    .any(|side| side[0].choice == MoveChoice::Move(M0)));
+            }
+            for (ins, _) in simulate(&turn_two, [PASS, PASS], [action(SlotTarget::Foe(0)), PASS]) {
+                assert!(damage_to(&ins, A).is_empty());
+            }
         }
     }
 
@@ -895,21 +905,22 @@ mod doubles {
         assert!(!offers_fake_out(&state));
     }
 
-    // Showdown 7aa073f data/abilities.ts:1250 triggers on the hit that crosses half HP, before
-    // the Sitrus Berry (data/items.ts:5770) heals it back above.
+    // Showdown 7aa073f data/abilities.ts:1252 reads the HP after the Update heals
+    // (sim/battle-actions.ts:1066-1077), test/sim/abilities/emergencyexit.js:63
     #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
     #[test]
-    fn emergency_exit_triggers_even_if_sitrus_heals_above_half() {
-        let mut state = battle();
-        let holder = &mut state.side_two.pokemon[P0];
-        holder.ability = Abilities::EMERGENCYEXIT;
-        holder.item = Items::SITRUSBERRY;
-        holder.hp = 105;
-        set_move(&mut state, A, P0, Choices::TACKLE);
-        for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
-            assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
-            assert!(after.side_two.pokemon[P0].hp > 100);
-            assert!(after.side_two.force_switch);
+    fn emergency_exit_only_triggers_if_the_holder_stays_below_half() {
+        for (item, switches) in [(Items::SITRUSBERRY, false), (Items::NONE, true)] {
+            let mut state = battle();
+            let holder = &mut state.side_two.pokemon[P0];
+            holder.ability = Abilities::EMERGENCYEXIT;
+            holder.item = item;
+            holder.hp = 105;
+            set_move(&mut state, A, P0, Choices::TACKLE);
+            for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+                assert_eq!(after.side_two.pokemon[P0].hp > 100, !switches);
+                assert_eq!(after.side_two.force_switch, switches);
+            }
         }
     }
 

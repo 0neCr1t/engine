@@ -364,8 +364,8 @@ mod doubles {
         quarkdrive_volatile_from_side, slot_volatiles,
     };
     use crate::engine::generate_instructions::{
-        apply_boost_focused, get_active_protosynthesis, get_active_quarkdrive, get_effective_speed,
-        push_and_apply,
+        apply_boost_focused, doubles_item_active, get_active_protosynthesis, get_active_quarkdrive,
+        get_effective_speed, push_and_apply,
     };
     use crate::engine::state::Weather;
     use crate::instruction::{
@@ -417,13 +417,6 @@ mod doubles {
         })
     }
 
-    fn item_active(state: &State, position: &BattlePosition) -> bool {
-        let side = state.get_side_immutable(&position.side);
-        slot_volatiles(side, position.slot)
-            .is_some_and(|vols| !vols.contains(&PokemonVolatileStatus::EMBARGO))
-            && effective_ability_at(state, position) != Abilities::KLUTZ
-    }
-
     pub fn has_active_item(state: &State, position: &BattlePosition, item: Items) -> bool {
         state
             .active_at(position)
@@ -431,12 +424,12 @@ mod doubles {
             && if item == Items::ABILITYSHIELD {
                 has_ability_shield(state, position)
             } else {
-                item_active(state, position)
+                doubles_item_active(state, *position)
             }
     }
 
     pub(super) fn focused_item_active(state: &State, side: SideReference) -> bool {
-        item_active(state, &slot(side))
+        doubles_item_active(state, slot(side))
     }
 
     pub fn safety_goggles_applies(state: &State, position: &BattlePosition) -> bool {
@@ -596,7 +589,7 @@ mod doubles {
             return;
         };
         if (pokemon.item == Items::MENTALHERB || is_update_berry(pokemon.item))
-            && item_active(state, position)
+            && doubles_item_active(state, *position)
         {
             focused(state, position, ins, update_focused_item);
         }
@@ -772,7 +765,7 @@ mod doubles {
             }
             _ => return,
         };
-        if item_active(state, position) {
+        if doubles_item_active(state, *position) {
             focused(state, position, ins, |state, side, ins| {
                 if apply_boost_focused(state, &stat, &1, &side, &side, ins) {
                     consume_focused(state, side, ins);
