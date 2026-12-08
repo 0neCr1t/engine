@@ -3370,6 +3370,63 @@ fn ability_before_move_against(
     }
 }
 
+#[cfg(feature = "doubles")]
+pub(crate) fn cotton_down_on_foes(
+    state: &mut State,
+    source: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let foe = source.get_other_side();
+    for slot in 0..2 {
+        let recipient = BattlePosition { side: foe, slot };
+        if state.active_at(&recipient).is_some() {
+            run_focused_pos(state, &recipient, instructions, |state, ins| {
+                apply_boost_focused(state, &PokemonBoostableStat::Speed, &-1, &source, &foe, ins);
+            });
+        }
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn cotton_down_on_ally(
+    state: &mut State,
+    recipient: BattlePosition,
+    instructions: &mut StateInstructions,
+) {
+    if state.active_at(&recipient).is_none() {
+        return;
+    }
+    run_focused_pos(state, &recipient, instructions, |state, ins| {
+        let (ability, partner, _) = focused_abilities(state, &recipient.side);
+        let side = state.get_side_immutable(&recipient.side);
+        let pokemon = side.get_active_immutable();
+        let item_active = ability != Abilities::KLUTZ
+            && !side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::EMBARGO);
+        let protected_by_flower_veil = !cfg!(any(feature = "gen4", feature = "gen5"))
+            && pokemon.has_type(&PokemonType::GRASS)
+            && (ability == Abilities::FLOWERVEIL || partner == Some(Abilities::FLOWERVEIL));
+        if !protected_by_flower_veil
+            && !pokemon.immune_to_stats_lowered_by_opponent(
+                &PokemonBoostableStat::Speed,
+                &side.volatile_statuses,
+                ability,
+                item_active,
+            )
+        {
+            apply_boost_focused(
+                state,
+                &PokemonBoostableStat::Speed,
+                &-1,
+                &recipient.side,
+                &recipient.side,
+                ins,
+            );
+        }
+    });
+}
+
 pub fn ability_after_damage_hit(
     state: &mut State,
     choice: &mut Choice,
@@ -3562,6 +3619,31 @@ pub fn ability_after_damage_hit(
         Abilities::COTTONDOWN => {
             if damage_dealt > 0 {
                 let def_side_ref = side_ref.get_other_side();
+                #[cfg(feature = "doubles")]
+                if doubles_mode {
+                    if choice.ally_target {
+                        // The pair only contains the two allies. The turn driver handles the real foes.
+                        cotton_down_on_ally(
+                            state,
+                            BattlePosition {
+                                side: *side_ref,
+                                slot: 0,
+                            },
+                            instructions,
+                        );
+                    } else {
+                        cotton_down_on_foes(state, def_side_ref, instructions);
+                        cotton_down_on_ally(
+                            state,
+                            BattlePosition {
+                                side: def_side_ref,
+                                slot: 1,
+                            },
+                            instructions,
+                        );
+                    }
+                    return;
+                }
                 apply_boost_focused(
                     state,
                     &PokemonBoostableStat::Speed,
@@ -3570,67 +3652,6 @@ pub fn ability_after_damage_hit(
                     side_ref,
                     instructions,
                 );
-                #[cfg(feature = "doubles")]
-                if doubles_mode {
-                    if state.get_side_immutable(side_ref).slot_alive(1) {
-                        run_with_side_swapped(state, *side_ref, instructions, |state, ins| {
-                            apply_boost_focused(
-                                state,
-                                &PokemonBoostableStat::Speed,
-                                &-1,
-                                &def_side_ref,
-                                side_ref,
-                                ins,
-                            );
-                        });
-                    }
-                    if state.get_side_immutable(&def_side_ref).slot_alive(1) {
-                        let ally_pos = BattlePosition {
-                            side: def_side_ref,
-                            slot: 1,
-                        };
-                        let ally_ability = effective_ability_at(state, &ally_pos);
-                        let ally_blocked = state.active_at(&ally_pos).map_or(true, |p| {
-                            let vol =
-                                slot_volatiles(state.get_side_immutable(&def_side_ref), 1).unwrap();
-                            let item_ok = ally_ability != Abilities::KLUTZ
-                                && !vol.contains(&PokemonVolatileStatus::EMBARGO);
-                            #[cfg(not(any(feature = "gen4", feature = "gen5")))]
-                            let flower_veil = p.has_type(&PokemonType::GRASS)
-                                && (ally_ability == Abilities::FLOWERVEIL
-                                    || def_ability == Abilities::FLOWERVEIL);
-                            #[cfg(any(feature = "gen4", feature = "gen5"))]
-                            let flower_veil = false;
-                            vol.contains(&PokemonVolatileStatus::SUBSTITUTE)
-                                || (item_ok && p.item == Items::CLEARAMULET)
-                                || matches!(
-                                    ally_ability,
-                                    Abilities::CLEARBODY
-                                        | Abilities::WHITESMOKE
-                                        | Abilities::FULLMETALBODY
-                                )
-                                || flower_veil
-                        });
-                        if !ally_blocked {
-                            run_with_side_swapped(
-                                state,
-                                def_side_ref,
-                                instructions,
-                                |state, ins| {
-                                    let side = state.get_side(&def_side_ref);
-                                    apply_boost_instruction(
-                                        side,
-                                        &PokemonBoostableStat::Speed,
-                                        &-1,
-                                        &def_side_ref,
-                                        &def_side_ref,
-                                        ins,
-                                    );
-                                },
-                            );
-                        }
-                    }
-                }
             }
         }
         Abilities::SANDSPIT => {

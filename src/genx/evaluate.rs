@@ -97,6 +97,8 @@ fn evaluate_burned(pokemon: &Pokemon) -> f32 {
 }
 
 fn get_boost_multiplier(boost: i8) -> f32 {
+    #[cfg(feature = "doubles")]
+    let boost = boost.clamp(-6, 6);
     match boost {
         6 => POKEMON_BOOST_MULTIPLIER_6,
         5 => POKEMON_BOOST_MULTIPLIER_5,

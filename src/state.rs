@@ -3217,6 +3217,21 @@ mod doubles {
                 "last used move with encore",
                 || self.last_used_move.serialize(),
             )?;
+            let perish_stages = [
+                PokemonVolatileStatus::PERISH1,
+                PokemonVolatileStatus::PERISH2,
+                PokemonVolatileStatus::PERISH3,
+                PokemonVolatileStatus::PERISH4,
+            ];
+            check(
+                perish_stages
+                    .iter()
+                    .filter(|status| self.volatile_statuses.contains(status))
+                    .count()
+                    <= 1,
+                "Perish Song counter",
+                || self.volatile_statuses.serialize(),
+            )?;
             check(
                 (0..=MAX_HP).contains(&self.substitute_health),
                 "substitute_health",

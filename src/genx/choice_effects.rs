@@ -1219,6 +1219,10 @@ pub fn choice_hazard_clear(
             ];
 
             for side in [SideReference::SideOne, SideReference::SideTwo] {
+                #[cfg(feature = "doubles")]
+                if choice.ally_target && side == *attacking_side_ref {
+                    continue;
+                }
                 for side_condition in side_condition_clears {
                     let side_condition_num = state
                         .get_side_immutable(&side)
@@ -2467,23 +2471,24 @@ pub fn beat_up_hit_powers(side: &Side) -> Vec<f32> {
 }
 
 #[cfg(feature = "doubles")]
-fn run_beat_up_doubles(
+pub(crate) fn run_beat_up_doubles(
     state: &mut State,
     choice: &mut Choice,
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
-) {
+) -> u8 {
     let def_ref = attacking_side_ref.get_other_side();
     let bps = beat_up_hit_powers(state.get_side_immutable(attacking_side_ref));
     if bps.is_empty() {
         choice.remove_all_effects();
-        return;
+        return 0;
     }
     if cfg!(feature = "gen4") {
         choice.move_type = PokemonType::TYPELESS;
     }
     let last_idx = bps.len() - 1;
     let mut dealt_any = false;
+    let mut ally_cotton_down_triggers = 0;
     for &bp in &bps[..last_idx] {
         let defender_hp = state.get_side_immutable(&def_ref).get_active_immutable().hp;
         if defender_hp <= 0 {
@@ -2563,6 +2568,11 @@ fn run_beat_up_doubles(
                     }),
                 );
                 if state.get_side_immutable(&def_ref).get_active_immutable().hp > 0 {
+                    if hit_choice.ally_target
+                        && effective_ability_focused(state, &def_ref) == Abilities::COTTONDOWN
+                    {
+                        ally_cotton_down_triggers += 1;
+                    }
                     if hit_choice.move_type == PokemonType::DARK
                         && effective_ability_focused(state, &def_ref) == Abilities::JUSTIFIED
                     {
@@ -2640,6 +2650,7 @@ fn run_beat_up_doubles(
     } else {
         choice.base_power = bps[last_idx];
     }
+    ally_cotton_down_triggers
 }
 
 #[cfg(feature = "doubles")]
