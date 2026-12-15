@@ -2,7 +2,9 @@ use super::abilities::Abilities;
 use super::items::Items;
 use super::state::PokemonVolatileStatus;
 use crate::choices::MoveCategory;
-use crate::state::{Pokemon, PokemonStatus, Side, State};
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
+use crate::state::{Pokemon, PokemonStatus, Side, State, VolatileStatusBitset};
 
 const POKEMON_ALIVE: f32 = 30.0;
 const POKEMON_HP: f32 = 100.0;
@@ -45,6 +47,11 @@ const AURORA_VEIL: f32 = 40.0;
 const SAFE_GUARD: f32 = 5.0;
 const TAILWIND: f32 = 7.0;
 const HEALING_WISH: f32 = 30.0;
+
+#[cfg(feature = "doubles")]
+const DOUBLES_TAILWIND_BONUS: f32 = 8.0;
+#[cfg(feature = "doubles")]
+const DOUBLES_TRICK_ROOM_MAX_PER_TURN: f32 = 12.0;
 
 const STEALTH_ROCK: f32 = -10.0;
 const SPIKES: f32 = -7.0;
@@ -90,6 +97,8 @@ fn evaluate_burned(pokemon: &Pokemon) -> f32 {
 }
 
 fn get_boost_multiplier(boost: i8) -> f32 {
+    #[cfg(feature = "doubles")]
+    let boost = boost.clamp(-6, 6);
     match boost {
         6 => POKEMON_BOOST_MULTIPLIER_6,
         5 => POKEMON_BOOST_MULTIPLIER_5,
@@ -156,100 +165,135 @@ fn evaluate_pokemon(pokemon: &Pokemon) -> f32 {
     score
 }
 
-pub fn evaluate(state: &State) -> f32 {
+fn evaluate_active(
+    mut score: f32,
+    sign: f32,
+    volatile_statuses: &VolatileStatusBitset,
+    boosts: [i8; 5],
+) -> f32 {
+    for (volatile_status, value) in [
+        (PokemonVolatileStatus::LEECHSEED, LEECH_SEED),
+        (PokemonVolatileStatus::SUBSTITUTE, SUBSTITUTE),
+        (PokemonVolatileStatus::CONFUSION, CONFUSION),
+    ] {
+        if volatile_statuses.contains(&volatile_status) {
+            score += sign * value;
+        }
+    }
+    for (boost, weight) in boosts.iter().zip([
+        POKEMON_ATTACK_BOOST,
+        POKEMON_DEFENSE_BOOST,
+        POKEMON_SPECIAL_ATTACK_BOOST,
+        POKEMON_SPECIAL_DEFENSE_BOOST,
+        POKEMON_SPEED_BOOST,
+    ]) {
+        score += sign * (get_boost_multiplier(*boost) * weight);
+    }
+    score
+}
+
+fn evaluate_side(mut score: f32, sign: f32, side: &Side) -> f32 {
+    let mut iter = side.pokemon.into_iter();
+    let mut used_tera = false;
+    while let Some(pkmn) = iter.next() {
+        if pkmn.hp > 0 {
+            score += sign * evaluate_pokemon(pkmn);
+            score += sign * evaluate_hazards(pkmn, side);
+            if iter.pokemon_index == side.active_index {
+                score = evaluate_active(
+                    score,
+                    sign,
+                    &side.volatile_statuses,
+                    [
+                        side.attack_boost,
+                        side.defense_boost,
+                        side.special_attack_boost,
+                        side.special_defense_boost,
+                        side.speed_boost,
+                    ],
+                );
+            }
+            #[cfg(feature = "doubles")]
+            if let Some(slot) = side.slot_b.as_ref() {
+                if iter.pokemon_index == slot.active_index {
+                    score = evaluate_active(
+                        score,
+                        sign,
+                        &slot.volatile_statuses,
+                        [
+                            slot.attack_boost,
+                            slot.defense_boost,
+                            slot.special_attack_boost,
+                            slot.special_defense_boost,
+                            slot.speed_boost,
+                        ],
+                    );
+                }
+            }
+        }
+        if pkmn.terastallized {
+            used_tera = true;
+        }
+    }
+    if used_tera {
+        score += sign * USED_TERA;
+    }
+    score
+}
+
+#[cfg(feature = "doubles")]
+fn avg_alive_active_speed(side: &Side) -> Option<f32> {
+    let mut total = 0.0;
+    let mut count = 0.0;
+    for slot in 0..2 {
+        if let Some(idx) = side.active_index_of(slot) {
+            let pkmn = &side.pokemon[idx];
+            if pkmn.hp > 0 {
+                total += pkmn.speed as f32;
+                count += 1.0;
+            }
+        }
+    }
+    if count > 0.0 {
+        Some(total / count)
+    } else {
+        None
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn evaluate_doubles_conditions(state: &State) -> f32 {
     let mut score = 0.0;
+    let tw_delta = if state.trick_room.active {
+        -2.0 * TAILWIND
+    } else {
+        DOUBLES_TAILWIND_BONUS
+    };
+    if state.side_one.slot_b.is_some() {
+        score += state.side_one.side_conditions.tailwind as f32 * tw_delta;
+    }
+    if state.side_two.slot_b.is_some() {
+        score -= state.side_two.side_conditions.tailwind as f32 * tw_delta;
+    }
 
-    let mut iter = state.side_one.pokemon.into_iter();
-    let mut s1_used_tera = false;
-    while let Some(pkmn) = iter.next() {
-        if pkmn.hp > 0 {
-            score += evaluate_pokemon(pkmn);
-            score += evaluate_hazards(pkmn, &state.side_one);
-            if iter.pokemon_index == state.side_one.active_index {
-                if state
-                    .side_one
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::LEECHSEED)
-                {
-                    score += LEECH_SEED;
-                }
-                if state
-                    .side_one
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::SUBSTITUTE)
-                {
-                    score += SUBSTITUTE;
-                }
-                if state
-                    .side_one
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::CONFUSION)
-                {
-                    score += CONFUSION;
-                }
-
-                score += get_boost_multiplier(state.side_one.attack_boost) * POKEMON_ATTACK_BOOST;
-                score += get_boost_multiplier(state.side_one.defense_boost) * POKEMON_DEFENSE_BOOST;
-                score += get_boost_multiplier(state.side_one.special_attack_boost)
-                    * POKEMON_SPECIAL_ATTACK_BOOST;
-                score += get_boost_multiplier(state.side_one.special_defense_boost)
-                    * POKEMON_SPECIAL_DEFENSE_BOOST;
-                score += get_boost_multiplier(state.side_one.speed_boost) * POKEMON_SPEED_BOOST;
-            }
-        }
-        if pkmn.terastallized {
-            s1_used_tera = true;
+    if state.trick_room.active && state.trick_room.turns_remaining > 0 {
+        if let (Some(s1_speed), Some(s2_speed)) = (
+            avg_alive_active_speed(&state.side_one),
+            avg_alive_active_speed(&state.side_two),
+        ) {
+            let speed_adv = ((s2_speed - s1_speed) / 100.0).clamp(-1.0, 1.0);
+            score += speed_adv
+                * DOUBLES_TRICK_ROOM_MAX_PER_TURN
+                * state.trick_room.turns_remaining as f32;
         }
     }
-    if s1_used_tera {
-        score += USED_TERA;
-    }
-    let mut iter = state.side_two.pokemon.into_iter();
-    let mut s2_used_tera = false;
-    while let Some(pkmn) = iter.next() {
-        if pkmn.hp > 0 {
-            score -= evaluate_pokemon(pkmn);
-            score -= evaluate_hazards(pkmn, &state.side_two);
 
-            if iter.pokemon_index == state.side_two.active_index {
-                if state
-                    .side_two
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::LEECHSEED)
-                {
-                    score -= LEECH_SEED;
-                }
-                if state
-                    .side_two
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::SUBSTITUTE)
-                {
-                    score -= SUBSTITUTE;
-                }
-                if state
-                    .side_two
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::CONFUSION)
-                {
-                    score -= CONFUSION;
-                }
+    score
+}
 
-                score -= get_boost_multiplier(state.side_two.attack_boost) * POKEMON_ATTACK_BOOST;
-                score -= get_boost_multiplier(state.side_two.defense_boost) * POKEMON_DEFENSE_BOOST;
-                score -= get_boost_multiplier(state.side_two.special_attack_boost)
-                    * POKEMON_SPECIAL_ATTACK_BOOST;
-                score -= get_boost_multiplier(state.side_two.special_defense_boost)
-                    * POKEMON_SPECIAL_DEFENSE_BOOST;
-                score -= get_boost_multiplier(state.side_two.speed_boost) * POKEMON_SPEED_BOOST;
-            }
-        }
-        if pkmn.terastallized {
-            s2_used_tera = true;
-        }
-    }
-    if s2_used_tera {
-        score -= USED_TERA;
-    }
+pub fn evaluate(state: &State) -> f32 {
+    let mut score = evaluate_side(0.0, 1.0, &state.side_one);
+    score = evaluate_side(score, -1.0, &state.side_two);
 
     score += state.side_one.side_conditions.reflect as f32 * REFLECT;
     score += state.side_one.side_conditions.light_screen as f32 * LIGHT_SCREEN;
@@ -264,6 +308,11 @@ pub fn evaluate(state: &State) -> f32 {
     score -= state.side_two.side_conditions.safeguard as f32 * SAFE_GUARD;
     score -= state.side_two.side_conditions.tailwind as f32 * TAILWIND;
     score -= state.side_two.side_conditions.healing_wish as f32 * HEALING_WISH;
+
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        score += evaluate_doubles_conditions(state);
+    }
 
     score
 }

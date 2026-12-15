@@ -8,6 +8,11 @@ use crate::pokemon::PokemonName;
 use std::ops::{Index, IndexMut};
 use std::str::FromStr;
 
+#[cfg(feature = "doubles")]
+use crate::engine::state::SlotTarget;
+#[cfg(feature = "doubles")]
+pub use doubles::{ActiveSlot, BattlePosition, DOUBLES_SIDE_FIELDS, SINGLES_SIDE_FIELDS};
+
 #[cfg(not(feature = "champions"))]
 const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
 
@@ -49,6 +54,31 @@ pub enum PokemonSideCondition {
     ToxicCount,
     ToxicSpikes,
     WideGuard,
+    #[cfg(feature = "doubles")]
+    AllySwitchStreak,
+    #[cfg(feature = "doubles")]
+    LastFaint,
+    #[cfg(feature = "doubles")]
+    LeechSeedSource,
+    #[cfg(feature = "doubles")]
+    SyrupBombTurns,
+    #[cfg(feature = "doubles")]
+    SyrupBombSource,
+    #[cfg(feature = "doubles")]
+    OctolockSource,
+    #[cfg(feature = "doubles")]
+    ResidualSwitch,
+    // Position conditions, by physical slot (0 or 1)
+    #[cfg(feature = "doubles")]
+    FutureStrikeTurns(u8),
+    #[cfg(feature = "doubles")]
+    FutureStrikeSource(u8),
+    #[cfg(feature = "doubles")]
+    SlotHealingWish(u8),
+    #[cfg(feature = "doubles")]
+    BoosterActivated,
+    #[cfg(feature = "doubles")]
+    HarvestBerry(PokemonIndex),
 }
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
@@ -217,6 +247,19 @@ impl VolatileStatusBitset {
     #[inline(always)]
     pub fn is_empty(&self) -> bool {
         self.0 == 0
+    }
+
+    pub fn serialize(&self) -> String {
+        let mut vs_string = String::new();
+        let mut remaining = self.0;
+        while remaining != 0 {
+            let bit_index = remaining.trailing_zeros() as u8;
+            let vs = PokemonVolatileStatus::from(bit_index);
+            vs_string.push_str(&vs.to_string());
+            vs_string.push_str(":");
+            remaining &= remaining - 1;
+        }
+        vs_string
     }
 
     pub fn retain<F: FnMut(&PokemonVolatileStatus) -> bool>(&mut self, f: &mut F) {
@@ -533,6 +576,12 @@ impl Default for Side {
             damage_dealt: DamageDealt::default(),
             switch_out_move_second_saved_move: Choices::NONE,
             evasion_boost: 0,
+            #[cfg(feature = "doubles")]
+            slot_b: None,
+            #[cfg(feature = "doubles")]
+            saved_move_target: SlotTarget::None,
+            #[cfg(feature = "doubles")]
+            doubles_effects: DoublesSideEffects::default(),
         }
     }
 }
@@ -572,8 +621,126 @@ impl Default for Move {
     }
 }
 
+#[cfg(feature = "doubles")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReceivedHit {
+    pub source_slot: u8,
+    pub recipient_index: PokemonIndex,
+    pub amount: i16,
+}
+
+#[cfg(feature = "doubles")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DamageReceived {
+    pub physical: Option<ReceivedHit>,
+    pub special: Option<ReceivedHit>,
+    pub latest: MoveCategory,
+}
+
+#[cfg(feature = "doubles")]
+impl DamageReceived {
+    // Validated HP occupies 11 bits. A hit uses three roster bits and one source
+    // slot bit. The high bit of the special record marks the latest category.
+    const HP_MASK: u16 = (1 << 11) - 1;
+    const SPECIAL_LATEST: u16 = 1 << 15;
+
+    fn encode_hit(hit: Option<ReceivedHit>) -> u16 {
+        hit.map_or(0, |hit| {
+            (hit.amount as u16 & Self::HP_MASK)
+                | (((hit.recipient_index as u16) + 1) << 11)
+                | (u16::from(hit.source_slot) << 14)
+        })
+    }
+
+    fn decode_hit(bits: u16) -> Option<ReceivedHit> {
+        let amount = (bits & Self::HP_MASK) as i16;
+        let recipient_index = match (bits >> 11) & 7 {
+            1 => PokemonIndex::P0,
+            2 => PokemonIndex::P1,
+            3 => PokemonIndex::P2,
+            4 => PokemonIndex::P3,
+            5 => PokemonIndex::P4,
+            6 => PokemonIndex::P5,
+            _ => return None,
+        };
+        Some(ReceivedHit {
+            recipient_index,
+            source_slot: ((bits >> 14) & 1) as u8,
+            amount,
+        })
+    }
+
+    fn encoded(self) -> [u16; 2] {
+        let latest = if self.latest == MoveCategory::Special {
+            Self::SPECIAL_LATEST
+        } else {
+            0
+        };
+        [
+            Self::encode_hit(self.physical),
+            Self::encode_hit(self.special) | latest,
+        ]
+    }
+
+    pub(crate) fn difference(self, other: Self) -> [u16; 2] {
+        let [physical, special] = self.encoded();
+        let [other_physical, other_special] = other.encoded();
+        [physical ^ other_physical, special ^ other_special]
+    }
+
+    fn apply_difference(&mut self, [physical_change, special_change]: [u16; 2]) {
+        let [physical, special] = self.encoded();
+        let special = special ^ special_change;
+        self.physical = Self::decode_hit(physical ^ physical_change);
+        self.special = Self::decode_hit(special);
+        self.latest = if special & Self::SPECIAL_LATEST == 0 {
+            MoveCategory::Physical
+        } else {
+            MoveCategory::Special
+        };
+    }
+}
+
+#[cfg(feature = "doubles")]
+impl Default for DamageReceived {
+    fn default() -> Self {
+        Self {
+            physical: None,
+            special: None,
+            latest: MoveCategory::Physical,
+        }
+    }
+}
+
+// Effects of the occupant of a slot; they move with it on `SwapSlots`
+#[cfg(feature = "doubles")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DoublesOccupantEffects {
+    pub leech_seed_source: i8,
+    pub syrup_bomb_turns: i8,
+    pub syrup_bomb_source: i8,
+    pub octolock_source: i8,
+    pub booster_activated: bool,
+}
+
+// Effects of the side, its positions and the battle; `SwapSlots` does not move them
+#[cfg(feature = "doubles")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DoublesSideEffects {
+    pub last_faint: bool,
+    pub residual_switch: bool,
+    pub harvest_berries: [i8; 6],
+    pub healing_wish: [bool; 2],
+    pub future_strike_turns: [i8; 2],
+    pub future_strike_source: [i8; 2],
+}
+
 #[derive(Debug, Clone)]
 pub struct DamageDealt {
+    #[cfg(feature = "doubles")]
+    pub received: DamageReceived,
+    #[cfg(feature = "doubles")]
+    pub occupant_effects: DoublesOccupantEffects,
     pub damage: i16,
     pub move_category: MoveCategory,
     pub hit_substitute: bool,
@@ -582,6 +749,10 @@ pub struct DamageDealt {
 impl Default for DamageDealt {
     fn default() -> DamageDealt {
         DamageDealt {
+            #[cfg(feature = "doubles")]
+            received: DamageReceived::default(),
+            #[cfg(feature = "doubles")]
+            occupant_effects: DoublesOccupantEffects::default(),
             damage: 0,
             move_category: MoveCategory::Physical,
             hit_substitute: false,
@@ -791,6 +962,11 @@ pub struct VolatileStatusDurations {
     pub slowstart: i8,
     pub taunt: i8,
     pub yawn: i8,
+    // A negative streak was refreshed this turn.
+    #[cfg(feature = "doubles")]
+    pub ally_switch_streak: i8,
+    #[cfg(feature = "doubles")]
+    pub last_move_target: SlotTarget,
 }
 
 impl Default for VolatileStatusDurations {
@@ -802,6 +978,10 @@ impl Default for VolatileStatusDurations {
             slowstart: 0,
             taunt: 0,
             yawn: 0,
+            #[cfg(feature = "doubles")]
+            ally_switch_streak: 0,
+            #[cfg(feature = "doubles")]
+            last_move_target: SlotTarget::None,
         }
     }
 }
@@ -830,13 +1010,34 @@ impl VolatileStatusDurations {
     }
 
     pub fn serialize(&self) -> String {
-        format!(
+        let serialized = format!(
             "{};{};{};{};{};{}",
             self.confusion, self.encore, self.lockedmove, self.slowstart, self.taunt, self.yawn
-        )
+        );
+        #[cfg(feature = "doubles")]
+        if self.last_move_target != SlotTarget::None {
+            return format!(
+                "{};{};{}",
+                serialized,
+                self.ally_switch_streak,
+                self.last_move_target.code()
+            );
+        }
+        #[cfg(feature = "doubles")]
+        if self.ally_switch_streak != 0 {
+            return format!("{};{}", serialized, self.ally_switch_streak);
+        }
+        serialized
     }
     pub fn deserialize(serialized: &str) -> VolatileStatusDurations {
         let split: Vec<&str> = serialized.split(";").collect();
+        #[cfg(feature = "doubles")]
+        let component = |index: usize| {
+            split
+                .get(index)
+                .and_then(|value| value.parse::<i8>().ok())
+                .unwrap_or_default()
+        };
         VolatileStatusDurations {
             confusion: split[0].parse::<i8>().unwrap(),
             encore: split[1].parse::<i8>().unwrap(),
@@ -844,6 +1045,10 @@ impl VolatileStatusDurations {
             slowstart: split[3].parse::<i8>().unwrap(),
             taunt: split[4].parse::<i8>().unwrap(),
             yawn: split[5].parse::<i8>().unwrap(),
+            #[cfg(feature = "doubles")]
+            ally_switch_streak: component(6),
+            #[cfg(feature = "doubles")]
+            last_move_target: SlotTarget::from_code(component(7)),
         }
     }
 }
@@ -1077,6 +1282,12 @@ pub struct Side {
     pub last_used_move: LastUsedMove,
     pub damage_dealt: DamageDealt,
     pub switch_out_move_second_saved_move: Choices,
+    #[cfg(feature = "doubles")]
+    pub slot_b: Option<ActiveSlot>,
+    #[cfg(feature = "doubles")]
+    pub saved_move_target: SlotTarget,
+    #[cfg(feature = "doubles")]
+    pub doubles_effects: DoublesSideEffects,
 }
 impl Side {
     fn io_conditional_print(&self) -> String {
@@ -1145,16 +1356,10 @@ impl Side {
         )
     }
     pub fn serialize(&self) -> String {
-        let mut vs_string = String::new();
-        let mut remaining = self.volatile_statuses.0;
-        while remaining != 0 {
-            let bit_index = remaining.trailing_zeros() as u8;
-            let vs = PokemonVolatileStatus::from(bit_index);
-            vs_string.push_str(&vs.to_string());
-            vs_string.push_str(":");
-            remaining &= remaining - 1;
-        }
-        format!(
+        let side_conditions = self.side_conditions.serialize();
+        #[cfg(feature = "doubles")]
+        let side_conditions = self.serialize_doubles_effects(side_conditions);
+        let serialized = format!(
             "{}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}={}",
             self.pokemon.pkmn[0].serialize(),
             self.pokemon.pkmn[1].serialize(),
@@ -1163,8 +1368,8 @@ impl Side {
             self.pokemon.pkmn[4].serialize(),
             self.pokemon.pkmn[5].serialize(),
             self.active_index.serialize(),
-            self.side_conditions.serialize(),
-            vs_string,
+            side_conditions,
+            self.volatile_statuses.serialize(),
             self.volatile_status_durations.serialize(),
             self.substitute_health,
             self.attack_boost,
@@ -1185,7 +1390,12 @@ impl Side {
             self.force_trapped,
             self.last_used_move.serialize(),
             self.slow_uturn_move,
-        )
+        );
+        #[cfg(feature = "doubles")]
+        if let Some(suffix) = self.serialize_slot_b() {
+            return format!("{}={}", serialized, suffix);
+        }
+        serialized
     }
     pub fn deserialize(serialized: &str) -> Side {
         let split: Vec<&str> = serialized.split("=").collect();
@@ -1235,6 +1445,12 @@ impl Side {
             last_used_move: LastUsedMove::deserialize(split[27]),
             damage_dealt: DamageDealt::default(),
             slow_uturn_move: split[28].parse::<bool>().unwrap(),
+            #[cfg(feature = "doubles")]
+            slot_b: None,
+            #[cfg(feature = "doubles")]
+            saved_move_target: SlotTarget::None,
+            #[cfg(feature = "doubles")]
+            doubles_effects: DoublesSideEffects::default(),
         }
     }
 }
@@ -1248,6 +1464,13 @@ impl Side {
         }
         count
     }
+    pub fn has_alive_reserve(&self) -> bool {
+        #[cfg(feature = "doubles")]
+        if self.slot_b.is_some() {
+            return !self.bench_indices().is_empty();
+        }
+        self.visible_alive_pkmn() > 1
+    }
     pub fn get_active(&mut self) -> &mut Pokemon {
         &mut self.pokemon[self.active_index]
     }
@@ -1259,6 +1482,10 @@ impl Side {
     }
     pub fn get_side_condition(&self, side_condition: PokemonSideCondition) -> i8 {
         match side_condition {
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::AllySwitchStreak => {
+                self.volatile_status_durations.ally_switch_streak
+            }
             PokemonSideCondition::AuroraVeil => self.side_conditions.aurora_veil,
             PokemonSideCondition::CraftyShield => self.side_conditions.crafty_shield,
             PokemonSideCondition::HealingWish => self.side_conditions.healing_wish,
@@ -1278,10 +1505,54 @@ impl Side {
             PokemonSideCondition::ToxicCount => self.side_conditions.toxic_count,
             PokemonSideCondition::ToxicSpikes => self.side_conditions.toxic_spikes,
             PokemonSideCondition::WideGuard => self.side_conditions.wide_guard,
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::LastFaint => i8::from(self.doubles_effects.last_faint),
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::LeechSeedSource => {
+                self.damage_dealt.occupant_effects.leech_seed_source
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SyrupBombTurns => {
+                self.damage_dealt.occupant_effects.syrup_bomb_turns
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SyrupBombSource => {
+                self.damage_dealt.occupant_effects.syrup_bomb_source
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::OctolockSource => {
+                self.damage_dealt.occupant_effects.octolock_source
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::ResidualSwitch => i8::from(self.doubles_effects.residual_switch),
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::FutureStrikeTurns(slot) => {
+                self.doubles_effects.future_strike_turns[slot as usize]
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::FutureStrikeSource(slot) => {
+                self.doubles_effects.future_strike_source[slot as usize]
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotHealingWish(slot) => {
+                i8::from(self.doubles_effects.healing_wish[slot as usize])
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::BoosterActivated => {
+                i8::from(self.damage_dealt.occupant_effects.booster_activated)
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::HarvestBerry(index) => {
+                self.doubles_effects.harvest_berries[index as usize]
+            }
         }
     }
     pub fn update_side_condition(&mut self, side_condition: PokemonSideCondition, amount: i8) {
         match side_condition {
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::AllySwitchStreak => {
+                self.volatile_status_durations.ally_switch_streak += amount
+            }
             PokemonSideCondition::AuroraVeil => self.side_conditions.aurora_veil += amount,
             PokemonSideCondition::CraftyShield => self.side_conditions.crafty_shield += amount,
             PokemonSideCondition::HealingWish => self.side_conditions.healing_wish += amount,
@@ -1301,6 +1572,48 @@ impl Side {
             PokemonSideCondition::ToxicCount => self.side_conditions.toxic_count += amount,
             PokemonSideCondition::ToxicSpikes => self.side_conditions.toxic_spikes += amount,
             PokemonSideCondition::WideGuard => self.side_conditions.wide_guard += amount,
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::LastFaint => self.doubles_effects.last_faint = amount > 0,
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::LeechSeedSource => {
+                self.damage_dealt.occupant_effects.leech_seed_source += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SyrupBombTurns => {
+                self.damage_dealt.occupant_effects.syrup_bomb_turns += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SyrupBombSource => {
+                self.damage_dealt.occupant_effects.syrup_bomb_source += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::OctolockSource => {
+                self.damage_dealt.occupant_effects.octolock_source += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::ResidualSwitch => {
+                self.doubles_effects.residual_switch = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::FutureStrikeTurns(slot) => {
+                self.doubles_effects.future_strike_turns[slot as usize] += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::FutureStrikeSource(slot) => {
+                self.doubles_effects.future_strike_source[slot as usize] += amount
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotHealingWish(slot) => {
+                self.doubles_effects.healing_wish[slot as usize] = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::BoosterActivated => {
+                self.damage_dealt.occupant_effects.booster_activated = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::HarvestBerry(index) => {
+                self.doubles_effects.harvest_berries[index as usize] += amount
+            }
         }
     }
     pub fn get_alive_pkmn_indices(&self) -> Vec<PokemonIndex> {
@@ -1327,7 +1640,16 @@ pub struct State {
     pub team_preview: bool,
     pub use_last_used_move: bool,
     pub use_damage_dealt: bool,
+    // Effective abilities of the real foes while an ally hit runs on a same-side view; not serialized
+    #[cfg(feature = "doubles")]
+    pub ally_view_foes: [Abilities; 2],
 }
+#[cfg(feature = "doubles")]
+#[inline]
+pub(crate) fn is_doubles_state(state: &State) -> bool {
+    state.side_one.slot_b.is_some() || state.side_two.slot_b.is_some()
+}
+
 impl Default for State {
     fn default() -> State {
         let mut s = State {
@@ -1348,6 +1670,8 @@ impl Default for State {
             team_preview: false,
             use_damage_dealt: false,
             use_last_used_move: false,
+            #[cfg(feature = "doubles")]
+            ally_view_foes: [Abilities::NONE; 2],
         };
 
         // many tests rely on the speed of side 2's active pokemon being greater than side_one's
@@ -1361,12 +1685,23 @@ impl State {
         //  1 if side one has won
         // -1 if side two has won
         if self.side_one.pokemon.into_iter().all(|p| p.hp <= 0) {
+            #[cfg(feature = "doubles")]
+            if self.side_one.doubles_effects.last_faint {
+                return 1.0;
+            }
             return -1.0;
         }
         if self.side_two.pokemon.into_iter().all(|p| p.hp <= 0) {
             return 1.0;
         }
         0.0
+    }
+
+    // Also true for the gen4 draw, where `battle_is_over` keeps reporting -1
+    #[cfg(feature = "doubles")]
+    pub fn battle_has_ended(&self) -> bool {
+        self.side_one.pokemon.into_iter().all(|p| p.hp <= 0)
+            || self.side_two.pokemon.into_iter().all(|p| p.hp <= 0)
     }
 
     pub fn get_side(&mut self, side_ref: &SideReference) -> &mut Side {
@@ -1581,29 +1916,8 @@ impl State {
         side_condition: &PokemonSideCondition,
         amount: i8,
     ) {
-        let side = self.get_side(&side_ref);
-
-        match side_condition {
-            PokemonSideCondition::AuroraVeil => side.side_conditions.aurora_veil += amount,
-            PokemonSideCondition::CraftyShield => side.side_conditions.crafty_shield += amount,
-            PokemonSideCondition::HealingWish => side.side_conditions.healing_wish += amount,
-            PokemonSideCondition::LightScreen => side.side_conditions.light_screen += amount,
-            PokemonSideCondition::LuckyChant => side.side_conditions.lucky_chant += amount,
-            PokemonSideCondition::LunarDance => side.side_conditions.lunar_dance += amount,
-            PokemonSideCondition::MatBlock => side.side_conditions.mat_block += amount,
-            PokemonSideCondition::Mist => side.side_conditions.mist += amount,
-            PokemonSideCondition::Protect => side.side_conditions.protect += amount,
-            PokemonSideCondition::QuickGuard => side.side_conditions.quick_guard += amount,
-            PokemonSideCondition::Reflect => side.side_conditions.reflect += amount,
-            PokemonSideCondition::Safeguard => side.side_conditions.safeguard += amount,
-            PokemonSideCondition::Spikes => side.side_conditions.spikes += amount,
-            PokemonSideCondition::Stealthrock => side.side_conditions.stealth_rock += amount,
-            PokemonSideCondition::StickyWeb => side.side_conditions.sticky_web += amount,
-            PokemonSideCondition::Tailwind => side.side_conditions.tailwind += amount,
-            PokemonSideCondition::ToxicCount => side.side_conditions.toxic_count += amount,
-            PokemonSideCondition::ToxicSpikes => side.side_conditions.toxic_spikes += amount,
-            PokemonSideCondition::WideGuard => side.side_conditions.wide_guard += amount,
-        }
+        self.get_side(side_ref)
+            .update_side_condition(*side_condition, amount);
     }
 
     fn increment_volatile_status_duration(
@@ -1758,6 +2072,17 @@ impl State {
         match side_reference {
             SideReference::SideOne => self.side_one.last_used_move = last_used_move,
             SideReference::SideTwo => self.side_two.last_used_move = last_used_move,
+        }
+    }
+
+    #[cfg(feature = "doubles")]
+    fn set_move_target(&mut self, side_ref: &SideReference, last_used: bool, code: i8) {
+        let side = self.get_side(side_ref);
+        let target = SlotTarget::from_code(code);
+        if last_used {
+            side.volatile_status_durations.last_move_target = target;
+        } else {
+            side.saved_move_target = target;
         }
     }
 
@@ -1965,6 +2290,20 @@ impl State {
                     .damage_dealt
                     .move_category = instruction.move_category
             }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideOneDamageReceived(difference) => {
+                self.side_one
+                    .damage_dealt
+                    .received
+                    .apply_difference(*difference);
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideTwoDamageReceived(difference) => {
+                self.side_two
+                    .damage_dealt
+                    .received
+                    .apply_difference(*difference);
+            }
             Instruction::ToggleDamageDealtHitSubstitute(instruction) => {
                 let side = self.get_side(&instruction.side_ref);
                 side.damage_dealt.hit_substitute = !side.damage_dealt.hit_substitute;
@@ -1981,8 +2320,22 @@ impl State {
             Instruction::TeamPreviewFaintIndex(side_ref, pkmn_index) => {
                 self.get_side(&side_ref).pokemon[*pkmn_index].hp = 0;
             }
+            #[cfg(feature = "doubles")]
+            Instruction::TeamPreviewFaintHp(side_ref, pkmn_index, _) => {
+                self.get_side(side_ref).pokemon[*pkmn_index].hp = 0;
+            }
             Instruction::ToggleTeamPreview => {
                 self.team_preview = !self.team_preview;
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
+            #[cfg(feature = "doubles")]
+            Instruction::SetSavedMoveTarget(instruction) => {
+                self.set_move_target(
+                    &instruction.side_ref,
+                    instruction.last_used,
+                    instruction.new_target,
+                );
             }
         }
     }
@@ -2167,6 +2520,20 @@ impl State {
                     .damage_dealt
                     .move_category = instruction.previous_move_category
             }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideOneDamageReceived(difference) => {
+                self.side_one
+                    .damage_dealt
+                    .received
+                    .apply_difference(*difference);
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideTwoDamageReceived(difference) => {
+                self.side_two
+                    .damage_dealt
+                    .received
+                    .apply_difference(*difference);
+            }
             Instruction::ToggleDamageDealtHitSubstitute(instruction) => {
                 let side = self.get_side(&instruction.side_ref);
                 side.damage_dealt.hit_substitute = !side.damage_dealt.hit_substitute;
@@ -2184,8 +2551,22 @@ impl State {
                 let pkmn = &mut self.get_side(side_ref).pokemon[*pkmn_index];
                 pkmn.hp = pkmn.maxhp;
             }
+            #[cfg(feature = "doubles")]
+            Instruction::TeamPreviewFaintHp(side_ref, pkmn_index, hp) => {
+                self.get_side(side_ref).pokemon[*pkmn_index].hp = *hp;
+            }
             Instruction::ToggleTeamPreview => {
                 self.team_preview = !self.team_preview;
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
+            #[cfg(feature = "doubles")]
+            Instruction::SetSavedMoveTarget(instruction) => {
+                self.set_move_target(
+                    &instruction.side_ref,
+                    instruction.last_used,
+                    instruction.previous_target,
+                );
             }
         }
     }
@@ -2427,8 +2808,977 @@ impl State {
             team_preview: split[5].parse::<bool>().unwrap(),
             use_damage_dealt: false,
             use_last_used_move: false,
+            #[cfg(feature = "doubles")]
+            ally_view_foes: [Abilities::NONE; 2],
         };
         state.set_conditional_mechanics();
         state
+    }
+}
+
+#[cfg(feature = "doubles")]
+mod doubles {
+    use super::*;
+    use crate::engine::generate_instructions::MAX_SLEEP_TURNS;
+    use std::fmt::Display;
+    use std::iter::once;
+
+    pub const SINGLES_SIDE_FIELDS: usize = 29;
+    pub const DOUBLES_SIDE_FIELDS: usize = 55;
+    const MAX_HP: i16 = 2047;
+    const MAX_STAT: i16 = 4095;
+    const MIN_PP: i8 = -16;
+    const MAX_PP: i8 = 64;
+    const MAX_STREAK: i8 = 64;
+
+    #[derive(Debug, PartialEq, Copy, Clone)]
+    pub struct BattlePosition {
+        pub side: SideReference,
+        pub slot: usize,
+    }
+
+    fn invalid(what: &str, value: &str) -> String {
+        format!("invalid {}: {}", what, value)
+    }
+
+    fn check<D: Display>(valid: bool, what: &str, value: impl FnOnce() -> D) -> Result<(), String> {
+        if valid {
+            Ok(())
+        } else {
+            Err(invalid(what, &value().to_string()))
+        }
+    }
+
+    fn parse<T: FromStr>(value: &str) -> Result<T, String> {
+        value
+            .parse::<T>()
+            .map_err(|_| invalid(std::any::type_name::<T>(), value))
+    }
+
+    fn parse_enum<T>(try_from_str: fn(&str) -> Option<T>, value: &str) -> Result<T, String> {
+        try_from_str(value).ok_or_else(|| invalid(std::any::type_name::<T>(), value))
+    }
+
+    fn split_exact<'a>(
+        serialized: &'a str,
+        separator: char,
+        count: usize,
+        what: &str,
+    ) -> Result<Vec<&'a str>, String> {
+        let fields: Vec<&str> = serialized.split(separator).take(count + 1).collect();
+        if fields.len() != count {
+            return Err(format!(
+                "{} has {} fields, expected {}",
+                what,
+                fields.len(),
+                count
+            ));
+        }
+        Ok(fields)
+    }
+
+    fn parse_all<T: FromStr>(
+        serialized: &str,
+        separator: char,
+        count: usize,
+        what: &str,
+    ) -> Result<Vec<T>, String> {
+        split_exact(serialized, separator, count, what)?
+            .into_iter()
+            .map(parse)
+            .collect()
+    }
+
+    fn is_flag(value: &i8) -> bool {
+        matches!(value, 0 | 1)
+    }
+
+    impl DoublesOccupantEffects {
+        const FIELDS: usize = 5;
+
+        fn encode(&self) -> Vec<i8> {
+            vec![
+                self.leech_seed_source,
+                self.syrup_bomb_turns,
+                self.syrup_bomb_source,
+                self.octolock_source,
+                i8::from(self.booster_activated),
+            ]
+        }
+
+        fn decode(values: &[i8]) -> Result<Self, String> {
+            check(is_flag(&values[4]), "doubles occupant flags", || {
+                format!("{:?}", values)
+            })?;
+            let effects = Self {
+                leech_seed_source: values[0],
+                syrup_bomb_turns: values[1],
+                syrup_bomb_source: values[2],
+                octolock_source: values[3],
+                booster_activated: values[4] == 1,
+            };
+            effects.validate()?;
+            Ok(effects)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check(
+                (0..=4).contains(&self.leech_seed_source)
+                    && (0..=3).contains(&self.syrup_bomb_turns)
+                    && (0..=12).contains(&self.syrup_bomb_source)
+                    && (0..=12).contains(&self.octolock_source),
+                "doubles occupant effects",
+                || format!("{:?}", self.encode()),
+            )
+        }
+    }
+
+    impl DoublesSideEffects {
+        const FIELDS: usize = 13;
+
+        // `last_faint` only matters in terminal states and is not serialized
+        fn encode(&self) -> Vec<i8> {
+            let mut values = vec![
+                i8::from(self.residual_switch),
+                i8::from(self.healing_wish[0]),
+                i8::from(self.healing_wish[1]),
+                self.future_strike_turns[0],
+                self.future_strike_source[0],
+                self.future_strike_turns[1],
+                self.future_strike_source[1],
+            ];
+            values.extend(self.harvest_berries);
+            values
+        }
+
+        fn decode(values: &[i8]) -> Result<Self, String> {
+            check(
+                values[..3].iter().all(is_flag),
+                "doubles side flags",
+                || format!("{:?}", values),
+            )?;
+            let mut effects = Self {
+                residual_switch: values[0] == 1,
+                healing_wish: [values[1] == 1, values[2] == 1],
+                future_strike_turns: [values[3], values[5]],
+                future_strike_source: [values[4], values[6]],
+                ..Self::default()
+            };
+            effects.harvest_berries.copy_from_slice(&values[7..]);
+            effects.validate()?;
+            Ok(effects)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            use crate::engine::generate_instructions::HARVEST_BERRIES;
+
+            check(
+                (0..2).all(|slot| {
+                    let (turns, source) = (
+                        self.future_strike_turns[slot],
+                        self.future_strike_source[slot],
+                    );
+                    (0..=3).contains(&turns)
+                        && (0..=12).contains(&source)
+                        && (turns == 0) == (source == 0)
+                }) && self
+                    .harvest_berries
+                    .iter()
+                    .all(|code| (0..=HARVEST_BERRIES.len() as i8).contains(code)),
+                "doubles side effects",
+                || format!("{:?}", self.encode()),
+            )
+        }
+    }
+
+    fn try_pokemon_index(value: &str) -> Result<PokemonIndex, String> {
+        pokemon_index_iter()
+            .find(|index| index.serialize() == value)
+            .ok_or_else(|| invalid("pokemon index", value))
+    }
+
+    fn try_move_index(value: &str) -> Result<PokemonMoveIndex, String> {
+        use PokemonMoveIndex::*;
+        [M0, M1, M2, M3]
+            .iter()
+            .copied()
+            .find(|index| index.serialize() == value)
+            .ok_or_else(|| invalid("move index", value))
+    }
+
+    fn try_choice(value: &str) -> Result<Choices, String> {
+        parse_enum(Choices::try_from_str, value)
+    }
+
+    trait SlotField: Sized {
+        fn encode(&self, out: &mut Vec<String>);
+        fn decode<'a>(tokens: &mut impl Iterator<Item = &'a str>) -> Result<Self, String>;
+    }
+
+    macro_rules! slot_field {
+        ($ty:ty, $encode:expr, $decode:expr) => {
+            impl SlotField for $ty {
+                fn encode(&self, out: &mut Vec<String>) {
+                    out.push(($encode)(self));
+                }
+                fn decode<'a>(tokens: &mut impl Iterator<Item = &'a str>) -> Result<Self, String> {
+                    let token = tokens.next().ok_or("missing slot field")?;
+                    ($decode)(token)
+                }
+            }
+        };
+    }
+
+    slot_field!(i8, |v: &i8| v.to_string(), parse::<i8>);
+    slot_field!(i16, |v: &i16| v.to_string(), parse::<i16>);
+    slot_field!(bool, |v: &bool| v.to_string(), parse::<bool>);
+    slot_field!(Choices, |v: &Choices| v.to_string(), try_choice);
+    slot_field!(PokemonIndex, PokemonIndex::serialize, try_pokemon_index);
+    slot_field!(
+        LastUsedMove,
+        LastUsedMove::serialize,
+        LastUsedMove::try_deserialize
+    );
+    slot_field!(
+        VolatileStatusBitset,
+        VolatileStatusBitset::serialize,
+        VolatileStatusBitset::try_deserialize
+    );
+    slot_field!(
+        VolatileStatusDurations,
+        VolatileStatusDurations::serialize,
+        VolatileStatusDurations::try_deserialize
+    );
+    slot_field!(
+        SlotTarget,
+        SlotTarget::serialize,
+        SlotTarget::try_deserialize
+    );
+
+    impl SlotTarget {
+        pub fn code(&self) -> i8 {
+            match self {
+                SlotTarget::Foe(0) => 1,
+                SlotTarget::Foe(1) => 2,
+                SlotTarget::Own(0) => -1,
+                SlotTarget::Own(1) => -2,
+                _ => 0,
+            }
+        }
+
+        pub fn from_code(code: i8) -> SlotTarget {
+            match code {
+                1 | 2 => SlotTarget::Foe(code as usize - 1),
+                -2 | -1 => SlotTarget::Own((-code - 1) as usize),
+                _ => SlotTarget::None,
+            }
+        }
+
+        fn is_valid(&self) -> bool {
+            matches!(
+                self,
+                SlotTarget::None | SlotTarget::Foe(0 | 1) | SlotTarget::Own(0 | 1)
+            )
+        }
+    }
+
+    impl<A: SlotField, B: SlotField> SlotField for (A, B) {
+        fn encode(&self, out: &mut Vec<String>) {
+            self.0.encode(out);
+            self.1.encode(out);
+        }
+        fn decode<'a>(tokens: &mut impl Iterator<Item = &'a str>) -> Result<Self, String> {
+            Ok((A::decode(tokens)?, B::decode(tokens)?))
+        }
+    }
+
+    // The per-active fields of `Side`, in singles serialization order.
+    // `protect` and `toxic_count` live in `Side.side_conditions`.
+    macro_rules! active_slot {
+        ($($field:ident: $ty:ty),+ $(,)?) => {
+            #[derive(Debug, Clone)]
+            pub struct ActiveSlot {
+                $(pub $field: $ty,)+
+                pub protect: i8,
+                pub toxic_count: i8,
+                pub saved_move_target: SlotTarget,
+                pub damage_dealt: DamageDealt,
+            }
+
+            impl ActiveSlot {
+                fn from_side(side: &Side) -> ActiveSlot {
+                    ActiveSlot {
+                        $($field: side.$field.clone(),)+
+                        protect: side.side_conditions.protect,
+                        toxic_count: side.side_conditions.toxic_count,
+                        saved_move_target: side.saved_move_target,
+                        damage_dealt: side.damage_dealt.clone(),
+                    }
+                }
+
+                fn encode(&self, out: &mut Vec<String>) {
+                    $(self.$field.encode(out);)+
+                    self.protect.encode(out);
+                    self.toxic_count.encode(out);
+                    self.saved_move_target.encode(out);
+                }
+
+                fn decode<'a>(
+                    tokens: &mut impl Iterator<Item = &'a str>,
+                ) -> Result<ActiveSlot, String> {
+                    Ok(ActiveSlot {
+                        $($field: SlotField::decode(tokens)?,)+
+                        protect: SlotField::decode(tokens)?,
+                        toxic_count: SlotField::decode(tokens)?,
+                        saved_move_target: SlotField::decode(tokens)?,
+                        damage_dealt: DamageDealt::default(),
+                    })
+                }
+            }
+
+            impl Side {
+                pub fn swap_slots(&mut self) {
+                    if let Some(slot) = &mut self.slot_b {
+                        $(std::mem::swap(&mut self.$field, &mut slot.$field);)+
+                        std::mem::swap(&mut self.side_conditions.protect, &mut slot.protect);
+                        std::mem::swap(
+                            &mut self.side_conditions.toxic_count,
+                            &mut slot.toxic_count,
+                        );
+                        std::mem::swap(&mut self.saved_move_target, &mut slot.saved_move_target);
+                        std::mem::swap(&mut self.damage_dealt, &mut slot.damage_dealt);
+                    }
+                }
+            }
+        };
+    }
+
+    active_slot!(
+        active_index: PokemonIndex,
+        volatile_statuses: VolatileStatusBitset,
+        volatile_status_durations: VolatileStatusDurations,
+        substitute_health: i16,
+        attack_boost: i8,
+        defense_boost: i8,
+        special_attack_boost: i8,
+        special_defense_boost: i8,
+        speed_boost: i8,
+        accuracy_boost: i8,
+        evasion_boost: i8,
+        wish: (i8, i16),
+        future_sight: (i8, PokemonIndex),
+        force_switch: bool,
+        switch_out_move_second_saved_move: Choices,
+        baton_passing: bool,
+        shed_tailing: bool,
+        force_trapped: bool,
+        last_used_move: LastUsedMove,
+        slow_uturn_move: bool,
+    );
+
+    impl ActiveSlot {
+        fn validate_common(&self) -> Result<(), String> {
+            let boosts = [
+                self.attack_boost,
+                self.defense_boost,
+                self.special_attack_boost,
+                self.special_defense_boost,
+                self.speed_boost,
+                self.accuracy_boost,
+                self.evasion_boost,
+            ];
+            let d = &self.volatile_status_durations;
+            check(
+                boosts.iter().all(|boost| (-6..=6).contains(boost)),
+                "boosts",
+                || format!("{:?}", boosts),
+            )?;
+            check(
+                (0..=5).contains(&d.confusion)
+                    && (0..=2).contains(&d.encore)
+                    && (0..=2).contains(&d.lockedmove)
+                    && (0..=6).contains(&d.slowstart)
+                    && (!self
+                        .volatile_statuses
+                        .contains(&PokemonVolatileStatus::SLOWSTART)
+                        || d.slowstart >= 1)
+                    && (0..=2).contains(&d.taunt)
+                    && (0..=1).contains(&d.yawn)
+                    && (-6..=6).contains(&d.ally_switch_streak)
+                    && d.last_move_target.is_valid(),
+                "volatile durations",
+                || d.serialize(),
+            )?;
+            check(
+                !self
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::ENCORE)
+                    || matches!(self.last_used_move, LastUsedMove::Move(_)),
+                "last used move with encore",
+                || self.last_used_move.serialize(),
+            )?;
+            let perish_stages = [
+                PokemonVolatileStatus::PERISH1,
+                PokemonVolatileStatus::PERISH2,
+                PokemonVolatileStatus::PERISH3,
+                PokemonVolatileStatus::PERISH4,
+            ];
+            check(
+                perish_stages
+                    .iter()
+                    .filter(|status| self.volatile_statuses.contains(status))
+                    .count()
+                    <= 1,
+                "Perish Song counter",
+                || self.volatile_statuses.serialize(),
+            )?;
+            check(
+                (0..=MAX_HP).contains(&self.substitute_health),
+                "substitute_health",
+                || self.substitute_health,
+            )?;
+            check(
+                (0..=2).contains(&self.wish.0) && (0..=MAX_HP).contains(&self.wish.1),
+                "wish",
+                || format!("{},{}", self.wish.0, self.wish.1),
+            )?;
+            check(
+                (0..=3).contains(&self.future_sight.0),
+                "future_sight turns",
+                || self.future_sight.0,
+            )?;
+            check(
+                self.saved_move_target.is_valid(),
+                "saved_move_target",
+                || format!("{:?}", self.saved_move_target),
+            )
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            self.validate_common()?;
+            check((0..=MAX_STREAK).contains(&self.protect), "protect", || {
+                self.protect
+            })?;
+            check(
+                (0..=MAX_STREAK).contains(&self.toxic_count),
+                "toxic_count",
+                || self.toxic_count,
+            )
+        }
+    }
+
+    impl Default for ActiveSlot {
+        fn default() -> ActiveSlot {
+            ActiveSlot::from_side(&Side::default())
+        }
+    }
+
+    impl Side {
+        // Optional `;d:<side>:<slot 0>[:<slot 1>]` suffix, omitted when every value is 0
+        pub(super) fn serialize_doubles_effects(&self, mut conditions: String) -> String {
+            let blocks: Vec<Vec<i8>> = once(self.doubles_effects.encode())
+                .chain(once(self.damage_dealt.occupant_effects.encode()))
+                .chain(
+                    self.slot_b
+                        .iter()
+                        .map(|slot| slot.damage_dealt.occupant_effects.encode()),
+                )
+                .collect();
+            if blocks.iter().flatten().any(|value| *value != 0) {
+                let blocks: Vec<String> = blocks
+                    .iter()
+                    .map(|block| {
+                        block
+                            .iter()
+                            .map(i8::to_string)
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    })
+                    .collect();
+                conditions.push_str(";d:");
+                conditions.push_str(&blocks.join(":"));
+            }
+            conditions
+        }
+
+        pub fn active_index_of(&self, slot: usize) -> Option<PokemonIndex> {
+            match slot {
+                0 => Some(self.active_index),
+                1 => self.slot_b.as_ref().map(|slot_b| slot_b.active_index),
+                _ => None,
+            }
+        }
+
+        pub fn slot_present(&self, slot: usize) -> bool {
+            self.active_index_of(slot).is_some()
+        }
+
+        pub fn slot_alive(&self, slot: usize) -> bool {
+            self.active_index_of(slot)
+                .map_or(false, |index| self.pokemon[index].hp > 0)
+        }
+
+        pub fn partner_index(&self) -> Option<PokemonIndex> {
+            self.active_index_of(1)
+                .filter(|index| self.pokemon[*index].hp > 0)
+        }
+
+        pub fn partner(&self) -> Option<&Pokemon> {
+            self.partner_index().map(|index| &self.pokemon[index])
+        }
+
+        pub fn bench_indices(&self) -> Vec<PokemonIndex> {
+            pokemon_index_iter()
+                .filter(|index| {
+                    self.pokemon[*index].hp > 0
+                        && *index != self.active_index
+                        && self.active_index_of(1) != Some(*index)
+                })
+                .collect()
+        }
+
+        pub(super) fn serialize_slot_b(&self) -> Option<String> {
+            self.slot_b.as_ref().map(|slot_b| {
+                let mut out = Vec::with_capacity(DOUBLES_SIDE_FIELDS - SINGLES_SIDE_FIELDS);
+                slot_b.encode(&mut out);
+                self.saved_move_target.encode(&mut out);
+                out.join("=")
+            })
+        }
+
+        pub fn try_deserialize(serialized: &str) -> Result<Side, String> {
+            let fields: Vec<&str> = serialized
+                .split('=')
+                .take(DOUBLES_SIDE_FIELDS + 1)
+                .collect();
+            if fields.len() != SINGLES_SIDE_FIELDS && fields.len() != DOUBLES_SIDE_FIELDS {
+                return Err(format!(
+                    "side has {} fields, expected {} or {}",
+                    fields.len(),
+                    SINGLES_SIDE_FIELDS,
+                    DOUBLES_SIDE_FIELDS
+                ));
+            }
+            let has_slot_b = fields.len() == DOUBLES_SIDE_FIELDS;
+            let (conditions, effects) = fields[7]
+                .split_once(";d:")
+                .map_or((fields[7], None), |(conditions, effects)| {
+                    (conditions, Some(effects))
+                });
+            let side_conditions = SideConditions::try_deserialize(conditions)?;
+            let protect = side_conditions.protect.to_string();
+            let toxic_count = side_conditions.toxic_count.to_string();
+            let slot_a_target = if has_slot_b {
+                fields[DOUBLES_SIDE_FIELDS - 1]
+            } else {
+                "none"
+            };
+            let mut slot_a = ActiveSlot::decode(
+                &mut once(fields[6])
+                    .chain(fields[8..SINGLES_SIDE_FIELDS].iter().copied())
+                    .chain([protect.as_str(), toxic_count.as_str(), slot_a_target]),
+            )?;
+            slot_a.validate_common()?;
+            let mut slot_b = if has_slot_b {
+                let slot = ActiveSlot::decode(
+                    &mut fields[SINGLES_SIDE_FIELDS..DOUBLES_SIDE_FIELDS - 1]
+                        .iter()
+                        .copied(),
+                )?;
+                slot.validate()?;
+                Some(slot)
+            } else {
+                None
+            };
+            let mut doubles_effects = DoublesSideEffects::default();
+            if let Some(effects) = effects {
+                let blocks = split_exact(
+                    effects,
+                    ':',
+                    if has_slot_b { 3 } else { 2 },
+                    "doubles effect blocks",
+                )?;
+                let side_values = parse_all(
+                    blocks[0],
+                    ',',
+                    DoublesSideEffects::FIELDS,
+                    "doubles side effects",
+                )?;
+                doubles_effects = DoublesSideEffects::decode(&side_values)?;
+                for (slot, block) in once(&mut slot_a).chain(slot_b.as_mut()).zip(&blocks[1..]) {
+                    let values = parse_all(
+                        block,
+                        ',',
+                        DoublesOccupantEffects::FIELDS,
+                        "doubles occupant effects",
+                    )?;
+                    slot.damage_dealt.occupant_effects = DoublesOccupantEffects::decode(&values)?;
+                }
+            }
+
+            let mut side = Side {
+                doubles_effects,
+                pokemon: SidePokemon {
+                    pkmn: [
+                        Pokemon::try_deserialize(fields[0])?,
+                        Pokemon::try_deserialize(fields[1])?,
+                        Pokemon::try_deserialize(fields[2])?,
+                        Pokemon::try_deserialize(fields[3])?,
+                        Pokemon::try_deserialize(fields[4])?,
+                        Pokemon::try_deserialize(fields[5])?,
+                    ],
+                },
+                side_conditions,
+                slot_b: Some(slot_a),
+                ..Side::default()
+            };
+            side.swap_slots();
+            side.slot_b = slot_b;
+            if side.active_index_of(1) == Some(side.active_index) {
+                return Err("both slots have the same active pokemon".to_string());
+            }
+            Ok(side)
+        }
+
+        pub fn validate(&self) -> Result<(), String> {
+            self.side_conditions.validate()?;
+            self.doubles_effects.validate()?;
+            self.damage_dealt.occupant_effects.validate()?;
+            for pkmn in self.pokemon.pkmn.iter() {
+                pkmn.validate()?;
+            }
+            ActiveSlot::from_side(self).validate_common()?;
+            if let Some(slot_b) = &self.slot_b {
+                slot_b.validate()?;
+                slot_b.damage_dealt.occupant_effects.validate()?;
+                if slot_b.active_index == self.active_index {
+                    return Err("both slots have the same active pokemon".to_string());
+                }
+            }
+            Ok(())
+        }
+    }
+
+    impl State {
+        pub fn focus_instructions(&self, position: &BattlePosition) -> Vec<Instruction> {
+            if position.slot == 1 && self.get_side_immutable(&position.side).slot_b.is_some() {
+                vec![Instruction::SwapSlots(position.side)]
+            } else {
+                vec![]
+            }
+        }
+
+        pub fn live_active_positions(&self) -> Vec<BattlePosition> {
+            let mut positions = Vec::with_capacity(4);
+            for side in [SideReference::SideOne, SideReference::SideTwo] {
+                let side_ref = self.get_side_immutable(&side);
+                for slot in 0..2 {
+                    if side_ref.slot_alive(slot) {
+                        positions.push(BattlePosition { side, slot });
+                    }
+                }
+            }
+            positions
+        }
+
+        pub fn active_at(&self, position: &BattlePosition) -> Option<&Pokemon> {
+            let side = self.get_side_immutable(&position.side);
+            side.active_index_of(position.slot)
+                .map(|index| &side.pokemon[index])
+                .filter(|pkmn| pkmn.hp > 0)
+        }
+
+        pub fn validate(&self) -> Result<(), String> {
+            self.side_one.validate()?;
+            self.side_two.validate()?;
+            self.weather.validate()?;
+            self.terrain.validate()?;
+            self.trick_room.validate()
+        }
+
+        pub fn try_deserialize(serialized: &str) -> Result<State, String> {
+            let fields = split_exact(serialized, '/', 6, "state")?;
+            let mut state = State {
+                side_one: Side::try_deserialize(fields[0])?,
+                side_two: Side::try_deserialize(fields[1])?,
+                weather: StateWeather::try_deserialize(fields[2])?,
+                terrain: StateTerrain::try_deserialize(fields[3])?,
+                trick_room: StateTrickRoom::try_deserialize(fields[4])?,
+                team_preview: parse(fields[5])?,
+                use_damage_dealt: false,
+                use_last_used_move: false,
+                ally_view_foes: [Abilities::NONE; 2],
+            };
+            state.set_conditional_mechanics();
+            Ok(state)
+        }
+    }
+
+    impl StateWeather {
+        pub fn try_deserialize(serialized: &str) -> Result<StateWeather, String> {
+            let fields = split_exact(serialized, ';', 2, "weather")?;
+            let weather = StateWeather {
+                weather_type: parse_enum(Weather::try_from_str, fields[0])?,
+                turns_remaining: parse(fields[1])?,
+            };
+            weather.validate()?;
+            Ok(weather)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check(
+                (-1..=16).contains(&self.turns_remaining),
+                "weather turns_remaining",
+                || self.turns_remaining,
+            )
+        }
+    }
+
+    impl StateTerrain {
+        pub fn try_deserialize(serialized: &str) -> Result<StateTerrain, String> {
+            let fields = split_exact(serialized, ';', 2, "terrain")?;
+            let terrain = StateTerrain {
+                terrain_type: parse_enum(Terrain::try_from_str, fields[0])?,
+                turns_remaining: parse(fields[1])?,
+            };
+            terrain.validate()?;
+            Ok(terrain)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check(
+                (0..=16).contains(&self.turns_remaining),
+                "terrain turns_remaining",
+                || self.turns_remaining,
+            )
+        }
+    }
+
+    impl StateTrickRoom {
+        pub fn try_deserialize(serialized: &str) -> Result<StateTrickRoom, String> {
+            let fields = split_exact(serialized, ';', 2, "trick room")?;
+            let trick_room = StateTrickRoom {
+                active: parse(fields[0])?,
+                turns_remaining: parse(fields[1])?,
+            };
+            trick_room.validate()?;
+            Ok(trick_room)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check(
+                (0..=16).contains(&self.turns_remaining),
+                "trick_room turns_remaining",
+                || self.turns_remaining,
+            )
+        }
+    }
+
+    impl SideConditions {
+        pub fn try_deserialize(serialized: &str) -> Result<SideConditions, String> {
+            let v: Vec<i8> = parse_all(serialized, ';', 19, "side conditions")?;
+            let sc = SideConditions {
+                aurora_veil: v[0],
+                crafty_shield: v[1],
+                healing_wish: v[2],
+                light_screen: v[3],
+                lucky_chant: v[4],
+                lunar_dance: v[5],
+                mat_block: v[6],
+                mist: v[7],
+                protect: v[8],
+                quick_guard: v[9],
+                reflect: v[10],
+                safeguard: v[11],
+                spikes: v[12],
+                stealth_rock: v[13],
+                sticky_web: v[14],
+                tailwind: v[15],
+                toxic_count: v[16],
+                toxic_spikes: v[17],
+                wide_guard: v[18],
+            };
+            sc.validate()?;
+            Ok(sc)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            let valid = (0..=8).contains(&self.aurora_veil)
+                && (0..=1).contains(&self.crafty_shield)
+                && (0..=1).contains(&self.healing_wish)
+                && (0..=8).contains(&self.light_screen)
+                && (0..=5).contains(&self.lucky_chant)
+                && (0..=1).contains(&self.lunar_dance)
+                && (0..=1).contains(&self.mat_block)
+                && (0..=5).contains(&self.mist)
+                && (0..=MAX_STREAK).contains(&self.protect)
+                && (0..=1).contains(&self.quick_guard)
+                && (0..=8).contains(&self.reflect)
+                && (0..=5).contains(&self.safeguard)
+                && (0..=3).contains(&self.spikes)
+                && (0..=1).contains(&self.stealth_rock)
+                && (0..=1).contains(&self.sticky_web)
+                && (0..=8).contains(&self.tailwind)
+                && (0..=MAX_STREAK).contains(&self.toxic_count)
+                && (0..=2).contains(&self.toxic_spikes)
+                && (0..=1).contains(&self.wide_guard);
+            check(valid, "side conditions", || self.serialize())
+        }
+    }
+
+    impl VolatileStatusDurations {
+        pub fn try_deserialize(serialized: &str) -> Result<VolatileStatusDurations, String> {
+            let count = serialized.split(';').count();
+            if !(6..=8).contains(&count) {
+                return Err(invalid("volatile durations", serialized));
+            }
+            let v: Vec<i8> = parse_all(serialized, ';', count, "volatile durations")?;
+            let target = v.get(7).copied().unwrap_or_default();
+            if !(-2..=2).contains(&target) {
+                return Err(invalid("last move target", serialized));
+            }
+            Ok(VolatileStatusDurations {
+                confusion: v[0],
+                encore: v[1],
+                lockedmove: v[2],
+                slowstart: v[3],
+                taunt: v[4],
+                yawn: v[5],
+                ally_switch_streak: v.get(6).copied().unwrap_or_default(),
+                last_move_target: SlotTarget::from_code(target),
+            })
+        }
+    }
+
+    impl VolatileStatusBitset {
+        pub fn try_deserialize(serialized: &str) -> Result<VolatileStatusBitset, String> {
+            let mut bitset = VolatileStatusBitset::default();
+            for name in serialized.split_terminator(':') {
+                bitset.insert(parse_enum(PokemonVolatileStatus::try_from_str, name)?);
+            }
+            Ok(bitset)
+        }
+    }
+
+    impl LastUsedMove {
+        pub fn try_deserialize(serialized: &str) -> Result<LastUsedMove, String> {
+            match serialized.split_once(':') {
+                Some(("move", "none")) => Ok(LastUsedMove::None),
+                Some(("move", index)) => Ok(LastUsedMove::Move(try_move_index(index)?)),
+                Some(("switch", index)) => Ok(LastUsedMove::Switch(try_pokemon_index(index)?)),
+                _ => Err(invalid("last used move", serialized)),
+            }
+        }
+    }
+
+    impl Move {
+        pub fn try_deserialize(serialized: &str) -> Result<Move, String> {
+            let fields = split_exact(serialized, ';', 3, "move")?;
+            let id = try_choice(fields[0])?;
+            let mv = Move {
+                id,
+                disabled: parse(fields[1])?,
+                pp: parse(fields[2])?,
+                choice: MOVES
+                    .get(&id)
+                    .ok_or_else(|| invalid("move", fields[0]))?
+                    .to_owned(),
+            };
+            mv.validate()?;
+            Ok(mv)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check((MIN_PP..=MAX_PP).contains(&self.pp), "pp", || self.pp)
+        }
+    }
+
+    impl Pokemon {
+        pub fn try_deserialize(serialized: &str) -> Result<Pokemon, String> {
+            let f = split_exact(serialized, ',', 29, "pokemon")?;
+            let evs = if f[12].is_empty() {
+                DEFAULT_EVS
+            } else {
+                let v: Vec<u8> = parse_all(f[12], ';', 6, "evs")?;
+                (v[0], v[1], v[2], v[3], v[4], v[5])
+            };
+            let pokemon = Pokemon {
+                id: parse_enum(PokemonName::try_from_str, f[0])?,
+                level: parse(f[1])?,
+                types: (
+                    parse_enum(PokemonType::try_from_str, f[2])?,
+                    parse_enum(PokemonType::try_from_str, f[3])?,
+                ),
+                base_types: (
+                    parse_enum(PokemonType::try_from_str, f[4])?,
+                    parse_enum(PokemonType::try_from_str, f[5])?,
+                ),
+                hp: parse(f[6])?,
+                maxhp: parse(f[7])?,
+                ability: parse_enum(Abilities::try_from_str, f[8])?,
+                base_ability: parse_enum(Abilities::try_from_str, f[9])?,
+                item: parse_enum(Items::try_from_str, f[10])?,
+                nature: parse_enum(PokemonNature::try_from_str, f[11])?,
+                evs,
+                attack: parse(f[13])?,
+                defense: parse(f[14])?,
+                special_attack: parse(f[15])?,
+                special_defense: parse(f[16])?,
+                speed: parse(f[17])?,
+                status: parse_enum(PokemonStatus::try_from_str, f[18])?,
+                rest_turns: parse(f[19])?,
+                sleep_turns: parse(f[20])?,
+                weight_kg: parse(f[21])?,
+                moves: PokemonMoves {
+                    m0: Move::try_deserialize(f[22])?,
+                    m1: Move::try_deserialize(f[23])?,
+                    m2: Move::try_deserialize(f[24])?,
+                    m3: Move::try_deserialize(f[25])?,
+                },
+                mega_evolved: parse(f[26])?,
+                terastallized: parse(f[27])?,
+                tera_type: parse_enum(PokemonType::try_from_str, f[28])?,
+            };
+            pokemon.validate()?;
+            Ok(pokemon)
+        }
+
+        fn validate(&self) -> Result<(), String> {
+            check((1..=100).contains(&self.level), "level", || self.level)?;
+            check(
+                (1..=MAX_HP).contains(&self.maxhp) && (0..=self.maxhp).contains(&self.hp),
+                "hp",
+                || format!("{}/{}", self.hp, self.maxhp),
+            )?;
+            let stats = [
+                self.attack,
+                self.defense,
+                self.special_attack,
+                self.special_defense,
+                self.speed,
+            ];
+            check(
+                stats.iter().all(|stat| (1..=MAX_STAT).contains(stat)),
+                "stats",
+                || format!("{:?}", stats),
+            )?;
+            check(
+                self.weight_kg.is_finite() && self.weight_kg >= 0.0,
+                "weight_kg",
+                || self.weight_kg,
+            )?;
+            check((0..=3).contains(&self.rest_turns), "rest_turns", || {
+                self.rest_turns
+            })?;
+            check(
+                (0..=MAX_SLEEP_TURNS).contains(&self.sleep_turns),
+                "sleep_turns",
+                || self.sleep_turns,
+            )?;
+            for mv in self.moves.into_iter() {
+                mv.validate()?;
+            }
+            Ok(())
+        }
     }
 }

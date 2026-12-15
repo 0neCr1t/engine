@@ -1,0 +1,989 @@
+#![cfg(feature = "doubles")]
+
+use poke_engine::choices::{Choices, MOVES};
+use poke_engine::decision::{generate_instructions_from_side_actions, SideAction};
+use poke_engine::engine::abilities::Abilities;
+use poke_engine::engine::damage_calc::{calculate_damage, DamageRolls};
+use poke_engine::engine::items::Items;
+use poke_engine::engine::state::{
+    MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
+};
+use poke_engine::instruction::{
+    DamageInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+};
+use poke_engine::state::{
+    pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
+    SideReference, State,
+};
+
+use PokemonIndex::{P0, P1, P2};
+use PokemonMoveIndex::{M0, M1};
+use SideReference::{SideOne as A, SideTwo as B};
+
+const PASS: SlotChoice = SlotChoice::NONE;
+const SPREAD: SlotChoice = action(SlotTarget::None);
+
+const fn action(target: SlotTarget) -> SlotChoice {
+    SlotChoice {
+        choice: MoveChoice::Move(M0),
+        target,
+    }
+}
+
+fn battle() -> State {
+    let mut state = State::default();
+    for (side, speeds) in [
+        (&mut state.side_one, [160, 140]),
+        (&mut state.side_two, [120, 100]),
+    ] {
+        side.slot_b = Some(ActiveSlot {
+            active_index: P1,
+            ..ActiveSlot::default()
+        });
+        for index in pokemon_index_iter() {
+            side.pokemon[index].hp = 0;
+        }
+        for (index, speed) in [(P0, speeds[0]), (P1, speeds[1])] {
+            let mon = &mut side.pokemon[index];
+            mon.level = 50;
+            mon.maxhp = 300;
+            mon.hp = 300;
+            mon.speed = speed;
+            mon.ability = Abilities::NONE;
+            mon.types = (PokemonType::NORMAL, PokemonType::TYPELESS);
+            mon.base_types = mon.types;
+        }
+    }
+    state
+}
+
+fn set_move(state: &mut State, side: SideReference, index: PokemonIndex, attack: Choices) {
+    let pokemon = &mut state.get_side(&side).pokemon[index];
+    pokemon.replace_move(M0, attack);
+    pokemon.moves[&M0].pp = 12;
+}
+
+fn simulate(
+    state: &mut State,
+    a: SideAction,
+    b: SideAction,
+    damage_rolls: bool,
+) -> Vec<StateInstructions> {
+    state.validate().unwrap();
+    let before = format!("{state:?}");
+    let out = generate_instructions_from_side_actions(state, &a, &b, damage_rolls);
+    assert_eq!(before, format!("{state:?}"));
+    let mass = out.iter().map(|ins| ins.percentage as f64).sum::<f64>();
+    assert!((mass - 100.0).abs() < 0.001, "probability mass {}", mass);
+    for branch in &out {
+        state.apply_instructions(&branch.instruction_list);
+        for side in [A, B] {
+            let swap_count = branch.instruction_list.iter().filter(|instruction| {
+                matches!(instruction, Instruction::SwapSlots(reference) if *reference == side)
+            }).count();
+            assert_eq!(swap_count % 2, 0);
+        }
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before, format!("{state:?}"));
+    }
+    out
+}
+
+fn apply(state: &State, branch: &StateInstructions) -> State {
+    let mut result = state.clone();
+    result.apply_instructions(&branch.instruction_list);
+    result
+}
+
+fn spend(branch: &StateInstructions, side: SideReference) -> Vec<i8> {
+    branch
+        .instruction_list
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref, amount, ..
+            }) if *side_ref == side => Some(*amount),
+            _ => None,
+        })
+        .collect()
+}
+
+fn damage_positions(branch: &StateInstructions) -> Vec<(SideReference, usize, i16)> {
+    let mut focus = [0; 2];
+    let mut hits = Vec::new();
+    for instruction in &branch.instruction_list {
+        match instruction {
+            Instruction::SwapSlots(side) => focus[usize::from(*side == B)] ^= 1,
+            Instruction::Damage(DamageInstruction {
+                side_ref,
+                damage_amount,
+            }) => {
+                hits.push((
+                    *side_ref,
+                    focus[usize::from(*side_ref == B)],
+                    *damage_amount,
+                ));
+            }
+            _ => {}
+        }
+    }
+    hits
+}
+
+// Showdown 7aa073f sim/pokemon.ts:812–874 and sim/battle-actions.ts:535–552,617.
+#[test]
+fn surf_visits_ally_then_foes_spends_pp_once_and_keeps_protected_targets_in_spread() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::SURF);
+    set_move(&mut state, B, P0, Choices::PROTECT);
+    state.side_one.pokemon[P1].ability = Abilities::PRESSURE;
+    for index in [P0, P1] {
+        state.side_two.pokemon[index].ability = Abilities::PRESSURE;
+    }
+    let out = simulate(&mut state, [SPREAD, PASS], [SPREAD, PASS], false);
+    assert_eq!(out.len(), 1);
+    let branch = &out[0];
+    assert_eq!(
+        spend(branch, A),
+        vec![if cfg!(feature = "gen4") { 4 } else { 3 }]
+    );
+    let hits = damage_positions(branch);
+    let positions = hits
+        .iter()
+        .map(|(side, slot, _)| (*side, *slot))
+        .collect::<Vec<_>>();
+    assert_eq!(positions, vec![(A, 1), (B, 1)]);
+    let mut target_state = state.clone();
+    target_state.side_two.swap_slots();
+    let mut surf = MOVES[&Choices::SURF].clone();
+    surf.spread_hit = true;
+    let (max, _) = calculate_damage(&target_state, &A, &surf, DamageRolls::Max).unwrap();
+    assert_eq!(hits[1].2, (max as f32 * 0.925) as i16);
+
+    state.side_one.pokemon[P0].moves[&M0].pp = 2;
+    let out = simulate(&mut state, [SPREAD, PASS], [SPREAD, PASS], false);
+    assert_eq!(spend(&out[0], A), vec![2]);
+    assert_eq!(apply(&state, &out[0]).side_one.pokemon[P0].moves[&M0].pp, 0);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:616–652, data/moves.ts:4972.
+#[test]
+fn earthquake_hits_the_ally_and_both_foes_in_order() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::EARTHQUAKE);
+    let branch = &simulate(&mut state, [PASS, SPREAD], [PASS, PASS], false)[0];
+    let hits = damage_positions(branch);
+    assert_eq!(
+        hits.iter().map(|(s, p, _)| (*s, *p)).collect::<Vec<_>>(),
+        vec![(A, 0), (B, 0), (B, 1)]
+    );
+    assert!(hits.iter().all(|(_, _, amount)| *amount == hits[0].2));
+    assert_eq!(spend(branch, A), vec![1]);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:756–818,1396–1411, data/moves.ts:15244,
+// data/mods/champions/moves.ts:836.
+#[test]
+fn rock_slide_rolls_accuracy_and_flinch_independently_per_foe() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::ROCKSLIDE);
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    let mut hit_mass = [0.0; 3];
+    let mut both_hit_and_flinch = 0.0;
+    for branch in &out {
+        let hits = damage_positions(branch).len();
+        hit_mass[hits] += branch.percentage;
+        let flinches = branch.instruction_list.iter().filter(|i| matches!(
+            i, Instruction::ApplyVolatileStatus(v) if v.volatile_status == PokemonVolatileStatus::FLINCH
+        )).count();
+        if hits == 2 && flinches == 2 {
+            both_hit_and_flinch += branch.percentage;
+        }
+    }
+    let p: f32 = if cfg!(feature = "champions") {
+        0.95
+    } else {
+        0.9
+    };
+    assert!((hit_mass[0] - 100.0 * (1.0 - p).powi(2)).abs() < 0.001);
+    assert!((hit_mass[1] - 200.0 * p * (1.0 - p)).abs() < 0.001);
+    assert!((hit_mass[2] - 100.0 * p.powi(2)).abs() < 0.001);
+    let flinch: f32 = if cfg!(feature = "champions") {
+        0.2
+    } else {
+        0.3
+    };
+    assert!((both_hit_and_flinch - 100.0 * p.powi(2) * flinch.powi(2)).abs() < 0.001);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:1681–1705,1806–1813.
+#[test]
+fn spread_branches_combine_each_foes_average_and_critical_damage() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::SWIFT);
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], true);
+    let mut swift = MOVES[&Choices::SWIFT].clone();
+    swift.spread_hit = true;
+    let (normal, critical) = calculate_damage(&state, &A, &swift, DamageRolls::Max).unwrap();
+    assert!(f32::from(normal) < f32::from(critical) * 0.85);
+    let mut crit_mass = [0.0; 3];
+    let normal_average = (f32::from(normal) * 0.925) as i16;
+    let critical_average = (f32::from(critical) * 0.925) as i16;
+    assert_eq!(out.len(), 4);
+    for branch in &out {
+        let hits = damage_positions(branch);
+        let crits = hits
+            .iter()
+            .filter(|(_, _, damage)| *damage > normal)
+            .count();
+        crit_mass[crits] += branch.percentage;
+        assert_eq!(hits.len(), 2);
+        for (_, _, damage) in hits {
+            assert!(damage == normal_average || damage == critical_average);
+        }
+    }
+    let crit = poke_engine::engine::generate_instructions::BASE_CRIT_CHANCE;
+    assert!((crit_mass[2] - 100.0 * crit.powi(2)).abs() < 0.001);
+    assert!((crit_mass[1] - 200.0 * crit * (1.0 - crit)).abs() < 0.001);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:616–652,1681–1705 and data/moves.ts:15244.
+#[test]
+fn earthquake_and_rock_slide_bound_damage_branches() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::EARTHQUAKE);
+    set_move(&mut state, B, P0, Choices::ROCKSLIDE);
+    let start = std::time::Instant::now();
+    let out = simulate(&mut state, [SPREAD, PASS], [SPREAD, PASS], true);
+    let elapsed = start.elapsed();
+
+    // Three Earthquake recipients at two outcomes each. Each of the two Rock Slide
+    // recipients has one miss and up to four hit outcomes (damage × flinch).
+    assert!(
+        out.len() <= 2usize.pow(3) * 5usize.pow(2),
+        "{} branches",
+        out.len()
+    );
+    assert!(out.len() > 8);
+    assert!(elapsed < std::time::Duration::from_secs(2), "{:?}", elapsed);
+    eprintln!(
+        "{} branches in {elapsed:?}, including replay checks",
+        out.len()
+    );
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:1120–1193, data/abilities.ts:2225,3939,4203,
+// data/items.ts:5321 and data/mods/champions/scripts.ts:486–595.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn contact_events_follow_recipient_damage_and_life_orb_is_paid_once() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::BRUTALSWING);
+    state.side_one.pokemon[P0].item = Items::LIFEORB;
+    state.side_one.pokemon[P1].ability = Abilities::ROUGHSKIN;
+    state.side_two.pokemon[P0].item = Items::ROCKYHELMET;
+    state.side_two.pokemon[P1].ability = Abilities::IRONBARBS;
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    assert_eq!(out.len(), 1);
+    let hits = damage_positions(&out[0]);
+    assert_eq!(hits.len(), 7);
+    assert_eq!((hits[0].0, hits[0].1), (A, 1));
+    assert_eq!((hits[1].0, hits[1].1), (B, 0));
+    assert_eq!((hits[2].0, hits[2].1), (B, 1));
+    assert_eq!(
+        &hits[3..],
+        &[(A, 0, 37), (A, 0, 50), (A, 0, 37), (A, 0, 30)]
+    );
+
+    set_move(&mut state, A, P0, Choices::DISCHARGE);
+    state.side_one.pokemon[P0].ability = Abilities::SHEERFORCE;
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    assert_eq!(out.len(), 1);
+    assert_eq!(damage_positions(&out[0]).len(), 3);
+    assert!(!out[0].instruction_list.iter().any(|i| matches!(
+        i, Instruction::ChangeStatus(status) if status.new_status == PokemonStatus::PARALYZE
+    )));
+}
+
+// Showdown 7aa073f data/moves.ts:4396 and sim/battle-actions.ts:1396–1411.
+#[test]
+fn discharge_can_paralyze_any_subset_of_three_recipients() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::DISCHARGE);
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    let mut sets = [0.0; 8];
+    let status = PokemonStatus::PARALYZE;
+    for branch in &out {
+        let result = apply(&state, branch);
+        let mask = usize::from(result.side_one.pokemon[P1].status == status)
+            | usize::from(result.side_two.pokemon[P0].status == status) << 1
+            | usize::from(result.side_two.pokemon[P1].status == status) << 2;
+        sets[mask] += branch.percentage;
+    }
+    assert!(sets.iter().all(|weight| *weight > 0.0));
+    let p = MOVES[&Choices::DISCHARGE].secondaries.as_ref().unwrap()[0].chance / 100.0;
+    assert!((sets[7] - 100.0 * p.powi(3)).abs() < 0.001);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:554–586 and data/abilities.ts:811.
+#[test]
+fn explosion_without_recipients_checks_the_generation_and_damp() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::EXPLOSION);
+    state.side_one.pokemon[P0].hp = 0;
+    state.side_two.pokemon[P0].ability = Abilities::DAMP;
+    let branches = simulate(&mut state, [PASS, SPREAD], [PASS, PASS], false);
+    assert_eq!(apply(&state, &branches[0]).side_one.pokemon[P1].hp, 300);
+    assert_eq!(spend(&branches[0], A), vec![1]);
+
+    // A faster opposing Explosion leaves a Ghost and two vacant foe slots.
+    let mut state = battle();
+    set_move(&mut state, B, P0, Choices::EXPLOSION);
+    set_move(&mut state, A, P1, Choices::EXPLOSION);
+    state.side_two.pokemon[P0].speed = 260;
+    state.side_two.pokemon[P1].hp = 1;
+    state.side_two.pokemon[P2].hp = 100;
+    state.side_one.pokemon[P0].hp = 1;
+    state.side_one.pokemon[P1].types = (PokemonType::GHOST, PokemonType::TYPELESS);
+    state.side_one.pokemon[P1].base_types = state.side_one.pokemon[P1].types;
+    let out = simulate(&mut state, [PASS, SPREAD], [SPREAD, PASS], false);
+    let branch = apply(&state, &out[0]);
+    assert_eq!(branch.side_two.pokemon[P0].hp, 0);
+    assert_eq!(branch.side_two.pokemon[P1].hp, 0);
+    assert_eq!(branch.side_one.pokemon[P0].hp, 0);
+    assert_eq!(
+        branch.side_one.pokemon[P1].hp,
+        if cfg!(feature = "gen4") { 300 } else { 0 }
+    );
+}
+
+// Showdown 7aa073f data/abilities.ts:811 and sim/pokemon.ts:880–893.
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn explosion_checks_effective_damp_once_before_the_hits() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::EXPLOSION);
+    state.side_one.pokemon[P0].id = poke_engine::pokemon::PokemonName::WEEZING;
+    state.side_two.pokemon[P0].id = poke_engine::pokemon::PokemonName::GOLDUCK;
+    state.side_two.pokemon[P0].ability = Abilities::DAMP;
+    for (weezing_ability, suppress_damp, hits) in [
+        (Abilities::LEVITATE, false, false),
+        (Abilities::NEUTRALIZINGGAS, false, true),
+        (Abilities::LEVITATE, true, true),
+    ] {
+        state.side_one.pokemon[P0].ability = weezing_ability;
+        if suppress_damp {
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::GASTROACID);
+        }
+        let out = simulate(&mut state, [PASS, SPREAD], [PASS, PASS], false);
+        let [branch] = out.as_slice() else {
+            panic!("expected one Explosion outcome, got {:?}", out);
+        };
+        assert_eq!(spend(branch, A), vec![1]);
+        let damage = damage_positions(branch);
+        if hits {
+            assert_eq!(damage.first(), Some(&(A, 1, 300)));
+            assert!(damage
+                .iter()
+                .any(|&(side, slot, amount)| side == B && slot == 0 && amount > 0));
+        } else {
+            assert!(damage.is_empty());
+        }
+    }
+}
+
+// Showdown 7aa073f sim/battle.ts:2497–2554 and data/moves.ts:137,18347.
+#[test]
+fn fainted_foe_retargets_and_acupressure_has_generation_specific_fallback() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::TACKLE);
+    set_move(&mut state, A, P1, Choices::TACKLE);
+    state.side_two.pokemon[P0].hp = 1;
+    let aim = action(SlotTarget::Foe(0));
+    let out = simulate(&mut state, [aim, aim], [PASS, PASS], false);
+    let hits = damage_positions(&out[0]);
+    assert_eq!(hits[0], (B, 0, 1));
+    assert_eq!((hits[1].0, hits[1].1), (B, 1));
+
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::ACUPRESSURE);
+    set_move(&mut state, A, P1, Choices::MEMENTO);
+    state.side_one.pokemon[P1].speed = 240;
+    state.side_one.attack_boost = 6;
+    state.side_one.defense_boost = 6;
+    state.side_one.special_attack_boost = 6;
+    state.side_one.special_defense_boost = 6;
+    state.side_one.accuracy_boost = 6;
+    state.side_one.evasion_boost = 6;
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Own(1)), aim],
+        [PASS, PASS],
+        false,
+    );
+    assert_eq!(out.len(), 1);
+    let result = apply(&state, &out[0]);
+    assert_eq!(result.side_one.pokemon[P1].hp, 0);
+    assert_eq!(
+        result.side_one.speed_boost,
+        if cfg!(feature = "gen5") { 0 } else { 2 }
+    );
+}
+
+// Showdown 7aa073f data/moves.ts:13087,18218 and sim/battle.ts:2523–2554.
+#[test]
+fn struggle_samples_both_live_foes_and_recoils_once() {
+    let mut state = battle();
+    let struggle = SlotChoice {
+        choice: MoveChoice::Struggle,
+        target: SlotTarget::None,
+    };
+    let out = simulate(&mut state, [PASS, struggle], [PASS, PASS], false);
+    assert_eq!(out.len(), 2);
+    let mut targets = Vec::new();
+    for branch in &out {
+        assert_eq!(branch.percentage, 50.0);
+        assert!(spend(branch, A).is_empty());
+        let hits = damage_positions(branch);
+        targets.push((hits[0].0, hits[0].1));
+        assert_eq!(hits[1], (A, 1, 75));
+        assert_eq!(hits.len(), 2);
+    }
+    assert_eq!(targets, vec![(B, 0), (B, 1)]);
+}
+
+// Showdown 7aa073f data/moves.ts:2990 and sim/pokemon.ts:938–962.
+#[test]
+fn counter_uses_last_physical_foe_that_hit_the_actor() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::COUNTER);
+    set_move(&mut state, B, P0, Choices::TACKLE);
+    set_move(&mut state, B, P1, Choices::TACKLE);
+    state.side_two.pokemon[P0].attack = 65;
+    let out = simulate(
+        &mut state,
+        [PASS, SPREAD],
+        [action(SlotTarget::Foe(1)); 2],
+        false,
+    );
+    let hits = damage_positions(
+        out.iter()
+            .find(|branch| damage_positions(branch).len() == 3)
+            .unwrap(),
+    );
+    assert_eq!((hits[0].0, hits[0].1), (A, 1));
+    assert_eq!((hits[1].0, hits[1].1), (A, 1));
+    assert_eq!(hits[2], (B, 1, 2 * hits[1].2));
+}
+
+// Showdown 7aa073f data/moves.ts:11665 and sim/pokemon.ts:938–962.
+#[test]
+fn metal_burst_ignores_a_more_recent_allied_hit() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::TACKLE);
+    set_move(&mut state, A, P1, Choices::METALBURST);
+    set_move(&mut state, B, P1, Choices::WATERGUN);
+    state.side_two.pokemon[P1].speed = 240;
+    state.side_one.pokemon[P1].speed = 20;
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Own(1)), SPREAD],
+        [PASS, action(SlotTarget::Foe(1))],
+        false,
+    );
+    let hits = damage_positions(
+        out.iter()
+            .find(|branch| damage_positions(branch).len() == 3)
+            .unwrap(),
+    );
+    assert_eq!(hits[2], (B, 1, 3 * hits[0].2 / 2));
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:478–482, sim/pokemon.ts:842–850,
+// data/moves.ts:2684,3018–3022,11665,11993.
+#[test]
+fn retaliation_distinguishes_moves_when_the_source_faints_before_replying() {
+    for (reply, attack, retargets) in [
+        (Choices::COUNTER, Choices::AERIALACE, false),
+        (Choices::MIRRORCOAT, Choices::WATERGUN, false),
+        (Choices::METALBURST, Choices::WATERGUN, true),
+        #[cfg(any(feature = "gen9", feature = "champions"))]
+        (Choices::COMEUPPANCE, Choices::WATERGUN, true),
+    ] {
+        let mut state = battle();
+        set_move(&mut state, A, P1, reply);
+        set_move(&mut state, B, P0, attack);
+        let source = &mut state.side_two.pokemon[P0];
+        source.item = Items::LIFEORB;
+        source.hp = 1;
+        source.speed = 200;
+
+        let out = simulate(
+            &mut state,
+            [PASS, SPREAD],
+            [action(SlotTarget::Foe(1)), PASS],
+            false,
+        );
+        assert_eq!(out.len(), 1, "{reply:?}");
+        assert_eq!(out[0].percentage, 100.0);
+        let hits = damage_positions(&out[0]);
+        assert_eq!((hits[0].0, hits[0].1), (A, 1));
+        assert_eq!(hits[1], (B, 0, 1));
+        if retargets {
+            assert_eq!(hits[2..], [(B, 1, hits[0].2 * 3 / 2)], "{reply:?}");
+        } else {
+            assert_eq!(hits.len(), 2, "{reply:?}");
+        }
+    }
+}
+
+// Showdown 7aa073f data/moves.ts:2684,3003–3008,11665,12006–12011,16870.
+#[test]
+fn sleep_talk_only_executes_replies_that_do_not_require_a_before_turn_callback() {
+    for (reply, attack, replies) in [
+        (Choices::COUNTER, Choices::AERIALACE, false),
+        (Choices::MIRRORCOAT, Choices::WATERGUN, false),
+        (Choices::METALBURST, Choices::WATERGUN, true),
+        #[cfg(any(feature = "gen9", feature = "champions"))]
+        (Choices::COMEUPPANCE, Choices::WATERGUN, true),
+    ] {
+        let mut state = battle();
+        set_move(&mut state, A, P1, Choices::SLEEPTALK);
+        set_move(&mut state, B, P0, attack);
+        state.side_two.pokemon[P0].speed = 200;
+        let user = &mut state.side_one.pokemon[P1];
+        user.replace_move(M1, reply);
+        user.status = PokemonStatus::SLEEP;
+        user.rest_turns = 2;
+
+        let out = simulate(
+            &mut state,
+            [PASS, SPREAD],
+            [action(SlotTarget::Foe(1)), PASS],
+            false,
+        );
+        assert_eq!(out.len(), 1, "{reply:?}");
+        let hits = damage_positions(&out[0]);
+        assert_eq!((hits[0].0, hits[0].1), (A, 1));
+        if replies {
+            assert_eq!(hits[1..], [(B, 0, hits[0].2 * 3 / 2)], "{reply:?}");
+        } else {
+            assert_eq!(hits.len(), 1, "{reply:?}");
+        }
+        assert_eq!(spend(&out[0], A), vec![1]);
+        assert_eq!(
+            apply(&state, &out[0]).side_one.pokemon[P1].moves[&M1].pp,
+            state.side_one.pokemon[P1].moves[&M1].pp
+        );
+    }
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:960–1079 and data/items.ts:7622.
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn ally_substitute_and_weakness_policy_share_the_damage_path() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::WATERGUN);
+    state.side_one.pokemon[P1].types = (PokemonType::FIRE, PokemonType::TYPELESS);
+    state.side_one.pokemon[P1].base_types = state.side_one.pokemon[P1].types;
+    state.side_one.pokemon[P1].item = Items::WEAKNESSPOLICY;
+    state.use_damage_dealt = true;
+    let aim = action(SlotTarget::Own(1));
+    let branch = &simulate(&mut state, [aim, PASS], [PASS, PASS], false)[0];
+    let result = apply(&state, branch);
+    assert_eq!(result.side_one.slot_b.as_ref().unwrap().attack_boost, 2);
+    assert!(result.side_one.damage_dealt.damage > 0);
+    assert_eq!(result.side_one.pokemon[P1].item, Items::NONE);
+
+    let ally = state.side_one.slot_b.as_mut().unwrap();
+    ally.substitute_health = 15;
+    ally.volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    let branch = &simulate(&mut state, [aim, PASS], [PASS, PASS], false)[0];
+    let result = apply(&state, branch);
+    assert_eq!(result.side_one.pokemon[P1].hp, 300);
+    assert_eq!(result.side_one.pokemon[P1].item, Items::WEAKNESSPOLICY);
+    assert_eq!(result.side_one.damage_dealt.damage, 15);
+    assert!(result.side_one.damage_dealt.hit_substitute);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:312–348, data/moves.ts:16870.
+#[test]
+fn sleep_talk_calls_a_spread_move_and_spends_only_the_callers_pp() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::SLEEPTALK);
+    let user = &mut state.side_one.pokemon[P0];
+    user.replace_move(M1, Choices::SURF);
+    user.status = PokemonStatus::SLEEP;
+    user.rest_turns = 2;
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    assert_eq!(out.len(), 1);
+    let branch = &out[0];
+    assert_eq!(damage_positions(branch).len(), 3);
+    assert_eq!(spend(branch, A), vec![1]);
+    let result = apply(&state, branch);
+    assert_eq!(
+        result.side_one.pokemon[P0].moves[&M1].pp,
+        state.side_one.pokemon[P0].moves[&M1].pp
+    );
+}
+
+// Showdown 7aa073f sim/pokemon.ts:812–874, data/moves.ts:9015,10293,17510,6916.
+#[test]
+fn field_side_and_group_moves_apply_to_their_own_scope() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::LIFEDEW);
+    set_move(&mut state, B, P0, Choices::SPIKES);
+    state.side_one.pokemon[P0].hp = 100;
+    state.side_one.pokemon[P1].hp = 100;
+    let out = simulate(&mut state, [SPREAD, PASS], [SPREAD, PASS], false);
+    let result = apply(&state, &out[0]);
+    assert_eq!(result.side_one.pokemon[P0].hp, 175);
+    assert_eq!(result.side_one.pokemon[P1].hp, 175);
+    assert_eq!(result.side_one.side_conditions.spikes, 1);
+    assert_eq!(result.side_two.pokemon[P0].hp, 300);
+
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.attack_boost = 2;
+        side.slot_b.as_mut().unwrap().speed_boost = -2;
+    }
+    set_move(&mut state, A, P0, Choices::HAZE);
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    let result = apply(&state, &out[0]);
+    for side in [&result.side_one, &result.side_two] {
+        assert_eq!(side.attack_boost, 0);
+        assert_eq!(side.slot_b.as_ref().unwrap().speed_boost, 0);
+    }
+}
+
+// Showdown 7aa073f data/moves.ts:3936 and sim/battle-actions.ts:950–1045,1179–1193.
+#[test]
+fn both_hits_on_an_ally_can_trigger_contact_reactions() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::DOUBLEKICK);
+    state.side_one.pokemon[P1].ability = Abilities::ROUGHSKIN;
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Own(1)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    let hits = damage_positions(&branches[0]);
+    assert_eq!(hits.len(), 4);
+    assert_eq!((hits[0].0, hits[0].1), (A, 1));
+    assert_eq!(hits[1], (A, 0, 37));
+    assert_eq!((hits[2].0, hits[2].1), (A, 1));
+    assert_eq!(hits[3], (A, 0, 37));
+
+    state.side_one.pokemon[P0].hp = 20;
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Own(1)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    assert_eq!(damage_positions(&branches[0]).len(), 2);
+    assert_eq!(apply(&state, &branches[0]).side_one.pokemon[P0].hp, 0);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:1044–1045,1443 and sim/battle.ts:2198–2206.
+#[test]
+fn ally_hits_use_actual_hp_for_drain_and_recoil() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::GIGADRAIN);
+    state.side_one.pokemon[P0].hp = 100;
+    let a = [action(SlotTarget::Own(1)), PASS];
+    let branches = simulate(&mut state, a, [PASS, PASS], false);
+    let actual = apply(&state, &branches[0]);
+    let damage = 300 - actual.side_one.pokemon[P1].hp;
+    let heal = if cfg!(feature = "gen4") {
+        damage / 2
+    } else {
+        (damage + 1) / 2
+    };
+    assert!(damage > 0);
+    assert_eq!(actual.side_one.pokemon[P0].hp, 100 + heal);
+
+    set_move(&mut state, A, P0, Choices::DOUBLEEDGE);
+    let branches = simulate(&mut state, a, [PASS, PASS], false);
+    let actual = apply(&state, &branches[0]);
+    let damage = 300 - actual.side_one.pokemon[P1].hp;
+    let recoil = if cfg!(feature = "gen4") {
+        damage / 3
+    } else {
+        (damage + 1) / 3
+    };
+    assert!(damage > 0);
+    assert_eq!(actual.side_one.pokemon[P0].hp, 100 - recoil);
+}
+
+// Showdown 7aa073f sim/battle-actions.ts:339–351 and data/moves.ts:17228,13966.
+#[test]
+fn an_ally_targeted_charge_pays_once_and_checks_protect_on_release() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::SOLARBEAM);
+    set_move(&mut state, A, P1, Choices::PROTECT);
+    let a = [action(SlotTarget::Own(1)), PASS];
+    let branches = simulate(&mut state, a, [PASS, PASS], false);
+    assert_eq!(spend(&branches[0], A), vec![1]);
+    let mut state = apply(&state, &branches[0]);
+    assert!(state
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::SOLARBEAM));
+    let branches = simulate(&mut state, [a[0], SPREAD], [PASS, PASS], false);
+    assert_eq!(spend(&branches[0], A), vec![1]);
+    assert!(damage_positions(&branches[0]).is_empty());
+    let state = apply(&state, &branches[0]);
+    assert!(!state
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::SOLARBEAM));
+    assert_eq!(state.side_one.pokemon[P0].moves[&M0].pp, 11);
+    assert_eq!(state.side_one.pokemon[P1].moves[&M0].pp, 11);
+}
+
+// Showdown 7aa073f data/moves.ts:4636,17228,17260 and data/mods/champions/abilities.ts:69.
+#[test]
+fn charge_moves_resolve_immediately_in_their_matching_weather() {
+    for (attack, weather, ability, spa) in [
+        (Choices::SOLARBEAM, Weather::SUN, Abilities::NONE, 0),
+        (Choices::SOLARBEAM, Weather::HARSHSUN, Abilities::NONE, 0),
+        (Choices::SOLARBLADE, Weather::SUN, Abilities::NONE, 0),
+        #[cfg(feature = "champions")]
+        (Choices::SOLARBEAM, Weather::NONE, Abilities::MEGASOL, 0),
+        #[cfg(any(feature = "gen9", feature = "champions"))]
+        (Choices::ELECTROSHOT, Weather::RAIN, Abilities::NONE, 1),
+        #[cfg(any(feature = "gen9", feature = "champions"))]
+        (Choices::ELECTROSHOT, Weather::HEAVYRAIN, Abilities::NONE, 1),
+    ] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, attack);
+        state.side_one.pokemon[P0].ability = ability;
+        if weather != Weather::NONE {
+            state.weather.weather_type = weather;
+            state.weather.turns_remaining = 3;
+        }
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(out.len(), 1, "{attack:?} in {weather:?}");
+        let hits = damage_positions(&out[0]);
+        assert_eq!(hits.len(), 1, "{attack:?} in {weather:?}");
+        assert_eq!((hits[0].0, hits[0].1), (B, 0));
+        assert_eq!(spend(&out[0], A), vec![1]);
+        let result = apply(&state, &out[0]);
+        assert!(result.side_one.volatile_statuses.is_empty());
+        assert_eq!(result.side_one.special_attack_boost, spa);
+    }
+}
+
+// Showdown 7aa073f data/moves.ts:5498,20194 and sim/battle.ts:2497–2522.
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn move_order_reads_the_new_occupant_and_upper_hand_requires_a_priority_attack() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::FISHIOUSREND);
+    state.side_two.pokemon[P2] = state.side_two.pokemon[P0].clone();
+    let switch = SlotChoice {
+        choice: MoveChoice::Switch(P2),
+        target: SlotTarget::None,
+    };
+    let a = [action(SlotTarget::Foe(0)), PASS];
+    let branches = simulate(&mut state, a, [switch, PASS], false);
+    let hits = damage_positions(&branches[0]);
+    let mut choice = MOVES[&Choices::FISHIOUSREND].clone();
+    choice.base_power *= 2.0;
+    let (max, _) = calculate_damage(&state, &A, &choice, DamageRolls::Max).unwrap();
+    assert_eq!(hits, vec![(B, 0, (max as f32 * 0.925) as i16)]);
+    assert_eq!(apply(&state, &branches[0]).side_two.active_index, P2);
+
+    set_move(&mut state, A, P0, Choices::UPPERHAND);
+    set_move(&mut state, B, P0, Choices::QUICKGUARD);
+    let branches = simulate(&mut state, a, [SPREAD, PASS], false);
+    assert!(damage_positions(&branches[0]).is_empty());
+    set_move(&mut state, B, P0, Choices::QUICKATTACK);
+    let branches = simulate(&mut state, a, [action(SlotTarget::Foe(0)), PASS], false);
+    let hits = damage_positions(&branches[0]);
+    assert_eq!(hits.len(), 1);
+    assert_eq!((hits[0].0, hits[0].1), (B, 0));
+}
+
+// Showdown 7aa073f data/moves.ts:556,8246 and sim/pokemon.ts:812–874.
+#[test]
+fn ally_team_moves_cure_active_slots_and_reserves_with_one_pp_cost() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::AROMATHERAPY);
+    state.side_one.pokemon[P0].status = PokemonStatus::TOXIC;
+    state.side_one.side_conditions.toxic_count = 3;
+    state.side_one.pokemon[P1].status = PokemonStatus::TOXIC;
+    state.side_one.slot_b.as_mut().unwrap().toxic_count = 2;
+    state.side_one.pokemon[P2].hp = 100;
+    state.side_one.pokemon[P2].status = PokemonStatus::BURN;
+    state.side_two.pokemon[P0].status = PokemonStatus::BURN;
+    let branches = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    assert_eq!(spend(&branches[0], A), vec![1]);
+    let next = apply(&state, &branches[0]);
+    for index in [P0, P1, P2] {
+        assert_eq!(next.side_one.pokemon[index].status, PokemonStatus::NONE);
+    }
+    assert_eq!(next.side_one.side_conditions.toxic_count, 0);
+    assert_eq!(next.side_one.slot_b.as_ref().unwrap().toxic_count, 0);
+    assert_eq!(next.side_two.pokemon[P0].status, PokemonStatus::BURN);
+}
+
+// Showdown 7aa073f data/moves.ts:11665–11679 and sim/pokemon.ts:938–962.
+#[test]
+fn metal_burst_returns_at_least_one_when_an_hp_hit_is_reduced_to_zero() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::METALBURST);
+    set_move(&mut state, B, P1, Choices::TACKLE);
+    state.side_one.pokemon[P0].speed = 70;
+    state.side_one.pokemon[P0].hp = 1;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::ENDURE);
+    let branches = simulate(
+        &mut state,
+        [SPREAD, PASS],
+        [PASS, action(SlotTarget::Foe(0))],
+        false,
+    );
+    let branch = branches
+        .iter()
+        .find(|branch| damage_positions(branch).len() == 2)
+        .unwrap();
+    assert_eq!(damage_positions(branch), vec![(A, 0, 0), (B, 1, 1)]);
+}
+
+// Showdown 7aa073f data/moves.ts:13087,13296,19380 and sim/battle.ts:2497–2554.
+#[test]
+fn rampaging_moves_sample_a_new_foe_during_a_lock() {
+    for move_id in [Choices::OUTRAGE, Choices::THRASH, Choices::PETALDANCE] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, move_id);
+        state.use_last_used_move = true;
+        let branches = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+        assert_eq!(branches.len(), 2);
+        for (slot, branch) in branches.iter().enumerate() {
+            assert_eq!(branch.percentage, 50.0);
+            let hits = damage_positions(branch);
+            assert_eq!((hits[0].0, hits[0].1), (B, slot));
+        }
+        let mut state = apply(&state, &branches[0]);
+        assert!(state
+            .side_one
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE));
+        let branches = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+        for slot in 0..2 {
+            let mass: f32 = branches
+                .iter()
+                .filter(|branch| {
+                    damage_positions(branch)
+                        .iter()
+                        .any(|(side, target, _)| *side == B && *target == slot)
+                })
+                .map(|branch| branch.percentage)
+                .sum();
+            assert!((mass - 50.0).abs() < 0.001);
+        }
+        assert!(branches.iter().all(|branch| spend(branch, A).is_empty()));
+    }
+}
+
+// Showdown 7aa073f data/moves.ts:2990,11993 and sim/pokemon.ts:938–962.
+#[test]
+fn mirror_coat_uses_the_last_special_hit_even_after_a_physical_hit() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::MIRRORCOAT);
+    set_move(&mut state, B, P0, Choices::WATERGUN);
+    set_move(&mut state, B, P1, Choices::TACKLE);
+    let branches = simulate(
+        &mut state,
+        [PASS, SPREAD],
+        [action(SlotTarget::Foe(1)); 2],
+        false,
+    );
+    let branch = branches
+        .iter()
+        .find(|branch| damage_positions(branch).len() == 3)
+        .unwrap();
+    let hits = damage_positions(branch);
+    assert_eq!(hits[2], (B, 0, hits[0].2 * 2));
+}
+
+// Showdown 7aa073f data/moves.ts:2684,11665 and sim/pokemon.ts:938–962.
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn comeuppance_uses_the_last_received_damage_even_from_the_second_foe() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::COMEUPPANCE);
+    set_move(&mut state, B, P0, Choices::WATERGUN);
+    set_move(&mut state, B, P1, Choices::TACKLE);
+    state.side_one.pokemon[P1].speed = 50;
+    let branches = simulate(
+        &mut state,
+        [PASS, SPREAD],
+        [action(SlotTarget::Foe(1)); 2],
+        false,
+    );
+    let branch = branches
+        .iter()
+        .find(|branch| damage_positions(branch).len() == 3)
+        .unwrap();
+    let hits = damage_positions(branch);
+    assert_eq!(hits[2], (B, 1, hits[1].2 * 3 / 2));
+}
+
+// Showdown 7aa073f data/abilities.ts:5193 and sim/battle-actions.ts:312–348.
+#[test]
+fn truant_checks_the_user_once_even_when_a_spread_move_hits_three_targets() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::SURF);
+    state.side_one.pokemon[P0].ability = Abilities::TRUANT;
+    let branches = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    let branch = &branches[0];
+    assert_eq!(damage_positions(branch).len(), 3);
+    assert_eq!(branch.instruction_list.iter().filter(|i| matches!(
+        i, Instruction::ApplyVolatileStatus(status) if status.volatile_status == PokemonVolatileStatus::TRUANT
+    )).count(), 1);
+    let mut state = apply(&state, branch);
+    let branches = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    assert!(damage_positions(&branches[0]).is_empty());
+    assert!(spend(&branches[0], A).is_empty());
+    assert!(!apply(&state, &branches[0])
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::TRUANT));
+}
+
+// Showdown 7aa073f data/moves.ts:137–159 and sim/battle.ts:2497–2522.
+#[test]
+fn acupressure_boosts_the_selected_living_ally() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::ACUPRESSURE);
+    state.side_one.attack_boost = 6;
+    state.side_one.defense_boost = 6;
+    state.side_one.special_attack_boost = 6;
+    state.side_one.special_defense_boost = 6;
+    state.side_one.accuracy_boost = 6;
+    state.side_one.evasion_boost = 6;
+    let branches = simulate(
+        &mut state,
+        [PASS, action(SlotTarget::Own(0))],
+        [PASS, PASS],
+        false,
+    );
+    assert_eq!(branches.len(), 1);
+    let next = apply(&state, &branches[0]);
+    assert_eq!(next.side_one.speed_boost, 2);
+    assert_eq!(next.side_one.slot_b.as_ref().unwrap().speed_boost, 0);
+}

@@ -93,6 +93,17 @@ pub enum Instruction {
     ToggleMegaEvolved(ToggleMegaEvolvedInstruction),
     TeamPreviewFaintIndex(SideReference, PokemonIndex),
     ToggleTeamPreview,
+    #[cfg(feature = "doubles")]
+    ChangeSideOneDamageReceived([u16; 2]),
+    #[cfg(feature = "doubles")]
+    ChangeSideTwoDamageReceived([u16; 2]),
+    #[cfg(feature = "doubles")]
+    SwapSlots(SideReference),
+    #[cfg(feature = "doubles")]
+    SetSavedMoveTarget(SetSavedMoveTargetInstruction),
+    // Faints a benched Pokemon at team preview; reversing restores its previous HP
+    #[cfg(feature = "doubles")]
+    TeamPreviewFaintHp(SideReference, PokemonIndex, i16),
 }
 
 impl fmt::Debug for Instruction {
@@ -352,6 +363,37 @@ impl fmt::Debug for Instruction {
             Instruction::ToggleTeamPreview => {
                 write!(f, "ToggleTeamPreview")
             }
+            #[cfg(feature = "doubles")]
+            Instruction::TeamPreviewFaintHp(side_ref, index, hp) => {
+                write!(f, "TeamPreviewFaintHp: {:?}, {:?}, {}", side_ref, index, hp)
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideOneDamageReceived(change) => {
+                write!(f, "ChangeDamageReceived SideOne {:?}", change)
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::ChangeSideTwoDamageReceived(change) => {
+                write!(f, "ChangeDamageReceived SideTwo {:?}", change)
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::SwapSlots(side_ref) => {
+                write!(f, "SwapSlots {:?}", side_ref)
+            }
+            #[cfg(feature = "doubles")]
+            Instruction::SetSavedMoveTarget(s) => {
+                write!(
+                    f,
+                    "{} {:?}: {:?} -> {:?}",
+                    if s.last_used {
+                        "SetLastMoveTarget"
+                    } else {
+                        "SetSavedMoveTarget"
+                    },
+                    s.side_ref,
+                    s.previous_target,
+                    s.new_target
+                )
+            }
         }
     }
 }
@@ -415,6 +457,16 @@ pub struct SetSleepTurnsInstruction {
 pub struct SetSecondMoveSwitchOutMoveInstruction {
     pub new_choice: Choices,
     pub previous_choice: Choices,
+}
+
+// Targets use `SlotTarget::code`
+#[cfg(feature = "doubles")]
+#[derive(Debug, PartialEq, Clone)]
+pub struct SetSavedMoveTargetInstruction {
+    pub side_ref: SideReference,
+    pub last_used: bool,
+    pub new_target: i8,
+    pub previous_target: i8,
 }
 
 #[derive(Debug, PartialEq, Clone)]

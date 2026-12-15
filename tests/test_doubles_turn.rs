@@ -1,0 +1,593 @@
+#![cfg(feature = "doubles")]
+
+use poke_engine::choices::Choices;
+use poke_engine::decision::SideAction;
+use poke_engine::engine::doubles::turn::generate_instructions_from_side_actions;
+use poke_engine::engine::generate_instructions::{
+    generate_instructions_from_move_pair, BURN_RESIDUAL_DAMAGE_PCT,
+};
+use poke_engine::engine::items::Items;
+use poke_engine::engine::state::{
+    MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
+};
+use poke_engine::instruction::{
+    BoostInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+};
+use poke_engine::state::{
+    ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, Side,
+    SideReference, State,
+};
+
+const S1: SideReference = SideReference::SideOne;
+const S2: SideReference = SideReference::SideTwo;
+
+// Slot 0 uses Swords Dance and slot 1 Iron Defense, so boosts identify the actor
+fn doubles_state(speeds: [i16; 4]) -> State {
+    let mut state = State::default();
+    for (side, speeds) in [
+        (&mut state.side_one, [speeds[0], speeds[1]]),
+        (&mut state.side_two, [speeds[2], speeds[3]]),
+    ] {
+        side.slot_b = Some(ActiveSlot {
+            active_index: PokemonIndex::P1,
+            ..ActiveSlot::default()
+        });
+        for (index, speed, boost_move) in [
+            (PokemonIndex::P0, speeds[0], Choices::SWORDSDANCE),
+            (PokemonIndex::P1, speeds[1], Choices::IRONDEFENSE),
+        ] {
+            let pokemon = &mut side.pokemon[index];
+            pokemon.speed = speed;
+            pokemon.replace_move(PokemonMoveIndex::M0, boost_move);
+            pokemon.replace_move(PokemonMoveIndex::M1, Choices::TACKLE);
+        }
+    }
+    state
+}
+
+fn set_move(side: &mut Side, index: PokemonIndex, choice: Choices) {
+    side.pokemon[index].replace_move(PokemonMoveIndex::M2, choice);
+}
+
+fn slot(choice: MoveChoice, target: SlotTarget) -> SlotChoice {
+    SlotChoice { choice, target }
+}
+
+fn boost() -> SlotChoice {
+    slot(MoveChoice::Move(PokemonMoveIndex::M0), SlotTarget::None)
+}
+
+fn tackle(foe: usize) -> SlotChoice {
+    slot(MoveChoice::Move(PokemonMoveIndex::M1), SlotTarget::Foe(foe))
+}
+
+fn third(target: SlotTarget) -> SlotChoice {
+    slot(MoveChoice::Move(PokemonMoveIndex::M2), target)
+}
+
+fn swap_count(branch: &StateInstructions, side: SideReference) -> usize {
+    branch
+        .instruction_list
+        .iter()
+        .filter(|i| **i == Instruction::SwapSlots(side))
+        .count()
+}
+
+fn run(state: &mut State, s1: SideAction, s2: SideAction) -> Vec<StateInstructions> {
+    let before = format!("{:?}", state);
+    let serialized = state.serialize();
+    let branches = generate_instructions_from_side_actions(state, &s1, &s2, false);
+    assert_eq!(before, format!("{:?}", state));
+    let total: f32 = branches.iter().map(|b| b.percentage).sum();
+    assert!((total - 100.0).abs() < 1e-3, "branches sum to {}", total);
+    for branch in branches.iter() {
+        assert_eq!(0, swap_count(branch, S1) % 2, "non-canonical {:?}", branch);
+        assert_eq!(0, swap_count(branch, S2) % 2, "non-canonical {:?}", branch);
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(serialized, state.serialize());
+        assert_eq!(before, format!("{:?}", state));
+    }
+    branches
+}
+
+fn after(state: &State, branch: &StateInstructions) -> State {
+    let mut next = state.clone();
+    next.apply_instructions(&branch.instruction_list);
+    next
+}
+
+// (side, slot) of each boost, in instruction order
+fn boost_order(branch: &StateInstructions) -> Vec<(SideReference, usize)> {
+    branch
+        .instruction_list
+        .iter()
+        .filter_map(|i| match i {
+            Instruction::Boost(b) if b.stat == PokemonBoostableStat::Attack => {
+                Some((b.side_ref, 0))
+            }
+            Instruction::Boost(b) if b.stat == PokemonBoostableStat::Defense => {
+                Some((b.side_ref, 1))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn position_of(branch: &StateInstructions, f: impl Fn(&Instruction) -> bool) -> usize {
+    branch.instruction_list.iter().position(f).unwrap()
+}
+
+fn slot_b(side: &Side) -> &ActiveSlot {
+    side.slot_b.as_ref().unwrap()
+}
+
+#[test]
+fn test_four_actors_move_by_speed() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    let branches = run(&mut state, [boost(), boost()], [boost(), boost()]);
+    assert_eq!(1, branches.len());
+    assert_eq!(
+        vec![(S1, 0), (S1, 1), (S2, 0), (S2, 1)],
+        boost_order(&branches[0])
+    );
+}
+
+#[test]
+fn test_two_way_speed_tie_branches_evenly() {
+    let mut state = doubles_state([100, 120, 100, 80]);
+    let branches = run(&mut state, [boost(), boost()], [boost(), boost()]);
+    assert_eq!(2, branches.len());
+    assert_eq!(50.0, branches[0].percentage);
+    assert_eq!(
+        vec![(S1, 1), (S1, 0), (S2, 0), (S2, 1)],
+        boost_order(&branches[0])
+    );
+    assert_eq!(
+        vec![(S1, 1), (S2, 0), (S1, 0), (S2, 1)],
+        boost_order(&branches[1])
+    );
+}
+
+#[test]
+fn test_four_way_speed_tie_gives_24_orders() {
+    let mut state = doubles_state([100, 100, 100, 100]);
+    let branches = run(&mut state, [boost(), boost()], [boost(), boost()]);
+    assert_eq!(24, branches.len());
+    for branch in branches.iter() {
+        assert!((branch.percentage - 100.0 / 24.0).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn test_trick_room_reverses_order() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    state.trick_room.active = true;
+    state.trick_room.turns_remaining = 3;
+    let branches = run(&mut state, [boost(), boost()], [boost(), boost()]);
+    assert_eq!(
+        vec![(S2, 1), (S2, 0), (S1, 1), (S1, 0)],
+        boost_order(&branches[0])
+    );
+}
+
+#[test]
+fn test_priority_moves_first() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    set_move(&mut state.side_two, PokemonIndex::P1, Choices::QUICKATTACK);
+    let branches = run(
+        &mut state,
+        [boost(), boost()],
+        [boost(), third(SlotTarget::Foe(0))],
+    );
+    let branch = &branches[0];
+    let damage = position_of(
+        branch,
+        |i| matches!(i, Instruction::Damage(d) if d.side_ref == S1),
+    );
+    let first_boost = position_of(branch, |i| matches!(i, Instruction::Boost(_)));
+    assert!(damage < first_boost);
+}
+
+#[test]
+fn test_speed_drop_reorders_from_gen8() {
+    let mut state = doubles_state([120, 90, 105, 50]);
+    set_move(&mut state.side_one, PokemonIndex::P0, Choices::ICYWIND);
+    let branches = run(
+        &mut state,
+        [third(SlotTarget::Foe(0)), boost()],
+        [boost(), boost()],
+    );
+    let hit = branches
+        .iter()
+        .max_by(|a, b| a.percentage.partial_cmp(&b.percentage).unwrap())
+        .unwrap();
+    {
+        let order = boost_order(hit);
+        if cfg!(any(
+            feature = "gen8",
+            feature = "gen9",
+            feature = "champions"
+        )) {
+            assert_eq!(vec![(S1, 1), (S2, 0), (S2, 1)], order);
+        } else {
+            assert_eq!(vec![(S2, 0), (S1, 1), (S2, 1)], order);
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_mega_speed_applies_to_move_order_after_gen6() {
+    use poke_engine::pokemon::PokemonName;
+    let mut state = doubles_state([100, 50, 120, 40]);
+    let lopunny = &mut state.side_one.pokemon[PokemonIndex::P0];
+    lopunny.id = PokemonName::LOPUNNY;
+    lopunny.item = Items::LOPUNNITE;
+    let branches = run(
+        &mut state,
+        [
+            slot(MoveChoice::MoveMega(PokemonMoveIndex::M0), SlotTarget::None),
+            boost(),
+        ],
+        [boost(), boost()],
+    );
+    let order = boost_order(&branches[0]);
+    if cfg!(feature = "gen6") {
+        assert_eq!(vec![(S2, 0), (S1, 0), (S1, 1), (S2, 1)], order);
+    } else {
+        assert_eq!(vec![(S1, 0), (S2, 0), (S1, 1), (S2, 1)], order);
+    }
+    assert!(after(&state, &branches[0]).side_one.pokemon[PokemonIndex::P0].mega_evolved);
+}
+
+#[test]
+fn test_switch_then_move_hits_the_entrant() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    let branches = run(
+        &mut state,
+        [
+            slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None),
+            boost(),
+        ],
+        [tackle(0), boost()],
+    );
+    let next = after(&state, &branches[0]);
+    assert_eq!(PokemonIndex::P2, next.side_one.active_index);
+    assert_eq!(100, next.side_one.pokemon[PokemonIndex::P0].hp);
+    assert!(next.side_one.pokemon[PokemonIndex::P2].hp < 100);
+}
+
+#[test]
+fn test_move_hits_the_chosen_foe() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    let branches = run(&mut state, [tackle(1), boost()], [boost(), boost()]);
+    let next = after(&state, &branches[0]);
+    assert_eq!(100, next.side_two.pokemon[PokemonIndex::P0].hp);
+    assert!(next.side_two.pokemon[PokemonIndex::P1].hp < 100);
+}
+
+#[test]
+fn test_fainted_foe_is_retargeted_and_does_not_act() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    state.side_two.pokemon[PokemonIndex::P1].hp = 1;
+    let branches = run(&mut state, [tackle(1), tackle(1)], [boost(), boost()]);
+    let branch = &branches[0];
+    let next = after(&state, branch);
+    assert_eq!(0, next.side_two.pokemon[PokemonIndex::P1].hp);
+    assert!(next.side_two.pokemon[PokemonIndex::P0].hp < 100);
+    assert_eq!(vec![(S2, 0)], boost_order(branch));
+}
+
+#[test]
+fn test_protect_covers_only_its_slot() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    set_move(&mut state.side_two, PokemonIndex::P0, Choices::PROTECT);
+    let branches = run(
+        &mut state,
+        [tackle(0), tackle(1)],
+        [third(SlotTarget::None), boost()],
+    );
+    let next = after(&state, &branches[0]);
+    assert_eq!(100, next.side_two.pokemon[PokemonIndex::P0].hp);
+    assert!(next.side_two.pokemon[PokemonIndex::P1].hp < 100);
+    assert_eq!(1, next.side_two.side_conditions.protect);
+}
+
+#[test]
+fn test_pivot_suspends_and_resumes_pending_actions() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    set_move(&mut state.side_one, PokemonIndex::P0, Choices::UTURN);
+    let branches = run(
+        &mut state,
+        [third(SlotTarget::Foe(0)), boost()],
+        [boost(), tackle(0)],
+    );
+    assert_eq!(1, branches.len());
+    assert!(boost_order(&branches[0]).is_empty());
+    let mut pivoted = after(&state, &branches[0]);
+    assert!(pivoted.side_one.force_switch);
+    assert_eq!(
+        Choices::IRONDEFENSE,
+        slot_b(&pivoted.side_one).switch_out_move_second_saved_move
+    );
+    assert_eq!(
+        Choices::SWORDSDANCE,
+        pivoted.side_two.switch_out_move_second_saved_move
+    );
+    assert_eq!(
+        Choices::TACKLE,
+        slot_b(&pivoted.side_two).switch_out_move_second_saved_move
+    );
+    assert_eq!(
+        SlotTarget::Foe(0),
+        slot_b(&pivoted.side_two).saved_move_target
+    );
+
+    let none = SlotChoice::NONE;
+    let resumed = run(
+        &mut pivoted,
+        [
+            slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None),
+            none,
+        ],
+        [none, none],
+    );
+    assert_eq!(1, resumed.len());
+    assert_eq!(vec![(S1, 1), (S2, 0)], boost_order(&resumed[0]));
+    let next = after(&pivoted, &resumed[0]);
+    assert!(!next.side_one.force_switch);
+    assert_eq!(PokemonIndex::P2, next.side_one.active_index);
+    assert!(next.side_one.pokemon[PokemonIndex::P2].hp < 100);
+    for side in [&next.side_one, &next.side_two] {
+        assert_eq!(Choices::NONE, side.switch_out_move_second_saved_move);
+        assert_eq!(
+            Choices::NONE,
+            slot_b(side).switch_out_move_second_saved_move
+        );
+        assert_eq!(SlotTarget::None, slot_b(side).saved_move_target);
+    }
+}
+
+#[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7"))]
+#[test]
+fn test_pursuit_hits_a_switching_foe_first() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    set_move(&mut state.side_one, PokemonIndex::P1, Choices::PURSUIT);
+    let branches = run(
+        &mut state,
+        [boost(), third(SlotTarget::Foe(1))],
+        [
+            slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None),
+            boost(),
+        ],
+    );
+    let branch = &branches[0];
+    let damage = position_of(
+        branch,
+        |i| matches!(i, Instruction::Damage(d) if d.side_ref == S2),
+    );
+    let switch = position_of(
+        branch,
+        |i| matches!(i, Instruction::Switch(s) if s.side_ref == S2),
+    );
+    assert!(damage < switch);
+    let next = after(&state, branch);
+    assert!(next.side_two.pokemon[PokemonIndex::P0].hp < 100);
+    assert_eq!(100, next.side_two.pokemon[PokemonIndex::P1].hp);
+    assert_eq!(100, next.side_two.pokemon[PokemonIndex::P2].hp);
+}
+
+#[test]
+fn test_end_of_turn_runs_once_per_slot() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    state.weather.weather_type = Weather::SUN;
+    state.weather.turns_remaining = 3;
+    state.side_one.side_conditions.reflect = 3;
+    set_move(&mut state.side_one, PokemonIndex::P1, Choices::PROTECT);
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::BURN;
+    state.side_two.pokemon[PokemonIndex::P1].item = Items::LEFTOVERS;
+    state.side_two.pokemon[PokemonIndex::P1].hp = 50;
+    state
+        .side_two
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::FLINCH);
+    let none = SlotChoice::NONE;
+    // Protect needs a later action (data/moves.ts:13978, sim/battle-queue.ts:315-322)
+    let branches = run(&mut state, [none, third(SlotTarget::None)], [boost(), none]);
+    assert_eq!(1, branches.len());
+    let next = after(&state, &branches[0]);
+    assert_eq!(2, next.side_two.attack_boost);
+    assert_eq!(2, next.weather.turns_remaining);
+    assert_eq!(2, next.side_one.side_conditions.reflect);
+    let burn = (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16;
+    assert_eq!(100 - burn, next.side_one.pokemon[PokemonIndex::P1].hp);
+    assert_eq!(56, next.side_two.pokemon[PokemonIndex::P1].hp);
+    assert!(!slot_b(&next.side_one)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::PROTECT));
+    assert_eq!(1, slot_b(&next.side_one).protect);
+    assert!(!slot_b(&next.side_two)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::FLINCH));
+}
+
+fn assert_oracle(state: &mut State, s1: MoveChoice, s2: MoveChoice, branch_on_damage: bool) {
+    let singles = generate_instructions_from_move_pair(state, &s1, &s2, branch_on_damage);
+    let wrap = |c| [slot(c, SlotTarget::None), SlotChoice::NONE];
+    let doubles =
+        generate_instructions_from_side_actions(state, &wrap(s1), &wrap(s2), branch_on_damage);
+    assert_eq!(singles.len(), doubles.len(), "{:?}\n{:?}", singles, doubles);
+    for (s, d) in singles.iter().zip(doubles.iter()) {
+        assert_eq!(s.instruction_list, d.instruction_list);
+        assert!((s.percentage - d.percentage).abs() < 1e-3);
+    }
+}
+
+fn oracle_state(s1: Choices, s2: Choices, s1_speed: i16) -> State {
+    let mut state = State::default();
+    state.side_one.get_active().speed = s1_speed;
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, s1);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, s2);
+    state
+}
+
+#[test]
+fn test_one_active_oracle_matches_singles() {
+    let m0 = MoveChoice::Move(PokemonMoveIndex::M0);
+    for (s1, s2, speed, branch_on_damage) in [
+        (Choices::TACKLE, Choices::TACKLE, 150, false),
+        (Choices::TACKLE, Choices::TACKLE, 100, false),
+        (Choices::WATERGUN, Choices::SPLASH, 150, true),
+        (Choices::PROTECT, Choices::TACKLE, 50, false),
+        (Choices::THUNDERWAVE, Choices::SPLASH, 150, false),
+        (Choices::UTURN, Choices::TACKLE, 150, false),
+        (Choices::SUCKERPUNCH, Choices::TACKLE, 50, false),
+    ] {
+        assert_oracle(&mut oracle_state(s1, s2, speed), m0, m0, branch_on_damage);
+    }
+
+    let mut state = oracle_state(Choices::TACKLE, Choices::TACKLE, 150);
+    state.side_one.get_active().status = PokemonStatus::BURN;
+    state.side_two.get_active().item = Items::LEFTOVERS;
+    assert_oracle(&mut state, MoveChoice::Switch(PokemonIndex::P1), m0, false);
+    assert_oracle(&mut state, m0, m0, false);
+}
+
+fn decrements_pp(branches: &[StateInstructions]) -> bool {
+    branches.iter().any(|branch| {
+        branch
+            .instruction_list
+            .iter()
+            .any(|i| matches!(i, Instruction::DecrementPP(_)))
+    })
+}
+
+#[test]
+fn test_choice_without_move_ignores_ally_target() {
+    // Showdown 7aa073f sim/battle.ts:2830 returns immediately for a pass.
+    // Each queued move still pays its own PP (sim/battle-actions.ts:334–348).
+    let mut state = doubles_state([120, 110, 105, 95]);
+    state.side_one.pokemon[PokemonIndex::P0].moves[&PokemonMoveIndex::M0].pp = 5;
+    let branches = run(
+        &mut state,
+        [slot(MoveChoice::None, SlotTarget::Own(1)), boost()],
+        [boost(), boost()],
+    );
+    assert_eq!(1, branches.len());
+    let branch = &branches[0];
+    assert_eq!(100.0, branch.percentage);
+    let effects: Vec<_> = branch
+        .instruction_list
+        .iter()
+        .filter(|instruction| !matches!(instruction, Instruction::SwapSlots(_)))
+        .cloned()
+        .collect();
+    let mut expected = Vec::new();
+    for (side_ref, stat) in [
+        (S1, PokemonBoostableStat::Defense),
+        (S2, PokemonBoostableStat::Attack),
+        (S2, PokemonBoostableStat::Defense),
+    ] {
+        expected.extend([
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref,
+                move_index: PokemonMoveIndex::M0,
+                amount: 1,
+            }),
+            Instruction::Boost(BoostInstruction {
+                side_ref,
+                stat,
+                amount: 2,
+            }),
+        ]);
+    }
+    assert_eq!(expected, effects);
+    assert_eq!(vec![(S1, 1), (S2, 0), (S2, 1)], boost_order(branch));
+    let next = after(&state, branch);
+    assert_eq!(100, next.side_one.pokemon[PokemonIndex::P1].hp);
+    assert_eq!(
+        5,
+        next.side_one.pokemon[PokemonIndex::P0].moves[&PokemonMoveIndex::M0].pp
+    );
+    for (side, index) in [
+        (&next.side_one, PokemonIndex::P1),
+        (&next.side_two, PokemonIndex::P0),
+        (&next.side_two, PokemonIndex::P1),
+    ] {
+        assert_eq!(31, side.pokemon[index].moves[&PokemonMoveIndex::M0].pp);
+    }
+}
+
+#[test]
+fn test_resumed_recharge_ignores_ally_target() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    state.side_one.force_switch = true;
+    state.side_two.switch_out_move_second_saved_move = Choices::RECHARGE;
+    state.side_two.saved_move_target = SlotTarget::Own(1);
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::MUSTRECHARGE);
+    state.side_two.pokemon[PokemonIndex::P0].moves[&PokemonMoveIndex::M0].pp = 5;
+    let none = SlotChoice::NONE;
+    let branches = run(
+        &mut state,
+        [
+            slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None),
+            none,
+        ],
+        [none, none],
+    );
+    assert!(!decrements_pp(&branches));
+    for branch in branches.iter() {
+        let next = after(&state, branch);
+        assert_eq!(100, next.side_two.pokemon[PokemonIndex::P1].hp);
+        assert!(!next
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::MUSTRECHARGE));
+        assert_eq!(SlotTarget::None, next.side_two.saved_move_target);
+    }
+}
+
+fn team_preview(selection: [PokemonIndex; 4]) -> SideAction {
+    [
+        slot(MoveChoice::TeamPreviewDoubles(selection), SlotTarget::None),
+        SlotChoice::NONE,
+    ]
+}
+
+#[test]
+fn test_invalid_team_preview_changes_nothing() {
+    use PokemonIndex::*;
+    let valid = team_preview([P2, P3, P0, P1]);
+    let mut state = doubles_state([100, 100, 100, 100]);
+    state.team_preview = true;
+    for (s1, s2) in [
+        (team_preview([P2, P2, P0, P1]), valid),
+        (valid, team_preview([P0, P1, P2, P0])),
+        (valid, [SlotChoice::NONE, SlotChoice::NONE]),
+    ] {
+        assert_eq!(vec![StateInstructions::default()], run(&mut state, s1, s2));
+    }
+    let branches = run(&mut state, valid, valid);
+    assert!(branches
+        .iter()
+        .all(|b| b.instruction_list.contains(&Instruction::ToggleTeamPreview)));
+
+    state.team_preview = false;
+    assert_eq!(
+        vec![StateInstructions::default()],
+        run(&mut state, valid, valid)
+    );
+}

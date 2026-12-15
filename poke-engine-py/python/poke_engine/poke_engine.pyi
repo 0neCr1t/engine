@@ -1,6 +1,15 @@
-from typing import List, Tuple, Set, Optional
+"""Bindings compiled with the Python crate's generation and battle format features.
 
-from poke_engine import Weather, Terrain, PokemonIndex
+Enable the doubles API with
+`maturin develop --no-default-features --features "champions,doubles"`.
+`--features poke-engine/doubles` on its own does not activate the Python doubles API.
+"""
+
+from typing import List, Optional, Set, Tuple
+
+from poke_engine import PokemonIndex, Terrain, Weather
+
+DOUBLES_ENABLED: bool
 
 class VolatileStatusDurations:
     """
@@ -199,10 +208,16 @@ class Pokemon:
     :type tera_type: str
     :param moves: List of moves
     :type moves: list[Move]
-    :param times_attacked: The number of times this Pokemon has been attacked
-    :type times_attacked: int
-    :param stellar_boosted_types: For pokemon terastallized into the Stellar type, this keeps track the types that have been boosted by Stellar Boost.
-    :type stellar_boosted_types: list[str]
+    :param attack_boost: Attack boost (doubles builds; applied to the active slot)
+    :type attack_boost: int
+    :param defense_boost: Defense boost (doubles builds; applied to the active slot)
+    :type defense_boost: int
+    :param special_attack_boost: Special Attack boost (doubles builds; applied to the active slot)
+    :type special_attack_boost: int
+    :param special_defense_boost: Special Defense boost (doubles builds; applied to the active slot)
+    :type special_defense_boost: int
+    :param speed_boost: Speed boost (doubles builds; applied to the active slot)
+    :type speed_boost: int
     """
 
     id: str
@@ -229,8 +244,11 @@ class Pokemon:
     terastallized: bool
     tera_type: str
     moves: List[Move]
-    times_attacked: int
-    stellar_boosted_types: Optional[list[str]]
+    attack_boost: int
+    defense_boost: int
+    special_attack_boost: int
+    special_defense_boost: int
+    speed_boost: int
 
     def __init__(
         self,
@@ -258,8 +276,11 @@ class Pokemon:
         mega_evolved: bool = False,
         terastallized: bool = False,
         tera_type: str = "typeless",
-        times_attacked: int = 0,
-        stellar_boosted_types: Optional[list[str]] = None,
+        attack_boost: int = 0,
+        defense_boost: int = 0,
+        special_attack_boost: int = 0,
+        special_defense_boost: int = 0,
+        speed_boost: int = 0,
     ) -> None: ...
     @staticmethod
     def create_fainted() -> Pokemon: ...
@@ -268,8 +289,16 @@ class Side:
     """
     Represents a Side
 
-    :param active_index: Index of the active Pokemon
+    In doubles builds, Pokemon and Side boosts are added together for slot 0.
+
+    :param pokemon: Roster of up to 6 Pokemon
+    :type pokemon: list[Pokemon]
+    :param side_conditions: Side conditions
+    :type side_conditions: SideConditions
+    :param active_index: Index of the active Pokemon (slot 0)
     :type active_index: str
+    :param active_indices: Active slot indices in doubles builds (1 or 2 indices "0".."5")
+    :type active_indices: Optional[list[str]]
     :param baton_passing: Whether Baton Pass is active
     :type baton_passing: bool
     :param shed_tailing: Whether Shed Tail is active
@@ -306,13 +335,14 @@ class Side:
     :type evasion_boost: int
     :param last_used_move: Last used move
     :type last_used_move: str
-    :param switch_out_move_second_saved_move: A move waiting to be used after another Pokemon completes it's pivot move
+    :param switch_out_move_second_saved_move: A move waiting to be used after another Pokemon completes its pivot move
     :type switch_out_move_second_saved_move: str
     """
 
     pokemon: List[Pokemon]
     side_conditions: SideConditions
     active_index: PokemonIndex
+    active_indices: Optional[List[str]]
     baton_passing: bool
     shed_tailing: bool
     volatile_status_durations: VolatileStatusDurations
@@ -335,7 +365,8 @@ class Side:
 
     def __init__(
         self,
-        pokemon: List[Pokemon] = None,
+        pokemon: Optional[List[Pokemon]] = None,
+        side_conditions: Optional[SideConditions] = None,
         active_index: PokemonIndex = PokemonIndex.P0,
         baton_passing: bool = False,
         shed_tailing: bool = False,
@@ -356,7 +387,7 @@ class Side:
         evasion_boost: int = 0,
         last_used_move: str = "move:none",
         switch_out_move_second_saved_move: str = "none",
-        side_conditions: Optional[SideConditions] = None,
+        active_indices: Optional[List[str]] = None,
     ) -> None: ...
 
 class StateInstructions:
@@ -369,6 +400,7 @@ class StateInstructions:
 
 class Instruction:
     """Represents a single instruction."""
+
     def __repr__(self) -> str: ...
 
 class State:
@@ -382,13 +414,20 @@ class State:
     :param weather: The current weather condition
     :type weather: Weather
     :param weather_turns_remaining: The number of turns remaining for the current weather condition
+        (in doubles builds, defaults to -1 for indefinite duration)
     :type weather_turns_remaining: int
     :param terrain: The current terrain condition
     :type terrain: str
     :param terrain_turns_remaining: The number of turns remaining for the current terrain condition
+        (in doubles builds, defaults to -1; -1 resolves to 5 when terrain is not "none" and 0 when "none")
     :type terrain_turns_remaining: int
     :param trick_room: Whether Trick Room is active
     :type trick_room: bool
+    :param trick_room_turns_remaining: The number of turns remaining for Trick Room
+        (in doubles builds, defaults to -1; -1 resolves to 5 when trick_room is True and 0 when False)
+    :type trick_room_turns_remaining: int
+    :param team_preview: Whether the battle is in team preview
+    :type team_preview: bool
     """
 
     side_one: Side
@@ -403,8 +442,8 @@ class State:
 
     def __init__(
         self,
-        side_one: Side = None,
-        side_two: Side = None,
+        side_one: Optional[Side] = None,
+        side_two: Optional[Side] = None,
         weather: Weather = Weather.NONE,
         weather_turns_remaining: int = 0,
         terrain: Terrain = Terrain.NONE,
@@ -419,31 +458,67 @@ class State:
     def from_string(cls, state_str: str) -> State: ...
     def to_string(self) -> str: ...
 
-class MctsSideResult:
+class PyMctsSideResult:
     """Result for one side from MCTS."""
 
-    move_choice: Tuple[str, str]
+    move_choice: str
     total_score: float
     visits: int
 
-class MctsResult:
+class PyMctsResult:
     """Result from MCTS algorithm."""
 
-    side_one: List[MctsSideResult]
-    side_two: List[MctsSideResult]
+    s1: List[PyMctsSideResult]
+    s2: List[PyMctsSideResult]
     iteration_count: int
+
+class PyIterativeDeepeningResult:
+    """Result from iterative deepening expectiminimax."""
+
+    s1: List[str]
+    s2: List[str]
+    matrix: List[float]
+    depth_searched: int
 
 def mcts(
     py_state: State, duration_ms: int, iterations: int, threads: int
-) -> MctsResult:
+) -> PyMctsResult:
     """
     Perform Monte Carlo Tree Search on the given state.
 
     :param py_state: The game state to analyze
     :param duration_ms: Duration in milliseconds to run MCTS. ignored if iterations > 0.
     :param iterations: Exact number of monte-carlo iterations to run
-    :param threads: Number of threads to use for MCTS
+    :param threads: Number of threads. Doubles builds accept values from 1 through the lower of 64 and the available parallelism.
     :return: MCTS results for both sides
+    """
+    ...
+
+def id(py_state: State, duration_ms: int) -> PyIterativeDeepeningResult:
+    """
+    Perform Iterative Deepening Expectiminimax on the given state.
+
+    :param py_state: The game state to analyze
+    :param duration_ms: Duration in milliseconds to run search
+    :return: Expectiminimax results for both sides
+    """
+    ...
+
+def get_options(py_state: State) -> Tuple[List[str], List[str]]:
+    """
+    Return the legal root actions as action text for both sides.
+
+    :param py_state: The current game state
+    :return: Tuple of legal action lists for side one and side two
+    """
+    ...
+
+def battle_is_over(py_state: State) -> float:
+    """
+    Check whether the battle has ended.
+
+    :param py_state: The current game state
+    :return: 0.0 if in progress, 1.0 if side one won, -1.0 if side two won
     """
     ...
 
@@ -456,8 +531,8 @@ def generate_instructions(
     Generate instructions for a turn given moves for both sides.
 
     :param py_state: The current game state
-    :param side_one_move: Move for side one
-    :param side_two_move: Move for side two
+    :param side_one_move: Move or doubles action text for side one
+    :param side_two_move: Move or doubles action text for side two
     :return: List of state instructions
     """
     ...
@@ -467,7 +542,7 @@ def calculate_damage(
     side_one_move: str,
     side_two_move: str,
     side_one_moves_first: bool,
-) -> List[int]:
+) -> Tuple[List[int], List[int]]:
     """
     Calculate damage rolls for a move.
 
@@ -475,6 +550,6 @@ def calculate_damage(
     :param side_one_move: The move used for side_one
     :param side_two_move: The move used for side_two
     :param side_one_moves_first: if side_one moves first
-    :return: List of damage values
+    :return: Tuple of damage roll lists for side one and side two
     """
     ...

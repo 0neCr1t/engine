@@ -15,7 +15,14 @@ pub mod engine;
 #[path = "genx/mod.rs"]
 pub mod engine;
 
+#[cfg(all(
+    feature = "doubles",
+    any(feature = "gen1", feature = "gen2", feature = "gen3")
+))]
+compile_error!("the `doubles` feature is only supported for gen4+ (genx) engines");
+
 pub mod choices;
+pub mod decision;
 pub mod instruction;
 pub mod io;
 pub mod mcts;
@@ -34,6 +41,23 @@ macro_rules! assert_unique_feature {
         )*
         assert_unique_feature!($($rest),*);
     }
+}
+
+#[macro_export]
+macro_rules! impl_try_from_str {
+    ($name:ident { $($variant:ident),+ }) => {
+        #[cfg(feature = "doubles")]
+        impl $name {
+            pub fn try_from_str(input: &str) -> Option<Self> {
+                match input.to_uppercase().as_str() {
+                    $(
+                        stringify!($variant) => Some($name::$variant),
+                    )+
+                    _ => None,
+                }
+            }
+        }
+    };
 }
 
 #[macro_export]
@@ -87,6 +111,7 @@ macro_rules! define_enum_with_from_str {
                 self as $repr
             }
         }
+        $crate::impl_try_from_str!($name { $($variant),+ });
     };
 
     // Case when no default variant is provided
@@ -137,6 +162,7 @@ macro_rules! define_enum_with_from_str {
                 self as $repr
             }
         }
+        $crate::impl_try_from_str!($name { $($variant),+ });
     };
 }
 

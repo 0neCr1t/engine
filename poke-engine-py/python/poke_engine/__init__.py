@@ -53,6 +53,7 @@ class IterativeDeepeningResult:
     side_two: list[str]
     matrix: list[float]
     depth_searched: int
+    _is_doubles = False
 
     @classmethod
     def _from_rust(cls, rust_result):
@@ -78,6 +79,8 @@ class IterativeDeepeningResult:
             worst_case_this_row = float("inf")
             for _ in range(len(self.side_two)):
                 score = self.matrix[vec_index]
+                if self._is_doubles:
+                    vec_index += 1
                 if score < worst_case_this_row:
                     worst_case_this_row = score
 
@@ -158,7 +161,7 @@ def monte_carlo_tree_search(
     :type duration_ms: int
     :param iterations: exact number of monte-carlo iterations to run
     :type iterations: int
-    :param threads: number of threads to use for the search
+    :param threads: number of threads. Doubles builds accept values from 1 through the lower of 64 and the available parallelism.
     :type threads: int
     :return: the result of the search
     :rtype: MctsResult
@@ -179,4 +182,10 @@ def iterative_deepening_expectiminimax(
     :return: the result of the search
     :rtype: IterativeDeepeningResult
     """
-    return IterativeDeepeningResult._from_rust(id(state, duration_ms))
+    result = IterativeDeepeningResult._from_rust(id(state, duration_ms))
+    if DOUBLES_ENABLED:
+        result._is_doubles = (
+            state.side_one.active_indices is not None
+            or state.side_two.active_indices is not None
+        )
+    return result

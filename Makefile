@@ -56,8 +56,19 @@ tera:
 pytest:
 	. venv/bin/activate && pytest --rootdir=poke-engine-py/python poke-engine-py/python/tests
 
-test: pytest
+pytest_doubles:
+	. venv/bin/activate && cd poke-engine-py && maturin develop --no-default-features --features "champions,doubles"
+	. venv/bin/activate && POKE_ENGINE_EXPECT_DOUBLES=1 pytest --rootdir=poke-engine-py/python poke-engine-py/python/tests
+	. venv/bin/activate && cd poke-engine-py && maturin develop --features="poke-engine/gen4"
+
+doubles_compile_error:
+	for gen in gen1 gen2 gen3; do \
+		cargo check --no-default-features --features "$$gen,doubles" 2>&1 | grep -q "only supported for gen4+" || exit 1; \
+	done
+
+test: pytest pytest_doubles doubles_compile_error
 	cargo test --no-default-features --features "champions"
+	cargo test --no-default-features --features "bss"
 	cargo test --no-default-features --features "terastallization"
 	cargo test --no-default-features --features "gen9"
 	cargo test --no-default-features --features "gen8"
@@ -68,6 +79,15 @@ test: pytest
 	cargo test --no-default-features --features "gen3"
 	cargo test --no-default-features --features "gen2"
 	cargo test --no-default-features --features "gen1"
+	cargo test --no-default-features --features "champions,doubles"
+	cargo test --no-default-features --features "bss,doubles"
+	cargo test --no-default-features --features "terastallization,doubles"
+	cargo test --no-default-features --features "gen9,doubles"
+	cargo test --no-default-features --features "gen8,doubles"
+	cargo test --no-default-features --features "gen7,doubles"
+	cargo test --no-default-features --features "gen6,doubles"
+	cargo test --no-default-features --features "gen5,doubles"
+	cargo test --no-default-features --features "gen4,doubles"
 
 install_ci:
 	pip install -r poke-engine-py/requirements.txt
@@ -78,9 +98,13 @@ fmt_ci:
 	cargo fmt -- --check
 	ruff format --check poke-engine-py
 
-test_ci:
+test_ci: doubles_compile_error
 	pytest --rootdir=poke-engine-py/python poke-engine-py/python/tests
+	cd poke-engine-py && maturin develop --no-default-features --features "champions,doubles"
+	POKE_ENGINE_EXPECT_DOUBLES=1 pytest --rootdir=poke-engine-py/python poke-engine-py/python/tests
 	cargo test --no-default-features --features "champions"
+	cargo test --no-default-features --features "bss"
+	cargo test --no-default-features --features "terastallization"
 	cargo test --no-default-features --features "gen9"
 	cargo test --no-default-features --features "gen8"
 	cargo test --no-default-features --features "gen7"
@@ -90,5 +114,14 @@ test_ci:
 	cargo test --no-default-features --features "gen3"
 	cargo test --no-default-features --features "gen2"
 	cargo test --no-default-features --features "gen1"
+	cargo test --no-default-features --features "champions,doubles"
+	cargo test --no-default-features --features "bss,doubles"
+	cargo test --no-default-features --features "terastallization,doubles"
+	cargo test --no-default-features --features "gen9,doubles"
+	cargo test --no-default-features --features "gen8,doubles"
+	cargo test --no-default-features --features "gen7,doubles"
+	cargo test --no-default-features --features "gen6,doubles"
+	cargo test --no-default-features --features "gen5,doubles"
+	cargo test --no-default-features --features "gen4,doubles"
 
 ci: install_ci fmt_ci test_ci

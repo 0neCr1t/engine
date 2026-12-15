@@ -20517,6 +20517,17 @@ impl Choices {
     }
 }
 
+#[cfg(feature = "doubles")]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum FlingEffect {
+    #[default]
+    None,
+    SitrusBerry,
+    CureAnyStatus,
+    CureStatus(PokemonStatus),
+    WhiteHerb,
+}
+
 #[derive(Clone)]
 pub struct Choice {
     // Basic move information
@@ -20543,6 +20554,12 @@ pub struct Choice {
 
     pub first_move: bool,
     pub sleep_talk_move: bool,
+    #[cfg(feature = "doubles")]
+    pub spread_hit: bool,
+    #[cfg(feature = "doubles")]
+    pub ally_target: bool,
+    #[cfg(feature = "doubles")]
+    pub fling_effect: FlingEffect,
 }
 
 impl fmt::Debug for Choice {
@@ -20627,6 +20644,10 @@ impl Choice {
         self.volatile_status = None;
         self.side_condition = None;
         self.secondaries = None;
+        #[cfg(feature = "doubles")]
+        {
+            self.fling_effect = FlingEffect::None;
+        }
     }
     pub fn remove_all_effects(&mut self) {
         self.category = MoveCategory::Status;
@@ -20643,6 +20664,10 @@ impl Choice {
         self.volatile_status = None;
         self.side_condition = None;
         self.secondaries = None;
+        #[cfg(feature = "doubles")]
+        {
+            self.fling_effect = FlingEffect::None;
+        }
     }
 }
 
@@ -20672,6 +20697,12 @@ impl Default for Choice {
             target: MoveTarget::Opponent,
             first_move: true,
             sleep_talk_move: false,
+            #[cfg(feature = "doubles")]
+            spread_hit: false,
+            #[cfg(feature = "doubles")]
+            ally_target: false,
+            #[cfg(feature = "doubles")]
+            fling_effect: FlingEffect::None,
         }
     }
 }
@@ -20771,4 +20802,35 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
     });
     moves.get_mut(&Choices::TRIPLEDIVE).unwrap().base_power = 35.0;
     moves.get_mut(&Choices::TROPKICK).unwrap().base_power = 85.0;
+}
+
+// Showdown 7aa073f data/mods/champions/moves.ts, applied only to doubles states so singles keeps the table above
+#[cfg(all(feature = "champions", feature = "doubles"))]
+pub fn apply_champions_doubles_modifiers(choice: &mut Choice) {
+    match choice.move_id {
+        Choices::MAKEITRAIN => (choice.base_power, choice.accuracy) = (120.0, 95.0),
+        Choices::CRABHAMMER => (choice.base_power, choice.accuracy) = (100.0, 95.0),
+        Choices::SYRUPBOMB => (choice.base_power, choice.accuracy) = (60.0, 90.0),
+        Choices::DRAGONHAMMER => choice.base_power = 100.0,
+        Choices::METEORASSAULT => choice.base_power = 170.0,
+        Choices::SLASH => choice.base_power = 80.0,
+        Choices::FROSTBREATH | Choices::METALSOUND | Choices::SCREECH | Choices::STEELWING => {
+            choice.accuracy = 100.0
+        }
+        Choices::CLANGOROUSSOUL => choice.accuracy = f32::INFINITY,
+        Choices::CRUSHCLAW | Choices::DIRECLAW | Choices::METALCLAW => choice.flags.slicing = true,
+        Choices::DOUBLESHOCK => choice.flags.punch = true,
+        Choices::DRAGONCHEER => choice.flags.sound = true,
+        Choices::FREEZEDRY => choice.secondaries = None,
+        Choices::GROWTH => choice.move_type = PokemonType::GRASS,
+        Choices::ROCKSLIDE => {
+            choice.accuracy = 95.0;
+            for secondary in choice.secondaries.iter_mut().flatten() {
+                if secondary.effect == Effect::VolatileStatus(PokemonVolatileStatus::FLINCH) {
+                    secondary.chance = 20.0;
+                }
+            }
+        }
+        _ => {}
+    }
 }

@@ -1,14 +1,17 @@
 use crate::choices::{Choice, Choices, MoveCategory, MOVES};
-use crate::engine::evaluate::evaluate;
-use crate::engine::generate_instructions::{
-    calculate_both_damage_rolls, generate_instructions_from_move_pair,
+use crate::decision::{
+    generate_instructions_from_side_actions, root_get_all_side_options, side_action_from_string,
+    side_action_to_string, SideAction,
 };
-use crate::engine::state::MoveChoice;
+use crate::engine::evaluate::evaluate;
+use crate::engine::generate_instructions::calculate_both_damage_rolls;
 use crate::instruction::{Instruction, StateInstructions};
 use crate::mcts::{perform_mcts, MctsResult};
 use crate::mcts_threaded::perform_mcts_shared_tree;
 use crate::search::{expectiminimax_search, iterative_deepen_expectiminimax, pick_safest};
-use crate::state::State;
+#[cfg(feature = "doubles")]
+use crate::state::is_doubles_state;
+use crate::state::{Side, State};
 use clap::Parser;
 use std::io;
 use std::io::Write;
@@ -48,8 +51,13 @@ struct Expectiminimax {
     #[clap(short, long, default_value_t = false)]
     ab_prune: bool,
 
+    #[cfg(not(feature = "doubles"))]
     #[clap(short, long, default_value_t = 2)]
     depth: i8,
+
+    #[cfg(feature = "doubles")]
+    #[clap(short, long, help = "Search depth [default: 2; 1 for doubles states]")]
+    depth: Option<i8>,
 }
 
 #[derive(Parser)]
@@ -113,26 +121,123 @@ impl Default for IOData {
     }
 }
 
+#[cfg(not(feature = "doubles"))]
+fn load_state(serialized: &str) -> Result<State, String> {
+    Ok(State::deserialize(serialized))
+}
+
+#[cfg(feature = "doubles")]
+fn load_state(serialized: &str) -> Result<State, String> {
+    let fields = crate::state::SINGLES_SIDE_FIELDS;
+    let parts: Vec<&str> = serialized.split('/').take(7).collect();
+    let singles_text = parts.len() == 6
+        && parts[..2]
+            .iter()
+            .all(|side| side.split('=').take(fields + 1).count() == fields);
+    if singles_text {
+        return Ok(State::deserialize(serialized));
+    }
+    State::try_deserialize(serialized).map_err(|error| format!("Invalid state: {}", error))
+}
+
+fn or_exit<T>(result: Result<T, String>) -> T {
+    result.unwrap_or_else(|error| {
+        println!("{}", error);
+        exit(1);
+    })
+}
+
+fn parse_side_action(s: &str, side: &Side, side_name: &str) -> Result<SideAction, String> {
+    side_action_from_string(s, side)
+        .map_err(|_| format!("Invalid move choice for {}: {}", side_name, s))
+}
+
+fn validate_turn_actions(
+    _state: &State,
+    s1: SideAction,
+    s2: SideAction,
+) -> Result<(SideAction, SideAction), String> {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(_state) {
+        let (s1_options, s2_options) = root_get_all_side_options(_state);
+        let legal = |choice: SideAction, options: Vec<SideAction>, side: &Side, name: &str| {
+            options
+                .into_iter()
+                .find(|option| {
+                    *option == choice
+                        || (side.slot_b.is_none() && option[0].choice == choice[0].choice)
+                })
+                .ok_or_else(|| format!("Illegal move choice for {}", name))
+        };
+        return Ok((
+            legal(s1, s1_options, &_state.side_one, "side one")?,
+            legal(s2, s2_options, &_state.side_two, "side two")?,
+        ));
+    }
+    Ok((s1, s2))
+}
+
+fn join_options(_state: &State, options: Vec<String>, separator: &str) -> String {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(_state) {
+        return format!("\n{}", options.join("\n"));
+    }
+    format!(" {}", options.join(separator))
+}
+
+fn repl_args(input: &str, _state: &State) -> Vec<String> {
+    let mut tokens = input.split_whitespace();
+    let command = tokens.next().unwrap_or("");
+    #[cfg(feature = "doubles")]
+    let takes_side_actions =
+        is_doubles_state(_state) && matches!(command, "generate-instructions" | "g");
+    let mut args = vec![command.to_string()];
+    for token in tokens {
+        match args.last_mut() {
+            #[cfg(feature = "doubles")]
+            Some(last)
+                if takes_side_actions
+                    && last
+                        .rsplit(';')
+                        .next()
+                        .map_or(false, |slot| slot.eq_ignore_ascii_case("switch")) =>
+            {
+                last.push(' ');
+                last.push_str(token);
+            }
+            _ => args.push(token.to_string()),
+        }
+    }
+    args
+}
+
 fn pprint_expectiminimax_result(
     result: &Vec<f32>,
-    s1_options: &Vec<MoveChoice>,
-    s2_options: &Vec<MoveChoice>,
+    s1_options: &Vec<SideAction>,
+    s2_options: &Vec<SideAction>,
     safest_choice: &(usize, f32),
     state: &State,
 ) {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        print_subcommand_result(result, safest_choice, s1_options, s2_options, state);
+        return;
+    }
     let s1_len = s1_options.len();
     let s2_len = s2_options.len();
 
     print!("{: <12}", " ");
 
     for s2_move in s2_options.iter() {
-        print!("{: >12}", s2_move.to_string(&state.side_two));
+        print!("{: >12}", side_action_to_string(s2_move, &state.side_two));
     }
     print!("\n");
 
     for i in 0..s1_len {
-        let s1_move_str = s1_options[i];
-        print!("{:<12}", s1_move_str.to_string(&state.side_one));
+        print!(
+            "{:<12}",
+            side_action_to_string(&s1_options[i], &state.side_one)
+        );
         for j in 0..s2_len {
             let index = i * s2_len + j;
             print!("{number:>11.2} ", number = result[index]);
@@ -141,7 +246,7 @@ fn pprint_expectiminimax_result(
     }
     print!(
         "{:<12}",
-        s1_options[safest_choice.0].to_string(&state.side_one)
+        side_action_to_string(&s1_options[safest_choice.0], &state.side_one)
     );
 }
 
@@ -152,30 +257,28 @@ fn print_mcts_result(state: &State, result: MctsResult) {
         .map(|x| {
             format!(
                 "{},{:.2},{}",
-                x.move_choice.to_string(&state.side_one),
+                side_action_to_string(&x.move_choice, &state.side_one),
                 x.total_score,
                 x.visits
             )
         })
-        .collect::<Vec<String>>()
-        .join("|");
+        .collect::<Vec<String>>();
     let s2_joined_options = result
         .s2
         .iter()
         .map(|x| {
             format!(
                 "{},{:.2},{}",
-                x.move_choice.to_string(&state.side_two),
+                side_action_to_string(&x.move_choice, &state.side_two),
                 x.total_score,
                 x.visits
             )
         })
-        .collect::<Vec<String>>()
-        .join("|");
+        .collect::<Vec<String>>();
 
     println!("Total Iterations: {}", result.iteration_count);
-    println!("side one: {}", s1_joined_options);
-    println!("side two: {}", s2_joined_options);
+    println!("side one:{}", join_options(state, s1_joined_options, "|"));
+    println!("side two:{}", join_options(state, s2_joined_options, "|"));
 }
 
 fn pprint_mcts_result(state: &State, result: MctsResult) {
@@ -190,7 +293,7 @@ fn pprint_mcts_result(state: &State, result: MctsResult) {
     for x in s1_sorted.iter().take(20) {
         println!(
             "\t{:<40}{:>12.2}{:>12.2}{:>10}{:>10.2}",
-            x.move_choice.to_string(&state.side_one),
+            side_action_to_string(&x.move_choice, &state.side_one),
             x.total_score,
             x.total_score / x.visits as f32,
             x.visits,
@@ -208,7 +311,7 @@ fn pprint_mcts_result(state: &State, result: MctsResult) {
     for x in s2_sorted.iter().take(20) {
         println!(
             "\t{:<40}{:>12.2}{:>12.2}{:>10}{:>10.2}",
-            x.move_choice.to_string(&state.side_two),
+            side_action_to_string(&x.move_choice, &state.side_two),
             x.total_score,
             x.total_score / x.visits as f32,
             x.visits,
@@ -226,26 +329,30 @@ fn pprint_state_instruction_vector(instructions: &Vec<StateInstructions>) {
 
 fn print_subcommand_result(
     result: &Vec<f32>,
-    side_one_options: &Vec<MoveChoice>,
-    side_two_options: &Vec<MoveChoice>,
+    safest: &(usize, f32),
+    side_one_options: &Vec<SideAction>,
+    side_two_options: &Vec<SideAction>,
     state: &State,
 ) {
-    let safest = pick_safest(&result, side_one_options.len(), side_two_options.len());
-    let move_choice = side_one_options[safest.0];
+    let move_choice = &side_one_options[safest.0];
 
     let joined_side_one_options = side_one_options
         .iter()
-        .map(|x| format!("{}", x.to_string(&state.side_one)))
-        .collect::<Vec<String>>()
-        .join(",");
-    println!("side one options: {}", joined_side_one_options);
+        .map(|x| side_action_to_string(x, &state.side_one))
+        .collect::<Vec<String>>();
+    println!(
+        "side one options:{}",
+        join_options(state, joined_side_one_options, ",")
+    );
 
     let joined_side_two_options = side_two_options
         .iter()
-        .map(|x| format!("{}", x.to_string(&state.side_two)))
-        .collect::<Vec<String>>()
-        .join(",");
-    println!("side two options: {}", joined_side_two_options);
+        .map(|x| side_action_to_string(x, &state.side_two))
+        .collect::<Vec<String>>();
+    println!(
+        "side two options:{}",
+        join_options(state, joined_side_two_options, ",")
+    );
 
     let joined = result
         .iter()
@@ -253,7 +360,10 @@ fn print_subcommand_result(
         .collect::<Vec<String>>()
         .join(",");
     println!("matrix: {}", joined);
-    println!("choice: {}", move_choice.to_string(&state.side_one));
+    println!(
+        "choice: {}",
+        side_action_to_string(move_choice, &state.side_one)
+    );
     println!("evaluation: {}", safest.1);
 }
 
@@ -262,8 +372,7 @@ pub fn main() {
     let mut io_data = IOData::default();
 
     if args.state != "" {
-        let state = State::deserialize(args.state.as_str());
-        io_data.state = state;
+        io_data.state = or_exit(load_state(args.state.as_str()));
     }
 
     let result;
@@ -277,32 +386,56 @@ pub fn main() {
         }
         Some(subcmd) => match subcmd {
             SubCommand::Expectiminimax(expectiminimax) => {
-                state = State::deserialize(expectiminimax.state.as_str());
-                (side_one_options, side_two_options) = state.root_get_all_options();
+                state = or_exit(load_state(expectiminimax.state.as_str()));
+                (side_one_options, side_two_options) = root_get_all_side_options(&state);
+                #[cfg(feature = "doubles")]
+                let depth = expectiminimax.depth.unwrap_or_else(|| {
+                    if is_doubles_state(&state) {
+                        1
+                    } else {
+                        2
+                    }
+                });
+                #[cfg(not(feature = "doubles"))]
+                let depth = expectiminimax.depth;
                 result = expectiminimax_search(
                     &mut state,
-                    expectiminimax.depth,
+                    depth,
                     side_one_options.clone(),
                     side_two_options.clone(),
                     expectiminimax.ab_prune,
                     &Arc::new(Mutex::new(true)),
                 );
-                print_subcommand_result(&result, &side_one_options, &side_two_options, &state);
+                let safest = pick_safest(&result, side_one_options.len(), side_two_options.len());
+                print_subcommand_result(
+                    &result,
+                    &safest,
+                    &side_one_options,
+                    &side_two_options,
+                    &state,
+                );
             }
             SubCommand::IterativeDeepening(iterative_deepending) => {
-                state = State::deserialize(iterative_deepending.state.as_str());
-                (side_one_options, side_two_options) = state.root_get_all_options();
+                state = or_exit(load_state(iterative_deepending.state.as_str()));
+                (side_one_options, side_two_options) = root_get_all_side_options(&state);
                 (side_one_options, side_two_options, result, _) = iterative_deepen_expectiminimax(
                     &mut state,
                     side_one_options.clone(),
                     side_two_options.clone(),
                     std::time::Duration::from_millis(iterative_deepending.time_to_search_ms),
                 );
-                print_subcommand_result(&result, &side_one_options, &side_two_options, &state);
+                let safest = pick_safest(&result, side_one_options.len(), side_two_options.len());
+                print_subcommand_result(
+                    &result,
+                    &safest,
+                    &side_one_options,
+                    &side_two_options,
+                    &state,
+                );
             }
             SubCommand::MonteCarloTreeSearch(mcts) => {
-                state = State::deserialize(mcts.state.as_str());
-                (side_one_options, side_two_options) = state.root_get_all_options();
+                state = or_exit(load_state(mcts.state.as_str()));
+                (side_one_options, side_two_options) = root_get_all_side_options(&state);
                 let result = if mcts.threads > 1 {
                     perform_mcts_shared_tree(
                         &mut state,
@@ -324,7 +457,7 @@ pub fn main() {
                 print_mcts_result(&state, result);
             }
             SubCommand::CalculateDamage(calculate_damage) => {
-                state = State::deserialize(calculate_damage.state.as_str());
+                state = or_exit(load_state(calculate_damage.state.as_str()));
                 let mut s1_choice = MOVES
                     .get(&Choices::from_str(calculate_damage.side_one_move.as_str()).unwrap())
                     .unwrap()
@@ -343,39 +476,21 @@ pub fn main() {
                 calculate_damage_io(&state, s1_choice, s2_choice, s1_moves_first);
             }
             SubCommand::GenerateInstructions(generate_instructions) => {
-                state = State::deserialize(generate_instructions.state.as_str());
-                let (s1_movechoice, s2_movechoice);
-                match MoveChoice::from_string(
+                state = or_exit(load_state(generate_instructions.state.as_str()));
+                let s1_action = or_exit(parse_side_action(
                     generate_instructions.side_one_move.as_str(),
                     &state.side_one,
-                ) {
-                    None => {
-                        println!(
-                            "Invalid move choice for side one: {}",
-                            generate_instructions.side_one_move
-                        );
-                        exit(1);
-                    }
-                    Some(v) => s1_movechoice = v,
-                }
-                match MoveChoice::from_string(
+                    "side one",
+                ));
+                let s2_action = or_exit(parse_side_action(
                     generate_instructions.side_two_move.as_str(),
                     &state.side_two,
-                ) {
-                    None => {
-                        println!(
-                            "Invalid move choice for side two: {}",
-                            generate_instructions.side_two_move
-                        );
-                        exit(1);
-                    }
-                    Some(v) => s2_movechoice = v,
-                }
-                let instructions = generate_instructions_from_move_pair(
-                    &mut state,
-                    &s1_movechoice,
-                    &s2_movechoice,
-                    true,
+                    "side two",
+                ));
+                let (s1_action, s2_action) =
+                    or_exit(validate_turn_actions(&state, s1_action, s2_action));
+                let instructions = generate_instructions_from_side_actions(
+                    &mut state, &s1_action, &s2_action, true,
                 );
                 pprint_state_instruction_vector(&instructions);
             }
@@ -424,9 +539,9 @@ fn command_loop(mut io_data: IOData) {
                 continue;
             }
         }
-        let mut parts = input.trim().split_whitespace();
-        let command = parts.next().unwrap_or("");
-        let mut args = parts;
+        let parts = repl_args(&input, &io_data.state);
+        let mut args = parts.iter().map(String::as_str);
+        let command = args.next().unwrap_or("");
 
         match command {
             "state" | "s" => {
@@ -434,9 +549,13 @@ fn command_loop(mut io_data: IOData) {
                 match args.next() {
                     Some(s) => {
                         state_string = s;
-                        let state = State::deserialize(state_string);
-                        io_data.state = state;
-                        println!("state initialized");
+                        match load_state(state_string) {
+                            Ok(state) => {
+                                io_data.state = state;
+                                println!("state initialized");
+                            }
+                            Err(error) => println!("{}", error),
+                        }
                     }
                     None => {
                         println!("Expected state string");
@@ -453,12 +572,12 @@ fn command_loop(mut io_data: IOData) {
             "generate-instructions" | "g" => {
                 let (s1_move, s2_move);
                 match args.next() {
-                    Some(s) => match MoveChoice::from_string(s, &io_data.state.side_one) {
-                        Some(m) => {
+                    Some(s) => match parse_side_action(s, &io_data.state.side_one, "side one") {
+                        Ok(m) => {
                             s1_move = m;
                         }
-                        None => {
-                            println!("Invalid move choice for side one: {}", s);
+                        Err(error) => {
+                            println!("{}", error);
                             continue;
                         }
                     },
@@ -468,12 +587,12 @@ fn command_loop(mut io_data: IOData) {
                     }
                 }
                 match args.next() {
-                    Some(s) => match MoveChoice::from_string(s, &io_data.state.side_two) {
-                        Some(m) => {
+                    Some(s) => match parse_side_action(s, &io_data.state.side_two, "side two") {
+                        Ok(m) => {
                             s2_move = m;
                         }
-                        None => {
-                            println!("Invalid move choice for side two: {}", s);
+                        Err(error) => {
+                            println!("{}", error);
                             continue;
                         }
                     },
@@ -482,7 +601,15 @@ fn command_loop(mut io_data: IOData) {
                         continue;
                     }
                 }
-                let instructions = generate_instructions_from_move_pair(
+                let (s1_move, s2_move) =
+                    match validate_turn_actions(&io_data.state, s1_move, s2_move) {
+                        Ok(actions) => actions,
+                        Err(error) => {
+                            println!("{}", error);
+                            continue;
+                        }
+                    };
+                let instructions = generate_instructions_from_side_actions(
                     &mut io_data.state,
                     &s1_move,
                     &s2_move,
@@ -544,7 +671,8 @@ fn command_loop(mut io_data: IOData) {
             "iterative-deepening" | "id" => match args.next() {
                 Some(s) => {
                     let max_time_ms = s.parse::<u64>().unwrap();
-                    let (side_one_options, side_two_options) = io_data.state.root_get_all_options();
+                    let (side_one_options, side_two_options) =
+                        root_get_all_side_options(&io_data.state);
 
                     let start_time = std::time::Instant::now();
                     let (s1_moves, s2_moves, result, depth_searched) =
@@ -576,7 +704,8 @@ fn command_loop(mut io_data: IOData) {
             "monte-carlo-tree-search" | "mcts" => match args.next() {
                 Some(s) => {
                     let max_time_ms = s.parse::<u64>().unwrap();
-                    let (side_one_options, side_two_options) = io_data.state.root_get_all_options();
+                    let (side_one_options, side_two_options) =
+                        root_get_all_side_options(&io_data.state);
 
                     let start_time = std::time::Instant::now();
                     let result = perform_mcts(
@@ -615,7 +744,8 @@ fn command_loop(mut io_data: IOData) {
                         continue;
                     }
                 };
-                let (side_one_options, side_two_options) = io_data.state.root_get_all_options();
+                let (side_one_options, side_two_options) =
+                    root_get_all_side_options(&io_data.state);
                 let start_time = std::time::Instant::now();
                 let result = perform_mcts_shared_tree(
                     &mut io_data.state,
@@ -669,7 +799,8 @@ fn command_loop(mut io_data: IOData) {
                         None => {}
                     }
                     let depth = s.parse::<i8>().unwrap();
-                    let (side_one_options, side_two_options) = io_data.state.root_get_all_options();
+                    let (side_one_options, side_two_options) =
+                        root_get_all_side_options(&io_data.state);
                     let start_time = std::time::Instant::now();
                     let result = expectiminimax_search(
                         &mut io_data.state,
