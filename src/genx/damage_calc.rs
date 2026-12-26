@@ -706,19 +706,6 @@ pub fn calculate_damage(
         crit_damage *= 1.5;
     }
 
-    #[cfg(all(feature = "champions", feature = "doubles"))]
-    let aura_shield = defender.item == Items::ABILITYSHIELD;
-    #[cfg(all(feature = "champions", not(feature = "doubles")))]
-    let aura_shield = false;
-    #[cfg(feature = "champions")]
-    if defender.ability == Abilities::AURAGUARD
-        && (aura_shield || !ignores_target_ability(attacker, choice, &defender.ability))
-        && aura_guard_contact(choice, attacker.ability)
-    {
-        damage *= 0.5;
-        crit_damage *= 0.5;
-    }
-
     match _damage_rolls {
         DamageRolls::Average => {
             damage = damage.floor() * 0.925;
@@ -732,6 +719,21 @@ pub fn calculate_damage(
             damage = damage.floor();
             crit_damage = crit_damage.floor();
         }
+    }
+
+    #[cfg(feature = "champions")]
+    if defender.ability == Abilities::AURAGUARD
+        && !ignores_target_ability(attacker, choice, &defender.ability)
+        && aura_guard_contact(choice, attacker.ability)
+    {
+        let halve = |damage: f32| {
+            if damage > 0.0 {
+                ((damage as i16) / 2).max(1)
+            } else {
+                0
+            }
+        };
+        return Some((halve(damage), halve(crit_damage)));
     }
 
     Some((damage as i16, crit_damage as i16))
@@ -1888,6 +1890,23 @@ mod tests {
             calculate_damage(s, &SideReference::SideOne, c, DamageRolls::Max).unwrap()
         };
         let guarded = damage(&state, &choice);
+        for index in 0..3 {
+            let roll = || match index {
+                0 => DamageRolls::Min,
+                1 => DamageRolls::Average,
+                _ => DamageRolls::Max,
+            };
+            let guarded_roll =
+                calculate_damage(&state, &SideReference::SideOne, &choice, roll()).unwrap();
+            state.side_two.get_active().ability = Abilities::NONE;
+            let normal_roll =
+                calculate_damage(&state, &SideReference::SideOne, &choice, roll()).unwrap();
+            assert_eq!(
+                guarded_roll,
+                ((normal_roll.0 / 2).max(1), (normal_roll.1 / 2).max(1))
+            );
+            state.side_two.get_active().ability = Abilities::AURAGUARD;
+        }
         state.side_two.get_active().ability = Abilities::NONE;
         let normal = damage(&state, &choice);
         assert!(normal.0 >= guarded.0 * 2 && normal.0 <= guarded.0 * 2 + 1);
