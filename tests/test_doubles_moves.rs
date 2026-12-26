@@ -12,7 +12,6 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{Instruction, StateInstructions};
-#[cfg(feature = "champions")]
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonIndex, PokemonMoveIndex,
@@ -742,6 +741,112 @@ fn beat_up_hits_per_healthy_teammate_including_ally_and_triggers_justified() {
         assert_eq!(dmg_events, 3);
         assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 3);
     }
+}
+
+// Showdown 7aa073f data/pokedex.ts and generation-specific base stats.
+#[test]
+fn beat_up_species_stats_do_not_depend_on_iv_nature_or_investment() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::INCINEROAR;
+    state.side_one.pokemon[P0].attack = 90;
+    state.side_one.pokemon[P0].nature = PokemonNature::TIMID;
+    state.side_one.pokemon[P0].evs.1 = 0;
+    state.side_one.pokemon[P1].id = PokemonName::BEEDRILL;
+    state.side_one.pokemon[P1].attack = 1;
+    let powers = beat_up_hit_powers(&state.side_one);
+    assert_eq!(
+        powers,
+        if cfg!(feature = "gen4") {
+            vec![10.0, 10.0]
+        } else if cfg!(feature = "gen5") {
+            vec![16.0, 13.0]
+        } else {
+            vec![16.0, 14.0]
+        }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::GARCHOMP;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 18.0 }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::PALAFINHERO;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 12.0 }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::GARCHOMP;
+    state.side_one.pokemon[P0].base_ability = Abilities::IMPOSTER;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRANSFORMED);
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 9.0 }
+    );
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_uses_species_attack_and_defense_for_all_rolls() {
+    use poke_engine::engine::damage_calc::calculate_damage_16_rolls;
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::BEEDRILL;
+    state.side_two.pokemon[P0].id = PokemonName::PIKACHU;
+    let mut choice = MOVES[&Choices::BEATUP].clone();
+    choice.move_type = PokemonType::TYPELESS;
+    choice.base_power = 10.0;
+    choice.beat_up_base_attack = Some(80);
+    let rolls = calculate_damage_16_rolls(&state, &A, &choice).unwrap();
+    assert_eq!(
+        (rolls.0[0], rolls.0[15], rolls.1[0], rolls.1[15]),
+        (11, 13, 22, 26)
+    );
+    state.side_one.pokemon[P0].attack = 999;
+    state.side_two.pokemon[P0].defense = 999;
+    state.side_one.attack_boost = 6;
+    state.side_two.defense_boost = 6;
+    assert_eq!(
+        calculate_damage_16_rolls(&state, &A, &choice).unwrap(),
+        rolls
+    );
+    state.side_one.pokemon[P1].hp = 0;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    let damage: Vec<_> = branches[0]
+        .instruction_list
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::Damage(d) if d.side_ref == B => Some(d.damage_amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(damage, vec![12]);
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_typeless_bypasses_wonder_guard() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::BEEDRILL;
+    state.side_two.pokemon[P0].id = PokemonName::SHEDINJA;
+    state.side_two.pokemon[P0].ability = Abilities::WONDERGUARD;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    assert!(out.iter().any(|b| b
+        .instruction_list
+        .iter()
+        .any(|i| matches!(i, Instruction::Damage(d) if d.side_ref == B))));
 }
 
 // Showdown 7aa073f data/moves.ts:1150-1168

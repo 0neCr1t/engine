@@ -1785,6 +1785,20 @@ pub fn calculate_damage_16_rolls(
         &abilities,
         def_ab,
     );
+    #[cfg(feature = "gen4")]
+    let (atk, crit_atk, def, crit_def) = if choice.move_id == Choices::BEATUP {
+        let attack = choice.beat_up_base_attack.map(i32::from);
+        let defense =
+            super::beat_up_stats::beat_up_base_stats(defender.id).map(|(_, def)| i32::from(def));
+        (
+            attack.unwrap_or(atk),
+            attack.unwrap_or(crit_atk),
+            defense.unwrap_or(def),
+            defense.unwrap_or(crit_def),
+        )
+    } else {
+        (atk, crit_atk, def, crit_def)
+    };
     let level_factor = (2 * attacker.level.max(0) as i64) / 5 + 2;
     let calc_base = |a: i32, d: i32| -> i32 {
         (((level_factor * bp as i64 * a.max(0) as i64) / d.max(1) as i64) / 50)
