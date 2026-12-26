@@ -18443,6 +18443,62 @@ fn test_orichalcumpulse_weather_application() {
 }
 
 #[test]
+fn test_court_change_swaps_mist_safeguard_and_lucky_chant() {
+    use PokemonSideCondition::{LuckyChant, Mist, Safeguard};
+    use SideReference::{SideOne, SideTwo};
+
+    let mut state = State::default();
+    state.side_one.side_conditions.mist = 4;
+    state.side_one.side_conditions.safeguard = 2;
+    state.side_two.side_conditions.mist = 1;
+    state.side_two.side_conditions.lucky_chant = 3;
+
+    let branches = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::COURTCHANGE,
+        Choices::SPLASH,
+    );
+    let expected = [
+        (SideOne, Mist, -4),
+        (SideTwo, Mist, 4),
+        (SideOne, Safeguard, -2),
+        (SideTwo, Safeguard, 2),
+        (SideTwo, Mist, -1),
+        (SideOne, Mist, 1),
+        (SideTwo, LuckyChant, -3),
+        (SideOne, LuckyChant, 3),
+    ];
+    assert_eq!(
+        branches,
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: expected
+                .iter()
+                .map(|&(side_ref, side_condition, amount)| {
+                    Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                        side_ref,
+                        side_condition,
+                        amount,
+                    })
+                })
+                .collect(),
+        }]
+    );
+
+    let initial_state = format!("{state:?}");
+    let instructions = &branches[0].instruction_list;
+    state.apply_instructions(instructions);
+    assert_eq!(state.side_one.side_conditions.mist, 1);
+    assert_eq!(state.side_one.side_conditions.safeguard, 0);
+    assert_eq!(state.side_one.side_conditions.lucky_chant, 3);
+    assert_eq!(state.side_two.side_conditions.mist, 4);
+    assert_eq!(state.side_two.side_conditions.safeguard, 2);
+    assert_eq!(state.side_two.side_conditions.lucky_chant, 0);
+    state.reverse_instructions(instructions);
+    assert_eq!(format!("{state:?}"), initial_state);
+}
+
+#[test]
 fn test_using_reflect_sets_turns_and_decrements_end_of_turn() {
     let mut state = State::default();
 
