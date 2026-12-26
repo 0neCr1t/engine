@@ -35,14 +35,12 @@ mod champions {
         .collect()
     }
 
-    // Champions doubles move data (Showdown 7aa073f data/mods/champions/moves.ts) must not reach a
-    // singles state: these numbers hold in both the `champions` and `champions,doubles` builds.
     #[test]
-    fn champions_doubles_move_data_leaves_singles_states_unchanged() {
+    fn champions_shared_move_data_applies_to_singles() {
         let state = State::default();
         for (attack, base_power, accuracy) in [
-            (Choices::MAKEITRAIN, 95.0, 100.0),
-            (Choices::CRABHAMMER, 95.0, 90.0),
+            (Choices::MAKEITRAIN, 120.0, 95.0),
+            (Choices::CRABHAMMER, 100.0, 95.0),
         ] {
             let mut choice = MOVES[&attack].clone();
             modify_choice(
@@ -56,11 +54,11 @@ mod champions {
         for (attack, expected) in [
             (
                 Choices::MAKEITRAIN,
-                vec![(95.83333, vec![74]), (4.166667, vec![100])],
+                vec![(5.0, vec![]), (79.66146, vec![92]), (15.338541, vec![100])],
             ),
             (
                 Choices::CRABHAMMER,
-                vec![(10.0, vec![]), (78.75, vec![74]), (11.25, vec![100])],
+                vec![(5.0, vec![]), (83.125, vec![79]), (11.875, vec![100])],
             ),
         ] {
             let actual = singles_damage(attack);

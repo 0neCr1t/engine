@@ -20740,9 +20740,9 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
     moves.get_mut(&Choices::BLOODMOON).unwrap().base_power = 130.0;
     moves.get_mut(&Choices::BOLTBEAK).unwrap().base_power = 80.0;
     moves.get_mut(&Choices::BONERUSH).unwrap().base_power = 30.0;
-    moves.get_mut(&Choices::CRABHAMMER).unwrap().base_power = 95.0;
+    moves.get_mut(&Choices::CRABHAMMER).unwrap().accuracy = 95.0;
     moves.get_mut(&Choices::DRAGONCLAW).unwrap().flags.slicing = true;
-    moves.get_mut(&Choices::DRAGONHAMMER).unwrap().base_power = 90.0;
+    moves.get_mut(&Choices::DRAGONHAMMER).unwrap().base_power = 100.0;
     moves.get_mut(&Choices::FIRELASH).unwrap().base_power = 90.0;
     moves.get_mut(&Choices::FIRSTIMPRESSION).unwrap().base_power = 100.0;
     moves.get_mut(&Choices::FISHIOUSREND).unwrap().base_power = 80.0;
@@ -20756,7 +20756,7 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
         target: MoveTarget::Opponent,
         effect: Effect::VolatileStatus(PokemonVolatileStatus::FLINCH),
     }]);
-    moves.get_mut(&Choices::MAKEITRAIN).unwrap().base_power = 95.0;
+    moves.get_mut(&Choices::MAKEITRAIN).unwrap().accuracy = 95.0;
     moves.get_mut(&Choices::MAKEITRAIN).unwrap().boost = Some(Boost {
         target: MoveTarget::User,
         boosts: StatBoosts {
@@ -20788,7 +20788,7 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
     moves.get_mut(&Choices::SNAPTRAP).unwrap().move_type = PokemonType::STEEL;
     moves.get_mut(&Choices::SNIPESHOT).unwrap().base_power = 85.0;
     moves.get_mut(&Choices::SPIRITSHACKLE).unwrap().base_power = 90.0;
-    moves.get_mut(&Choices::SYRUPBOMB).unwrap().base_power = 90.0;
+    moves.get_mut(&Choices::SYRUPBOMB).unwrap().accuracy = 90.0;
     moves.get_mut(&Choices::TOXICTHREAD).unwrap().boost = Some(Boost {
         target: MoveTarget::Opponent,
         boosts: StatBoosts {
@@ -20808,10 +20808,6 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
 #[cfg(all(feature = "champions", feature = "doubles"))]
 pub fn apply_champions_doubles_modifiers(choice: &mut Choice) {
     match choice.move_id {
-        Choices::MAKEITRAIN => (choice.base_power, choice.accuracy) = (120.0, 95.0),
-        Choices::CRABHAMMER => (choice.base_power, choice.accuracy) = (100.0, 95.0),
-        Choices::SYRUPBOMB => (choice.base_power, choice.accuracy) = (60.0, 90.0),
-        Choices::DRAGONHAMMER => choice.base_power = 100.0,
         Choices::METEORASSAULT => choice.base_power = 170.0,
         Choices::SLASH => choice.base_power = 80.0,
         Choices::FROSTBREATH | Choices::METALSOUND | Choices::SCREECH | Choices::STEELWING => {
