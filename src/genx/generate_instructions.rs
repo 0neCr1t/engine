@@ -6031,10 +6031,22 @@ fn residual_yawn(
                         }));
                 }
             }
-            _ => panic!(
-                "Yawn duration cannot be {} when yawn volatile is active",
-                side.volatile_status_durations.yawn
-            ),
+            _ => {
+                side.volatile_statuses.remove(&PokemonVolatileStatus::YAWN);
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::YAWN,
+                        },
+                    ));
+                crate::state::reset_yawn_duration(
+                    &mut side.volatile_status_durations.yawn,
+                    *side_ref,
+                    &mut incoming_instructions.instruction_list,
+                );
+            }
         }
     }
 }
