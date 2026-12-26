@@ -2,6 +2,7 @@
 
 use poke_engine::choices::{Choices, MoveCategory, MOVES};
 use poke_engine::engine::abilities::{Abilities, WEATHER_ABILITY_TURNS};
+use poke_engine::engine::choice_effects::choice_special_effect;
 use poke_engine::engine::damage_calc::CRIT_MULTIPLIER;
 use poke_engine::engine::generate_instructions::{
     generate_instructions_from_move_pair, BASE_CRIT_CHANCE, BURN_RESIDUAL_DAMAGE_PCT,
@@ -27,7 +28,8 @@ use poke_engine::instruction::{
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, LastUsedMove, Move, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
-    PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State, StateWeather,
+    PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State, StateTrickRoom,
+    StateWeather,
 };
 
 #[cfg(feature = "terastallization")]
@@ -9720,6 +9722,49 @@ fn test_hardpress() {
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_trickroom_effect_updates_singles_state_before_replay() {
+    for (active, previous_turns, new_turns) in [(false, 0, 5), (true, 3, 0)] {
+        let mut state = State::default();
+        state.trick_room = StateTrickRoom {
+            active,
+            turns_remaining: previous_turns,
+        };
+        let initial_state = state.serialize();
+        let mut choice = MOVES[&Choices::TRICKROOM].clone();
+        let mut instructions = StateInstructions::default();
+
+        choice_special_effect(
+            &mut state,
+            &mut choice,
+            &SideReference::SideOne,
+            &mut instructions,
+        );
+
+        assert_eq!(
+            instructions.instruction_list,
+            vec![Instruction::ToggleTrickRoom(ToggleTrickRoomInstruction {
+                currently_active: active,
+                new_trickroom_turns_remaining: new_turns,
+                previous_trickroom_turns_remaining: previous_turns,
+            })]
+        );
+        assert_eq!(
+            state.trick_room,
+            StateTrickRoom {
+                active: !active,
+                turns_remaining: new_turns,
+            }
+        );
+
+        let updated_state = state.serialize();
+        state.reverse_instructions(&instructions.instruction_list);
+        assert_eq!(state.serialize(), initial_state);
+        state.apply_instructions(&instructions.instruction_list);
+        assert_eq!(state.serialize(), updated_state);
+    }
 }
 
 #[test]

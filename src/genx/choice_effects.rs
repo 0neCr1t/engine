@@ -13,12 +13,11 @@ use super::damage_calc::{calculate_damage, poke_round, DamageRolls};
 #[cfg(feature = "doubles")]
 use super::doubles::ally::{focused, with_focus};
 use super::generate_instructions::{
-    add_remove_status_instructions, apply_boost_instruction, set_terrain, set_weather,
+    add_remove_status_instructions, apply_boost_instruction, push_and_apply, set_terrain,
+    set_weather,
 };
 #[cfg(feature = "doubles")]
-use super::generate_instructions::{
-    apply_boost_focused, doubles_active_is_grounded, push_and_apply,
-};
+use super::generate_instructions::{apply_boost_focused, doubles_active_is_grounded};
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
@@ -1545,24 +1544,13 @@ pub fn choice_special_effect(
             }
         }
         Choices::TRICKROOM => {
-            let new_turns_remaining;
-            if state.trick_room.active {
-                new_turns_remaining = 0;
-            } else {
-                new_turns_remaining = 5;
-            }
-            instructions
-                .instruction_list
-                .push(Instruction::ToggleTrickRoom(ToggleTrickRoomInstruction {
-                    currently_active: state.trick_room.active,
-                    new_trickroom_turns_remaining: new_turns_remaining,
-                    previous_trickroom_turns_remaining: state.trick_room.turns_remaining,
-                }));
-            state.trick_room.active = !state.trick_room.active;
-            #[cfg(feature = "doubles")]
-            if is_doubles_state(state) {
-                state.trick_room.turns_remaining = new_turns_remaining;
-            }
+            let currently_active = state.trick_room.active;
+            let instruction = Instruction::ToggleTrickRoom(ToggleTrickRoomInstruction {
+                currently_active,
+                new_trickroom_turns_remaining: if currently_active { 0 } else { 5 },
+                previous_trickroom_turns_remaining: state.trick_room.turns_remaining,
+            });
+            push_and_apply(state, instructions, instruction);
         }
         Choices::PAINSPLIT => {
             if !defending_side
