@@ -4535,6 +4535,56 @@ fn test_suctioncups() {
 }
 
 #[test]
+fn test_ingrain_blocks_forced_switches() {
+    for (drag_move, deals_damage) in [
+        (Choices::ROAR, false),
+        (Choices::WHIRLWIND, false),
+        (Choices::DRAGONTAIL, true),
+        (Choices::CIRCLETHROW, true),
+    ] {
+        let mut state = State::default();
+        state.side_two.get_active().types = (PokemonType::WATER, PokemonType::TYPELESS);
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::INGRAIN);
+
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            drag_move,
+            Choices::SPLASH,
+        );
+
+        let expected = if deals_damage {
+            vec![
+                StateInstructions {
+                    percentage: 10.000002,
+                    instruction_list: vec![],
+                },
+                StateInstructions {
+                    percentage: 90.0,
+                    instruction_list: vec![Instruction::Damage(DamageInstruction {
+                        side_ref: SideReference::SideTwo,
+                        damage_amount: 48,
+                    })],
+                },
+            ]
+        } else {
+            vec![StateInstructions::default()]
+        };
+        assert_eq!(branches, expected, "{drag_move:?}");
+
+        let initial_state = format!("{state:?}");
+        for branch in branches {
+            state.apply_instructions(&branch.instruction_list);
+            assert_eq!(state.side_two.active_index, PokemonIndex::P0);
+            state.reverse_instructions(&branch.instruction_list);
+            assert_eq!(format!("{state:?}"), initial_state);
+        }
+    }
+}
+
+#[test]
 fn test_suckerpunch_versus_non_attacking_move() {
     let mut state = State::default();
 
