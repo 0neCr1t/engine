@@ -6,7 +6,7 @@ use super::abilities::{
 use super::abilities::{ignores_target_ability, Abilities};
 #[cfg(all(feature = "doubles", feature = "champions"))]
 use super::doubles::targets::{move_target_category, MoveTargetCategory};
-#[cfg(any(feature = "doubles", feature = "champions"))]
+#[cfg(feature = "doubles")]
 use super::items::Items;
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{Choice, MoveCategory};
@@ -1873,6 +1873,8 @@ pub fn calculate_damage_16_rolls(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(all(feature = "champions", not(feature = "doubles")))]
+    use super::super::items::Items;
     use super::super::state::{PokemonVolatileStatus, Weather};
     use super::*;
     #[cfg(feature = "champions")]
