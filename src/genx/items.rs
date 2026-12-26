@@ -1704,6 +1704,8 @@ pub(crate) fn item_before_move_user(
             }
         }
         Items::PROTECTIVEPADS => {
+            #[cfg(feature = "champions")]
+            { choice.pads_contact = choice.flags.contact; }
             choice.flags.contact = false;
         }
         _ => {}
