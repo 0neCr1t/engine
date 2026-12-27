@@ -619,6 +619,59 @@ fn multiple_quashed_actions_follow_the_generation_queue_order() {
     }
 }
 
+// Showdown keeps the Quash order in the old queue when a pivot requests a switch.
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn quash_survives_a_serialized_pivot() {
+    use PokemonIndex::P2;
+
+    let mut state = battle();
+    moves(
+        &mut state,
+        [Choices::QUASH, Choices::AERIALACE],
+        [Choices::UTURN, Choices::AERIALACE],
+    );
+    state.side_one.pokemon[P0].speed = 190;
+    state.side_one.pokemon[P1].speed = 60;
+    state.side_two.pokemon[P0].speed = 150;
+    state.side_two.pokemon[P1].speed = 100;
+    state.side_two.pokemon[P1].hp = 1;
+    state.side_two.pokemon[P2] = state.side_two.pokemon[P0].clone();
+
+    let paused = simulate(
+        &state,
+        [action(Foe(1)), action(Foe(1))],
+        [action(Foe(0)), action(Foe(1))],
+    );
+    assert_eq!(paused.len(), 1);
+    let paused = &paused[0].1;
+    assert!(paused.side_two.force_switch);
+    let encoded = paused.serialize();
+    let loaded = State::try_deserialize(&encoded).unwrap();
+    assert_eq!(loaded.serialize(), encoded);
+    let switch = SlotChoice {
+        choice: MoveChoice::Switch(P2),
+        target: SlotTarget::None,
+    };
+    let direct = simulate(paused, [PASS; 2], [switch, PASS]);
+    let reloaded = simulate(&loaded, [PASS; 2], [switch, PASS]);
+    for resumed in [&direct, &reloaded] {
+        assert_eq!(resumed.len(), 1);
+        let after = &resumed[0].1;
+        assert_eq!(after.side_one.pokemon[P1].hp, 200);
+        assert_eq!(after.side_two.pokemon[P1].hp, 0);
+        assert!(!after
+            .side_two
+            .slot_b
+            .as_ref()
+            .unwrap()
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SAVEDQUASH1));
+    }
+    assert_eq!(direct[0].0, reloaded[0].0);
+    assert_eq!(direct[0].1.serialize(), reloaded[0].1.serialize());
+}
+
 // Showdown 7aa073f data/moves.ts:9646 and sim/battle-queue.ts:282.
 #[cfg(any(
     feature = "gen7",

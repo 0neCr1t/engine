@@ -374,12 +374,74 @@ fn set_saved_action(
     });
 }
 
+// These slot-local volatiles carry the queue order through a pivot and the
+// existing state codec. They are never used as battle effects.
+const SAVED_QUASH: [PokemonVolatileStatus; 4] = [
+    PokemonVolatileStatus::SAVEDQUASH1,
+    PokemonVolatileStatus::SAVEDQUASH2,
+    PokemonVolatileStatus::SAVEDQUASH3,
+    PokemonVolatileStatus::SAVEDQUASH4,
+];
+
+fn saved_quash(state: &State, position: &BattlePosition) -> u8 {
+    let side = state.get_side_immutable(&position.side);
+    let statuses = if position.slot == 0 {
+        Some(&side.volatile_statuses)
+    } else {
+        side.slot_b.as_ref().map(|slot| &slot.volatile_statuses)
+    };
+    let Some(statuses) = statuses else { return 0 };
+    SAVED_QUASH
+        .iter()
+        .position(|status| statuses.contains(status))
+        .map_or(0, |index| index as u8 + 1)
+}
+
+fn set_saved_quash(
+    state: &mut State,
+    ins: &mut StateInstructions,
+    position: &BattlePosition,
+    rank: u8,
+) {
+    focused(state, ins, position, |state, ins| {
+        for (index, status) in SAVED_QUASH.iter().copied().enumerate() {
+            let present = state
+                .get_side_immutable(&position.side)
+                .volatile_statuses
+                .contains(&status);
+            let wanted = rank as usize == index + 1;
+            if present && !wanted {
+                push_and_apply(
+                    state,
+                    ins,
+                    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                        side_ref: position.side,
+                        volatile_status: status,
+                    }),
+                );
+            } else if wanted && !present {
+                push_and_apply(
+                    state,
+                    ins,
+                    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                        side_ref: position.side,
+                        volatile_status: status,
+                    }),
+                );
+            }
+        }
+    });
+}
+
 // Clears the action saved by a pivot and rebuilds it. `state` must have `ins` applied
 fn resume(
     state: &mut State,
     ins: &mut StateInstructions,
     position: &BattlePosition,
 ) -> Option<Actor> {
+    if is_doubles_state(state) && saved_quash(state, position) != 0 {
+        set_saved_quash(state, ins, position, 0);
+    }
     let (saved, target) = with_focus(state, position, |state| {
         let side = state.get_side_immutable(&position.side);
         (
@@ -1998,6 +2060,18 @@ fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool 
                 continue;
             };
             set_saved_action(state, &mut branch.ins, &position, saved, actor.target);
+            if is_doubles_state(state) && branch.quashed & bit(index) != 0 {
+                // Compress the remaining ranks so repeated Quashes cannot overflow
+                // the four slot-local markers.
+                let rank = (0..4)
+                    .filter(|&other| {
+                        branch.pending & branch.quashed & bit(other) != 0
+                            && branch.quash_order[other] < branch.quash_order[index]
+                    })
+                    .count() as u8
+                    + 1;
+                set_saved_quash(state, &mut branch.ins, &position, rank);
+            }
         }
     }
     state.reverse_instructions(&branch.ins.instruction_list);
@@ -2982,6 +3056,7 @@ fn resolve_side_actions(
         );
     }
     let mut actors = [None, None, None, None];
+    let mut resumed_quash = [0; 4];
     for position in positions {
         let index = actor_index(&position);
         let slot_choice = [s1, s2][index / 2][position.slot];
@@ -2991,7 +3066,22 @@ fn resolve_side_actions(
                 acts(state, &position, actor) && (!switching || !is_commanded(state, &position))
             }),
             _ if switching => new_actor(state, &position, &slot_choice),
-            Kind::Pivot if present(state, &position) => resume(state, &mut ins, &position),
+            Kind::Pivot if present(state, &position) => {
+                let rank = if is_doubles_state(state) {
+                    saved_quash(state, &position)
+                } else {
+                    0
+                };
+                let force_switch = rank != 0
+                    && with_focus(state, &position, |state| {
+                        state.get_side_immutable(&position.side).force_switch
+                    });
+                let actor = resume(state, &mut ins, &position);
+                if actor.is_some() && !force_switch {
+                    resumed_quash[index] = rank;
+                }
+                actor
+            }
             Kind::Pivot => None,
             Kind::Replacement | Kind::ResidualSwitch => None,
         };
@@ -3016,9 +3106,11 @@ fn resolve_side_actions(
         swapped: 0,
         immediate: 0,
         round: 0,
-        quashed: 0,
-        quash_order: [0; 4],
-        quash_count: 0,
+        quashed: (0..4)
+            .filter(|&i| resumed_quash[i] != 0)
+            .fold(0, |mask, i| mask | bit(i)),
+        quash_order: resumed_quash,
+        quash_count: *resumed_quash.iter().max().unwrap(),
         refreshed_stall: 0,
         gen4_custap: 0,
         fractional_advanced: 0,

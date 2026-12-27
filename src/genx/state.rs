@@ -342,7 +342,15 @@ define_enum_with_from_str! {
 define_volatiles!();
 
 #[cfg(feature = "doubles")]
-define_volatiles!(COMMANDING, COMMANDED, TRANSFORMED);
+define_volatiles!(
+    COMMANDING,
+    COMMANDED,
+    TRANSFORMED,
+    SAVEDQUASH1,
+    SAVEDQUASH2,
+    SAVEDQUASH3,
+    SAVEDQUASH4
+);
 
 define_enum_with_from_str! {
     #[repr(u8)]
