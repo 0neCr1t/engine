@@ -194,6 +194,10 @@ pub fn iterative_deepen_expectiminimax(
         start: Instant::now(),
         duration: max_time,
     };
+    if state.battle_is_over() != 0.0 {
+        let scores = vec![evaluate(state); side_one_options.len() * side_two_options.len()];
+        return (side_one_options, side_two_options, scores, 1);
+    }
     let running = Arc::new(Mutex::new(true));
     let initial = search(
         state,
@@ -212,9 +216,6 @@ pub fn iterative_deepen_expectiminimax(
         }
     };
     let mut completed = (side_one_options, side_two_options, result, 1i8);
-    if state.battle_is_over() != 0.0 {
-        return completed;
-    }
     while let Some(depth) = completed.3.checked_add(1) {
         if budget.expired() {
             break;
@@ -255,6 +256,22 @@ mod budget_tests {
         assert_eq!(returned_two, two);
         assert_eq!(scores, vec![evaluate(&state); one.len() * two.len()]);
         assert_eq!(depth, 0);
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn terminal_score_is_available_with_zero_budget() {
+        let mut state = State::default();
+        let (one, two) = get_all_side_options(&state);
+        for pokemon in &mut state.side_two.pokemon.pkmn {
+            pokemon.hp = 0;
+        }
+        let before = state.serialize();
+        let size = one.len() * two.len();
+        let (_, _, scores, depth) =
+            iterative_deepen_expectiminimax(&mut state, one, two, Duration::ZERO);
+        assert_eq!(scores, vec![evaluate(&state); size]);
+        assert_eq!(depth, 1);
         assert_eq!(state.serialize(), before);
     }
 
