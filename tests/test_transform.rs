@@ -122,3 +122,47 @@ fn doubles_transform_ally_uses_real_foes_for_copied_ability() {
     assert_eq!(state.side_two.slot_b.as_ref().unwrap().attack_boost, -1);
     assert_eq!(state.side_one.slot_b.as_ref().unwrap().attack_boost, 0);
 }
+#[test]
+fn imposter_switch_in_copies_moves_and_restores() {
+    use poke_engine::decision::{
+        generate_instructions_from_side_actions, root_get_all_side_options, side_action_to_string,
+    };
+    use poke_engine::engine::abilities::Abilities;
+    use poke_engine::pokemon::PokemonName;
+    let mut state = State::default();
+    state.side_one.get_active().id = PokemonName::PIKACHU;
+    state.side_one.get_active().moves.m0 = Move::deserialize("SPLASH;false;8");
+    let ditto = &mut state.side_one.pokemon.pkmn[1];
+    ditto.id = PokemonName::DITTO;
+    ditto.ability = Abilities::IMPOSTER;
+    ditto.base_ability = Abilities::IMPOSTER;
+    ditto.moves.m0 = Move::deserialize("TRANSFORM;true;2");
+    state.side_two.get_active().id = PokemonName::PIKACHU;
+    state.side_two.get_active().attack = 177;
+    state.side_two.get_active().moves.m0 = Move::deserialize("SPLASH;true;0");
+    let before = state.serialize();
+    let (a, b) = root_get_all_side_options(&state);
+    let one = a
+        .iter()
+        .find(|x| side_action_to_string(x, &state.side_one).eq_ignore_ascii_case("ditto"))
+        .unwrap();
+    let two = b
+        .iter()
+        .find(|x| side_action_to_string(x, &state.side_two).eq_ignore_ascii_case("none"))
+        .or_else(|| {
+            b.iter()
+                .find(|x| side_action_to_string(x, &state.side_two).eq_ignore_ascii_case("splash"))
+        })
+        .unwrap();
+    let branches = generate_instructions_from_side_actions(&mut state, one, two, false);
+    state.apply_instructions(&branches[0].instruction_list);
+    assert_eq!(
+        state.side_one.get_active_immutable().id,
+        PokemonName::PIKACHU
+    );
+    assert_eq!(state.side_one.get_active_immutable().attack, 177);
+    assert_eq!(state.side_one.get_active_immutable().moves.m0.pp, 5);
+    assert!(!state.side_one.get_active_immutable().moves.m0.disabled);
+    state.reverse_instructions(&branches[0].instruction_list);
+    assert_eq!(state.serialize(), before);
+}
