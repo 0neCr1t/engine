@@ -2236,6 +2236,7 @@ impl State {
             Instruction::DecrementTerrainTurnsRemaining => {
                 self.terrain.turns_remaining -= 1;
             }
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
             Instruction::Transform(instruction) => {
                 let active = self.get_side(&instruction.side_ref).get_active();
                 active.copy_transform_fields(&instruction.new);
@@ -2477,6 +2478,7 @@ impl State {
             Instruction::DecrementTerrainTurnsRemaining => {
                 self.terrain.turns_remaining += 1;
             }
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
             Instruction::Transform(instruction) => {
                 let active = self.get_side(&instruction.side_ref).get_active();
                 active.copy_transform_fields(&instruction.old);

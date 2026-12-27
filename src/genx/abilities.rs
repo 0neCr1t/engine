@@ -2286,7 +2286,7 @@ pub fn transform_focused(
 ) {
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
-        imposter_transform_focused(state, side_ref, 0, instructions, None);
+        imposter_transform_focused(state, side_ref, 0, instructions, None, false);
         return;
     }
     let foe_ref = side_ref.get_other_side();
@@ -2346,6 +2346,7 @@ fn imposter_transform_focused(
     foe_slot: usize,
     instructions: &mut StateInstructions,
     excluded_gas: Option<(SideReference, PokemonIndex)>,
+    start_ability: bool,
 ) {
     let foe_side_ref = side_ref.get_other_side();
     let foe_side = state.get_side_immutable(&foe_side_ref);
@@ -2406,10 +2407,12 @@ fn imposter_transform_focused(
     }
 
     let copied_ability = target_ability;
-    if !matches!(
-        copied_ability,
-        Abilities::NONE | Abilities::NOABILITY | Abilities::IMPOSTER
-    ) {
+    if start_ability
+        && !matches!(
+            copied_ability,
+            Abilities::NONE | Abilities::NOABILITY | Abilities::IMPOSTER
+        )
+    {
         ability_on_switch_in_doubles(state, side_ref, instructions, None, excluded_gas, None);
     }
 }
@@ -2558,7 +2561,14 @@ fn ability_on_switch_in_doubles_dispatch(
         }
         Abilities::IMPOSTER => {
             if let Some(foe_slot) = imposter_foe_slot {
-                imposter_transform_focused(state, side_ref, foe_slot, instructions, excluded_gas);
+                imposter_transform_focused(
+                    state,
+                    side_ref,
+                    foe_slot,
+                    instructions,
+                    excluded_gas,
+                    true,
+                );
             }
         }
         Abilities::INTIMIDATE => {

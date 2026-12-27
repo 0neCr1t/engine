@@ -1642,7 +1642,9 @@ fn run_target_set(
                         }
                         state.reverse_instructions(&next_branch.ins.instruction_list);
                     }
-                    if aimed_at_pokemon && target.side == actor.side {
+                    if aimed_at_pokemon
+                        && (target.side == actor.side || choice.move_id == Choices::TRANSFORM)
+                    {
                         run_ally_ability_start_hooks(
                             state,
                             &actor,

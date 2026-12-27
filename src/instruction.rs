@@ -55,6 +55,7 @@ pub enum Instruction {
     DecrementWeatherTurnsRemaining,
     ChangeTerrain(ChangeTerrain),
     DecrementTerrainTurnsRemaining,
+    #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
     Transform(Box<TransformInstruction>),
     ChangeType(ChangeType),
     ChangeAbility(ChangeAbilityInstruction),
@@ -187,6 +188,7 @@ impl fmt::Debug for Instruction {
             Instruction::DecrementTerrainTurnsRemaining => {
                 write!(f, "DecrementTerrainTurnsRemaining",)
             }
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
             Instruction::Transform(t) => {
                 write!(f, "Transform {:?} (restoring: {})", t.side_ref, t.restoring)
             }
@@ -654,8 +656,17 @@ mod test {
     // Make sure that the size of the Instruction enum doesn't change
     #[test]
     fn test_instruction_size() {
-        assert_eq!(size_of::<Instruction>(), 6);
-        assert_eq!(align_of::<Instruction>(), 2);
+        #[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
+        {
+            assert_eq!(size_of::<Instruction>(), 6);
+            assert_eq!(align_of::<Instruction>(), 2);
+        }
+        // Transform stores its reversible payload behind a pointer.
+        #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+        {
+            assert_eq!(size_of::<Instruction>(), 2 * size_of::<usize>());
+            assert_eq!(align_of::<Instruction>(), align_of::<usize>());
+        }
     }
 }
 

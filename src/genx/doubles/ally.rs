@@ -13,6 +13,20 @@ pub fn run_ally_ability_start_hooks(
     move_id: Choices,
     ins: &mut StateInstructions,
 ) {
+    if move_id == Choices::TRANSFORM {
+        if ins
+            .instruction_list
+            .iter()
+            .any(|i| matches!(i, Instruction::Transform(_)))
+        {
+            state.apply_instructions(&ins.instruction_list);
+            focused(state, ins, attacker, |state, ins| {
+                trigger_ability_start_focused(state, &attacker.side, ins);
+            });
+            state.reverse_instructions(&ins.instruction_list);
+        }
+        return;
+    }
     if !matches!(
         move_id,
         Choices::SKILLSWAP | Choices::ROLEPLAY | Choices::ENTRAINMENT

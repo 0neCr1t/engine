@@ -79,3 +79,46 @@ fn manual_transform_turn_and_switch_restore() {
     assert_eq!(original.moves.m0.pp, 2);
     assert_eq!(original.attack, 100);
 }
+#[cfg(feature = "doubles")]
+#[test]
+fn doubles_transform_ally_uses_real_foes_for_copied_ability() {
+    use poke_engine::decision::{
+        generate_instructions_from_side_actions, root_get_all_side_options, side_action_to_string,
+    };
+    use poke_engine::engine::abilities::Abilities;
+    use poke_engine::pokemon::PokemonName;
+    use poke_engine::state::{ActiveSlot, PokemonIndex};
+    let mut state = State::default();
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.slot_b = Some(ActiveSlot {
+            active_index: PokemonIndex::P1,
+            ..Default::default()
+        });
+        side.pokemon.pkmn[0].id = PokemonName::DITTO;
+        side.pokemon.pkmn[1].id = PokemonName::PIKACHU;
+        side.pokemon.pkmn[0].moves.m0 = Move::deserialize("SPLASH;false;8");
+        side.pokemon.pkmn[1].moves.m0 = Move::deserialize("SPLASH;false;8");
+    }
+    state.side_one.pokemon.pkmn[0].moves.m0 = Move::deserialize("TRANSFORM;false;8");
+    state.side_one.pokemon.pkmn[1].ability = Abilities::INTIMIDATE;
+    let (a, b) = root_get_all_side_options(&state);
+    let one = a
+        .iter()
+        .find(|x| {
+            side_action_to_string(x, &state.side_one).eq_ignore_ascii_case("transform,-2;splash")
+        })
+        .unwrap();
+    let two = b
+        .iter()
+        .find(|x| side_action_to_string(x, &state.side_two).eq_ignore_ascii_case("splash;splash"))
+        .unwrap();
+    let branches = generate_instructions_from_side_actions(&mut state, one, two, false);
+    state.apply_instructions(&branches[0].instruction_list);
+    assert_eq!(
+        state.side_one.get_active_immutable().ability,
+        Abilities::INTIMIDATE
+    );
+    assert_eq!(state.side_two.attack_boost, -1);
+    assert_eq!(state.side_two.slot_b.as_ref().unwrap().attack_boost, -1);
+    assert_eq!(state.side_one.slot_b.as_ref().unwrap().attack_boost, 0);
+}
