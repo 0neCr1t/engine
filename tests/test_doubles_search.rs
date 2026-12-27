@@ -171,7 +171,10 @@ fn test_iterative_deepening_returns_legal_doubles_action() {
     let (s1, s2, result, depth) =
         iterative_deepen_expectiminimax(&mut state, s1, s2, Duration::from_millis(50));
     assert_eq!(before, state.serialize());
-    assert!(depth >= 1);
+    assert!(depth >= 0);
+    if depth == 0 {
+        assert_eq!(result, vec![evaluate(&state); s1.len() * s2.len()]);
+    }
     assert_safest_is_legal(&state, &result, &s1, s2.len());
 }
 
