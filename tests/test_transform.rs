@@ -29,7 +29,7 @@ fn manual_transform_turn_and_switch_restore() {
     use poke_engine::pokemon::PokemonName;
     let mut state = State::default();
     state.side_one.get_active().id = PokemonName::DITTO;
-    state.side_one.get_active().moves.m0 = Move::deserialize("TRANSFORM;false;3");
+    state.side_one.get_active().moves.m0 = Move::deserialize("TRANSFORM;false;16");
     state.side_one.pokemon.pkmn[1].id = PokemonName::PIKACHU;
     state.side_one.pokemon.pkmn[1].hp = 100;
     state.side_two.get_active().id = PokemonName::PIKACHU;
@@ -76,7 +76,7 @@ fn manual_transform_turn_and_switch_restore() {
     state.apply_instructions(&branches[0].instruction_list);
     let original = &state.side_one.pokemon.pkmn[0];
     assert_eq!(original.id, PokemonName::DITTO);
-    assert_eq!(original.moves.m0.pp, 2);
+    assert_eq!(original.moves.m0.pp, 15);
     assert_eq!(original.attack, 100);
 }
 #[cfg(feature = "doubles")]

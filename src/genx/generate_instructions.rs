@@ -4216,7 +4216,7 @@ pub(crate) fn decrement_pp(
     incoming_instructions: &mut StateInstructions,
 ) {
     let active = attacker_side.get_active();
-    if active.moves[&choice.move_index].pp < 10 {
+    if active.moves[&choice.move_index].pp < 10 || choice.move_id == Choices::TRANSFORM {
         let pp_decrement_amount = if pressure { 2 } else { 1 };
         incoming_instructions
             .instruction_list
