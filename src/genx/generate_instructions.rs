@@ -277,6 +277,10 @@ pub(crate) fn install_switch(
     incoming_instructions: &mut StateInstructions,
 ) {
     let should_last_used_move = state.use_last_used_move;
+    #[cfg(feature = "doubles")]
+    let doubles_battle = is_doubles_state(state);
+    #[cfg(not(feature = "doubles"))]
+    let doubles_battle = false;
 
     let (side, opposite_side) = state.get_both_sides(&switching_side_ref);
     if side.force_switch {
@@ -376,9 +380,10 @@ pub(crate) fn install_switch(
         }
     }
 
-    if opposite_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+    if !doubles_battle
+        && opposite_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
     {
         incoming_instructions
             .instruction_list
@@ -391,6 +396,12 @@ pub(crate) fn install_switch(
         opposite_side
             .volatile_statuses
             .remove(&PokemonVolatileStatus::PARTIALLYTRAPPED);
+        opposite_side.set_timed_volatile(
+            PokemonVolatileStatus::PARTIALLYTRAPPED,
+            0,
+            switching_side_ref.get_other_side(),
+            &mut incoming_instructions.instruction_list,
+        );
     }
     if opposite_side
         .volatile_statuses
@@ -443,6 +454,7 @@ pub(crate) fn install_switch(
             PokemonSideCondition::SyrupBombTurns,
             PokemonSideCondition::SyrupBombSource,
             PokemonSideCondition::OctolockSource,
+            PokemonSideCondition::TrapSource,
             PokemonSideCondition::BoosterActivated,
         ] {
             if !baton_passing || condition != PokemonSideCondition::LeechSeedSource {
@@ -1139,6 +1151,20 @@ pub(crate) fn get_instructions_from_volatile_statuses(
     {
         return;
     }
+    // Disable requires a previously used move with PP remaining.
+    let disable_slot = if volatile_status.volatile_status == PokemonVolatileStatus::DISABLE {
+        let side = state.get_side_immutable(&target_side);
+        let LastUsedMove::Move(index) = side.last_used_move else {
+            return;
+        };
+        let last_move = &side.get_active_immutable().moves[&index];
+        if last_move.pp <= 0 || last_move.id == Choices::NONE || last_move.id == Choices::STRUGGLE {
+            return;
+        }
+        Some(index as i8)
+    } else {
+        None
+    };
     let side = state.get_side(&target_side);
     let affected_pkmn = side.get_active_immutable();
     if affected_pkmn.volatile_status_can_be_applied(
@@ -1154,6 +1180,34 @@ pub(crate) fn get_instructions_from_volatile_statuses(
         side.volatile_statuses
             .insert(volatile_status.volatile_status);
         incoming_instructions.instruction_list.push(ins);
+        use PokemonVolatileStatus as V;
+        let duration = match volatile_status.volatile_status {
+            V::DISABLE => {
+                let turns = if cfg!(feature = "gen4") {
+                    4 + i8::from(!attacker_choice.first_move)
+                } else {
+                    5 - i8::from(attacker_choice.first_move)
+                };
+                Some((disable_slot.unwrap() << 4) | turns)
+            }
+            V::THROATCHOP => Some(2),
+            V::HEALBLOCK => Some(if attacker_choice.move_id == Choices::PSYCHICNOISE {
+                2
+            } else {
+                5
+            }),
+            V::MAGNETRISE | V::EMBARGO => Some(5),
+            V::PARTIALLYTRAPPED => Some(if cfg!(feature = "gen4") { 3 } else { 5 }),
+            _ => None,
+        };
+        if let Some(duration) = duration {
+            side.set_timed_volatile(
+                volatile_status.volatile_status,
+                duration,
+                target_side,
+                &mut incoming_instructions.instruction_list,
+            );
+        }
     }
 }
 
@@ -3702,6 +3756,9 @@ fn cannot_use_move(state: &State, choice: &Choice, attacking_side_ref: &SideRefe
 }
 
 pub(crate) fn actor_cannot_move(attacking_side: &Side, choice: &Choice) -> bool {
+    if attacking_side.move_blocked_by_volatile(choice) {
+        return true;
+    }
     // If you were taunted, you can't use a Physical/Special move
     if attacking_side
         .volatile_statuses
@@ -5769,6 +5826,13 @@ fn add_per_active_end_of_turn_instructions(
             continue;
         }
 
+        tick_timed_volatiles(side, *side_ref, incoming_instructions);
+        tick_timed_volatile(
+            side,
+            *side_ref,
+            PokemonVolatileStatus::PARTIALLYTRAPPED,
+            incoming_instructions,
+        );
         residual_slow_start(side, side_ref, incoming_instructions);
         residual_locked_move(side, side_ref, incoming_instructions);
         residual_yawn(side, side_ref, incoming_instructions);
@@ -5875,6 +5939,62 @@ fn residual_wish(
         incoming_instructions
             .instruction_list
             .push(decrement_wish_instruction);
+    }
+}
+
+fn tick_timed_volatile(
+    side: &mut Side,
+    side_ref: SideReference,
+    status: PokemonVolatileStatus,
+    ins: &mut StateInstructions,
+) {
+    if !side.volatile_statuses.contains(&status) {
+        return;
+    }
+    let Some(index) = status.timed_index() else {
+        return;
+    };
+    let value = side.volatile_status_durations.timed[index];
+    if value == 0 {
+        return;
+    }
+    let turns = if status == PokemonVolatileStatus::DISABLE {
+        value & 15
+    } else {
+        value
+    };
+    let next = if turns <= 1 { 0 } else { value - 1 };
+    side.set_timed_volatile(status, next, side_ref, &mut ins.instruction_list);
+    if next == 0 {
+        #[cfg(feature = "doubles")]
+        if status == PokemonVolatileStatus::PARTIALLYTRAPPED
+            && side.volatile_status_durations.timed[6] != 0
+        {
+            let amount = -side.volatile_status_durations.timed[6];
+            side.volatile_status_durations.timed[6] = 0;
+            ins.instruction_list.push(Instruction::ChangeSideCondition(
+                ChangeSideConditionInstruction {
+                    side_ref,
+                    side_condition: PokemonSideCondition::TrapSource,
+                    amount,
+                },
+            ));
+        }
+        side.volatile_statuses.remove(&status);
+        ins.instruction_list.push(Instruction::RemoveVolatileStatus(
+            RemoveVolatileStatusInstruction {
+                side_ref,
+                volatile_status: status,
+            },
+        ));
+    }
+}
+
+fn tick_timed_volatiles(side: &mut Side, side_ref: SideReference, ins: &mut StateInstructions) {
+    for status in PokemonVolatileStatus::TIMED {
+        if status != PokemonVolatileStatus::PARTIALLYTRAPPED {
+            tick_timed_volatile(side, side_ref, status, ins);
+        }
     }
 }
 
@@ -6210,6 +6330,27 @@ fn clear_linked_residuals(state: &mut State, source: i8, ins: &mut StateInstruct
                 .occupant_effects;
             let syrup = effects.syrup_bomb_source == source;
             let octolock = effects.octolock_source == source;
+            let trap = state
+                .get_side_immutable(&pos.side)
+                .volatile_status_durations
+                .timed[6]
+                == source;
+            if trap {
+                remove_residual_volatile(
+                    state,
+                    pos.side,
+                    PokemonVolatileStatus::PARTIALLYTRAPPED,
+                    ins,
+                );
+                let side = state.get_side(&pos.side);
+                side.set_timed_volatile(
+                    PokemonVolatileStatus::PARTIALLYTRAPPED,
+                    0,
+                    pos.side,
+                    &mut ins.instruction_list,
+                );
+                set_doubles_condition(state, pos.side, PokemonSideCondition::TrapSource, 0, ins);
+            }
             if syrup {
                 remove_syrup_bomb(state, pos.side, ins);
             }
@@ -6431,6 +6572,12 @@ pub(crate) fn doubles_after_action(
                         }
                         Some((PokemonSideCondition::SyrupBombTurns, 3))
                     }
+                    PokemonVolatileStatus::PARTIALLYTRAPPED => original_actor.map(|index| {
+                        (
+                            PokemonSideCondition::TrapSource,
+                            roster_source_code(actor.side, index),
+                        )
+                    }),
                     PokemonVolatileStatus::OCTOLOCK => original_actor.map(|index| {
                         (
                             PokemonSideCondition::OctolockSource,
@@ -7402,6 +7549,14 @@ fn residual_on_focused_slot(
 ) {
     use PokemonVolatileStatus as V;
     use Residual::*;
+    if matches!(event, Bind) {
+        tick_timed_volatile(
+            state.get_side(&side_ref),
+            side_ref,
+            V::PARTIALLYTRAPPED,
+            ins,
+        );
+    }
     let side = state.get_side_immutable(&side_ref);
     let active = side.get_active_immutable();
     let maxhp = active.maxhp;
@@ -7617,6 +7772,7 @@ fn residual_on_focused_slot(
         SlowStart => residual_slow_start(state.get_side(&side_ref), &side_ref, ins),
         BadDreams => ability_end_of_turn(state, &side_ref, ins),
         Cleanup => {
+            tick_timed_volatiles(state.get_side(&side_ref), side_ref, ins);
             residual_locked_move(state.get_side(&side_ref), &side_ref, ins);
             remove_residual_volatile(state, side_ref, V::FLINCH, ins);
             remove_residual_volatile(state, side_ref, V::HELPINGHAND, ins);
@@ -8363,6 +8519,69 @@ pub(crate) fn team_preview_faint_unselected(
     }
 }
 
+/// Expand the random duration chosen when a volatile was first applied.
+/// The shortest duration is used while resolving the current turn. Every
+/// possible duration survives that turn, so only the initial change differs.
+pub(crate) fn expand_random_volatile_durations(
+    branches: Vec<StateInstructions>,
+) -> Vec<StateInstructions> {
+    let mut result = Vec::new();
+    for branch in branches {
+        let mut expanded = vec![branch];
+        let len = expanded[0].instruction_list.len();
+        for index in 1..len {
+            let Instruction::ChangeVolatileStatusDuration(change) =
+                &expanded[0].instruction_list[index]
+            else {
+                continue;
+            };
+            let Instruction::ApplyVolatileStatus(applied) =
+                &expanded[0].instruction_list[index - 1]
+            else {
+                continue;
+            };
+            if change.side_ref != applied.side_ref
+                || change.volatile_status != applied.volatile_status
+            {
+                continue;
+            }
+            // A status removed later this turn needs no duration branch.
+            if expanded[0].instruction_list[index + 1..].iter().any(|instruction|
+                matches!(instruction, Instruction::RemoveVolatileStatus(remove)
+                    if remove.side_ref == change.side_ref && remove.volatile_status == change.volatile_status)) {
+                continue;
+            }
+            let possibilities = match change.volatile_status {
+                PokemonVolatileStatus::PARTIALLYTRAPPED => {
+                    if cfg!(feature = "gen4") {
+                        4
+                    } else {
+                        2
+                    }
+                }
+                PokemonVolatileStatus::DISABLE if cfg!(feature = "gen4") => 4,
+                _ => continue,
+            };
+            let mut next = Vec::with_capacity(expanded.len() * possibilities);
+            for original in expanded {
+                for delta in 0..possibilities {
+                    let mut variant = original.clone();
+                    if let Instruction::ChangeVolatileStatusDuration(change) =
+                        &mut variant.instruction_list[index]
+                    {
+                        change.amount += delta as i8;
+                    }
+                    variant.percentage /= possibilities as f32;
+                    next.push(variant);
+                }
+            }
+            expanded = next;
+        }
+        result.extend(expanded);
+    }
+    result
+}
+
 pub fn generate_instructions_from_move_pair(
     state: &mut State,
     side_one_move: &MoveChoice,
@@ -8664,7 +8883,7 @@ pub fn generate_instructions_from_move_pair(
             state_instructions_vec.extend(side_two_moves_first_si);
         }
     }
-    state_instructions_vec
+    expand_random_volatile_durations(state_instructions_vec)
 }
 
 fn get_instructions_from_pursuit_hitting_switching_target(
@@ -15161,6 +15380,123 @@ mod tests {
         };
 
         assert_eq!(expected_instructions, incoming_instructions)
+    }
+
+    #[test]
+    fn timed_disable_blocks_the_recorded_move_and_expires() {
+        let mut state = State::default();
+        let mut ins = StateInstructions::default();
+        let index = PokemonMoveIndex::M1;
+        state.side_two.get_active().moves[&index].id = Choices::TACKLE;
+        state.side_two.get_active().moves[&index].pp = 10;
+        state.side_two.last_used_move = LastUsedMove::Move(index);
+        let mut disable = MOVES[&Choices::DISABLE].clone();
+        disable.first_move = true;
+        get_instructions_from_volatile_statuses(
+            &mut state,
+            &disable,
+            &VolatileStatus {
+                target: MoveTarget::Opponent,
+                volatile_status: PokemonVolatileStatus::DISABLE,
+            },
+            &SideReference::SideOne,
+            &mut ins,
+        );
+        assert!(state
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::DISABLE));
+        let mut tackle = MOVES[&Choices::TACKLE].clone();
+        tackle.move_index = index;
+        assert!(actor_cannot_move(&state.side_two, &tackle));
+        assert_eq!(state.side_two.volatile_status_durations.timed[0], 0x14);
+        for _ in 0..4 {
+            tick_timed_volatiles(&mut state.side_two, SideReference::SideTwo, &mut ins);
+        }
+        assert!(!actor_cannot_move(&state.side_two, &tackle));
+        assert!(!state
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::DISABLE));
+        state.reverse_instructions(&ins.instruction_list);
+        assert_eq!(state.side_two.volatile_status_durations.timed[0], 0);
+    }
+
+    #[test]
+    fn timed_healing_sound_and_field_volatiles_expire() {
+        for (move_id, status, duration) in [
+            (Choices::PSYCHICNOISE, PokemonVolatileStatus::HEALBLOCK, 2),
+            (Choices::HEALBLOCK, PokemonVolatileStatus::HEALBLOCK, 5),
+            (Choices::THROATCHOP, PokemonVolatileStatus::THROATCHOP, 2),
+            (Choices::MAGNETRISE, PokemonVolatileStatus::MAGNETRISE, 5),
+            (Choices::EMBARGO, PokemonVolatileStatus::EMBARGO, 5),
+        ] {
+            let mut state = State::default();
+            let mut ins = StateInstructions::default();
+            let choice = MOVES[&move_id].clone();
+            get_instructions_from_volatile_statuses(
+                &mut state,
+                &choice,
+                &VolatileStatus {
+                    target: MoveTarget::Opponent,
+                    volatile_status: status,
+                },
+                &SideReference::SideOne,
+                &mut ins,
+            );
+            for _ in 0..duration {
+                assert!(state.side_two.volatile_statuses.contains(&status));
+                tick_timed_volatiles(&mut state.side_two, SideReference::SideTwo, &mut ins);
+            }
+            assert!(!state.side_two.volatile_statuses.contains(&status));
+            state.reverse_instructions(&ins.instruction_list);
+            assert!(!state.side_two.volatile_statuses.contains(&status));
+        }
+    }
+
+    #[test]
+    fn timed_trap_branches_and_expires_before_damage() {
+        let mut state = State::default();
+        let mut ins = StateInstructions::default();
+        let choice = MOVES[&Choices::FIRESPIN].clone();
+        get_instructions_from_volatile_statuses(
+            &mut state,
+            &choice,
+            &VolatileStatus {
+                target: MoveTarget::Opponent,
+                volatile_status: PokemonVolatileStatus::PARTIALLYTRAPPED,
+            },
+            &SideReference::SideOne,
+            &mut ins,
+        );
+        let branches = expand_random_volatile_durations(vec![ins.clone()]);
+        assert_eq!(branches.len(), if cfg!(feature = "gen4") { 4 } else { 2 });
+        state.reverse_instructions(&ins.instruction_list);
+        state.apply_instructions(&branches[0].instruction_list);
+        let turns = state.side_two.volatile_status_durations.timed[5];
+        let mut residual = StateInstructions::default();
+        for _ in 0..turns - 1 {
+            tick_timed_volatile(
+                &mut state.side_two,
+                SideReference::SideTwo,
+                PokemonVolatileStatus::PARTIALLYTRAPPED,
+                &mut residual,
+            );
+        }
+        assert!(state
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED));
+        tick_timed_volatile(
+            &mut state.side_two,
+            SideReference::SideTwo,
+            PokemonVolatileStatus::PARTIALLYTRAPPED,
+            &mut residual,
+        );
+        assert!(!state
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED));
     }
 
     #[test]

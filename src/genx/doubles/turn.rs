@@ -2926,7 +2926,10 @@ pub fn generate_instructions_from_side_actions(
                         break 'rosters;
                     } else if matches!(
                         mv.id,
-                        Choices::MATBLOCK | Choices::ALLYSWITCH | Choices::OBSTRUCT
+                        Choices::MATBLOCK
+                            | Choices::ALLYSWITCH
+                            | Choices::OBSTRUCT
+                            | Choices::DISABLE
                     ) {
                         state.use_last_used_move = true;
                     }
@@ -2941,7 +2944,7 @@ pub fn generate_instructions_from_side_actions(
     } else {
         combine_duplicate_instructions(&mut out);
     }
-    out
+    crate::engine::generate_instructions::expand_random_volatile_durations(out)
 }
 
 fn resolve_side_actions(

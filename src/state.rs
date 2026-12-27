@@ -79,6 +79,8 @@ pub enum PokemonSideCondition {
     BoosterActivated,
     #[cfg(feature = "doubles")]
     HarvestBerry(PokemonIndex),
+    #[cfg(feature = "doubles")]
+    TrapSource,
 }
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
@@ -962,6 +964,8 @@ pub struct VolatileStatusDurations {
     pub slowstart: i8,
     pub taunt: i8,
     pub yawn: i8,
+    /// Disable, Throat Chop, Heal Block, Magnet Rise, Embargo, partial trapping.
+    pub timed: [i8; 7],
     // A negative streak was refreshed this turn.
     #[cfg(feature = "doubles")]
     pub ally_switch_streak: i8,
@@ -978,6 +982,7 @@ impl Default for VolatileStatusDurations {
             slowstart: 0,
             taunt: 0,
             yawn: 0,
+            timed: [0; 7],
             #[cfg(feature = "doubles")]
             ally_switch_streak: 0,
             #[cfg(feature = "doubles")]
@@ -1010,26 +1015,61 @@ impl VolatileStatusDurations {
     }
 
     pub fn serialize(&self) -> String {
-        let serialized = format!(
+        let mut serialized = format!(
             "{};{};{};{};{};{}",
             self.confusion, self.encore, self.lockedmove, self.slowstart, self.taunt, self.yawn
         );
         #[cfg(feature = "doubles")]
-        if self.last_move_target != SlotTarget::None {
-            return format!(
-                "{};{};{}",
-                serialized,
-                self.ally_switch_streak,
-                self.last_move_target.code()
-            );
+        {
+            if self.last_move_target != SlotTarget::None || self.ally_switch_streak != 0 {
+                serialized.push(';');
+                serialized.push_str(&self.ally_switch_streak.to_string());
+            }
+            if self.last_move_target != SlotTarget::None {
+                serialized.push(';');
+                serialized.push_str(&self.last_move_target.code().to_string());
+            }
         }
-        #[cfg(feature = "doubles")]
-        if self.ally_switch_streak != 0 {
-            return format!("{};{}", serialized, self.ally_switch_streak);
+        if self.timed != [0; 7] {
+            serialized.push_str(";t");
+            let count = if self.timed[6] == 0 { 6 } else { 7 };
+            for value in &self.timed[..count] {
+                serialized.push(':');
+                serialized.push_str(&value.to_string());
+            }
         }
         serialized
     }
+
+    fn split_timed(serialized: &str) -> Result<(&str, [i8; 7]), String> {
+        let mut timed = [0; 7];
+        let Some((base, suffix)) = serialized.split_once(";t:") else {
+            return Ok((serialized, timed));
+        };
+        let mut parts = suffix.split(':');
+        for (index, value) in timed.iter_mut().enumerate() {
+            if index == 6 && parts.clone().next().is_none() {
+                break;
+            }
+            *value = parts
+                .next()
+                .and_then(|part| part.parse::<i8>().ok())
+                .ok_or_else(|| format!("invalid timed volatiles: {suffix}"))?;
+        }
+        let disable = timed[0];
+        if parts.next().is_some()
+            || (disable != 0
+                && (!(1..=8).contains(&(disable & 15)) || !(0..=3).contains(&(disable >> 4))))
+            || timed[1..6].iter().any(|value| !(0..=8).contains(value))
+            || !(0..=12).contains(&timed[6])
+        {
+            return Err(format!("invalid timed volatiles: {suffix}"));
+        }
+        Ok((base, timed))
+    }
+
     pub fn deserialize(serialized: &str) -> VolatileStatusDurations {
+        let (serialized, timed) = Self::split_timed(serialized).unwrap();
         let split: Vec<&str> = serialized.split(";").collect();
         #[cfg(feature = "doubles")]
         let component = |index: usize| {
@@ -1045,6 +1085,7 @@ impl VolatileStatusDurations {
             slowstart: split[3].parse::<i8>().unwrap(),
             taunt: split[4].parse::<i8>().unwrap(),
             yawn: split[5].parse::<i8>().unwrap(),
+            timed,
             #[cfg(feature = "doubles")]
             ally_switch_streak: component(6),
             #[cfg(feature = "doubles")]
@@ -1524,6 +1565,8 @@ impl Side {
                 self.damage_dealt.occupant_effects.octolock_source
             }
             #[cfg(feature = "doubles")]
+            PokemonSideCondition::TrapSource => self.volatile_status_durations.timed[6],
+            #[cfg(feature = "doubles")]
             PokemonSideCondition::ResidualSwitch => i8::from(self.doubles_effects.residual_switch),
             #[cfg(feature = "doubles")]
             PokemonSideCondition::FutureStrikeTurns(slot) => {
@@ -1590,6 +1633,8 @@ impl Side {
             PokemonSideCondition::OctolockSource => {
                 self.damage_dealt.occupant_effects.octolock_source += amount
             }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::TrapSource => self.volatile_status_durations.timed[6] += amount,
             #[cfg(feature = "doubles")]
             PokemonSideCondition::ResidualSwitch => {
                 self.doubles_effects.residual_switch = amount > 0
@@ -1945,6 +1990,10 @@ impl State {
             }
             PokemonVolatileStatus::YAWN => {
                 side.volatile_status_durations.yawn += amount;
+            }
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+            status if status.timed_index().is_some() => {
+                side.volatile_status_durations.timed[status.timed_index().unwrap()] += amount;
             }
             _ => panic!(
                 "Invalid volatile status for increment_volatile_status_duration: {:?}",
@@ -3628,6 +3677,7 @@ mod doubles {
 
     impl VolatileStatusDurations {
         pub fn try_deserialize(serialized: &str) -> Result<VolatileStatusDurations, String> {
+            let (serialized, timed) = Self::split_timed(serialized)?;
             let count = serialized.split(';').count();
             if !(6..=8).contains(&count) {
                 return Err(invalid("volatile durations", serialized));
@@ -3644,6 +3694,7 @@ mod doubles {
                 slowstart: v[3],
                 taunt: v[4],
                 yawn: v[5],
+                timed,
                 ally_switch_streak: v.get(6).copied().unwrap_or_default(),
                 last_move_target: SlotTarget::from_code(target),
             })
