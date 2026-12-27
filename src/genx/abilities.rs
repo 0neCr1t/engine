@@ -2265,16 +2265,18 @@ pub fn transform_pokemon(
         }
     }
     let new = copied.transform_data();
-    active.copy_transform_fields(&copied);
-    active.transform_original = Some(old.clone());
-    instructions.instruction_list.push(Instruction::Transform(
-        crate::instruction::TransformInstruction {
-            side_ref: *side_ref,
-            old,
-            new,
-            restoring: false,
-        },
-    ));
+    active.copy_transform_fields(&copied.transform_data());
+    active.transform_original = Some(Box::new(old.clone()));
+    instructions
+        .instruction_list
+        .push(Instruction::Transform(Box::new(
+            crate::instruction::TransformInstruction {
+                side_ref: *side_ref,
+                old,
+                new,
+                restoring: false,
+            },
+        )));
 }
 
 pub fn transform_focused(
@@ -2284,8 +2286,7 @@ pub fn transform_focused(
 ) {
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
-        let slot = opposite_foe_slot(state, side_ref, 0);
-        imposter_transform_focused(state, side_ref, slot, instructions, None);
+        imposter_transform_focused(state, side_ref, 0, instructions, None);
         return;
     }
     let foe_ref = side_ref.get_other_side();
@@ -3891,40 +3892,35 @@ pub fn ability_after_damage_hit(
     }
 }
 
+fn restore_transform(
+    state: &mut State,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    // Switching clears volatiles before this hook. The snapshot survives that clearing.
+    let active = state.get_side(side_ref).get_active();
+    if let Some(original) = active.transform_original.clone() {
+        let old = active.transform_data();
+        active.copy_transform_fields(&original);
+        active.transform_original = None;
+        instructions
+            .instruction_list
+            .push(Instruction::Transform(Box::new(
+                crate::instruction::TransformInstruction {
+                    side_ref: *side_ref,
+                    old,
+                    new: *original,
+                    restoring: true,
+                },
+            )));
+    }
+}
+
 pub fn ability_on_switch_out(
     state: &mut State,
     side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
-    #[cfg(feature = "doubles")]
-    let doubles = is_doubles_state(state);
-    #[cfg(feature = "doubles")]
-    let (leaver_idx, was_transformed) = {
-        let side = state.get_side_immutable(side_ref);
-        (
-            side.active_index,
-            doubles
-                && side.get_active_immutable().transform_original.is_none()
-                && side
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::TRANSFORMED),
-        )
-    };
-    // Switching clears volatiles before this hook. The snapshot survives that clearing.
-    let active = state.get_side(side_ref).get_active();
-    if let Some(original) = active.transform_original.clone() {
-        let old = active.transform_data();
-        active.copy_transform_fields(&crate::state::Pokemon::deserialize(&original));
-        active.transform_original = None;
-        instructions.instruction_list.push(Instruction::Transform(
-            crate::instruction::TransformInstruction {
-                side_ref: *side_ref,
-                old,
-                new: original,
-                restoring: true,
-            },
-        ));
-    }
     #[cfg(feature = "doubles")]
     let doubles = is_doubles_state(state);
     #[cfg(feature = "doubles")]
@@ -3947,6 +3943,7 @@ pub fn ability_on_switch_out(
         )
     };
     let Some((ability, _)) = hook_abilities(state, side_ref, false) else {
+        restore_transform(state, side_ref, instructions);
         return;
     };
     let attacking_side = state.get_side(side_ref);
@@ -4040,6 +4037,7 @@ pub fn ability_on_switch_out(
         _ => {}
     }
 
+    restore_transform(state, side_ref, instructions);
     #[cfg(feature = "doubles")]
     if was_transformed {
         let active_pkmn = state.get_side(side_ref).get_active();

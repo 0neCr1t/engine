@@ -760,7 +760,7 @@ impl Default for DamageDealt {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PokemonMoves {
     pub m0: Move,
     pub m1: Move,
@@ -1055,7 +1055,7 @@ impl VolatileStatusDurations {
 
 #[derive(Debug, Clone)]
 pub struct Pokemon {
-    pub transform_original: Option<String>,
+    pub transform_original: Option<Box<TransformData>>,
     pub id: PokemonName,
     pub level: i8,
     pub types: (PokemonType, PokemonType),
@@ -1119,8 +1119,51 @@ impl Default for Pokemon {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransformData {
+    pub id: PokemonName,
+    pub types: (PokemonType, PokemonType),
+    pub ability: Abilities,
+    pub attack: i16,
+    pub defense: i16,
+    pub special_attack: i16,
+    pub special_defense: i16,
+    pub speed: i16,
+    pub weight_kg: f32,
+    pub moves: PokemonMoves,
+}
+
+impl PartialEq for Move {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.disabled == other.disabled && self.pp == other.pp
+    }
+}
+
+impl TransformData {
+    pub fn to_wire(&self) -> String {
+        let mut pokemon = Pokemon::default();
+        pokemon.copy_transform_fields(self);
+        pokemon.serialize()
+    }
+
+    pub fn from_pokemon(p: &Pokemon) -> Self {
+        Self {
+            id: p.id,
+            types: p.types,
+            ability: p.ability,
+            attack: p.attack,
+            defense: p.defense,
+            special_attack: p.special_attack,
+            special_defense: p.special_defense,
+            speed: p.speed,
+            weight_kg: p.weight_kg,
+            moves: p.moves.clone(),
+        }
+    }
+}
+
 impl Pokemon {
-    pub fn copy_transform_fields(&mut self, source: &Pokemon) {
+    pub fn copy_transform_fields(&mut self, source: &TransformData) {
         self.id = source.id;
         self.types = source.types;
         self.ability = source.ability;
@@ -1133,10 +1176,8 @@ impl Pokemon {
         self.moves = source.moves.clone();
     }
 
-    pub fn transform_data(&self) -> String {
-        let mut copy = self.clone();
-        copy.transform_original = None;
-        copy.serialize()
+    pub fn transform_data(&self) -> TransformData {
+        TransformData::from_pokemon(self)
     }
 
     pub fn replace_move(&mut self, move_index: PokemonMoveIndex, new_move_name: Choices) {
@@ -1222,7 +1263,7 @@ impl Pokemon {
             self.tera_type.to_string(),
         );
         match &self.transform_original {
-            Some(original) => format!("{},t:{}", serialized, original.replace(',', "/")),
+            Some(original) => format!("{},t:{}", serialized, original.to_wire().replace(',', "~")),
             None => serialized,
         }
     }
@@ -1243,10 +1284,11 @@ impl Pokemon {
             DEFAULT_EVS
         };
         Pokemon {
-            transform_original: split
-                .get(29)
-                .and_then(|v| v.strip_prefix("t:"))
-                .map(|v| v.replace('/', ",")),
+            transform_original: split.get(29).and_then(|v| v.strip_prefix("t:")).map(|v| {
+                Box::new(TransformData::from_pokemon(&Pokemon::deserialize(
+                    &v.replace('~', ","),
+                )))
+            }),
             id: PokemonName::from_str(split[0]).unwrap(),
             level: split[1].parse::<i8>().unwrap(),
             types: (
@@ -2196,11 +2238,11 @@ impl State {
             }
             Instruction::Transform(instruction) => {
                 let active = self.get_side(&instruction.side_ref).get_active();
-                active.copy_transform_fields(&Pokemon::deserialize(&instruction.new));
+                active.copy_transform_fields(&instruction.new);
                 active.transform_original = if instruction.restoring {
                     None
                 } else {
-                    Some(instruction.old.clone())
+                    Some(Box::new(instruction.old.clone()))
                 };
             }
             Instruction::ChangeType(instruction) => {
@@ -2437,9 +2479,9 @@ impl State {
             }
             Instruction::Transform(instruction) => {
                 let active = self.get_side(&instruction.side_ref).get_active();
-                active.copy_transform_fields(&Pokemon::deserialize(&instruction.old));
+                active.copy_transform_fields(&instruction.old);
                 active.transform_original = if instruction.restoring {
-                    Some(instruction.new.clone())
+                    Some(Box::new(instruction.new.clone()))
                 } else {
                     None
                 };
@@ -3750,12 +3792,14 @@ mod doubles {
                 let encoded = fields[29]
                     .strip_prefix("t:")
                     .ok_or("invalid transform snapshot")?;
-                let decoded = encoded.replace('/', ",");
+                let decoded = encoded.replace('~', ",");
                 if decoded.split(',').count() != 29 {
                     return Err("invalid transform snapshot".into());
                 }
                 Pokemon::try_deserialize(&decoded)?;
-                Some(decoded)
+                Some(Box::new(TransformData::from_pokemon(
+                    &Pokemon::try_deserialize(&decoded)?,
+                )))
             } else {
                 None
             };

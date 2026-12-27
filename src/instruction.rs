@@ -55,7 +55,7 @@ pub enum Instruction {
     DecrementWeatherTurnsRemaining,
     ChangeTerrain(ChangeTerrain),
     DecrementTerrainTurnsRemaining,
-    Transform(TransformInstruction),
+    Transform(Box<TransformInstruction>),
     ChangeType(ChangeType),
     ChangeAbility(ChangeAbilityInstruction),
     ChangeBaseAbility(ChangeAbilityInstruction),
@@ -662,7 +662,7 @@ mod test {
 #[derive(Debug, PartialEq, Clone)]
 pub struct TransformInstruction {
     pub side_ref: SideReference,
-    pub old: String,
-    pub new: String,
+    pub old: crate::state::TransformData,
+    pub new: crate::state::TransformData,
     pub restoring: bool,
 }

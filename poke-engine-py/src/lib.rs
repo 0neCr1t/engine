@@ -1126,7 +1126,7 @@ pub struct PyPokemon {
 impl From<Pokemon> for PyPokemon {
     fn from(other: Pokemon) -> Self {
         Self {
-            transform_original: other.transform_original.clone(),
+            transform_original: other.transform_original.as_ref().map(|d| d.to_wire()),
             id: other.id.to_string(),
             level: other.level,
             types: (other.types.0.to_string(), other.types.1.to_string()),
@@ -1187,7 +1187,11 @@ impl Into<Pokemon> for PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         Pokemon {
-            transform_original: self.transform_original,
+            transform_original: self.transform_original.map(|s| {
+                Box::new(poke_engine::state::TransformData::from_pokemon(
+                    &Pokemon::deserialize(&s),
+                ))
+            }),
             id: PokemonName::from_str(&self.id).unwrap(),
             level: self.level,
             types: (
@@ -1250,7 +1254,11 @@ impl PyPokemon {
             Pokemon::try_deserialize(original).map_err(PyValueError::new_err)?;
         }
         Ok(Pokemon {
-            transform_original: self.transform_original.clone(),
+            transform_original: self.transform_original.clone().map(|s| {
+                Box::new(poke_engine::state::TransformData::from_pokemon(
+                    &Pokemon::deserialize(&s),
+                ))
+            }),
             id: parse_identifier(PokemonName::try_from_str, "species", &self.id)?,
             level: self.level,
             types: (parse_type(&self.types.0)?, parse_type(&self.types.1)?),
