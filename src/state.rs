@@ -76,6 +76,10 @@ pub enum PokemonSideCondition {
     #[cfg(feature = "doubles")]
     SlotHealingWish(u8),
     #[cfg(feature = "doubles")]
+    SlotLunarDance(u8),
+    #[cfg(feature = "doubles")]
+    MoveAttempted,
+    #[cfg(feature = "doubles")]
     BoosterActivated,
     #[cfg(feature = "doubles")]
     HarvestBerry(PokemonIndex),
@@ -721,6 +725,7 @@ pub struct DoublesOccupantEffects {
     pub syrup_bomb_source: i8,
     pub octolock_source: i8,
     pub booster_activated: bool,
+    pub move_attempted: bool,
 }
 
 // Effects of the side, its positions and the battle; `SwapSlots` does not move them
@@ -731,6 +736,7 @@ pub struct DoublesSideEffects {
     pub residual_switch: bool,
     pub harvest_berries: [i8; 6],
     pub healing_wish: [bool; 2],
+    pub lunar_dance: [bool; 2],
     pub future_strike_turns: [i8; 2],
     pub future_strike_source: [i8; 2],
 }
@@ -1538,6 +1544,14 @@ impl Side {
                 i8::from(self.doubles_effects.healing_wish[slot as usize])
             }
             #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotLunarDance(slot) => {
+                i8::from(self.doubles_effects.lunar_dance[slot as usize])
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::MoveAttempted => {
+                i8::from(self.damage_dealt.occupant_effects.move_attempted)
+            }
+            #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
                 i8::from(self.damage_dealt.occupant_effects.booster_activated)
             }
@@ -1605,6 +1619,14 @@ impl Side {
             #[cfg(feature = "doubles")]
             PokemonSideCondition::SlotHealingWish(slot) => {
                 self.doubles_effects.healing_wish[slot as usize] = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotLunarDance(slot) => {
+                self.doubles_effects.lunar_dance[slot as usize] = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::MoveAttempted => {
+                self.damage_dealt.occupant_effects.move_attempted = amount > 0
             }
             #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
@@ -2894,28 +2916,33 @@ mod doubles {
     }
 
     impl DoublesOccupantEffects {
-        const FIELDS: usize = 5;
-
         fn encode(&self) -> Vec<i8> {
-            vec![
+            let mut values = vec![
                 self.leech_seed_source,
                 self.syrup_bomb_turns,
                 self.syrup_bomb_source,
                 self.octolock_source,
                 i8::from(self.booster_activated),
-            ]
+            ];
+            if self.move_attempted {
+                values.push(1);
+            }
+            values
         }
 
         fn decode(values: &[i8]) -> Result<Self, String> {
-            check(is_flag(&values[4]), "doubles occupant flags", || {
-                format!("{:?}", values)
-            })?;
+            check(
+                is_flag(&values[4]) && values.get(5).is_none_or(is_flag),
+                "doubles occupant flags",
+                || format!("{:?}", values),
+            )?;
             let effects = Self {
                 leech_seed_source: values[0],
                 syrup_bomb_turns: values[1],
                 syrup_bomb_source: values[2],
                 octolock_source: values[3],
                 booster_activated: values[4] == 1,
+                move_attempted: values.get(5) == Some(&1),
             };
             effects.validate()?;
             Ok(effects)
@@ -2934,8 +2961,6 @@ mod doubles {
     }
 
     impl DoublesSideEffects {
-        const FIELDS: usize = 13;
-
         // `last_faint` only matters in terminal states and is not serialized
         fn encode(&self) -> Vec<i8> {
             let mut values = vec![
@@ -2948,6 +2973,9 @@ mod doubles {
                 self.future_strike_source[1],
             ];
             values.extend(self.harvest_berries);
+            if self.lunar_dance.iter().any(|flag| *flag) {
+                values.extend(self.lunar_dance.map(i8::from));
+            }
             values
         }
 
@@ -2964,7 +2992,15 @@ mod doubles {
                 future_strike_source: [values[4], values[6]],
                 ..Self::default()
             };
-            effects.harvest_berries.copy_from_slice(&values[7..]);
+            effects.harvest_berries.copy_from_slice(&values[7..13]);
+            if values.len() == 15 {
+                check(
+                    values[13..].iter().all(is_flag),
+                    "lunar dance flags",
+                    || format!("{:?}", values),
+                )?;
+                effects.lunar_dance = [values[13] == 1, values[14] == 1];
+            }
             effects.validate()?;
             Ok(effects)
         }
@@ -2979,7 +3015,7 @@ mod doubles {
                         self.future_strike_source[slot],
                     );
                     (0..=3).contains(&turns)
-                        && (0..=12).contains(&source)
+                        && (0..=24).contains(&source)
                         && (turns == 0) == (source == 0)
                 }) && self
                     .harvest_berries
@@ -3398,20 +3434,22 @@ mod doubles {
                     if has_slot_b { 3 } else { 2 },
                     "doubles effect blocks",
                 )?;
-                let side_values = parse_all(
-                    blocks[0],
-                    ',',
-                    DoublesSideEffects::FIELDS,
-                    "doubles side effects",
+                let side_fields = blocks[0].split(',').count();
+                check(
+                    matches!(side_fields, 13 | 15),
+                    "doubles side effects width",
+                    || side_fields.to_string(),
                 )?;
+                let side_values = parse_all(blocks[0], ',', side_fields, "doubles side effects")?;
                 doubles_effects = DoublesSideEffects::decode(&side_values)?;
                 for (slot, block) in once(&mut slot_a).chain(slot_b.as_mut()).zip(&blocks[1..]) {
-                    let values = parse_all(
-                        block,
-                        ',',
-                        DoublesOccupantEffects::FIELDS,
-                        "doubles occupant effects",
+                    let width = block.split(',').count();
+                    check(
+                        matches!(width, 5 | 6),
+                        "doubles occupant effects width",
+                        || width.to_string(),
                     )?;
+                    let values = parse_all(block, ',', width, "doubles occupant effects")?;
                     slot.damage_dealt.occupant_effects = DoublesOccupantEffects::decode(&values)?;
                 }
             }

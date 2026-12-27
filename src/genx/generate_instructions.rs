@@ -444,6 +444,7 @@ pub(crate) fn install_switch(
             PokemonSideCondition::SyrupBombSource,
             PokemonSideCondition::OctolockSource,
             PokemonSideCondition::BoosterActivated,
+            PokemonSideCondition::MoveAttempted,
         ] {
             if !baton_passing || condition != PokemonSideCondition::LeechSeedSource {
                 set_doubles_condition(
@@ -995,7 +996,9 @@ fn doubles_entry_healing_wish(
     let side_ref = position.side;
     let condition = PokemonSideCondition::SlotHealingWish(position.slot as u8);
     let side = state.get_side_immutable(&side_ref);
-    if side.get_side_condition(condition) == 0 {
+    let lunar = PokemonSideCondition::SlotLunarDance(position.slot as u8);
+    let is_lunar = side.get_side_condition(lunar) > 0;
+    if side.get_side_condition(condition) == 0 && !is_lunar {
         switch_in_healing_wish(state, side_ref, ins);
         return;
     }
@@ -1009,6 +1012,11 @@ fn doubles_entry_healing_wish(
         feature = "champions"
     )) && missing_hp <= 0
         && status == PokemonStatus::NONE
+        && (!is_lunar
+            || !active.moves.into_iter().any(|mv| {
+                !matches!(mv.id, Choices::NONE | Choices::STRUGGLE)
+                    && mv.pp < crate::engine::doubles::max_pp(mv.id)
+            }))
     {
         return;
     }
@@ -1016,7 +1024,41 @@ fn doubles_entry_healing_wish(
     if status != PokemonStatus::NONE {
         add_remove_status_instructions(ins, index, side_ref, state.get_side(&side_ref));
     }
-    set_doubles_condition(state, side_ref, condition, 0, ins);
+    if is_lunar {
+        for move_index in [
+            PokemonMoveIndex::M0,
+            PokemonMoveIndex::M1,
+            PokemonMoveIndex::M2,
+            PokemonMoveIndex::M3,
+        ] {
+            let mv = &state
+                .get_side_immutable(&side_ref)
+                .get_active_immutable()
+                .moves[&move_index];
+            if matches!(mv.id, Choices::NONE | Choices::STRUGGLE) {
+                continue;
+            }
+            let amount = crate::engine::doubles::max_pp(mv.id) - mv.pp;
+            if amount > 0 {
+                push_and_apply(
+                    state,
+                    ins,
+                    Instruction::DecrementPP(DecrementPPInstruction {
+                        side_ref,
+                        move_index,
+                        amount: -amount,
+                    }),
+                );
+            }
+        }
+    }
+    set_doubles_condition(
+        state,
+        side_ref,
+        if is_lunar { lunar } else { condition },
+        0,
+        ins,
+    );
 }
 
 fn generate_instructions_from_increment_side_condition(
@@ -2836,7 +2878,7 @@ pub(crate) fn generate_doubles_hit(
         before_doubles_recipient(state, &mut choice, side_ref, &mut ins);
     }
     let mut ally_cotton_down_triggers = 0;
-    if choice.move_id == Choices::FUTURESIGHT {
+    if matches!(choice.move_id, Choices::FUTURESIGHT | Choices::DOOMDESIRE) {
         choice_before_move(state, &mut choice, &side_ref, &mut ins);
     } else if recipient.fixed_damage.is_none() {
         if choice.ally_target && choice.move_id == Choices::BEATUP {
@@ -6342,7 +6384,11 @@ pub(crate) fn doubles_after_action(
         let instruction = &mut ins.instruction_list[read];
         if let Instruction::ChangeSideCondition(change) = instruction {
             if change.side_condition == PokemonSideCondition::HealingWish {
-                let condition = PokemonSideCondition::SlotHealingWish(actor.slot as u8);
+                let condition = if move_id == Choices::LUNARDANCE {
+                    PokemonSideCondition::SlotLunarDance(actor.slot as u8)
+                } else {
+                    PokemonSideCondition::SlotHealingWish(actor.slot as u8)
+                };
                 if healing_wish_fails
                     || state
                         .get_side_immutable(&change.side_ref)
@@ -6364,10 +6410,19 @@ pub(crate) fn doubles_after_action(
             (&*instruction, move_id)
         {
             use crate::engine::state::SlotTarget;
-            let source = roster_source_code(actor.side, future.pokemon_index);
+            let source = roster_source_code(actor.side, future.pokemon_index)
+                + if move_id == Choices::DOOMDESIRE {
+                    12
+                } else {
+                    0
+                };
             let target = match selected_target {
                 SlotTarget::Own(slot) if slot < 2 => BattlePosition {
                     side: actor.side,
+                    slot,
+                },
+                SlotTarget::Foe(slot) if slot < 2 => BattlePosition {
+                    side: actor.side.get_other_side(),
                     slot,
                 },
                 _ => BattlePosition {
@@ -7669,7 +7724,9 @@ fn doubles_future_sight(state: &mut State, pos: &BattlePosition, ins: &mut State
     );
     if turns > 0 {
         focused(state, ins, pos, |state, ins| {
-            if turns == 1 && (1..=12).contains(&source) {
+            if turns == 1 && (1..=24).contains(&source) {
+                let doom_desire = source > 12;
+                let source = if doom_desire { source - 12 } else { source };
                 let source_side = if source <= 6 {
                     SideReference::SideOne
                 } else {
@@ -7685,8 +7742,13 @@ fn doubles_future_sight(state: &mut State, pos: &BattlePosition, ins: &mut State
                 attacker.active_index = source_index;
                 let defending = state.get_side_immutable(&pos.side);
                 let hp = defending.get_active_immutable().hp;
-                let damage_amount =
-                    calculate_futuresight_damage(&attacker, defending, &source_index).min(hp);
+                let damage_amount = super::damage_calc::calculate_future_strike_damage(
+                    &attacker,
+                    defending,
+                    &source_index,
+                    doom_desire,
+                )
+                .min(hp);
                 if damage_amount > 0 {
                     push_and_apply(
                         state,

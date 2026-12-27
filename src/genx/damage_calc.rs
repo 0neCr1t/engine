@@ -728,6 +728,35 @@ pub fn calculate_futuresight_damage(
     defending_side: &Side,
     attacking_side_pokemon_index: &PokemonIndex,
 ) -> i16 {
+    future_strike_damage(
+        attacking_side,
+        defending_side,
+        attacking_side_pokemon_index,
+        false,
+    )
+}
+
+#[cfg(feature = "doubles")]
+pub fn calculate_future_strike_damage(
+    attacking_side: &Side,
+    defending_side: &Side,
+    attacking_side_pokemon_index: &PokemonIndex,
+    doom_desire: bool,
+) -> i16 {
+    future_strike_damage(
+        attacking_side,
+        defending_side,
+        attacking_side_pokemon_index,
+        doom_desire,
+    )
+}
+
+fn future_strike_damage(
+    attacking_side: &Side,
+    defending_side: &Side,
+    attacking_side_pokemon_index: &PokemonIndex,
+    doom_desire: bool,
+) -> i16 {
     let attacking_stat = attacking_side.pokemon[attacking_side_pokemon_index].special_attack;
     let defending_stat = defending_side.get_active_immutable().special_defense;
     let attacker = attacking_side.get_active_immutable();
@@ -742,7 +771,13 @@ pub fn calculate_futuresight_damage(
         defending_stat,
         &Weather::NONE,
         &Terrain::NONE,
-        MOVES.get(&Choices::FUTURESIGHT).unwrap(),
+        MOVES
+            .get(&if doom_desire {
+                Choices::DOOMDESIRE
+            } else {
+                Choices::FUTURESIGHT
+            })
+            .unwrap(),
     );
     if attacker.ability != Abilities::INFILTRATOR {
         #[cfg(feature = "doubles")]

@@ -418,14 +418,14 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:10579-10605: Lunar Dance leaves Healing Wish in its slot
+    // Showdown 7aa073f data/moves.ts:10579-10605: Lunar Dance leaves its own condition in its slot
     #[test]
     fn lunar_dance_faints_the_user_and_heals_its_slot() {
         let mut state = battle();
         set_move(&mut state, A, P0, Choices::LUNARDANCE);
         for (_, after) in simulate(&state, [action(SlotTarget::None), PASS], [PASS, PASS]) {
             assert_eq!(after.side_one.pokemon[P0].hp, 0);
-            assert!(after.side_one.doubles_effects.healing_wish[0]);
+            assert!(after.side_one.doubles_effects.lunar_dance[0]);
         }
     }
 

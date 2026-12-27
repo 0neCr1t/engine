@@ -1002,3 +1002,55 @@ fn preview_drop_of_a_damaged_reserve_is_reversible() {
         0
     );
 }
+
+// Showdown 7aa073f data/moves.ts Doom Desire shares the future-move slot.
+#[test]
+fn doom_desire_strikes_later_with_steel_typing() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0]
+        .replace_move(PokemonMoveIndex::M0, Choices::DOOMDESIRE);
+    state.side_two.pokemon[PokemonIndex::P1].types = (PokemonType::DARK, PokemonType::TYPELESS);
+    let branches = turn(
+        &mut state,
+        [action(SlotTarget::Foe(1)), SlotChoice::NONE],
+        PASS,
+    );
+    let mut scheduled = reload(&apply(&state, &branches[0]));
+    assert_eq!(scheduled.side_two.pokemon[PokemonIndex::P1].hp, 160);
+    assert_eq!(scheduled.side_two.doubles_effects.future_strike_turns[1], 2);
+    assert!(scheduled.side_two.doubles_effects.future_strike_source[1] > 12);
+    let branches = turn(&mut scheduled, PASS, PASS);
+    let mut next = reload(&apply(&scheduled, &branches[0]));
+    let branches = turn(&mut next, PASS, PASS);
+    let after = apply(&next, &branches[0]);
+    assert!(after.side_two.pokemon[PokemonIndex::P1].hp < 160);
+    assert_eq!(after.side_two.doubles_effects.future_strike_source[1], 0);
+}
+
+#[test]
+fn lunar_dance_restores_pp_on_a_healthy_replacement() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1]
+        .replace_move(PokemonMoveIndex::M0, Choices::LUNARDANCE);
+    state.side_one.pokemon[PokemonIndex::P2].hp = 160;
+    state.side_one.pokemon[PokemonIndex::P2].replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    state.side_one.pokemon[PokemonIndex::P2].moves[&PokemonMoveIndex::M0].pp = 1;
+    let branches = turn(
+        &mut state,
+        [SlotChoice::NONE, action(SlotTarget::None)],
+        PASS,
+    );
+    let mut after = reload(&apply(&state, &branches[0]));
+    assert!(after.side_one.doubles_effects.lunar_dance[1]);
+    let branches = turn(
+        &mut after,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+    let after = apply(&after, &branches[0]);
+    assert_eq!(
+        after.side_one.pokemon[PokemonIndex::P2].moves[&PokemonMoveIndex::M0].pp,
+        56
+    );
+    assert!(!after.side_one.doubles_effects.lunar_dance[1]);
+}

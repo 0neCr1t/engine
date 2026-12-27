@@ -1760,6 +1760,70 @@ fn retarget_ally_effects(choice: &mut Choice) {
 fn execute_move(
     state: &mut State,
     actor: BattlePosition,
+    choice: Choice,
+    selected: SlotTarget,
+    original_target: Option<(SideReference, PokemonIndex)>,
+    forced_target: Option<usize>,
+    branch_on_damage: bool,
+    external: bool,
+    track_last_target: bool,
+    queued: impl Fn(&State, BattlePosition) -> QueueTarget,
+) -> Vec<MoveOutcome> {
+    let track = !external
+        && state
+            .active_at(&actor)
+            .is_some_and(|user| user.moves.into_iter().any(|mv| mv.id == Choices::MATBLOCK));
+    let occupant = state
+        .get_side_immutable(&actor.side)
+        .active_index_of(actor.slot);
+    let mut outcomes = execute_move_inner(
+        state,
+        actor,
+        choice,
+        selected,
+        original_target,
+        forced_target,
+        branch_on_damage,
+        external,
+        track_last_target,
+        queued,
+    );
+    if track {
+        for outcome in &mut outcomes {
+            state.apply_instructions(&outcome.ins.instruction_list);
+            if state
+                .get_side_immutable(&actor.side)
+                .active_index_of(actor.slot)
+                == occupant
+            {
+                focused(state, &mut outcome.ins, &actor, |state, ins| {
+                    let condition = PokemonSideCondition::MoveAttempted;
+                    if state
+                        .get_side_immutable(&actor.side)
+                        .get_side_condition(condition)
+                        == 0
+                    {
+                        push_and_apply(
+                            state,
+                            ins,
+                            Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                                side_ref: actor.side,
+                                side_condition: condition,
+                                amount: 1,
+                            }),
+                        );
+                    }
+                });
+            }
+            state.reverse_instructions(&outcome.ins.instruction_list);
+        }
+    }
+    outcomes
+}
+
+fn execute_move_inner(
+    state: &mut State,
+    actor: BattlePosition,
     mut choice: Choice,
     selected: SlotTarget,
     original_target: Option<(SideReference, PokemonIndex)>,
@@ -1770,10 +1834,9 @@ fn execute_move(
     queued: impl Fn(&State, BattlePosition) -> QueueTarget,
 ) -> Vec<MoveOutcome> {
     let first_action = with_focus(state, &actor, |state| {
-        !matches!(
-            state.get_side_immutable(&actor.side).last_used_move,
-            LastUsedMove::Move(_)
-        )
+        let side = state.get_side_immutable(&actor.side);
+        side.get_side_condition(PokemonSideCondition::MoveAttempted) == 0
+            && !matches!(side.last_used_move, LastUsedMove::Move(_))
     });
     let mut attempt = with_focus(state, &actor, |state| {
         prepare_doubles_move(state, &mut choice, actor.side, external)

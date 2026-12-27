@@ -1042,6 +1042,8 @@ pub fn choice_before_move(
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
+    #[cfg(feature = "doubles")]
+    let doom_desire = is_doubles_state(state) && choice.move_id == Choices::DOOMDESIRE;
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
 
     destinybond_before_move(attacking_side, attacking_side_ref, choice, instructions);
@@ -1061,7 +1063,18 @@ pub fn choice_before_move(
     let defender = defending_side.get_active_immutable();
 
     match choice.move_id {
-        Choices::FUTURESIGHT => {
+        move_id
+            if move_id == Choices::FUTURESIGHT || {
+                #[cfg(feature = "doubles")]
+                {
+                    doom_desire
+                }
+                #[cfg(not(feature = "doubles"))]
+                {
+                    false
+                }
+            } =>
+        {
             choice.remove_all_effects();
             if attacking_side.future_sight.0 == 0 {
                 instructions

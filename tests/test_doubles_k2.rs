@@ -1077,3 +1077,25 @@ fn dancer_does_not_copy_a_dance_with_no_effect() {
         assert_eq!(after.side_one.slot_b.unwrap().attack_boost, 0);
     }
 }
+
+#[test]
+fn mat_block_cannot_retry_after_flinching_on_first_attempt() {
+    let mut state = battle();
+    moves(
+        &mut state,
+        [Choices::MATBLOCK, Choices::NONE],
+        [Choices::FAKEOUT, Choices::NONE],
+    );
+    let branches = simulate(&state, [SELF, PASS], [action(Foe(0)), PASS]);
+    for (_, after) in branches {
+        let mut after = State::try_deserialize(&after.serialize()).unwrap();
+        moves(
+            &mut after,
+            [Choices::MATBLOCK, Choices::NONE],
+            [Choices::AERIALACE, Choices::NONE],
+        );
+        for (_, next) in simulate(&after, [SELF, PASS], [action(Foe(1)), PASS]) {
+            assert!(next.side_one.pokemon[P1].hp < 200);
+        }
+    }
+}
