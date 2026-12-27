@@ -2533,6 +2533,8 @@ pub(crate) fn doubles_move_type(
 
 #[cfg(feature = "doubles")]
 fn dice_for_doubles_hit(
+    state: &State,
+    attacker: SideReference,
     choice: &Choice,
     defender: &Pokemon,
     damage: Option<(i16, i16)>,
@@ -2542,7 +2544,10 @@ fn dice_for_doubles_hit(
     let Some((normal, critical)) = damage else {
         return vec![(1.0, 0)];
     };
-    let (ordinary, extra) = damage_outcomes(choice, defender, normal, critical, fixed, branch);
+    let rate = doubles_dragon_cheer_crit_rate(state, attacker, choice)
+        .unwrap_or_else(|| crit_rate(choice, defender));
+    let (ordinary, extra) =
+        damage_outcomes_with_rate(defender, normal, critical, fixed, branch, rate);
     std::iter::once(ordinary)
         .chain(extra)
         .filter(|(p, _)| *p > 0.0)
@@ -2678,6 +2683,7 @@ pub(crate) fn generate_doubles_hit(
             Choices::HELPINGHAND
                 | Choices::AROMATICMIST
                 | Choices::COACHING
+                | Choices::DRAGONCHEER
                 | Choices::INSTRUCT
                 | Choices::AFTERYOU
                 | Choices::LIFEDEW
@@ -2867,6 +2873,8 @@ pub(crate) fn generate_doubles_hit(
         return out;
     }
     let rolls = dice_for_doubles_hit(
+        state,
+        side_ref,
         &choice,
         target,
         damage,
@@ -4701,6 +4709,55 @@ fn move_hit_count(state: &mut State, choice: &Choice, attacking_side: &SideRefer
     hit_count
 }
 
+#[cfg(feature = "doubles")]
+fn doubles_dragon_cheer_crit_rate(
+    state: &State,
+    attacker: SideReference,
+    choice: &Choice,
+) -> Option<f32> {
+    use super::abilities::ignores_target_ability_with;
+    let statuses = &state.get_side_immutable(&attacker).volatile_statuses;
+    let mut stage = if statuses.contains(&PokemonVolatileStatus::DRAGONCHEER2) {
+        2
+    } else if statuses.contains(&PokemonVolatileStatus::DRAGONCHEER1) {
+        1
+    } else {
+        return None;
+    };
+    let attacker_ability = effective_move_user_ability(state, &attacker);
+    let defender_ability = effective_ability_focused(state, &attacker.get_other_side());
+    if matches!(
+        defender_ability,
+        Abilities::BATTLEARMOR | Abilities::SHELLARMOR
+    ) && !ignores_target_ability_with(attacker_ability, choice, &defender_ability)
+    {
+        return Some(0.0);
+    }
+    if choice.move_id.guaranteed_crit()
+        || (attacker_ability == Abilities::MERCILESS
+            && matches!(
+                state
+                    .get_side_immutable(&attacker.get_other_side())
+                    .get_active_immutable()
+                    .status,
+                PokemonStatus::POISON | PokemonStatus::TOXIC
+            ))
+    {
+        return Some(1.0);
+    }
+    if choice.move_id.increased_crit_ratio() {
+        stage += 1;
+    }
+    if attacker_ability == Abilities::SUPERLUCK {
+        stage += 1;
+    }
+    Some(match stage {
+        1 => 1.0 / 8.0,
+        2 => 1.0 / 2.0,
+        _ => 1.0,
+    })
+}
+
 pub(crate) fn crit_rate(choice: &Choice, defender: &Pokemon) -> f32 {
     if defender.ability == Abilities::BATTLEARMOR || defender.ability == Abilities::SHELLARMOR {
         0.0
@@ -4723,6 +4780,24 @@ pub(crate) fn damage_outcomes(
     fixed_damage: bool,
     branch_on_damage: bool,
 ) -> ((f32, i16), Option<(f32, i16)>) {
+    damage_outcomes_with_rate(
+        defender,
+        max_damage_dealt,
+        max_crit_damage,
+        fixed_damage,
+        branch_on_damage,
+        crit_rate(choice, defender),
+    )
+}
+
+fn damage_outcomes_with_rate(
+    defender: &Pokemon,
+    max_damage_dealt: i16,
+    max_crit_damage: i16,
+    fixed_damage: bool,
+    branch_on_damage: bool,
+    crit_rate: f32,
+) -> ((f32, i16), Option<(f32, i16)>) {
     let average = |damage: i16| (damage as f32 * 0.925) as i16;
     let min_damage_dealt = (max_damage_dealt as f32 * 0.85) as i16;
     if fixed_damage {
@@ -4731,7 +4806,6 @@ pub(crate) fn damage_outcomes(
     {
         let (average_non_kill_damage, num_kill_rolls) =
             compare_health_with_damage_multiples(max_damage_dealt, defender.hp);
-        let crit_rate = crit_rate(choice, defender);
 
         // the chance of a branch is the chance of the roll killing + the chance of a crit
         let branch_chance = ((1.0 - crit_rate) * (num_kill_rolls as f32 / 16.0)) + crit_rate;
@@ -4740,12 +4814,11 @@ pub(crate) fn damage_outcomes(
             Some((branch_chance, defender.hp)),
         )
     } else if branch_on_damage && max_damage_dealt < defender.hp {
-        let crit_rate = crit_rate(choice, defender);
         (
             (1.0 - crit_rate, average(max_damage_dealt)),
             Some((crit_rate, average(max_crit_damage))),
         )
-    } else if crit_rate(choice, defender) == 1.0 {
+    } else if crit_rate == 1.0 {
         ((1.0, average(max_crit_damage)), None)
     } else {
         ((1.0, average(max_damage_dealt)), None)

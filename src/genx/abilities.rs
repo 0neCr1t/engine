@@ -1286,18 +1286,20 @@ fn slot_boosts(side: &Side, slot: usize) -> [i8; 7] {
 }
 
 #[cfg(feature = "doubles")]
-const CRIT_VOLATILES: [PokemonVolatileStatus; 2] = [
+const CRIT_VOLATILES: [PokemonVolatileStatus; 4] = [
     PokemonVolatileStatus::FOCUSENERGY,
     PokemonVolatileStatus::LASERFOCUS,
+    PokemonVolatileStatus::DRAGONCHEER1,
+    PokemonVolatileStatus::DRAGONCHEER2,
 ];
 
-// Copies boosts and Focus Energy / Laser Focus onto the focused active (Imposter, Costar)
+// Copies boosts and critical-hit volatiles onto the focused active (Imposter, Costar)
 #[cfg(feature = "doubles")]
 fn copy_boosts_and_crit_volatiles(
     side: &mut Side,
     side_ref: &SideReference,
     boosts: [i8; 7],
-    crit_volatiles: [(PokemonVolatileStatus, bool); 2],
+    crit_volatiles: [(PokemonVolatileStatus, bool); 4],
     instructions: &mut StateInstructions,
 ) {
     for (stat, val) in ALL_BOOST_STATS.iter().zip(boosts.iter()) {
