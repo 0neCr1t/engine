@@ -288,28 +288,23 @@ fn run_mcts_loop(
     root_eval: &f32,
     children: &mut HashMap<(usize, usize, usize), Box<[Node]>>,
     limit: SearchLimit,
+    start_time: Instant,
 ) {
     let mut rng = rng();
-    let start_time = Instant::now();
-    loop {
-        for _ in 0..1000 {
-            mcts_iteration(root_node, state, root_eval, children, &mut rng);
-        }
-        if root_node.times_visited >= 10_000_000 {
-            break;
-        }
-        match limit {
-            SearchLimit::Time(max_time) => {
-                if start_time.elapsed() >= max_time {
-                    break;
-                }
-            }
-            SearchLimit::Iterations(n) => {
-                if root_node.times_visited >= n {
-                    break;
-                }
+    match limit {
+        SearchLimit::Time(max_time) => {
+            while start_time.elapsed() < max_time && root_node.times_visited < 10_000_000 {
+                mcts_iteration(root_node, state, root_eval, children, &mut rng);
             }
         }
+        SearchLimit::Iterations(n) => loop {
+            for _ in 0..1000 {
+                mcts_iteration(root_node, state, root_eval, children, &mut rng);
+            }
+            if root_node.times_visited >= 10_000_000 || root_node.times_visited >= n {
+                break;
+            }
+        },
     }
 }
 
@@ -320,6 +315,7 @@ pub fn perform_mcts(
     max_time: Duration,
     max_iterations: u32,
 ) -> MctsResult {
+    let start_time = Instant::now();
     let mut root_node = Node::new();
     unsafe {
         root_node.populate(side_one_options, side_two_options);
@@ -339,6 +335,7 @@ pub fn perform_mcts(
         &root_eval,
         &mut children,
         search_limit,
+        start_time,
     );
 
     let result = MctsResult {

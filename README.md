@@ -92,6 +92,9 @@ poke-engine iterative-deepening --state <state-string> --time-to-search-ms <time
 ```
 Similar to expectiminimax, search through the state but use iterative deepening.
 Searches for the given amount of time, then returns the best move found.
+Time limits are checked between search operations. If no full depth completes,
+the result has depth 0 and a matrix filled with the root evaluation. Completed
+depths retain their corresponding action order and score matrix.
 
 e.g.
 ```shell

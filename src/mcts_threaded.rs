@@ -381,39 +381,47 @@ fn run_mcts_loop(
     children: Arc<ChildMap>,
     worker_state: &mut State,
     started_iterations: Arc<AtomicU32>,
-    deadline: Instant,
+    start_time: Instant,
+    max_time: Duration,
     search_limit: SearchLimit,
 ) {
     let mut rng = rng();
     let mut path = Vec::with_capacity(16);
     let mut current_iterations = started_iterations.load(Ordering::Acquire);
-    loop {
-        for _ in 0..1000 {
-            mcts_iteration(
-                &root,
-                worker_state,
-                root_eval,
-                &mut rng,
-                &children,
-                &mut path,
-            );
-            current_iterations = started_iterations.fetch_add(1, Ordering::AcqRel);
-        }
-        if current_iterations >= MCTS_MAX_ITERATIONS_PER_TREE {
-            break;
-        }
-        match search_limit {
-            SearchLimit::Time => {
-                if Instant::now() >= deadline {
-                    break;
-                }
-            }
-            SearchLimit::Iterations(max_iterations) => {
-                if current_iterations >= max_iterations {
-                    break;
-                }
+    match search_limit {
+        SearchLimit::Time => {
+            while start_time.elapsed() < max_time
+                && current_iterations < MCTS_MAX_ITERATIONS_PER_TREE
+            {
+                mcts_iteration(
+                    &root,
+                    worker_state,
+                    root_eval,
+                    &mut rng,
+                    &children,
+                    &mut path,
+                );
+                current_iterations = started_iterations.fetch_add(1, Ordering::AcqRel) + 1;
             }
         }
+        SearchLimit::Iterations(max_iterations) => loop {
+            for _ in 0..1000 {
+                mcts_iteration(
+                    &root,
+                    worker_state,
+                    root_eval,
+                    &mut rng,
+                    &children,
+                    &mut path,
+                );
+                current_iterations = started_iterations.fetch_add(1, Ordering::AcqRel);
+            }
+            if current_iterations >= MCTS_MAX_ITERATIONS_PER_TREE
+                || current_iterations >= max_iterations
+            {
+                break;
+            }
+        },
     }
 }
 
@@ -425,8 +433,8 @@ pub fn perform_mcts_shared_tree(
     max_iterations: u32,
     worker_count: usize,
 ) -> MctsResult {
+    let start_time = Instant::now();
     let root_eval = evaluate(state);
-    let deadline = Instant::now() + max_time;
     let root = Node::new_root(side_one_options, side_two_options);
     let started_iterations = Arc::new(AtomicU32::new(0));
 
@@ -451,7 +459,8 @@ pub fn perform_mcts_shared_tree(
                     children,
                     &mut worker_state,
                     started_iterations,
-                    deadline,
+                    start_time,
+                    max_time,
                     search_limit,
                 );
             });

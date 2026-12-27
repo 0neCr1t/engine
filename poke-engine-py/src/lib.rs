@@ -5,7 +5,7 @@ use pyo3::{pyfunction, pymethods, pymodule, wrap_pyfunction, Bound, PyResult};
 use std::collections::HashSet;
 #[cfg(not(feature = "doubles"))]
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use poke_engine::choices::{Choices, MoveCategory, MOVES};
 use poke_engine::decision::{
@@ -1643,17 +1643,19 @@ impl PyIterativeDeepeningResult {
 #[cfg(not(feature = "doubles"))]
 #[pyfunction]
 fn mcts(
+    py: Python<'_>,
     py_state: PyState,
     duration_ms: u64,
     iterations: u32,
     threads: usize,
 ) -> PyResult<PyMctsResult> {
-    run_mcts(py_state, duration_ms, iterations, threads)
+    run_mcts(py, py_state, duration_ms, iterations, threads)
 }
 
 #[cfg(feature = "doubles")]
 #[pyfunction]
 fn mcts(
+    py: Python<'_>,
     py_state: PyState,
     duration_ms: u64,
     iterations: u32,
@@ -1667,39 +1669,54 @@ fn mcts(
         .ok()
         .filter(|threads| (1..=max_threads).contains(threads))
         .ok_or_else(|| PyValueError::new_err(format!("threads must be in 1..={}", max_threads)))?;
-    run_mcts(py_state, duration_ms, iterations, threads)
+    run_mcts(py, py_state, duration_ms, iterations, threads)
 }
 
 fn run_mcts(
+    py: Python<'_>,
     py_state: PyState,
     duration_ms: u64,
     mut iterations: u32,
     threads: usize,
 ) -> PyResult<PyMctsResult> {
     let mut state: State = py_state.try_into_state()?;
+    let start = Instant::now();
     let duration = Duration::from_millis(duration_ms);
     let (s1_options, s2_options) = root_get_all_side_options(&state);
-    if s1_options.len() <= 1 {
+    let duration = if iterations == 0 {
+        duration.saturating_sub(start.elapsed())
+    } else {
+        duration
+    };
+    if iterations > 0 && s1_options.len() <= 1 {
         iterations = 100; // if there's only one option, force a quick exit
     }
-    let mcts_result = if threads > 1 {
-        perform_mcts_shared_tree(
-            &mut state, s1_options, s2_options, duration, iterations, threads,
-        )
-    } else {
-        perform_mcts(&mut state, s1_options, s2_options, duration, iterations)
-    };
+    let (mcts_result, state) = py.detach(move || {
+        let result = if threads > 1 {
+            perform_mcts_shared_tree(
+                &mut state, s1_options, s2_options, duration, iterations, threads,
+            )
+        } else {
+            perform_mcts(&mut state, s1_options, s2_options, duration, iterations)
+        };
+        (result, state)
+    });
 
     let py_mcts_result = PyMctsResult::from_mcts_result(mcts_result, &state);
     Ok(py_mcts_result)
 }
 
 #[pyfunction]
-fn id(py_state: PyState, duration_ms: u64) -> PyResult<PyIterativeDeepeningResult> {
+fn id(py: Python<'_>, py_state: PyState, duration_ms: u64) -> PyResult<PyIterativeDeepeningResult> {
     let mut state: State = py_state.try_into_state()?;
+    let start = Instant::now();
     let duration = Duration::from_millis(duration_ms);
     let (s1_options, s2_options) = root_get_all_side_options(&state);
-    let id_result = iterative_deepen_expectiminimax(&mut state, s1_options, s2_options, duration);
+    let duration = duration.saturating_sub(start.elapsed());
+    let (id_result, state) = py.detach(move || {
+        let result = iterative_deepen_expectiminimax(&mut state, s1_options, s2_options, duration);
+        (result, state)
+    });
 
     let py_id_result =
         PyIterativeDeepeningResult::from_iterative_deepening_result(id_result, &state);

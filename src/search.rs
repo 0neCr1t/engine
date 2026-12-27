@@ -1,23 +1,54 @@
 use crate::decision::{generate_instructions_from_side_actions, get_all_side_options, SideAction};
 use crate::engine::evaluate::evaluate;
 use crate::state::State;
-use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-enum IterativeDeependingThreadMessage {
-    Stop((Vec<SideAction>, Vec<SideAction>, Vec<f32>, i8)),
+#[derive(Clone, Copy)]
+struct SearchBudget {
+    start: Instant,
+    duration: Duration,
+}
+
+impl SearchBudget {
+    fn expired(self) -> bool {
+        self.start.elapsed() >= self.duration
+    }
 }
 
 pub fn expectiminimax_search(
+    state: &mut State,
+    depth: i8,
+    side_one_options: Vec<SideAction>,
+    side_two_options: Vec<SideAction>,
+    ab_prune: bool,
+    mtx: &Arc<Mutex<bool>>,
+) -> Vec<f32> {
+    search(
+        state,
+        depth,
+        side_one_options,
+        side_two_options,
+        ab_prune,
+        mtx,
+        None,
+    )
+    .unwrap()
+}
+
+// A timed search returns None only after reversing every applied instruction.
+fn search(
     state: &mut State,
     mut depth: i8,
     side_one_options: Vec<SideAction>,
     side_two_options: Vec<SideAction>,
     ab_prune: bool,
     mtx: &Arc<Mutex<bool>>,
-) -> Vec<f32> {
+    budget: Option<SearchBudget>,
+) -> Option<Vec<f32>> {
+    if budget.is_some_and(SearchBudget::expired) {
+        return None;
+    }
     depth -= 1;
     let num_s1_moves = side_one_options.len();
     let num_s2_moves = side_two_options.len();
@@ -27,7 +58,7 @@ pub fn expectiminimax_search(
         for _ in 0..(num_s1_moves * num_s2_moves) {
             score_lookup.push(0.0);
         }
-        return score_lookup;
+        return Some(score_lookup);
     }
 
     let battle_is_over = state.battle_is_over();
@@ -35,7 +66,7 @@ pub fn expectiminimax_search(
         for _ in 0..(num_s1_moves * num_s2_moves) {
             score_lookup.push(((100.0 * depth as f32) * battle_is_over) + evaluate(state));
         }
-        return score_lookup;
+        return Some(score_lookup);
     }
 
     let mut skip;
@@ -43,13 +74,14 @@ pub fn expectiminimax_search(
     for side_one_move in side_one_options.iter().as_ref() {
         let mut beta = f32::MAX;
         skip = false;
-
         for side_two_move in side_two_options.iter().as_ref() {
+            if budget.is_some_and(SearchBudget::expired) {
+                return None;
+            }
             if skip {
                 score_lookup.push(f32::NAN);
                 continue;
             }
-
             let mut score = 0.0;
             let instructions = generate_instructions_from_side_actions(
                 state,
@@ -59,37 +91,28 @@ pub fn expectiminimax_search(
             );
             if depth == 0 {
                 for instruction in instructions.iter() {
+                    if budget.is_some_and(SearchBudget::expired) {
+                        return None;
+                    }
                     state.apply_instructions(&instruction.instruction_list);
                     score += instruction.percentage * evaluate(state) / 100.0;
                     state.reverse_instructions(&instruction.instruction_list);
                 }
             } else {
                 for instruction in instructions.iter() {
+                    if budget.is_some_and(SearchBudget::expired) {
+                        return None;
+                    }
                     state.apply_instructions(&instruction.instruction_list);
-                    let (next_turn_side_one_options, next_turn_side_two_options) =
-                        get_all_side_options(state);
-
-                    let next_turn_side_one_options_len = next_turn_side_one_options.len();
-                    let next_turn_side_two_options_len = next_turn_side_two_options.len();
-                    let (_, safest) = pick_safest(
-                        &expectiminimax_search(
-                            state,
-                            depth,
-                            next_turn_side_one_options,
-                            next_turn_side_two_options,
-                            true, // until there is something better than `pick_safest` for evaluating a sub-game, there is no point in this being anything other than `true`
-                            &mtx,
-                        ),
-                        next_turn_side_one_options_len,
-                        next_turn_side_two_options_len,
-                    );
-                    score += instruction.percentage * safest / 100.0;
-
+                    let (next_one, next_two) = get_all_side_options(state);
+                    let lengths = (next_one.len(), next_two.len());
+                    let result = search(state, depth, next_one, next_two, true, mtx, budget);
                     state.reverse_instructions(&instruction.instruction_list);
+                    let safest = pick_safest(&result?, lengths.0, lengths.1).1;
+                    score += instruction.percentage * safest / 100.0;
                 }
             }
             score_lookup.push(score);
-
             if ab_prune {
                 if score < beta {
                     beta = score;
@@ -103,7 +126,7 @@ pub fn expectiminimax_search(
             alpha = beta;
         }
     }
-    score_lookup
+    Some(score_lookup)
 }
 
 pub fn pick_safest(
@@ -167,72 +190,117 @@ pub fn iterative_deepen_expectiminimax(
     side_two_options: Vec<SideAction>,
     max_time: Duration,
 ) -> (Vec<SideAction>, Vec<SideAction>, Vec<f32>, i8) {
-    let mut state_clone = state.clone();
-
-    let mut result = expectiminimax_search(
+    let budget = SearchBudget {
+        start: Instant::now(),
+        duration: max_time,
+    };
+    let running = Arc::new(Mutex::new(true));
+    let initial = search(
         state,
         1,
         side_one_options.clone(),
         side_two_options.clone(),
         true,
-        &Arc::new(Mutex::new(true)),
+        &running,
+        Some(budget),
     );
-    let (mut re_ordered_s1_options, mut re_ordered_s2_options) =
-        re_order_moves_for_iterative_deepening(&result, side_one_options, side_two_options);
-    let mut i = 1;
-    let running = Arc::new(Mutex::new(true));
-    let running_clone = Arc::clone(&running);
-
-    let (sender, receiver): (
-        Sender<IterativeDeependingThreadMessage>,
-        Receiver<IterativeDeependingThreadMessage>,
-    ) = channel();
-
-    let handle = thread::spawn(move || {
-        let mut previous_turn_s1_options = re_ordered_s1_options.clone();
-        let mut previous_turn_s2_options = re_ordered_s2_options.clone();
-        loop {
-            let previous_result = result;
-            i += 1;
-            result = expectiminimax_search(
-                &mut state_clone,
-                i,
-                re_ordered_s1_options.clone(),
-                re_ordered_s2_options.clone(),
-                true,
-                &running_clone,
-            );
-
-            // when we are told to stop, return the *previous* result.
-            // the current result will be invalid
-            if *running_clone.lock().unwrap() == false {
-                sender
-                    .send(IterativeDeependingThreadMessage::Stop((
-                        previous_turn_s1_options,
-                        previous_turn_s2_options,
-                        previous_result,
-                        i - 1,
-                    )))
-                    .unwrap();
-                break;
-            }
-            previous_turn_s1_options = re_ordered_s1_options.clone();
-            previous_turn_s2_options = re_ordered_s2_options.clone();
-            (re_ordered_s1_options, re_ordered_s2_options) = re_order_moves_for_iterative_deepening(
-                &result,
-                re_ordered_s1_options,
-                re_ordered_s2_options,
-            );
+    let result = match initial {
+        Some(result) => result,
+        None => {
+            let scores = vec![evaluate(state); side_one_options.len() * side_two_options.len()];
+            return (side_one_options, side_two_options, scores, 0);
         }
-    });
-
-    thread::sleep(max_time);
-    *running.lock().unwrap() = false;
-    match receiver.recv() {
-        Ok(IterativeDeependingThreadMessage::Stop(result)) => {
-            handle.join().unwrap();
-            result
+    };
+    let mut completed = (side_one_options, side_two_options, result, 1i8);
+    if state.battle_is_over() != 0.0 {
+        return completed;
+    }
+    while let Some(depth) = completed.3.checked_add(1) {
+        if budget.expired() {
+            break;
         }
-        _ => panic!("Failed to receive stop message"),
+        let (one, two) = re_order_moves_for_iterative_deepening(
+            &completed.2,
+            completed.0.clone(),
+            completed.1.clone(),
+        );
+        match search(
+            state,
+            depth,
+            one.clone(),
+            two.clone(),
+            true,
+            &running,
+            Some(budget),
+        ) {
+            Some(scores) => completed = (one, two, scores, depth),
+            None => break,
+        }
+    }
+    completed
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn zero_budget_returns_full_fallback_without_mutation() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (one, two) = get_all_side_options(&mut state);
+        let (returned_one, returned_two, scores, depth) =
+            iterative_deepen_expectiminimax(&mut state, one.clone(), two.clone(), Duration::ZERO);
+        assert_eq!(returned_one, one);
+        assert_eq!(returned_two, two);
+        assert_eq!(scores, vec![evaluate(&state); one.len() * two.len()]);
+        assert_eq!(depth, 0);
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn timed_scoring_matches_fixed_scoring_and_restores_state() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (mut one, mut two) = get_all_side_options(&mut state);
+        one.truncate(1);
+        two.truncate(1);
+        let running = Arc::new(Mutex::new(true));
+        let fixed = expectiminimax_search(&mut state, 1, one.clone(), two.clone(), true, &running);
+        let timed = search(
+            &mut state,
+            1,
+            one,
+            two,
+            true,
+            &running,
+            Some(SearchBudget {
+                start: Instant::now(),
+                duration: Duration::from_secs(5),
+            }),
+        )
+        .unwrap();
+        assert_eq!(fixed, timed);
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn zero_time_mcts_preserves_options_and_state() {
+        use crate::mcts::perform_mcts;
+        use crate::mcts_threaded::perform_mcts_shared_tree;
+
+        let mut state = State::default();
+        let before = state.serialize();
+        let (one, two) = get_all_side_options(&mut state);
+        assert!(!one.is_empty() && !two.is_empty());
+        let single = perform_mcts(&mut state, one.clone(), two.clone(), Duration::ZERO, 0);
+        let shared =
+            perform_mcts_shared_tree(&mut state, one.clone(), two.clone(), Duration::ZERO, 0, 2);
+        for result in [single, shared] {
+            assert_eq!(result.iteration_count, 0);
+            assert_eq!(result.s1.len(), one.len());
+            assert_eq!(result.s2.len(), two.len());
+        }
+        assert_eq!(state.serialize(), before);
     }
 }

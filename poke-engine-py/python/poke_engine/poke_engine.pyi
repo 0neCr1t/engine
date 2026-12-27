@@ -500,7 +500,8 @@ def id(py_state: State, duration_ms: int) -> PyIterativeDeepeningResult:
 
     :param py_state: The game state to analyze
     :param duration_ms: Duration in milliseconds to run search
-    :return: Expectiminimax results for both sides
+    :return: Expectiminimax results for both sides. A depth of 0 means no full
+        depth completed within the budget and the matrix contains the root evaluation.
     """
     ...
 
