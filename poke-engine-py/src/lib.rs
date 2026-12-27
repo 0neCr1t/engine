@@ -1086,6 +1086,7 @@ impl PySideConditions {
 #[derive(Clone)]
 #[pyclass(name = "Pokemon", module = "poke_engine", get_all, from_py_object)]
 pub struct PyPokemon {
+    pub transform_original: Option<String>,
     pub id: String,
     pub level: i8,
     pub types: (String, String),
@@ -1125,6 +1126,7 @@ pub struct PyPokemon {
 impl From<Pokemon> for PyPokemon {
     fn from(other: Pokemon) -> Self {
         Self {
+            transform_original: other.transform_original.clone(),
             id: other.id.to_string(),
             level: other.level,
             types: (other.types.0.to_string(), other.types.1.to_string()),
@@ -1185,6 +1187,7 @@ impl Into<Pokemon> for PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         Pokemon {
+            transform_original: self.transform_original,
             id: PokemonName::from_str(&self.id).unwrap(),
             level: self.level,
             types: (
@@ -1240,7 +1243,14 @@ impl PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         let parse_type = |value| parse_identifier(PokemonType::try_from_str, "type", value);
+        if let Some(ref original) = self.transform_original {
+            if original.split(',').count() != 29 {
+                return Err(PyValueError::new_err("invalid transform snapshot"));
+            }
+            Pokemon::try_deserialize(original).map_err(PyValueError::new_err)?;
+        }
         Ok(Pokemon {
+            transform_original: self.transform_original.clone(),
             id: parse_identifier(PokemonName::try_from_str, "species", &self.id)?,
             level: self.level,
             types: (parse_type(&self.types.0)?, parse_type(&self.types.1)?),
@@ -1343,6 +1353,7 @@ impl PyPokemon {
             base_ability = ability.clone();
         }
         PyPokemon {
+            transform_original: None,
             id,
             level,
             types,
@@ -1444,6 +1455,7 @@ impl PyPokemon {
             base_ability = ability.clone();
         }
         Ok(PyPokemon {
+            transform_original: None,
             id,
             level,
             types,

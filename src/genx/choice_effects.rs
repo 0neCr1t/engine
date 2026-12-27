@@ -1386,6 +1386,9 @@ pub fn choice_special_effect(
     }
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
     match choice.move_id {
+        Choices::TRANSFORM => {
+            super::abilities::transform_focused(state, attacking_side_ref, instructions);
+        }
         Choices::BELLYDRUM => {
             let boost_amount = 6 - attacking_side.attack_boost;
             let attacker = attacking_side.get_active();

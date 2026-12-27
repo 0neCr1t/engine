@@ -131,6 +131,7 @@ pub(super) fn remap_ally_pair(
             Boost(i) => &mut i.side_ref,
             ChangeSideCondition(i) => &mut i.side_ref,
             ChangeVolatileStatusDuration(i) => &mut i.side_ref,
+            Transform(i) => &mut i.side_ref,
             ChangeType(i) => &mut i.side_ref,
             ChangeAbility(i) | ChangeBaseAbility(i) => &mut i.side_ref,
             ChangeItem(i) => &mut i.side_ref,

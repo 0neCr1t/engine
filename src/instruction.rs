@@ -55,6 +55,7 @@ pub enum Instruction {
     DecrementWeatherTurnsRemaining,
     ChangeTerrain(ChangeTerrain),
     DecrementTerrainTurnsRemaining,
+    Transform(TransformInstruction),
     ChangeType(ChangeType),
     ChangeAbility(ChangeAbilityInstruction),
     ChangeBaseAbility(ChangeAbilityInstruction),
@@ -185,6 +186,9 @@ impl fmt::Debug for Instruction {
             }
             Instruction::DecrementTerrainTurnsRemaining => {
                 write!(f, "DecrementTerrainTurnsRemaining",)
+            }
+            Instruction::Transform(t) => {
+                write!(f, "Transform {:?} (restoring: {})", t.side_ref, t.restoring)
             }
             Instruction::ChangeType(c) => {
                 write!(
@@ -653,4 +657,12 @@ mod test {
         assert_eq!(size_of::<Instruction>(), 6);
         assert_eq!(align_of::<Instruction>(), 2);
     }
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub struct TransformInstruction {
+    pub side_ref: SideReference,
+    pub old: String,
+    pub new: String,
+    pub restoring: bool,
 }

@@ -1055,6 +1055,7 @@ impl VolatileStatusDurations {
 
 #[derive(Debug, Clone)]
 pub struct Pokemon {
+    pub transform_original: Option<String>,
     pub id: PokemonName,
     pub level: i8,
     pub types: (PokemonType, PokemonType),
@@ -1084,6 +1085,7 @@ pub struct Pokemon {
 impl Default for Pokemon {
     fn default() -> Pokemon {
         Pokemon {
+            transform_original: None,
             id: PokemonName::NONE,
             level: 100,
             types: (PokemonType::NORMAL, PokemonType::TYPELESS),
@@ -1118,6 +1120,25 @@ impl Default for Pokemon {
 }
 
 impl Pokemon {
+    pub fn copy_transform_fields(&mut self, source: &Pokemon) {
+        self.id = source.id;
+        self.types = source.types;
+        self.ability = source.ability;
+        self.attack = source.attack;
+        self.defense = source.defense;
+        self.special_attack = source.special_attack;
+        self.special_defense = source.special_defense;
+        self.speed = source.speed;
+        self.weight_kg = source.weight_kg;
+        self.moves = source.moves.clone();
+    }
+
+    pub fn transform_data(&self) -> String {
+        let mut copy = self.clone();
+        copy.transform_original = None;
+        copy.serialize()
+    }
+
     pub fn replace_move(&mut self, move_index: PokemonMoveIndex, new_move_name: Choices) {
         self.moves[&move_index].choice = MOVES.get(&new_move_name).unwrap().to_owned();
         self.moves[&move_index].id = new_move_name;
@@ -1168,7 +1189,7 @@ impl Pokemon {
             "{};{};{};{};{};{}",
             self.evs.0, self.evs.1, self.evs.2, self.evs.3, self.evs.4, self.evs.5
         );
-        format!(
+        let serialized = format!(
             "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             self.id,
             self.level,
@@ -1199,7 +1220,11 @@ impl Pokemon {
             self.mega_evolved,
             self.terastallized,
             self.tera_type.to_string(),
-        )
+        );
+        match &self.transform_original {
+            Some(original) => format!("{},t:{}", serialized, original.replace(',', "/")),
+            None => serialized,
+        }
     }
 
     pub fn deserialize(serialized: &str) -> Pokemon {
@@ -1218,6 +1243,10 @@ impl Pokemon {
             DEFAULT_EVS
         };
         Pokemon {
+            transform_original: split
+                .get(29)
+                .and_then(|v| v.strip_prefix("t:"))
+                .map(|v| v.replace('/', ",")),
             id: PokemonName::from_str(split[0]).unwrap(),
             level: split[1].parse::<i8>().unwrap(),
             types: (
@@ -2165,6 +2194,15 @@ impl State {
             Instruction::DecrementTerrainTurnsRemaining => {
                 self.terrain.turns_remaining -= 1;
             }
+            Instruction::Transform(instruction) => {
+                let active = self.get_side(&instruction.side_ref).get_active();
+                active.copy_transform_fields(&Pokemon::deserialize(&instruction.new));
+                active.transform_original = if instruction.restoring {
+                    None
+                } else {
+                    Some(instruction.old.clone())
+                };
+            }
             Instruction::ChangeType(instruction) => {
                 self.change_types(&instruction.side_ref, instruction.new_types)
             }
@@ -2396,6 +2434,15 @@ impl State {
             ),
             Instruction::DecrementTerrainTurnsRemaining => {
                 self.terrain.turns_remaining += 1;
+            }
+            Instruction::Transform(instruction) => {
+                let active = self.get_side(&instruction.side_ref).get_active();
+                active.copy_transform_fields(&Pokemon::deserialize(&instruction.old));
+                active.transform_original = if instruction.restoring {
+                    Some(instruction.new.clone())
+                } else {
+                    None
+                };
             }
             Instruction::ChangeType(instruction) => {
                 self.change_types(&instruction.side_ref, instruction.old_types)
@@ -3695,7 +3742,24 @@ mod doubles {
 
     impl Pokemon {
         pub fn try_deserialize(serialized: &str) -> Result<Pokemon, String> {
-            let f = split_exact(serialized, ',', 29, "pokemon")?;
+            let fields: Vec<&str> = serialized.split(',').collect();
+            if fields.len() != 29 && fields.len() != 30 {
+                return Err("invalid pokemon field count".into());
+            }
+            let original = if fields.len() == 30 {
+                let encoded = fields[29]
+                    .strip_prefix("t:")
+                    .ok_or("invalid transform snapshot")?;
+                let decoded = encoded.replace('/', ",");
+                if decoded.split(',').count() != 29 {
+                    return Err("invalid transform snapshot".into());
+                }
+                Pokemon::try_deserialize(&decoded)?;
+                Some(decoded)
+            } else {
+                None
+            };
+            let f = fields;
             let evs = if f[12].is_empty() {
                 DEFAULT_EVS
             } else {
@@ -3703,6 +3767,7 @@ mod doubles {
                 (v[0], v[1], v[2], v[3], v[4], v[5])
             };
             let pokemon = Pokemon {
+                transform_original: original,
                 id: parse_enum(PokemonName::try_from_str, f[0])?,
                 level: parse(f[1])?,
                 types: (
