@@ -4536,6 +4536,31 @@ fn test_suctioncups() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
+fn assert_ingrain_blocks_drag(
+    state: &mut State,
+    drag_move: Choices,
+    reply: Choices,
+    expected: Vec<StateInstructions>,
+) {
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::INGRAIN);
+
+    let branches = set_moves_on_pkmn_and_call_generate_instructions(state, drag_move, reply);
+
+    assert_eq!(branches, expected, "{drag_move:?}");
+    let total: f32 = branches.iter().map(|branch| branch.percentage).sum();
+    assert!((total - 100.0).abs() < 0.001);
+    let before = (state.serialize(), format!("{state:?}"));
+    for branch in branches {
+        state.apply_instructions(&branch.instruction_list);
+        assert_eq!(state.side_two.active_index, PokemonIndex::P0);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!((state.serialize(), format!("{state:?}")), before);
+    }
+}
+
 #[test]
 fn test_ingrain_blocks_forced_switches() {
     for (drag_move, deals_damage) in [
@@ -4546,16 +4571,6 @@ fn test_ingrain_blocks_forced_switches() {
     ] {
         let mut state = State::default();
         state.side_two.get_active().types = (PokemonType::WATER, PokemonType::TYPELESS);
-        state
-            .side_two
-            .volatile_statuses
-            .insert(PokemonVolatileStatus::INGRAIN);
-
-        let branches = set_moves_on_pkmn_and_call_generate_instructions(
-            &mut state,
-            drag_move,
-            Choices::SPLASH,
-        );
 
         let expected = if deals_damage {
             vec![
@@ -4574,15 +4589,89 @@ fn test_ingrain_blocks_forced_switches() {
         } else {
             vec![StateInstructions::default()]
         };
-        assert_eq!(branches, expected, "{drag_move:?}");
+        assert_ingrain_blocks_drag(&mut state, drag_move, Choices::SPLASH, expected);
+    }
+}
 
-        let initial_state = format!("{state:?}");
-        for branch in branches {
-            state.apply_instructions(&branch.instruction_list);
-            assert_eq!(state.side_two.active_index, PokemonIndex::P0);
-            state.reverse_instructions(&branch.instruction_list);
-            assert_eq!(format!("{state:?}"), initial_state);
-        }
+#[test]
+fn test_ingrain_holder_still_acts_after_a_blocked_drag() {
+    let trick_room = [
+        Instruction::ToggleTrickRoom(ToggleTrickRoomInstruction {
+            currently_active: false,
+            new_trickroom_turns_remaining: 5,
+            previous_trickroom_turns_remaining: 0,
+        }),
+        Instruction::DecrementTrickRoomTurnsRemaining,
+    ];
+    for (drag_move, deals_damage) in [
+        (Choices::ROAR, false),
+        (Choices::WHIRLWIND, false),
+        (Choices::DRAGONTAIL, true),
+        (Choices::CIRCLETHROW, true),
+    ] {
+        let mut state = State::default();
+        state.side_two.get_active().types = (PokemonType::WATER, PokemonType::TYPELESS);
+
+        let expected = if deals_damage {
+            let mut hit = vec![Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 48,
+            })];
+            hit.extend(trick_room.clone());
+            vec![
+                StateInstructions {
+                    percentage: 10.000002,
+                    instruction_list: trick_room.to_vec(),
+                },
+                StateInstructions {
+                    percentage: 90.0,
+                    instruction_list: hit,
+                },
+            ]
+        } else {
+            vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: trick_room.to_vec(),
+            }]
+        };
+        assert_ingrain_blocks_drag(&mut state, drag_move, Choices::TRICKROOM, expected);
+    }
+}
+
+#[test]
+fn test_ingrain_blocked_drag_keeps_life_orb_and_rocky_helmet_damage() {
+    for (attacker_item, target_item, target_hp, damage, recoil) in [
+        (Items::LIFEORB, Items::NONE, 100, 61, 10),
+        (Items::LIFEORB, Items::NONE, 20, 20, 10),
+        (Items::NONE, Items::ROCKYHELMET, 100, 48, 16),
+        (Items::NONE, Items::ROCKYHELMET, 20, 20, 16),
+    ] {
+        let mut state = State::default();
+        state.side_two.get_active().types = (PokemonType::WATER, PokemonType::TYPELESS);
+        state.side_two.get_active().hp = target_hp;
+        state.side_two.get_active().item = target_item;
+        state.side_one.get_active().item = attacker_item;
+
+        let expected = vec![
+            StateInstructions {
+                percentage: 10.000002,
+                instruction_list: vec![],
+            },
+            StateInstructions {
+                percentage: 90.0,
+                instruction_list: vec![
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: SideReference::SideTwo,
+                        damage_amount: damage,
+                    }),
+                    Instruction::Heal(HealInstruction {
+                        side_ref: SideReference::SideOne,
+                        heal_amount: -recoil,
+                    }),
+                ],
+            },
+        ];
+        assert_ingrain_blocks_drag(&mut state, Choices::DRAGONTAIL, Choices::SPLASH, expected);
     }
 }
 

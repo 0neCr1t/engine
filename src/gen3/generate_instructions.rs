@@ -1201,15 +1201,14 @@ fn before_move(
     item_modify_attack_being_used(state, choice, attacking_side);
     item_modify_attack_against(state, choice, attacking_side);
 
-    /*
-        TODO: this needs to be here because from_drag is called after the substitute volatilestatus
-            has already been removed
-    */
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
     if defending_side
         .volatile_statuses
-        .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && choice.category != MoveCategory::Status
+        .contains(&PokemonVolatileStatus::INGRAIN)
+        || (defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+            && choice.category != MoveCategory::Status)
     {
         choice.flags.drag = false;
     }

@@ -1814,11 +1814,7 @@ fn get_instructions_from_drag(
     frozen_instructions: &mut Vec<StateInstructions>,
 ) {
     let defending_side = state.get_side(&attacking_side_reference.get_other_side());
-    if defending_side.get_active_immutable().hp == 0
-        || defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::INGRAIN)
-    {
+    if defending_side.get_active_immutable().hp == 0 {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         frozen_instructions.push(incoming_instructions);
         return;
@@ -3849,15 +3845,14 @@ fn modify_hit_choice<const STRUGGLE: bool>(
         item_modify_attack_against(state, choice, attacking_side);
     }
 
-    /*
-        TODO: this needs to be here because from_drag is called after the substitute volatilestatus
-            has already been removed
-    */
     let defending_side = state.get_side_immutable(&attacking_side.get_other_side());
     if defending_side
         .volatile_statuses
-        .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && choice.category != MoveCategory::Status
+        .contains(&PokemonVolatileStatus::INGRAIN)
+        || (defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+            && choice.category != MoveCategory::Status)
     {
         choice.flags.drag = false;
     }
