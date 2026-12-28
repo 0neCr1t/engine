@@ -14,7 +14,6 @@ use crate::engine::state::SlotTarget;
 pub use doubles::{ActiveSlot, BattlePosition, DOUBLES_SIDE_FIELDS, SINGLES_SIDE_FIELDS};
 
 #[cfg(not(any(feature = "gen1", feature = "gen2")))]
-/// Reset a Yawn timer using reversible, representable duration changes.
 pub(crate) fn reset_yawn_duration(
     duration: &mut i8,
     side_ref: SideReference,
@@ -23,7 +22,6 @@ pub(crate) fn reset_yawn_duration(
     use crate::instruction::ChangeVolatileStatusDurationInstruction;
     let mut remaining = -i16::from(*duration);
     loop {
-        // Avoid i8::MIN because reversing an instruction negates its amount.
         let amount = remaining.clamp(-127, 127) as i8;
         instructions.push(Instruction::ChangeVolatileStatusDuration(
             ChangeVolatileStatusDurationInstruction {

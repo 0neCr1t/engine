@@ -205,6 +205,7 @@ A `SlotTarget` is `none`, `0`, `1`, `-1` or `-2`. `damage_dealt` is not serializ
 
 - `State::deserialize` panics on malformed input (legacy fixtures include `hp=0,maxhp=0`). The CLI and REPL route 6-part, 29-field-per-side inputs to `State::deserialize` and everything else to `State::try_deserialize`.
 - When neither side has `slot_b`, `decision::generate_instructions_from_side_actions` routes to `generate_instructions_from_move_pair`, retaining legacy panics on `MoveChoice::TeamPreviewDoubles`, `MoveChoice::MoveMega` without a Mega Stone (also reachable via `side_action_from_string` on a singles side), and unvalidated `State` structs.
+- `State::deserialize` accepts any `i8` Yawn timer. With the `YAWN` volatile active, a timer outside `0..=1` is cancelled at the end of the turn without causing sleep, and switching out also resets it. `reset_yawn_duration` splits `-128` into two duration changes because an `i8` cannot hold `128`. Tests `out_of_range_yawn_timer_is_cancelled_without_sleep`, `switching_cancels_out_of_range_yawn_timer`, `try_deserialize_rejects_out_of_range_yawn_timers_in_either_slot`.
 - Singles Pain Split still sets `hp = (hp_a + hp_d) / 2` without clamping to `maxhp`.
 - Under `champions`, `common_pkmn_stat_calc` uses `u16` arithmetic, so Mega-evolving a level-100 Pokémon with raw `ev = 252` (outside Champions' `0..=32` stat points) can overflow in debug builds.
 
