@@ -321,3 +321,72 @@ mod budget_tests {
         assert_eq!(state.serialize(), before);
     }
 }
+
+#[cfg(test)]
+mod iterative_tests {
+    use super::*;
+    use crate::choices::Choices;
+    use crate::state::PokemonMoveIndex;
+
+    #[test]
+    fn deepening_reaches_the_representable_limit_before_the_budget() {
+        let mut state = State::default();
+        for side in [&mut state.side_one, &mut state.side_two] {
+            for pokemon in side.pokemon.pkmn.iter_mut().skip(1) {
+                pokemon.hp = 0;
+            }
+            let active = side.get_active();
+            active.terastallized = true;
+            active.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+            for index in [
+                PokemonMoveIndex::M1,
+                PokemonMoveIndex::M2,
+                PokemonMoveIndex::M3,
+            ] {
+                active.moves[&index].disabled = true;
+            }
+        }
+        let before = state.serialize();
+        let (one, two) = get_all_side_options(&state);
+        assert_eq!((one.len(), two.len()), (1, 1));
+        let budget = Duration::from_secs(60);
+        let start = Instant::now();
+        let (returned_one, returned_two, scores, depth) =
+            iterative_deepen_expectiminimax(&mut state, one.clone(), two.clone(), budget);
+        assert!(start.elapsed() < budget);
+        assert_eq!(returned_one, one);
+        assert_eq!(returned_two, two);
+        assert_eq!(scores, vec![evaluate(&state)]);
+        assert_eq!(depth, i8::MAX);
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn terminal_root_returns_depth_one_without_changing_state() {
+        let mut state = State::default();
+        let (one, two) = get_all_side_options(&mut state);
+        for pokemon in state.side_two.pokemon.pkmn.iter_mut() {
+            pokemon.hp = 0;
+        }
+        let before = state.serialize();
+        let expected = expectiminimax_search(
+            &mut state,
+            1,
+            one.clone(),
+            two.clone(),
+            true,
+            &Arc::new(Mutex::new(true)),
+        );
+        let (returned_one, returned_two, scores, depth) = iterative_deepen_expectiminimax(
+            &mut state,
+            one.clone(),
+            two.clone(),
+            Duration::from_secs(1),
+        );
+        assert_eq!(returned_one, one);
+        assert_eq!(returned_two, two);
+        assert_eq!(scores, expected);
+        assert_eq!(depth, 1);
+        assert_eq!(state.serialize(), before);
+    }
+}
