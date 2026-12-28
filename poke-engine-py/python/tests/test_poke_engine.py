@@ -132,3 +132,46 @@ def test_transform_snapshot_survives_text_objects_and_reverse():
     assert ",t:" + snapshot.replace(",", "~") in rebuilt_text
     reverted = after.reverse_instructions(branches[0])
     assert reverted.to_string() == before.to_string()
+
+
+def test_malformed_transform_snapshots_raise_value_error():
+    def state_with(snapshot):
+        pokemon = Pokemon(id="squirtle", hp=100, maxhp=100, transform_original=snapshot)
+        return State(side_one=Side(pokemon=[pokemon]), side_two=state.side_two)
+
+    valid = state_with(None).to_string().split("=")[0]
+    fields = valid.split(",")
+    assert len(fields) == 29
+    text = state_with(valid).to_string()
+    assert State.from_string(text).to_string() == text
+    wire = text.split(",t:")[1].split("=")[0]
+    assert len(wire.split("~")) == 29
+    with pytest.raises(ValueError):
+        State.from_string(text.replace("~", ","))
+
+    def replaced(index, value):
+        return ",".join(fields[:index] + [value] + fields[index + 1 :])
+
+    for snapshot in [
+        "",
+        "ditto",
+        "\0",
+        ",".join(fields[:-1]),
+        valid + ",0",
+        valid + ",t:" + wire,
+        replaced(0, "notapokemon"),
+        replaced(1, "x"),
+        replaced(1, "0"),
+        replaced(6, "200"),
+        replaced(8, "notanability"),
+        replaced(13, "-5"),
+        replaced(21, "NaN"),
+        replaced(22, "NONE;true;120"),
+        replaced(22, "notamove;true;5"),
+    ]:
+        with pytest.raises(ValueError):
+            state_with(snapshot).to_string()
+        for separator in ["~", ","]:
+            bad = text.replace(wire, snapshot.replace(",", separator), 1)
+            with pytest.raises(ValueError):
+                State.from_string(bad)

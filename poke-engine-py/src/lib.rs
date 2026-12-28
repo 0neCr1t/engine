@@ -331,7 +331,13 @@ impl PyState {
         #[cfg(feature = "doubles")]
         let state = State::try_deserialize(&state_str).map_err(PyValueError::new_err)?;
         #[cfg(not(feature = "doubles"))]
-        let state: State = State::deserialize(&state_str);
+        let state: State = {
+            for text in state_str.split(",t:").skip(1) {
+                let snapshot = text.split('=').next().unwrap_or_default();
+                TransformData::try_from_text(snapshot).map_err(PyValueError::new_err)?;
+            }
+            State::deserialize(&state_str)
+        };
         Ok(PyState::from(state))
     }
     fn to_string(&self) -> PyResult<String> {
@@ -1353,11 +1359,14 @@ impl PyPokemon {
         terastallized: bool,
         tera_type: String,
         transform_original: Option<String>,
-    ) -> Self {
+    ) -> PyResult<Self> {
+        if let Some(snapshot) = &transform_original {
+            TransformData::try_from_wire(snapshot).map_err(PyValueError::new_err)?;
+        }
         if base_ability == "" {
             base_ability = ability.clone();
         }
-        PyPokemon {
+        Ok(PyPokemon {
             transform_original,
             id,
             level,
@@ -1383,7 +1392,7 @@ impl PyPokemon {
             terastallized,
             tera_type,
             moves,
-        }
+        })
     }
 
     #[cfg(feature = "doubles")]
