@@ -4848,23 +4848,9 @@ pub(crate) fn doubles_item_active(state: &State, position: BattlePosition) -> bo
             .is_some_and(|volatiles| !volatiles.contains(&PokemonVolatileStatus::EMBARGO))
 }
 
-#[cfg(feature = "doubles")]
-pub(crate) fn doubles_active_is_grounded(state: &State, side_ref: &SideReference) -> bool {
-    let side = state.get_side_immutable(side_ref);
+fn grounded_with(side: &Side, ability: Abilities, item: Items) -> bool {
     let active = side.get_active_immutable();
     let volatiles = &side.volatile_statuses;
-    let ability = super::abilities::effective_ability_focused(state, side_ref);
-    let item = if doubles_item_active(
-        state,
-        BattlePosition {
-            side: *side_ref,
-            slot: 0,
-        },
-    ) {
-        active.item
-    } else {
-        Items::NONE
-    };
     if item == Items::IRONBALL
         || volatiles.contains(&PokemonVolatileStatus::INGRAIN)
         || volatiles.contains(&PokemonVolatileStatus::SMACKDOWN)
@@ -4877,6 +4863,58 @@ pub(crate) fn doubles_active_is_grounded(state: &State, side_ref: &SideReference
             || !active.has_type(&PokemonType::FLYING))
         && !matches!(ability, Abilities::LEVITATE | Abilities::EELEVATE)
         && item != Items::AIRBALLOON
+}
+
+pub(crate) fn active_is_grounded(state: &State, side_ref: &SideReference) -> bool {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return doubles_active_is_grounded(state, side_ref);
+    }
+    let (side, foe) = state.get_both_sides_immutable(side_ref);
+    let active = side.get_active_immutable();
+    let foe_active = foe.get_active_immutable();
+    let gas_active = foe_active.hp > 0
+        && foe_active.ability == Abilities::NEUTRALIZINGGAS
+        && !foe
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GASTROACID);
+    let ability = if gas_active
+        || side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GASTROACID)
+    {
+        Abilities::NONE
+    } else {
+        active.ability
+    };
+    let item = if ability == Abilities::KLUTZ
+        || side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::EMBARGO)
+    {
+        Items::NONE
+    } else {
+        active.item
+    };
+    grounded_with(side, ability, item)
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn doubles_active_is_grounded(state: &State, side_ref: &SideReference) -> bool {
+    let side = state.get_side_immutable(side_ref);
+    let ability = super::abilities::effective_ability_focused(state, side_ref);
+    let item = if doubles_item_active(
+        state,
+        BattlePosition {
+            side: *side_ref,
+            slot: 0,
+        },
+    ) {
+        side.get_active_immutable().item
+    } else {
+        Items::NONE
+    };
+    grounded_with(side, ability, item)
 }
 
 pub(crate) fn modify_choice_priority(
