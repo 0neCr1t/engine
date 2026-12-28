@@ -92,7 +92,7 @@ Statuses:
 | Spread stat drops and terrain moves | `data/moves.ts:4949`, `src/genx/choice_effects.rs` (`modify_choice_doubles`) | 8–9, C | done+tested | 2 | Snarl, Icy Wind, Electroweb and Breaking Swipe drop each recipient; Make It Rain drops SpA once; Expanding Force, Rising Voltage, Steel Roller and Ice Spinner follow terrain and grounding. Tests `spread_stat_drop_moves_apply_per_recipient_with_immunities`, `make_it_rain_drops_spa_once_across_two_targets`, `expanding_force_and_rising_voltage_terrain_and_grounded_rules`, `steel_roller_and_ice_spinner_terrain_clearing_and_failure_without_terrain`. |
 | Curse targeting by user type | `sim/battle-queue.ts:263`, `data/moves.ts:3269` | C | done+tested | 1 | The effect follows the user's type at execution, including after Terastallization. Tests `curse_uses_the_users_type_and_the_selected_foe`, `curse_uses_the_type_after_terastallizing`. |
 | Pain Split | `data/moves.ts:13142–13149` | 4–9, C | done+tested | 2 | Doubles states clamp each side to its max HP. Test `test_pain_split_caps_at_maxhp_and_continues_generating_branches`. |
-| Dragon Cheer | `data/moves.ts:4062`, `data/mods/champions/moves.ts:252` | 9, C | done+tested | 2 | Grants the ally +1 critical-hit stage, or +2 if it is Dragon-type at application. The stage is retained across type changes and Baton Pass, and excludes Focus Energy. Champions adds the `sound` flag. Tests `dragon_cheer_*` and `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri`. |
+| Dragon Cheer | `data/moves.ts:4062`, `data/mods/champions/moves.ts:252` | 9, C | done+tested | 2 | Grants the ally +1 critical-hit stage, or +2 if it is Dragon-type at application. The stage is retained across type changes and Baton Pass, and excludes Focus Energy. Costar and Imposter copy it. **Approximation:** Focus Energy itself still has no effect on critical hits. Champions adds the `sound` flag. Tests `dragon_cheer_*` and `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri`. |
 
 ### Abilities and items
 
@@ -168,6 +168,8 @@ The state envelope is `side_one/side_two/weather/terrain/trick_room/team_preview
 2. Slot 0 `saved_move_target`.
 
 A `SlotTarget` is `none`, `0`, `1`, `-1` or `-2`. `damage_dealt` is not serialized for either slot. Mixed states (one side with `slot_b`, one without) are valid.
+
+**Dragon Cheer volatiles.** In doubles builds the volatile list accepts two more names: `DRAGONCHEER1` (+1 critical-hit stage) and `DRAGONCHEER2` (+2, the ally was Dragon-type when it received the effect). The stage does not change if the type changes later. They exclude each other and `FOCUSENERGY`: a slot that holds more than one of the three is an error. The bare name `DRAGONCHEER` is not a volatile and is rejected. Text without these names is still valid and serializes the same.
 
 **Volatile durations.** In doubles builds the durations field `confusion;encore;lockedmove;slowstart;taunt;yawn` can carry two more components: the Ally Switch streak (`-6..=6`) and the target of the last move (a `SlotTarget` code). They are written only when non-zero, so states without them keep six components.
 

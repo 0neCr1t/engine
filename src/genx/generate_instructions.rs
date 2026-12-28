@@ -4807,7 +4807,6 @@ fn damage_outcomes_with_rate(
         let (average_non_kill_damage, num_kill_rolls) =
             compare_health_with_damage_multiples(max_damage_dealt, defender.hp);
 
-        // the chance of a branch is the chance of the roll killing + the chance of a crit
         let branch_chance = ((1.0 - crit_rate) * (num_kill_rolls as f32 / 16.0)) + crit_rate;
         (
             (1.0 - branch_chance, average_non_kill_damage),

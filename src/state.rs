@@ -3232,6 +3232,20 @@ mod doubles {
                 "Perish Song counter",
                 || self.volatile_statuses.serialize(),
             )?;
+            let crit_volatiles = [
+                PokemonVolatileStatus::FOCUSENERGY,
+                PokemonVolatileStatus::DRAGONCHEER1,
+                PokemonVolatileStatus::DRAGONCHEER2,
+            ];
+            check(
+                crit_volatiles
+                    .iter()
+                    .filter(|status| self.volatile_statuses.contains(status))
+                    .count()
+                    <= 1,
+                "Focus Energy and Dragon Cheer",
+                || self.volatile_statuses.serialize(),
+            )?;
             check(
                 (0..=MAX_HP).contains(&self.substitute_health),
                 "substitute_health",

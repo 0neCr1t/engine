@@ -1794,7 +1794,6 @@ fn champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri() {
     );
     assert_eq!(apply(&md, &md_out[0]).side_one.pokemon[P1].hp, 160);
 
-    // Dragon Cheer gains sound flag in Champions -> blocked by Soundproof ally
     let mut dc = battle();
     set_move(&mut dc, A, P0, Choices::DRAGONCHEER);
     let dc_ok = simulate(
@@ -2077,5 +2076,148 @@ fn dragon_cheer_baton_pass_retains_snapshot_only() {
         );
         state.reverse_instructions(&instructions);
         assert_eq!(format!("{state:?}"), before);
+    }
+}
+
+#[test]
+fn dragon_cheer_and_focus_energy_in_the_same_turn_keep_the_first() {
+    use PokemonVolatileStatus as V;
+    for (cheer_speed, expected) in [(160, V::DRAGONCHEER1), (100, V::FOCUSENERGY)] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].speed = cheer_speed;
+        set_move(&mut state, A, P0, Choices::DRAGONCHEER);
+        set_move(&mut state, A, P1, Choices::FOCUSENERGY);
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), action(SlotTarget::None)],
+            [PASS, PASS],
+            false,
+        );
+        let result = apply(&state, &out[0]);
+        result.validate().unwrap();
+        let ally = result.side_one.slot_b.as_ref().unwrap();
+        for status in [V::FOCUSENERGY, V::DRAGONCHEER1, V::DRAGONCHEER2] {
+            assert_eq!(
+                ally.volatile_statuses.contains(&status),
+                status == expected,
+                "{status:?} with speed {cheer_speed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dragon_cheer_uses_the_effective_type_of_a_terastallized_ally() {
+    use PokemonType::{DRAGON, FIRE, NORMAL, STELLAR};
+    use PokemonVolatileStatus as V;
+    for (base_type, tera_type, expected) in [
+        (NORMAL, DRAGON, V::DRAGONCHEER2),
+        (DRAGON, DRAGON, V::DRAGONCHEER2),
+        (DRAGON, FIRE, V::DRAGONCHEER1),
+        (DRAGON, STELLAR, V::DRAGONCHEER2),
+        (NORMAL, STELLAR, V::DRAGONCHEER1),
+    ] {
+        let mut state = battle();
+        let ally = &mut state.side_one.pokemon[P1];
+        ally.types = (base_type, PokemonType::TYPELESS);
+        ally.base_types = ally.types;
+        ally.tera_type = tera_type;
+        ally.terastallized = true;
+        set_move(&mut state, A, P0, Choices::DRAGONCHEER);
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        let result = apply(&state, &out[0]);
+        assert!(
+            result
+                .side_one
+                .slot_b
+                .as_ref()
+                .unwrap()
+                .volatile_statuses
+                .contains(&expected),
+            "{:?} with Tera {:?}",
+            base_type,
+            tera_type
+        );
+    }
+}
+
+#[cfg(feature = "terastallization")]
+#[test]
+fn dragon_cheer_reads_the_type_when_applied_and_keeps_it_after_terastallizing() {
+    use PokemonVolatileStatus as V;
+    for (held, expected) in [
+        (None, V::DRAGONCHEER2),
+        (Some(V::DRAGONCHEER1), V::DRAGONCHEER1),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P1].tera_type = PokemonType::DRAGON;
+        if let Some(status) = held {
+            let ally = state.side_one.slot_b.as_mut().unwrap();
+            ally.volatile_statuses.insert(status);
+        }
+        set_move(&mut state, A, P0, Choices::DRAGONCHEER);
+        set_move(&mut state, A, P1, Choices::SPLASH);
+        let tera = SlotChoice {
+            choice: MoveChoice::MoveTera(M0),
+            target: SlotTarget::None,
+        };
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), tera],
+            [PASS, PASS],
+            false,
+        );
+        let result = apply(&state, &out[0]);
+        assert!(result.side_one.pokemon[P1].terastallized);
+        let ally = result.side_one.slot_b.as_ref().unwrap();
+        for status in [V::DRAGONCHEER1, V::DRAGONCHEER2] {
+            assert_eq!(
+                ally.volatile_statuses.contains(&status),
+                status == expected,
+                "{status:?} holding {held:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dragon_cheer_validation_rejects_overlapping_crit_volatiles() {
+    use PokemonVolatileStatus as V;
+    let crit_volatiles = [V::FOCUSENERGY, V::DRAGONCHEER1, V::DRAGONCHEER2];
+    for slot in 0..2 {
+        for first in crit_volatiles {
+            for second in crit_volatiles {
+                let mut state = battle();
+                let side = &mut state.side_one;
+                let statuses = if slot == 0 {
+                    &mut side.volatile_statuses
+                } else {
+                    &mut side.slot_b.as_mut().unwrap().volatile_statuses
+                };
+                statuses.insert(first);
+                statuses.insert(second);
+                let text = state.serialize();
+                let parsed = State::try_deserialize(&text);
+                if first == second {
+                    state.validate().unwrap();
+                    assert_eq!(parsed.unwrap().serialize(), text);
+                } else {
+                    for error in [state.validate().unwrap_err(), parsed.unwrap_err()] {
+                        assert!(
+                            error.contains("Focus Energy and Dragon Cheer"),
+                            "{:?} {:?}: {}",
+                            first,
+                            second,
+                            error
+                        );
+                    }
+                }
+            }
+        }
     }
 }

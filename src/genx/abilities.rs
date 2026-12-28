@@ -1293,7 +1293,6 @@ const CRIT_VOLATILES: [PokemonVolatileStatus; 4] = [
     PokemonVolatileStatus::DRAGONCHEER2,
 ];
 
-// Copies boosts and critical-hit volatiles onto the focused active (Imposter, Costar)
 #[cfg(feature = "doubles")]
 fn copy_boosts_and_crit_volatiles(
     side: &mut Side,
