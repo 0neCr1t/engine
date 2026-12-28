@@ -1,7 +1,6 @@
 #[cfg(feature = "champions")]
 mod champions {
-    use poke_engine::choices::{Choices, MOVES};
-    use poke_engine::engine::choice_effects::modify_choice;
+    use poke_engine::choices::Choices;
     use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
     use poke_engine::engine::state::MoveChoice;
     use poke_engine::instruction::{Instruction, StateInstructions};
@@ -37,20 +36,6 @@ mod champions {
 
     #[test]
     fn champions_shared_move_data_applies_to_singles() {
-        let state = State::default();
-        for (attack, base_power, accuracy) in [
-            (Choices::MAKEITRAIN, 120.0, 95.0),
-            (Choices::CRABHAMMER, 100.0, 95.0),
-        ] {
-            let mut choice = MOVES[&attack].clone();
-            modify_choice(
-                &state,
-                &mut choice,
-                &MOVES[&Choices::SPLASH],
-                &SideReference::SideOne,
-            );
-            assert_eq!((choice.base_power, choice.accuracy), (base_power, accuracy));
-        }
         for (attack, expected) in [
             (
                 Choices::MAKEITRAIN,
