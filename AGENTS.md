@@ -41,7 +41,7 @@ The v2 contracts above still apply.
 
 - **Runtime guard.** Doubles behavior in code shared with singles goes behind `cfg(feature = "doubles")` and, at runtime, `is_doubles_state(state)` (true when either side has `slot_b`). A singles state in a doubles-enabled binary must take exactly the singles path.
 - **Damage modifiers.** Doubles damage uses the 4096-based chain in `damage_calc.rs`. Every ability or item damage modifier in `ability_modify_attack_being_used`, `ability_modify_attack_against`, `item_modify_attack_being_used` and `item_modify_attack_against` that the chain also applies sits behind `if !is_doubles`, so it applies once. Add a new modifier to both routes.
-- **Champions data.** Champions move data that only applies to doubles (`apply_champions_doubles_modifiers` in `src/choices.rs`) runs from `modify_choice` only when `is_doubles_state` is true. Do not write doubles values into the shared `MOVES` table.
+- **Champions data.** Champions move data lives in the shared `MOVES` table through `apply_champions_modifiers` in `src/choices.rs` and applies to singles and doubles. Check each entry against `data/mods/champions/moves.ts`. Do not add per-format copies; behavior that differs by format goes behind `is_doubles_state`.
 - **Effective abilities and items.** In doubles, read abilities through the suppression-aware helpers (`effective_ability_at`, `effective_ability_focused`) and held items through `doubles_item_active`, so Neutralizing Gas, Klutz, Embargo and Ability Shield are seen from every slot.
 - **Terminal states.** The doubles turn driver stops actions and residuals with `battle_has_ended()`; scoring keeps `battle_is_over()`.
 

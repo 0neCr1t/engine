@@ -1533,14 +1533,11 @@ impl State {
                     false
                 }
                 PokemonVolatileStatus::YAWN => {
-                    instructions.push(Instruction::ChangeVolatileStatusDuration(
-                        ChangeVolatileStatusDurationInstruction {
-                            side_ref: *side_ref,
-                            volatile_status: *pkmn_volatile_status,
-                            amount: -1 * side.volatile_status_durations.yawn,
-                        },
-                    ));
-                    side.volatile_status_durations.yawn = 0;
+                    crate::state::reset_yawn_duration(
+                        &mut side.volatile_status_durations.yawn,
+                        *side_ref,
+                        instructions,
+                    );
                     false
                 }
                 PokemonVolatileStatus::TAUNT => {

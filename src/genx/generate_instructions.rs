@@ -3845,15 +3845,14 @@ fn modify_hit_choice<const STRUGGLE: bool>(
         item_modify_attack_against(state, choice, attacking_side);
     }
 
-    /*
-        TODO: this needs to be here because from_drag is called after the substitute volatilestatus
-            has already been removed
-    */
     let defending_side = state.get_side_immutable(&attacking_side.get_other_side());
     if defending_side
         .volatile_statuses
-        .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && choice.category != MoveCategory::Status
+        .contains(&PokemonVolatileStatus::INGRAIN)
+        || (defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+            && choice.category != MoveCategory::Status)
     {
         choice.flags.drag = false;
     }
@@ -6069,10 +6068,22 @@ fn residual_yawn(
                         }));
                 }
             }
-            _ => panic!(
-                "Yawn duration cannot be {} when yawn volatile is active",
-                side.volatile_status_durations.yawn
-            ),
+            _ => {
+                side.volatile_statuses.remove(&PokemonVolatileStatus::YAWN);
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::YAWN,
+                        },
+                    ));
+                crate::state::reset_yawn_duration(
+                    &mut side.volatile_status_durations.yawn,
+                    *side_ref,
+                    &mut incoming_instructions.instruction_list,
+                );
+            }
         }
     }
 }
