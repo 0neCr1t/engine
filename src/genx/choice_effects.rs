@@ -2434,12 +2434,7 @@ fn beat_up_hit_bp(pkmn: &Pokemon, species: PokemonName) -> f32 {
 #[cfg(feature = "doubles")]
 pub(crate) fn beat_up_species(side: &Side, index: PokemonIndex) -> PokemonName {
     let pkmn = &side.pokemon[index];
-    let transformed = (0..2).any(|slot| {
-        side.active_index_of(slot) == Some(index)
-            && slot_volatiles(side, slot)
-                .map_or(false, |v| v.contains(&PokemonVolatileStatus::TRANSFORMED))
-    });
-    if transformed && pkmn.base_ability == Abilities::IMPOSTER {
+    if pkmn.base_ability == Abilities::IMPOSTER {
         PokemonName::DITTO
     } else {
         super::beat_up_stats::beat_up_original_species(pkmn.id)
