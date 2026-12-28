@@ -201,6 +201,52 @@ fn test_any_search_cutoff_restores_the_doubles_state() {
     }
 }
 
+fn assert_cut_before_depth_one(
+    state: &mut State,
+    s1: Vec<SideAction>,
+    s2: Vec<SideAction>,
+    budget: Duration,
+) {
+    let before = format!("{:?}", state);
+    let expected = vec![evaluate(state); s1.len() * s2.len()];
+    let result = iterative_deepen_expectiminimax(state, s1.clone(), s2.clone(), budget);
+    assert_eq!((s1, s2, expected, 0), result);
+    assert_eq!(before, format!("{:?}", state));
+}
+
+#[test]
+fn test_depth_one_checks_the_clock_between_action_pairs() {
+    let mut state = full_team_state();
+    let (s1, s2) = root_options(&state);
+    assert!(s1.len() * s2.len() >= 3600);
+    assert_cut_before_depth_one(&mut state, s1, s2, Duration::from_millis(1));
+}
+
+#[test]
+fn test_depth_one_checks_the_clock_between_outcomes() {
+    let mut state = doubles_state();
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in [PokemonIndex::P0, PokemonIndex::P1] {
+            let pokemon = &mut side.pokemon[index];
+            pokemon.speed = 100;
+            pokemon.hp = 1000;
+            pokemon.maxhp = 1000;
+            pokemon.replace_move(PokemonMoveIndex::M0, Choices::ROCKSLIDE);
+        }
+    }
+    let slot = SlotChoice {
+        choice: MoveChoice::Move(PokemonMoveIndex::M0),
+        target: SlotTarget::None,
+    };
+    let action = vec![[slot, slot]];
+    assert_cut_before_depth_one(
+        &mut state,
+        action.clone(),
+        action,
+        Duration::from_micros(100),
+    );
+}
+
 #[test]
 fn test_expectiminimax_resolves_doubles_turns_from_given_actions() {
     let mut state = doubles_state();
