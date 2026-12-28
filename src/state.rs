@@ -3513,7 +3513,8 @@ mod doubles {
             let valid = match marked.as_slice() {
                 [] => true,
                 [(alive, slot)] => {
-                    *alive
+                    is_doubles_state(self)
+                        && *alive
                         && slot.switch_out_move_second_saved_move != Choices::NONE
                         && force_switch_pending(self)
                         && !self.side_one.doubles_effects.residual_switch

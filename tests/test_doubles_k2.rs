@@ -763,7 +763,7 @@ fn validation_rejects_quash_markers_without_one_pending_quash() {
     let encoded = paused.serialize();
     State::try_deserialize(&encoded.replace("SAVEDQUASH:", "")).unwrap();
 
-    let corruptions: [fn(&mut State); 5] = [
+    let corruptions: [fn(&mut State); 6] = [
         |state| state.side_two.force_switch = false,
         |state| state.side_one.doubles_effects.residual_switch = true,
         |state| state.side_two.pokemon[P1].hp = 0,
@@ -781,6 +781,15 @@ fn validation_rejects_quash_markers_without_one_pending_quash() {
             slot.volatile_statuses
                 .insert(PokemonVolatileStatus::SAVEDQUASH);
         },
+        |state| {
+            state.side_one.slot_b = None;
+            state.side_two.slot_b = None;
+            state.side_one.switch_out_move_second_saved_move = Choices::AERIALACE;
+            state
+                .side_one
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::SAVEDQUASH);
+        },
     ];
     for corrupt in corruptions {
         let mut state = paused.clone();
@@ -791,6 +800,46 @@ fn validation_rejects_quash_markers_without_one_pending_quash() {
         ] {
             assert!(error.contains("Quash marker"), "{}", error);
         }
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn quash_marker_reloads_when_only_one_side_has_two_slots() {
+    use PokemonIndex::P2;
+
+    let marked = |state: &State| {
+        state
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SAVEDQUASH)
+    };
+    let mut state = battle();
+    moves(
+        &mut state,
+        [Choices::QUASH, Choices::UTURN],
+        [Choices::AERIALACE, Choices::NONE],
+    );
+    state.side_one.pokemon[P2] = state.side_one.pokemon[P1].clone();
+    state.side_two.slot_b = None;
+    let paused = simulate(
+        &state,
+        [action(Foe(0)), action(Foe(0))],
+        [action(Foe(0)), PASS],
+    );
+    assert_eq!(paused.len(), 1);
+    let paused = &paused[0].1;
+    assert!(marked(paused));
+    let encoded = paused.serialize();
+    let loaded = State::try_deserialize(&encoded).unwrap();
+    assert_eq!(loaded.serialize(), encoded);
+    let direct = simulate(paused, [PASS, switch(P2)], [PASS; 2]);
+    assert_eq!(direct.len(), 1);
+    assert!(direct[0].1.side_one.pokemon[P0].hp < 200);
+    let reloaded = simulate(&loaded, [PASS, switch(P2)], [PASS; 2]);
+    for (_, after) in direct.iter().chain(&reloaded) {
+        assert!(!marked(after));
+        State::try_deserialize(&after.serialize()).unwrap();
     }
 }
 
