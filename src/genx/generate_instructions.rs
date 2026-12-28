@@ -443,12 +443,6 @@ pub(crate) fn install_switch(
 
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
-        let leaving = state.get_side_immutable(&switching_side_ref).active_index;
-        clear_linked_residuals(
-            state,
-            roster_source_code(switching_side_ref, leaving),
-            incoming_instructions,
-        );
         for condition in [
             PokemonSideCondition::LeechSeedSource,
             PokemonSideCondition::SyrupBombTurns,
@@ -2317,11 +2311,10 @@ pub(crate) fn prepare_doubles_move(
         if !external {
             mark_attempted_action(state, choice, side_ref, &mut ins);
         }
-        abort_forced_move(state, choice, side_ref, &mut ins);
-        state.reverse_instructions(&ins.instruction_list);
+        abort_blocked_move(state, choice, side_ref, ins, true, &mut stopped);
         return DoublesMoveAttempt {
             ready: None,
-            stopped: vec![ins],
+            stopped,
         };
     }
 
@@ -3801,6 +3794,25 @@ fn abort_forced_move(
     }
 }
 
+fn abort_blocked_move(
+    state: &mut State,
+    choice: &Choice,
+    side_ref: SideReference,
+    mut ins: StateInstructions,
+    status_first: bool,
+    stopped: &mut Vec<StateInstructions>,
+) {
+    abort_forced_move(state, choice, side_ref, &mut ins);
+    let actor = state.get_side_immutable(&side_ref).get_active_immutable();
+    if status_first && matches!(actor.status, PokemonStatus::SLEEP | PokemonStatus::FREEZE) {
+        status_before_move(state, &side_ref, choice, &mut ins, stopped);
+    }
+    state.reverse_instructions(&ins.instruction_list);
+    if ins.percentage > 0.0 {
+        stopped.push(ins);
+    }
+}
+
 fn cannot_use_move(state: &State, choice: &Choice, attacking_side_ref: &SideReference) -> bool {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
 
@@ -4071,7 +4083,7 @@ pub(crate) fn generate_instructions_from_existing_status_conditions(
     );
 }
 
-fn existing_status_conditions<const CHECK_STALL: bool>(
+fn status_before_move(
     state: &mut State,
     attacking_side_ref: &SideReference,
     attacker_choice: &Choice,
@@ -4263,7 +4275,23 @@ fn existing_status_conditions<const CHECK_STALL: bool>(
         }
         _ => {}
     }
+}
 
+fn existing_status_conditions<const CHECK_STALL: bool>(
+    state: &mut State,
+    attacking_side_ref: &SideReference,
+    attacker_choice: &Choice,
+    incoming_instructions: &mut StateInstructions,
+    final_instructions: &mut Vec<StateInstructions>,
+) {
+    status_before_move(
+        state,
+        attacking_side_ref,
+        attacker_choice,
+        incoming_instructions,
+        final_instructions,
+    );
+    let attacking_side = state.get_side(attacking_side_ref);
     if attacking_side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::CONFUSION)
@@ -4601,9 +4629,19 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
                 &mut incoming_instructions,
             );
         }
-        abort_forced_move(state, choice, attacking_side, &mut incoming_instructions);
-        state.reverse_instructions(&incoming_instructions.instruction_list);
-        final_instructions.push(incoming_instructions);
+        let heal_blocked = choice.flags.heal
+            && state
+                .get_side_immutable(&attacking_side)
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::HEALBLOCK);
+        abort_blocked_move(
+            state,
+            choice,
+            attacking_side,
+            incoming_instructions,
+            !heal_blocked && !choice.sleep_talk_move,
+            final_instructions,
+        );
         return;
     }
 
@@ -6441,13 +6479,13 @@ fn position_index(position: &BattlePosition) -> usize {
 }
 
 #[cfg(feature = "doubles")]
-fn roster_source_code(side: SideReference, index: PokemonIndex) -> i8 {
+pub(crate) fn roster_source_code(side: SideReference, index: PokemonIndex) -> i8 {
     let offset = if side == SideReference::SideOne { 1 } else { 7 };
     offset + index as i8
 }
 
 #[cfg(feature = "doubles")]
-fn clear_linked_residuals(state: &mut State, source: i8, ins: &mut StateInstructions) {
+pub(crate) fn clear_linked_residuals(state: &mut State, source: i8, ins: &mut StateInstructions) {
     for pos in state.live_active_positions() {
         focused(state, ins, &pos, |state, ins| {
             let effects = &state
@@ -6562,6 +6600,7 @@ pub(crate) fn doubles_after_action(
                 instruction,
                 Instruction::Damage(_)
                     | Instruction::Heal(_)
+                    | Instruction::Switch(_)
                     | Instruction::SetFutureSight(_)
                     | Instruction::ChangeItem(_)
                     | Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
@@ -6571,7 +6610,8 @@ pub(crate) fn doubles_after_action(
                     | Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
                         volatile_status: PokemonVolatileStatus::LEECHSEED
                             | PokemonVolatileStatus::SYRUPBOMB
-                            | PokemonVolatileStatus::OCTOLOCK,
+                            | PokemonVolatileStatus::OCTOLOCK
+                            | PokemonVolatileStatus::PARTIALLYTRAPPED,
                         ..
                     })
             )
@@ -6594,6 +6634,7 @@ pub(crate) fn doubles_after_action(
     let mut fainted = Vec::new();
     let mut position_effects = Vec::new();
     let mut consumed_berries = Vec::new();
+    let mut departed_sources = Vec::new();
     let can_consume = !matches!(
         move_id,
         Choices::KNOCKOFF
@@ -6718,6 +6759,10 @@ pub(crate) fn doubles_after_action(
                 }
                 None
             }
+            Instruction::Switch(change) => {
+                departed_sources.push(roster_source_code(change.side_ref, change.previous_index));
+                None
+            }
             Instruction::SwapSlots(side) => {
                 let index = usize::from(*side == SideReference::SideTwo);
                 if state.get_side_immutable(side).slot_present(1) {
@@ -6776,6 +6821,9 @@ pub(crate) fn doubles_after_action(
                 set_doubles_condition(state, pos.side, condition, value, ins)
             });
         }
+    }
+    for source in departed_sources {
+        clear_linked_residuals(state, source, ins);
     }
     for (position, index) in fainted {
         let side = state.get_side_immutable(&position.side);

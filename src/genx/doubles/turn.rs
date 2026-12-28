@@ -21,16 +21,17 @@ use crate::engine::damage_calc::is_semi_invulnerable;
 use crate::engine::doubles::preview;
 use crate::engine::generate_instructions::{
     add_doubles_end_of_turn_instructions, add_end_of_turn_instructions, after_move_finish,
-    break_doubles_protection, charge_doubles_move, combine_duplicate_instructions,
-    damage_doubles_user, doubles_active_is_grounded, doubles_after_action, doubles_after_hit,
-    doubles_damaging_hit, doubles_drag, doubles_entry_hazards, doubles_hit_secondaries,
-    doubles_move_is_locked, doubles_move_type, finish_doubles_move, generate_doubles_hit,
-    generate_doubles_switch_in, generate_instructions_from_move,
-    generate_instructions_from_move_impl, generate_instructions_from_switch, get_effective_speed,
-    has_stalling_shield, install_switch, mark_post_turn_switch, mega_evolve,
-    modify_choice_priority, move_priority, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, set_doubles_side_condition, spend_doubles_pp,
-    white_herb_after_move, DoublesImpact, DoublesRecipient,
+    break_doubles_protection, charge_doubles_move, clear_linked_residuals,
+    combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
+    doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
+    doubles_entry_hazards, doubles_hit_secondaries, doubles_move_is_locked, doubles_move_type,
+    finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
+    generate_instructions_from_move, generate_instructions_from_move_impl,
+    generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
+    mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
+    prepare_doubles_move, protection_volatile, push_and_apply, remove_doubles_guards,
+    roster_source_code, set_doubles_side_condition, spend_doubles_pp, white_herb_after_move,
+    DoublesImpact, DoublesRecipient,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
@@ -1470,7 +1471,13 @@ fn run_target_set(
             damage_doubles_user(state, actor.side, amount, ins);
         }
     });
-    if damp || charging || choice.move_id == Choices::SLEEPTALK {
+    let blocked_call = choice.sleep_talk_move
+        && with_focus(state, &actor, |state| {
+            state
+                .get_side_immutable(&actor.side)
+                .move_blocked_by_volatile(&choice)
+        });
+    if damp || charging || blocked_call || choice.move_id == Choices::SLEEPTALK {
         state.reverse_instructions(&ins.instruction_list);
         return vec![ins.into()];
     }
@@ -2489,6 +2496,10 @@ fn switch_step(
             && side.bench_indices().contains(&actor.choice.switch_id)
         {
             if is_doubles_state(state) {
+                if let Some(leaving) = side.active_index_of(position.slot) {
+                    let source = roster_source_code(position.side, leaving);
+                    clear_linked_residuals(state, source, &mut branch.ins);
+                }
                 focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
                     install_switch(state, actor.choice.switch_id, position.side, ins);
                 });

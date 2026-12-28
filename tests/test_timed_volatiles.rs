@@ -5,12 +5,14 @@ use poke_engine::decision::{
     generate_instructions_from_side_actions, root_get_all_side_options, side_action_to_string,
     SideAction,
 };
+#[cfg(all(feature = "doubles", not(feature = "gen4")))]
+use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::PokemonVolatileStatus as V;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
-    pokemon_index_iter, LastUsedMove, PokemonIndex::*, PokemonMoveIndex, PokemonMoveIndex::*, Side,
-    SideReference, State,
+    pokemon_index_iter, LastUsedMove, PokemonIndex::*, PokemonMoveIndex, PokemonMoveIndex::*,
+    PokemonStatus, Side, SideReference, State,
 };
 
 const A: SideReference = SideReference::SideOne;
@@ -95,6 +97,12 @@ fn outcomes(state: &mut State, one: &str, two: &str) -> Vec<(f32, State)> {
         .map(|branch| {
             state.apply_instructions(&branch.instruction_list);
             let after = state.clone();
+            #[cfg(feature = "doubles")]
+            if after.side_one.slot_b.is_some() {
+                after.validate().unwrap();
+                let text = after.serialize();
+                assert_eq!(State::try_deserialize(&text).unwrap().serialize(), text);
+            }
             state.reverse_instructions(&branch.instruction_list);
             assert_eq!(format!("{state:?}"), before);
             (branch.percentage, after)
@@ -363,6 +371,58 @@ fn random_durations_split_their_branch_evenly() {
         .all(|(_, chance)| (chance - chances[0].1).abs() < 0.001));
 }
 
+fn sleeper(blocked: Choices) -> State {
+    let mut state = battle();
+    teach(&mut state.side_two, 0, M1, blocked);
+    state.side_two.pokemon[P0].status = PokemonStatus::SLEEP;
+    state.side_two.last_used_move = LastUsedMove::Move(M1);
+    state
+}
+
+#[test]
+fn blocked_moves_still_spend_the_sleep_turn() {
+    for (effect, blocked) in [
+        (Choices::THROATCHOP, Choices::HYPERVOICE),
+        (Choices::DISABLE, Choices::TACKLE),
+    ] {
+        let mut state = sleeper(blocked);
+        teach(&mut state.side_one, 0, M1, effect);
+        let cast = format!("{effect:?}").to_lowercase();
+        let selected = format!("{blocked:?}").to_lowercase();
+        for (_, after) in outcomes(&mut state, &cast, &selected) {
+            assert_eq!(after.side_two.pokemon[P0].sleep_turns, 1, "{effect:?}");
+            assert_eq!(after.side_two.pokemon[P0].status, PokemonStatus::SLEEP);
+        }
+
+        state.side_one.pokemon[P0].moves[&M1].choice.accuracy = 100.0;
+        state.side_two.pokemon[P0].status = PokemonStatus::FREEZE;
+        let mut thawed = 0.0;
+        for (chance, after) in outcomes(&mut state, &cast, &selected) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 500);
+            if after.side_two.pokemon[P0].status == PokemonStatus::NONE {
+                thawed += chance;
+            }
+        }
+        assert!((20.0..=25.0).contains(&thawed), "{}", thawed);
+    }
+}
+
+#[test]
+fn sleep_talk_ignores_disable_but_not_throat_chop() {
+    for (status, index, value, hits) in [(V::DISABLE, 0, 0x13, true), (V::THROATCHOP, 1, 2, false)]
+    {
+        let mut state = sleeper(Choices::HYPERVOICE);
+        state.side_two.pokemon[P0].replace_move(M0, Choices::NONE);
+        teach(&mut state.side_two, 0, M2, Choices::SLEEPTALK);
+        state.side_two.volatile_statuses.insert(status);
+        state.side_two.volatile_status_durations.timed[index] = value;
+        for (_, after) in outcomes(&mut state, "splash", "sleeptalk") {
+            assert_eq!(after.side_one.pokemon[P0].hp < 500, hits, "{status:?}");
+            assert_eq!(after.side_two.pokemon[P0].sleep_turns, 1);
+        }
+    }
+}
+
 #[test]
 fn state_text_keeps_timers_and_reads_untimed_states() {
     let mut state = battle();
@@ -393,7 +453,7 @@ fn state_text_keeps_timers_and_reads_untimed_states() {
 #[cfg(feature = "doubles")]
 mod doubles {
     use super::*;
-    use poke_engine::state::{ActiveSlot, PokemonStatus};
+    use poke_engine::state::ActiveSlot;
 
     fn double_battle() -> State {
         let mut state = battle();
@@ -584,6 +644,255 @@ mod doubles {
             .contains(&V::PARTIALLYTRAPPED));
         play(&mut state, "splash;switch", "splash;splash");
         assert_free(&state);
+    }
+
+    fn settle(state: &mut State) {
+        while [A, B].iter().any(|side| {
+            texts(state, *side)
+                .iter()
+                .all(|option| option.starts_with("switch") || option.ends_with("none;none"))
+        }) {
+            let (one, two) = (texts(state, A).remove(0), texts(state, B).remove(0));
+            play(state, &one, &two);
+        }
+    }
+
+    #[test]
+    fn dragging_an_ally_only_ends_the_effects_of_that_ally() {
+        for id in [
+            Choices::ROAR,
+            Choices::WHIRLWIND,
+            Choices::DRAGONTAIL,
+            Choices::CIRCLETHROW,
+        ] {
+            for dragger in 0..2 {
+                let action = joint(dragger, &format!("{id:?},-{}", 2 - dragger).to_lowercase());
+                for source in 1..=2 {
+                    let mut state = double_battle();
+                    teach(&mut state.side_two, dragger, M1, id);
+                    with_slot(&mut state, B, dragger, |side| {
+                        side.volatile_statuses.insert(V::PARTIALLYTRAPPED);
+                        side.volatile_status_durations.timed = [0, 0, 0, 0, 0, 4, source];
+                        side.volatile_statuses.insert(V::OCTOLOCK);
+                        side.volatile_statuses.insert(V::SYRUPBOMB);
+                        let effects = &mut side.damage_dealt.occupant_effects;
+                        effects.octolock_source = source;
+                        effects.syrup_bomb_source = source;
+                        effects.syrup_bomb_turns = 3;
+                    });
+                    play_until(&mut state, "splash;splash", &action, |after| {
+                        focused(after, B, 1 - dragger).active_index as usize > 1
+                    });
+                    let side = focused(&state, B, dragger);
+                    assert_eq!(
+                        side.volatile_status_durations.timed,
+                        [0, 0, 0, 0, 0, 3, source]
+                    );
+                    assert!(side.volatile_statuses.contains(&V::OCTOLOCK));
+                    let effects = &side.damage_dealt.occupant_effects;
+                    assert_eq!(effects.octolock_source, source);
+                    assert_eq!(effects.syrup_bomb_source, source);
+                    assert_ne!(effects.syrup_bomb_turns, 0);
+                }
+
+                for target in 0..2 {
+                    let mut state = double_battle();
+                    teach(&mut state.side_two, dragger, M1, id);
+                    let source = 8 - dragger as i8;
+                    with_slot(&mut state, A, target, |side| {
+                        side.volatile_statuses.insert(V::PARTIALLYTRAPPED);
+                        side.volatile_status_durations.timed = [0, 0, 0, 0, 0, 4, source];
+                        side.volatile_statuses.insert(V::OCTOLOCK);
+                        side.volatile_statuses.insert(V::SYRUPBOMB);
+                        let effects = &mut side.damage_dealt.occupant_effects;
+                        effects.octolock_source = source;
+                        effects.syrup_bomb_source = source;
+                        effects.syrup_bomb_turns = 3;
+                    });
+                    play_until(&mut state, "splash;splash", &action, |after| {
+                        focused(after, B, 1 - dragger).active_index as usize > 1
+                    });
+                    let side = focused(&state, A, target);
+                    assert_eq!(side.volatile_status_durations.timed, [0; 7]);
+                    for status in [V::PARTIALLYTRAPPED, V::OCTOLOCK, V::SYRUPBOMB] {
+                        assert!(!side.volatile_statuses.contains(&status));
+                    }
+                    let effects = &side.damage_dealt.occupant_effects;
+                    assert_eq!(effects.octolock_source, 0);
+                    assert_eq!(effects.syrup_bomb_source, 0);
+                    assert_eq!(effects.syrup_bomb_turns, 0);
+                    play(&mut state, "splash;splash", "splash;splash");
+                }
+            }
+        }
+    }
+
+    #[cfg(not(feature = "gen4"))]
+    #[test]
+    fn a_source_that_leaves_while_trapping_frees_its_target() {
+        for (ability, item, target_ability, target_item) in [
+            (
+                Abilities::NONE,
+                Items::NONE,
+                Abilities::NONE,
+                Items::REDCARD,
+            ),
+            (
+                Abilities::NONE,
+                Items::NONE,
+                Abilities::NONE,
+                Items::EJECTBUTTON,
+            ),
+            (
+                Abilities::EMERGENCYEXIT,
+                Items::NONE,
+                Abilities::ROUGHSKIN,
+                Items::NONE,
+            ),
+            (
+                Abilities::NONE,
+                Items::EJECTPACK,
+                Abilities::TANGLINGHAIR,
+                Items::NONE,
+            ),
+        ] {
+            for slot in 0..2 {
+                let mut state = double_battle();
+                teach(&mut state.side_one, slot, M1, Choices::WRAP);
+                let source = &mut state.side_one.pokemon.pkmn[slot];
+                source.ability = ability;
+                source.item = item;
+                source.hp = 260;
+                let target = &mut state.side_two.pokemon.pkmn[1 - slot];
+                target.ability = target_ability;
+                target.item = target_item;
+                let action = joint(slot, &format!("wrap,{}", 1 - slot));
+                let mut left = 0;
+                for (_, mut after) in outcomes(&mut state, &action, "splash;splash") {
+                    settle(&mut after);
+                    if after.side_two.pokemon.pkmn[1 - slot].hp == 500 {
+                        continue;
+                    }
+                    left += 1;
+                    assert_ne!(
+                        (
+                            focused(&after, A, slot).active_index as usize,
+                            focused(&after, B, 1 - slot).active_index as usize
+                        ),
+                        (slot, 1 - slot)
+                    );
+                    assert_free(&after);
+                    assert!(texts(&after, B)
+                        .iter()
+                        .any(|option| option.contains("switch")));
+                }
+                assert!(left > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_trap_ends_when_its_source_pivots_or_is_ejected() {
+        for case in ["uturn", "ejectbutton"] {
+            if case == "ejectbutton" && cfg!(feature = "gen4") {
+                continue;
+            }
+            let mut state = double_battle();
+            trap(&mut state, 0);
+            let (one, two) = if case == "uturn" {
+                teach(&mut state.side_one, 0, M2, Choices::UTURN);
+                ("uturn,1;splash", "splash;splash")
+            } else {
+                state.side_one.pokemon[P0].item = Items::EJECTBUTTON;
+                teach(&mut state.side_two, 1, M1, Choices::TACKLE);
+                ("splash;splash", "splash;tackle,0")
+            };
+            play(&mut state, one, two);
+            settle(&mut state);
+            assert_ne!(state.side_one.active_index, P0);
+            assert_free(&state);
+        }
+    }
+
+    #[cfg(feature = "gen9")]
+    #[test]
+    fn a_trap_without_damage_keeps_its_source() {
+        let mut state = double_battle();
+        teach(&mut state.side_one, 0, M1, Choices::WRAP);
+        let target = &mut state.side_two.pokemon[P0];
+        target.id = PokemonName::EISCUE;
+        target.ability = Abilities::ICEFACE;
+        play_until(&mut state, "wrap,0;splash", "splash;splash", |after| {
+            timer(&after.side_two, V::PARTIALLYTRAPPED) == TRAP_TURNS - 1
+        });
+        assert_eq!(state.side_two.volatile_status_durations.timed[6], 1);
+        play(&mut state, "switch", "splash;splash");
+        assert_free(&state);
+    }
+
+    #[test]
+    fn blocked_actors_still_spend_the_sleep_turn() {
+        for (status, blocked, index, value) in [
+            (V::THROATCHOP, Choices::HYPERVOICE, Some(1), 2),
+            (V::DISABLE, Choices::TACKLE, Some(0), 0x13),
+            (V::HEALBLOCK, Choices::RECOVER, Some(2), 2),
+            (V::TAUNT, Choices::GROWL, None, 0),
+        ] {
+            for slot in 0..2 {
+                let mut state = double_battle();
+                teach(&mut state.side_one, 0, M1, Choices::SPLASH);
+                teach(&mut state.side_two, slot, M1, blocked);
+                state.side_two.pokemon.pkmn[slot].status = PokemonStatus::SLEEP;
+                let text = match blocked {
+                    Choices::TACKLE => "tackle,0".to_string(),
+                    _ => format!("{blocked:?}").to_lowercase(),
+                };
+                let chosen = select(&state, B, &joint(slot, &text));
+                let idle = select(&state, A, "splash;splash");
+                with_slot(&mut state, B, slot, |side| {
+                    side.last_used_move = LastUsedMove::Move(M1);
+                    side.volatile_statuses.insert(status);
+                    if let Some(index) = index {
+                        side.volatile_status_durations.timed[index] = value;
+                    }
+                });
+                let before = format!("{state:?}");
+                let branches =
+                    generate_instructions_from_side_actions(&mut state, &idle, &chosen, false);
+                for branch in &branches {
+                    state.apply_instructions(&branch.instruction_list);
+                    let actor = &state.side_two.pokemon.pkmn[slot];
+                    assert_eq!(actor.sleep_turns, 1, "{status:?}");
+                    assert_eq!(state.side_one.pokemon[P0].hp, 500);
+                    state.reverse_instructions(&branch.instruction_list);
+                }
+                assert_eq!(format!("{state:?}"), before);
+            }
+        }
+    }
+
+    #[test]
+    fn sleep_talk_ignores_disable_but_not_throat_chop_in_doubles() {
+        for (status, index, value, hits) in
+            [(V::DISABLE, 0, 0x13, true), (V::THROATCHOP, 1, 2, false)]
+        {
+            for slot in 0..2 {
+                let mut state = double_battle();
+                state.side_two.pokemon.pkmn[slot].replace_move(M0, Choices::NONE);
+                teach(&mut state.side_two, slot, M1, Choices::HYPERVOICE);
+                teach(&mut state.side_two, slot, M2, Choices::SLEEPTALK);
+                state.side_two.pokemon.pkmn[slot].status = PokemonStatus::SLEEP;
+                with_slot(&mut state, B, slot, |side| {
+                    side.volatile_statuses.insert(status);
+                    side.volatile_status_durations.timed[index] = value;
+                });
+                for (_, after) in outcomes(&mut state, "splash;splash", &joint(slot, "sleeptalk")) {
+                    assert_eq!(after.side_one.pokemon[P0].hp < 500, hits, "{status:?}");
+                    let user = &after.side_two.pokemon.pkmn[slot];
+                    assert_eq!((user.sleep_turns, user.moves[&M2].pp), (1, 4));
+                }
+            }
+        }
     }
 
     #[test]

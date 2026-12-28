@@ -369,7 +369,7 @@ impl Side {
             return true;
         }
         let disable = self.volatile_status_durations.timed[DISABLE_TIMER];
-        if disable == 0 || !self.volatile_statuses.contains(&V::DISABLE) {
+        if disable == 0 || choice.sleep_talk_move || !self.volatile_statuses.contains(&V::DISABLE) {
             return false;
         }
         use PokemonMoveIndex::{M0, M1, M2, M3};
