@@ -2400,7 +2400,6 @@ fn choice_after_damage_hit_doubles(
     }
 }
 
-// The synthetic NONE identity has no species data. Retain the old estimate for it.
 #[cfg(feature = "doubles")]
 fn beat_up_hit_bp(pkmn: &Pokemon, species: PokemonName) -> f32 {
     if cfg!(feature = "gen4") {
@@ -2433,10 +2432,22 @@ fn beat_up_hit_bp(pkmn: &Pokemon, species: PokemonName) -> f32 {
 }
 
 #[cfg(feature = "doubles")]
+pub(crate) fn beat_up_species(side: &Side, index: PokemonIndex) -> PokemonName {
+    let pkmn = &side.pokemon[index];
+    let transformed = (0..2).any(|slot| {
+        side.active_index_of(slot) == Some(index)
+            && slot_volatiles(side, slot)
+                .map_or(false, |v| v.contains(&PokemonVolatileStatus::TRANSFORMED))
+    });
+    if transformed && pkmn.base_ability == Abilities::IMPOSTER {
+        PokemonName::DITTO
+    } else {
+        super::beat_up_stats::beat_up_original_species(pkmn.id)
+    }
+}
+
+#[cfg(feature = "doubles")]
 fn beat_up_hits(side: &Side) -> impl Iterator<Item = (f32, Option<u8>)> + '_ {
-    let transformed = side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::TRANSFORMED);
     pokemon_index_iter().filter_map(move |idx| {
         let pkmn = &side.pokemon[idx];
         let active = idx == side.active_index;
@@ -2445,17 +2456,12 @@ fn beat_up_hits(side: &Side) -> impl Iterator<Item = (f32, Option<u8>)> + '_ {
         {
             return None;
         }
-        let species = if active && transformed && pkmn.base_ability == Abilities::IMPOSTER {
-            PokemonName::DITTO
-        } else {
-            super::beat_up_stats::beat_up_original_species(pkmn.id)
-        };
+        let species = beat_up_species(side, idx);
         let attack = super::beat_up_stats::beat_up_base_stats(species).map(|(atk, _)| atk);
         Some((beat_up_hit_bp(pkmn, species), attack))
     })
 }
 
-// Power of each Beat Up hit, in roster order, for the focused user's side.
 #[cfg(feature = "doubles")]
 pub fn beat_up_hit_powers(side: &Side) -> Vec<f32> {
     beat_up_hits(side).map(|(bp, _)| bp).collect()
