@@ -1543,13 +1543,7 @@ fn run_target_set(
                     newly_switched,
                 } = queued(state, target);
                 let mut hit_choice = choice.clone();
-                // Ingrain blocks a move's drag (data/moves.ts:9636)
-                if is_commanded(state, &target)
-                    || slot_volatiles(state.get_side_immutable(&target.side), target.slot)
-                        .is_some_and(|volatiles| {
-                            volatiles.contains(&PokemonVolatileStatus::INGRAIN)
-                        })
-                {
+                if is_commanded(state, &target) {
                     hit_choice.flags.drag = false;
                 }
                 hit_choice.ally_target = pair_target.side == actor.side;

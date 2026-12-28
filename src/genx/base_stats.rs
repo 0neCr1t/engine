@@ -663,7 +663,11 @@ impl PokemonName {
             (PokemonName::LUCARIO, Items::LUCARIONITEZ) => Some(MegaEvolveData {
                 id: PokemonName::LUCARIOMEGAZ,
                 types: (PokemonType::FIGHTING, PokemonType::STEEL),
-                ability: Abilities::ADAPTABILITY,
+                ability: if cfg!(feature = "champions") {
+                    Abilities::AURAGUARD
+                } else {
+                    Abilities::ADAPTABILITY
+                },
                 base_stats: (70, 100, 70, 164, 70, 151),
             }),
             (PokemonName::MAGEARNA, Items::MAGEARNITE) => Some(MegaEvolveData {

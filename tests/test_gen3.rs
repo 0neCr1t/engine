@@ -775,3 +775,53 @@ fn test_endeavor_when_attacker_hp_is_higher() {
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
+
+#[test]
+fn test_ingrain_blocks_drag_and_holder_still_acts() {
+    for (drag_move, reply) in [
+        (Choices::ROAR, Choices::SPLASH),
+        (Choices::WHIRLWIND, Choices::SPLASH),
+        (Choices::ROAR, Choices::WHIRLWIND),
+        (Choices::WHIRLWIND, Choices::ROAR),
+    ] {
+        let mut state = State::default();
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::INGRAIN);
+
+        let branches =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, reply, drag_move);
+
+        let expected = if reply == Choices::SPLASH {
+            vec![StateInstructions::default()]
+        } else {
+            [
+                PokemonIndex::P1,
+                PokemonIndex::P2,
+                PokemonIndex::P3,
+                PokemonIndex::P4,
+                PokemonIndex::P5,
+            ]
+            .iter()
+            .map(|next_index| StateInstructions {
+                percentage: 20.0,
+                instruction_list: vec![Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideTwo,
+                    previous_index: PokemonIndex::P0,
+                    next_index: *next_index,
+                })],
+            })
+            .collect()
+        };
+        assert_eq!(branches, expected, "{drag_move:?} into {reply:?}");
+
+        let before = (state.serialize(), format!("{state:?}"));
+        for branch in branches {
+            state.apply_instructions(&branch.instruction_list);
+            assert_eq!(state.side_one.active_index, PokemonIndex::P0);
+            state.reverse_instructions(&branch.instruction_list);
+            assert_eq!((state.serialize(), format!("{state:?}")), before);
+        }
+    }
+}
