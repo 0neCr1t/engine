@@ -1,5 +1,7 @@
 pub mod abilities;
 pub mod base_stats;
+#[cfg(feature = "doubles")]
+mod beat_up_stats;
 pub mod choice_effects;
 pub mod damage_calc;
 #[cfg(feature = "doubles")]

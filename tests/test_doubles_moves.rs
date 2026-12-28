@@ -12,7 +12,6 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{Instruction, StateInstructions};
-#[cfg(feature = "champions")]
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonIndex, PokemonMoveIndex,
@@ -742,6 +741,340 @@ fn beat_up_hits_per_healthy_teammate_including_ally_and_triggers_justified() {
         assert_eq!(dmg_events, 3);
         assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 3);
     }
+}
+
+#[test]
+fn beat_up_species_stats_do_not_depend_on_iv_nature_or_investment() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::INCINEROAR;
+    state.side_one.pokemon[P0].attack = 90;
+    state.side_one.pokemon[P0].nature = PokemonNature::TIMID;
+    state.side_one.pokemon[P0].evs.1 = 0;
+    state.side_one.pokemon[P1].id = PokemonName::BEEDRILL;
+    state.side_one.pokemon[P1].attack = 1;
+    let powers = beat_up_hit_powers(&state.side_one);
+    assert_eq!(
+        powers,
+        if cfg!(feature = "gen4") {
+            vec![10.0, 10.0]
+        } else if cfg!(feature = "gen5") {
+            vec![16.0, 13.0]
+        } else {
+            vec![16.0, 14.0]
+        }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::GARCHOMP;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 18.0 }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::PALAFINHERO;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 12.0 }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::GARCHOMP;
+    state.side_one.pokemon[P0].base_ability = Abilities::IMPOSTER;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRANSFORMED);
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 9.0 }
+    );
+}
+
+fn transform_ditto(state: &mut State, side: SideReference, slot: usize, copied: PokemonName) {
+    let side = state.get_side(&side);
+    let index = side.active_index_of(slot).unwrap();
+    side.pokemon[index].id = copied;
+    side.pokemon[index].base_ability = Abilities::IMPOSTER;
+    let volatiles = if slot == 0 {
+        &mut side.volatile_statuses
+    } else {
+        &mut side.slot_b.as_mut().unwrap().volatile_statuses
+    };
+    volatiles.insert(PokemonVolatileStatus::TRANSFORMED);
+}
+
+fn beat_up_damage(
+    state: &mut State,
+    user: BattlePosition,
+    target: SlotTarget,
+    damaged: SideReference,
+) -> Vec<i16> {
+    let mut actions = [PASS, PASS];
+    actions[user.slot] = action(target);
+    let index = state
+        .get_side(&user.side)
+        .active_index_of(user.slot)
+        .unwrap();
+    set_move(state, user.side, index, Choices::BEATUP);
+    let out = match user.side {
+        A => simulate(state, actions, [PASS, PASS], false),
+        B => simulate(state, [PASS, PASS], actions, false),
+    };
+    damage_to(&out[0], damaged)
+}
+
+fn damage_to(branch: &StateInstructions, damaged: SideReference) -> Vec<i16> {
+    branch
+        .instruction_list
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::Damage(d) if d.side_ref == damaged => Some(d.damage_amount),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn beat_up_transformed_ditto_uses_its_own_species_in_either_slot() {
+    for side in [A, B] {
+        for transformed in [vec![0], vec![1], vec![0, 1]] {
+            let mut state = battle();
+            state.get_side(&side).pokemon[P0].id = PokemonName::INCINEROAR;
+            state.get_side(&side).pokemon[P1].id = PokemonName::SNORLAX;
+            let mut reference = state.clone();
+            for &slot in &transformed {
+                transform_ditto(&mut state, side, slot, PokemonName::GARCHOMP);
+                let index = [P0, P1][slot];
+                reference.get_side(&side).pokemon[index].id = PokemonName::DITTO;
+            }
+            let expected = if cfg!(feature = "gen4") {
+                vec![10.0, 10.0]
+            } else {
+                [0, 1]
+                    .map(|slot| {
+                        if transformed.contains(&slot) {
+                            9.0
+                        } else {
+                            16.0
+                        }
+                    })
+                    .to_vec()
+            };
+            assert_eq!(beat_up_hit_powers(state.get_side(&side)), expected);
+            let mut swapped = state.get_side(&side).clone();
+            swapped.swap_slots();
+            assert_eq!(beat_up_hit_powers(&swapped), expected);
+            for slot in [0, 1] {
+                let user = BattlePosition { side, slot };
+                let foe = side.get_other_side();
+                let damage = beat_up_damage(&mut state, user, SlotTarget::Foe(0), foe);
+                assert_eq!(damage.len(), 2);
+                assert_eq!(
+                    damage,
+                    beat_up_damage(&mut reference, user, SlotTarget::Foe(0), foe)
+                );
+            }
+        }
+    }
+}
+
+const fn switch_to(index: PokemonIndex) -> SlotChoice {
+    SlotChoice {
+        choice: MoveChoice::Switch(index),
+        target: SlotTarget::None,
+    }
+}
+
+fn add_bench_ditto(state: &mut State, side: SideReference) {
+    let ditto = &mut state.get_side(&side).pokemon[P2];
+    ditto.id = PokemonName::DITTO;
+    ditto.level = 50;
+    ditto.hp = 200;
+    ditto.maxhp = 200;
+    ditto.ability = Abilities::IMPOSTER;
+    ditto.base_ability = Abilities::IMPOSTER;
+}
+
+#[test]
+fn beat_up_benched_ditto_uses_its_own_species_after_transforming() {
+    for side in [A, B] {
+        for user in [0, 1] {
+            let foe = side.get_other_side();
+            let mut state = battle();
+            state.get_side(&side).pokemon[P0].id = PokemonName::INCINEROAR;
+            state.get_side(&side).pokemon[P1].id = PokemonName::SNORLAX;
+            state.get_side(&foe).pokemon[P0].id = PokemonName::GARCHOMP;
+            state.get_side(&foe).pokemon[P1].id = PokemonName::GARCHOMP;
+            add_bench_ditto(&mut state, side);
+            set_move(&mut state, side, [P0, P1][user], Choices::BEATUP);
+            let play = |state: &mut State, entering: PokemonIndex| {
+                let mut actions = [switch_to(entering); 2];
+                actions[user] = action(SlotTarget::Foe(0));
+                let out = match side {
+                    A => simulate(state, actions, [PASS, PASS], false),
+                    B => simulate(state, [PASS, PASS], actions, false),
+                };
+                out[0].clone()
+            };
+            let entry = play(&mut state, P2);
+            let mut state = apply(&state, &entry);
+            assert_eq!(state.get_side(&side).pokemon[P2].id, PokemonName::GARCHOMP);
+            let mut reference = state.clone();
+            reference.get_side(&side).pokemon[P2].id = PokemonName::DITTO;
+            let exit = play(&mut state, [P1, P0][user]);
+            let expected = play(&mut reference, [P1, P0][user]);
+            let damage = damage_to(&exit, foe);
+            assert_eq!(damage.len(), 3);
+            assert_eq!(damage, damage_to(&expected, foe));
+            assert_eq!(
+                beat_up_hit_powers(apply(&state, &exit).get_side(&side)),
+                if cfg!(feature = "gen4") {
+                    vec![10.0, 10.0, 10.0]
+                } else {
+                    vec![16.0, 16.0, 9.0]
+                }
+            );
+        }
+    }
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_target_defense_uses_ditto_when_it_returns_without_transforming() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::STEELIX;
+    state.side_one.pokemon[P1].hp = 0;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    add_bench_ditto(&mut state, B);
+    for actions in [[PASS, switch_to(P2)], [PASS, switch_to(P1)]] {
+        let out = simulate(&mut state, [PASS, PASS], actions, false);
+        state = apply(&state, &out[0]);
+    }
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [switch_to(P2), PASS],
+        false,
+    );
+    assert!(!apply(&state, &out[0])
+        .side_two
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::TRANSFORMED));
+    assert_eq!(damage_to(&out[0], B), vec![8]);
+}
+
+#[test]
+fn beat_up_mega_zygarde_uses_its_original_base_attack() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::ZYGARDEMEGA;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 15.0 }
+    );
+}
+
+#[test]
+fn beat_up_primal_forms_use_their_original_base_attack() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::KYOGREPRIMAL;
+    state.side_one.pokemon[P1].id = PokemonName::GROUDONPRIMAL;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one),
+        if cfg!(feature = "gen4") {
+            vec![10.0, 10.0]
+        } else {
+            vec![15.0, 20.0]
+        }
+    );
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_target_defense_uses_the_original_species_of_a_foe() {
+    let user = BattlePosition { side: A, slot: 0 };
+    for slot in [0, 1] {
+        let mut transformed = battle();
+        transform_ditto(&mut transformed, B, slot, PokemonName::STEELIX);
+        let mut ditto = battle();
+        ditto.side_two.pokemon[[P0, P1][slot]].id = PokemonName::DITTO;
+        let target = SlotTarget::Foe(slot);
+        assert_eq!(
+            beat_up_damage(&mut transformed, user, target, B),
+            beat_up_damage(&mut ditto, user, target, B)
+        );
+    }
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_uses_the_defense_stat_of_an_ally() {
+    let user = BattlePosition { side: A, slot: 0 };
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::BEEDRILL;
+    state.side_one.pokemon[P1].id = PokemonName::SNORLAX;
+    state.side_one.pokemon[P1].defense = 10;
+    assert_eq!(
+        beat_up_damage(&mut state, user, SlotTarget::Own(1), A),
+        vec![33, 46]
+    );
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_uses_species_attack_and_defense_for_all_rolls() {
+    use poke_engine::engine::damage_calc::calculate_damage_16_rolls;
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::BEEDRILL;
+    state.side_two.pokemon[P0].id = PokemonName::PIKACHU;
+    let mut choice = MOVES[&Choices::BEATUP].clone();
+    choice.move_type = PokemonType::TYPELESS;
+    choice.base_power = 10.0;
+    choice.beat_up_base_attack = Some(80);
+    let rolls = calculate_damage_16_rolls(&state, &A, &choice).unwrap();
+    assert_eq!(
+        (rolls.0[0], rolls.0[15], rolls.1[0], rolls.1[15]),
+        (11, 13, 22, 26)
+    );
+    state.side_one.pokemon[P0].attack = 999;
+    state.side_two.pokemon[P0].defense = 999;
+    state.side_one.attack_boost = 6;
+    state.side_two.defense_boost = 6;
+    assert_eq!(
+        calculate_damage_16_rolls(&state, &A, &choice).unwrap(),
+        rolls
+    );
+    state.side_one.pokemon[P1].hp = 0;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    let damage: Vec<_> = branches[0]
+        .instruction_list
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::Damage(d) if d.side_ref == B => Some(d.damage_amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(damage, vec![12]);
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_typeless_bypasses_wonder_guard() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::BEEDRILL;
+    state.side_two.pokemon[P0].id = PokemonName::SHEDINJA;
+    state.side_two.pokemon[P0].ability = Abilities::WONDERGUARD;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    assert!(out.iter().any(|b| b
+        .instruction_list
+        .iter()
+        .any(|i| matches!(i, Instruction::Damage(d) if d.side_ref == B))));
 }
 
 // Showdown 7aa073f data/moves.ts:1150-1168

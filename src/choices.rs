@@ -20538,6 +20538,8 @@ pub struct Choice {
     pub accuracy: f32,
     pub category: MoveCategory,
     pub base_power: f32,
+    #[cfg(all(feature = "doubles", feature = "gen4"))]
+    pub beat_up_base_attack: Option<u8>,
     pub boost: Option<Boost>,
     pub priority: i8,
     pub flags: Flags,
@@ -20683,6 +20685,8 @@ impl Default for Choice {
             accuracy: 100.0,
             category: MoveCategory::Status,
             base_power: 0.0,
+            #[cfg(all(feature = "doubles", feature = "gen4"))]
+            beat_up_base_attack: None,
             boost: None,
             priority: 0,
             flags: Flags {

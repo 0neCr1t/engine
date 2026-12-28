@@ -2400,12 +2400,13 @@ fn choice_after_damage_hit_doubles(
     }
 }
 
-// 5 + base Atk / 10. `PokemonName::base_stats` only covers alternate formes, so the
-// base Atk is recovered by inverting the engine's stat formula (31 IVs)
 #[cfg(feature = "doubles")]
-fn beat_up_hit_bp(pkmn: &Pokemon) -> f32 {
+fn beat_up_hit_bp(pkmn: &Pokemon, species: PokemonName) -> f32 {
     if cfg!(feature = "gen4") {
         return 10.0;
+    }
+    if let Some((attack, _)) = super::beat_up_stats::beat_up_base_stats(species) {
+        return (5 + attack / 10) as f32;
     }
     let ev = i32::from(pkmn.evs.1);
     #[cfg(feature = "champions")]
@@ -2430,17 +2431,35 @@ fn beat_up_hit_bp(pkmn: &Pokemon) -> f32 {
     (5 + base_atk / 10) as f32
 }
 
-// Power of each Beat Up hit, in roster order, for the focused user's side
+#[cfg(feature = "doubles")]
+pub(crate) fn beat_up_species(side: &Side, index: PokemonIndex) -> PokemonName {
+    let pkmn = &side.pokemon[index];
+    if pkmn.base_ability == Abilities::IMPOSTER {
+        PokemonName::DITTO
+    } else {
+        super::beat_up_stats::beat_up_original_species(pkmn.id)
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn beat_up_hits(side: &Side) -> impl Iterator<Item = (f32, Option<u8>)> + '_ {
+    pokemon_index_iter().filter_map(move |idx| {
+        let pkmn = &side.pokemon[idx];
+        let active = idx == side.active_index;
+        if !(!cfg!(feature = "gen4") && active)
+            && (pkmn.hp <= 0 || pkmn.status != PokemonStatus::NONE)
+        {
+            return None;
+        }
+        let species = beat_up_species(side, idx);
+        let attack = super::beat_up_stats::beat_up_base_stats(species).map(|(atk, _)| atk);
+        Some((beat_up_hit_bp(pkmn, species), attack))
+    })
+}
+
 #[cfg(feature = "doubles")]
 pub fn beat_up_hit_powers(side: &Side) -> Vec<f32> {
-    pokemon_index_iter()
-        .filter(|&idx| {
-            let pkmn = &side.pokemon[idx];
-            (!cfg!(feature = "gen4") && idx == side.active_index)
-                || (pkmn.hp > 0 && pkmn.status == PokemonStatus::NONE)
-        })
-        .map(|idx| beat_up_hit_bp(&side.pokemon[idx]))
-        .collect()
+    beat_up_hits(side).map(|(bp, _)| bp).collect()
 }
 
 #[cfg(feature = "doubles")]
@@ -2451,24 +2470,29 @@ pub(crate) fn run_beat_up_doubles(
     instructions: &mut StateInstructions,
 ) -> u8 {
     let def_ref = attacking_side_ref.get_other_side();
-    let bps = beat_up_hit_powers(state.get_side_immutable(attacking_side_ref));
-    if bps.is_empty() {
+    let side = state.get_side_immutable(attacking_side_ref);
+    let hits: Vec<_> = beat_up_hits(side).collect();
+    if hits.is_empty() {
         choice.remove_all_effects();
         return 0;
     }
     if cfg!(feature = "gen4") {
         choice.move_type = PokemonType::TYPELESS;
     }
-    let last_idx = bps.len() - 1;
+    let last_idx = hits.len() - 1;
     let mut dealt_any = false;
     let mut ally_cotton_down_triggers = 0;
-    for &bp in &bps[..last_idx] {
+    for &(bp, _attack) in &hits[..last_idx] {
         let defender_hp = state.get_side_immutable(&def_ref).get_active_immutable().hp;
         if defender_hp <= 0 {
             break;
         }
         let mut hit_choice = choice.clone();
         hit_choice.base_power = bp;
+        #[cfg(feature = "gen4")]
+        {
+            hit_choice.beat_up_base_attack = _attack;
+        }
         hit_choice.secondaries = None;
         let Some((dmg, _)) =
             calculate_damage(state, attacking_side_ref, &hit_choice, DamageRolls::Average)
@@ -2621,7 +2645,11 @@ pub(crate) fn run_beat_up_doubles(
         }
         choice.remove_all_effects();
     } else {
-        choice.base_power = bps[last_idx];
+        choice.base_power = hits[last_idx].0;
+        #[cfg(feature = "gen4")]
+        {
+            choice.beat_up_base_attack = hits[last_idx].1;
+        }
     }
     ally_cotton_down_triggers
 }
