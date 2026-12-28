@@ -418,7 +418,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:10579-10605: Lunar Dance leaves its own condition in its slot
     #[test]
     fn lunar_dance_faints_the_user_and_heals_its_slot() {
         let mut state = battle();

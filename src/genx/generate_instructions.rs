@@ -444,7 +444,6 @@ pub(crate) fn install_switch(
             PokemonSideCondition::SyrupBombSource,
             PokemonSideCondition::OctolockSource,
             PokemonSideCondition::BoosterActivated,
-            PokemonSideCondition::MoveAttempted,
         ] {
             if !baton_passing || condition != PokemonSideCondition::LeechSeedSource {
                 set_doubles_condition(
@@ -2210,8 +2209,6 @@ fn champions_stalwart(state: &State, side_ref: &SideReference) -> bool {
         && effective_move_user_ability(state, side_ref) == Abilities::STALWART
 }
 
-// A move stopped before it runs still counts as the occupant's action
-// (sim/battle-actions.ts:274, activeMoveActions), so Fake Out fails afterwards.
 #[cfg(feature = "doubles")]
 fn mark_attempted_action(
     state: &State,
@@ -2219,8 +2216,19 @@ fn mark_attempted_action(
     side_ref: SideReference,
     ins: &mut StateInstructions,
 ) {
-    let previous_last_used_move = state.get_side_immutable(&side_ref).last_used_move;
-    if state.use_last_used_move && matches!(previous_last_used_move, LastUsedMove::Switch(_)) {
+    let side = state.get_side_immutable(&side_ref);
+    let previous_last_used_move = side.last_used_move;
+    let first_attempt = match previous_last_used_move {
+        LastUsedMove::Switch(_) => true,
+        LastUsedMove::None => side.get_active_immutable().moves.into_iter().any(|mv| {
+            matches!(
+                mv.id,
+                Choices::FAKEOUT | Choices::FIRSTIMPRESSION | Choices::MATBLOCK
+            )
+        }),
+        LastUsedMove::Move(_) => false,
+    };
+    if state.use_last_used_move && first_attempt {
         ins.instruction_list
             .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
                 side_ref,
@@ -2352,6 +2360,7 @@ pub(crate) fn prepare_doubles_move(
             | Choices::MISTYEXPLOSION
             | Choices::MINDBLOWN
             | Choices::FUTURESIGHT
+            | Choices::DOOMDESIRE
     ) {
         choice.move_id = Choices::NONE;
     }
@@ -6357,8 +6366,6 @@ pub(crate) fn doubles_on_faint(
     }
 }
 
-// Invariant: `ins[start..]` is the kernel output for one action, in canonical focus with its
-// own `SwapSlots`; Healing Wish and Future Sight are moved here to their physical position
 #[cfg(feature = "doubles")]
 pub(crate) fn doubles_after_action(
     state: &mut State,
@@ -6443,7 +6450,6 @@ pub(crate) fn doubles_after_action(
         {
             continue;
         }
-        // Ally Switch also emits SetFutureSight to keep the slot's legacy counter in place
         if let (Instruction::SetFutureSight(future), Choices::FUTURESIGHT | Choices::DOOMDESIRE) =
             (&*instruction, move_id)
         {
@@ -6457,10 +6463,6 @@ pub(crate) fn doubles_after_action(
             let target = match selected_target {
                 SlotTarget::Own(slot) if slot < 2 => BattlePosition {
                     side: actor.side,
-                    slot,
-                },
-                SlotTarget::Foe(slot) if slot < 2 => BattlePosition {
-                    side: actor.side.get_other_side(),
                     slot,
                 },
                 _ => BattlePosition {

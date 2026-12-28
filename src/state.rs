@@ -78,8 +78,6 @@ pub enum PokemonSideCondition {
     #[cfg(feature = "doubles")]
     SlotLunarDance(u8),
     #[cfg(feature = "doubles")]
-    MoveAttempted,
-    #[cfg(feature = "doubles")]
     BoosterActivated,
     #[cfg(feature = "doubles")]
     HarvestBerry(PokemonIndex),
@@ -725,10 +723,8 @@ pub struct DoublesOccupantEffects {
     pub syrup_bomb_source: i8,
     pub octolock_source: i8,
     pub booster_activated: bool,
-    pub move_attempted: bool,
 }
 
-// Effects of the side, its positions and the battle; `SwapSlots` does not move them
 #[cfg(feature = "doubles")]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DoublesSideEffects {
@@ -1548,10 +1544,6 @@ impl Side {
                 i8::from(self.doubles_effects.lunar_dance[slot as usize])
             }
             #[cfg(feature = "doubles")]
-            PokemonSideCondition::MoveAttempted => {
-                i8::from(self.damage_dealt.occupant_effects.move_attempted)
-            }
-            #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
                 i8::from(self.damage_dealt.occupant_effects.booster_activated)
             }
@@ -1623,10 +1615,6 @@ impl Side {
             #[cfg(feature = "doubles")]
             PokemonSideCondition::SlotLunarDance(slot) => {
                 self.doubles_effects.lunar_dance[slot as usize] = amount > 0
-            }
-            #[cfg(feature = "doubles")]
-            PokemonSideCondition::MoveAttempted => {
-                self.damage_dealt.occupant_effects.move_attempted = amount > 0
             }
             #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
@@ -2916,33 +2904,28 @@ mod doubles {
     }
 
     impl DoublesOccupantEffects {
+        const FIELDS: usize = 5;
+
         fn encode(&self) -> Vec<i8> {
-            let mut values = vec![
+            vec![
                 self.leech_seed_source,
                 self.syrup_bomb_turns,
                 self.syrup_bomb_source,
                 self.octolock_source,
                 i8::from(self.booster_activated),
-            ];
-            if self.move_attempted {
-                values.push(1);
-            }
-            values
+            ]
         }
 
         fn decode(values: &[i8]) -> Result<Self, String> {
-            check(
-                is_flag(&values[4]) && values.get(5).is_none_or(is_flag),
-                "doubles occupant flags",
-                || format!("{:?}", values),
-            )?;
+            check(is_flag(&values[4]), "doubles occupant flags", || {
+                format!("{:?}", values)
+            })?;
             let effects = Self {
                 leech_seed_source: values[0],
                 syrup_bomb_turns: values[1],
                 syrup_bomb_source: values[2],
                 octolock_source: values[3],
                 booster_activated: values[4] == 1,
-                move_attempted: values.get(5) == Some(&1),
             };
             effects.validate()?;
             Ok(effects)
@@ -2961,7 +2944,6 @@ mod doubles {
     }
 
     impl DoublesSideEffects {
-        // `last_faint` only matters in terminal states and is not serialized
         fn encode(&self) -> Vec<i8> {
             let mut values = vec![
                 i8::from(self.residual_switch),
@@ -3443,13 +3425,12 @@ mod doubles {
                 let side_values = parse_all(blocks[0], ',', side_fields, "doubles side effects")?;
                 doubles_effects = DoublesSideEffects::decode(&side_values)?;
                 for (slot, block) in once(&mut slot_a).chain(slot_b.as_mut()).zip(&blocks[1..]) {
-                    let width = block.split(',').count();
-                    check(
-                        matches!(width, 5 | 6),
-                        "doubles occupant effects width",
-                        || width.to_string(),
+                    let values = parse_all(
+                        block,
+                        ',',
+                        DoublesOccupantEffects::FIELDS,
+                        "doubles occupant effects",
                     )?;
-                    let values = parse_all(block, ',', width, "doubles occupant effects")?;
                     slot.damage_dealt.occupant_effects = DoublesOccupantEffects::decode(&values)?;
                 }
             }

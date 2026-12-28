@@ -1828,7 +1828,6 @@ fn modify_choice_doubles(
     let def_ref = attacking_side_ref.get_other_side();
     let defending_side = state.get_side_immutable(&def_ref);
     match attacker_choice.move_id {
-        // Healing Wish's slot condition without the PP restore (data/moves.ts:10579-10605)
         Choices::LUNARDANCE => {
             let healing_wish = &MOVES[&Choices::HEALINGWISH];
             attacker_choice.side_condition = healing_wish.side_condition.clone();

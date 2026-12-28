@@ -1003,7 +1003,6 @@ fn preview_drop_of_a_damaged_reserve_is_reversible() {
     );
 }
 
-// Showdown 7aa073f data/moves.ts Doom Desire shares the future-move slot.
 #[test]
 fn doom_desire_strikes_later_with_steel_typing() {
     let mut state = battle();
@@ -1015,7 +1014,11 @@ fn doom_desire_strikes_later_with_steel_typing() {
         [action(SlotTarget::Foe(1)), SlotChoice::NONE],
         PASS,
     );
-    let mut scheduled = reload(&apply(&state, &branches[0]));
+    let mut scheduled = branches
+        .iter()
+        .map(|branch| reload(&apply(&state, branch)))
+        .find(|after| after.side_two.doubles_effects.future_strike_turns[1] > 0)
+        .unwrap();
     assert_eq!(scheduled.side_two.pokemon[PokemonIndex::P1].hp, 160);
     assert_eq!(scheduled.side_two.doubles_effects.future_strike_turns[1], 2);
     assert!(scheduled.side_two.doubles_effects.future_strike_source[1] > 12);
@@ -1053,4 +1056,149 @@ fn lunar_dance_restores_pp_on_a_healthy_replacement() {
         if cfg!(feature = "champions") { 20 } else { 56 }
     );
     assert!(!after.side_one.doubles_effects.lunar_dance[1]);
+}
+
+const FUTURE_STRIKES: [(Choices, i8, f32); 2] = [
+    (
+        Choices::FUTURESIGHT,
+        0,
+        if cfg!(feature = "gen4") { 90.0 } else { 100.0 },
+    ),
+    (
+        Choices::DOOMDESIRE,
+        12,
+        if cfg!(feature = "gen4") { 85.0 } else { 100.0 },
+    ),
+];
+
+fn assert_future_strike_at(
+    state: &mut State,
+    one: SideAction,
+    two: SideAction,
+    slot: usize,
+    source: i8,
+    accuracy: f32,
+) {
+    let mut scheduled = 0.0;
+    for branch in turn(state, one, two) {
+        let effects = reload(&apply(state, &branch)).side_two.doubles_effects;
+        if effects.future_strike_turns == [0, 0] {
+            assert_eq!(effects.future_strike_source, [0, 0]);
+            continue;
+        }
+        scheduled += branch.percentage;
+        let mut turns = [0, 0];
+        turns[slot] = 2;
+        let mut sources = [0, 0];
+        sources[slot] = source;
+        assert_eq!(effects.future_strike_turns, turns);
+        assert_eq!(effects.future_strike_source, sources);
+    }
+    assert!((scheduled - accuracy).abs() < 0.001, "{}", scheduled);
+}
+
+#[test]
+fn future_strikes_follow_redirection() {
+    for (strike, offset, accuracy) in FUTURE_STRIKES {
+        for caster in 0..2 {
+            for target in 0..2 {
+                let redirector = 1 - target;
+                let mut state = battle();
+                let user = state.side_one.active_index_of(caster).unwrap();
+                state.side_one.pokemon[user].replace_move(PokemonMoveIndex::M0, strike);
+                let foe = state.side_two.active_index_of(redirector).unwrap();
+                state.side_two.pokemon[foe].replace_move(PokemonMoveIndex::M0, Choices::FOLLOWME);
+                let (mut one, mut two) = (PASS, PASS);
+                one[caster] = action(SlotTarget::Foe(target));
+                let source = caster as i8 + 1 + offset;
+                assert_future_strike_at(&mut state, one, two, target, source, accuracy);
+                two[redirector] = action(SlotTarget::None);
+                assert_future_strike_at(&mut state, one, two, redirector, source, accuracy);
+            }
+        }
+    }
+}
+
+#[test]
+fn future_strikes_retarget_when_the_target_faints_first() {
+    for (strike, offset, accuracy) in FUTURE_STRIKES {
+        for caster in 0..2 {
+            for target in 0..2 {
+                let mut state = battle();
+                let user = state.side_one.active_index_of(caster).unwrap();
+                state.side_one.pokemon[user].replace_move(PokemonMoveIndex::M0, strike);
+                let partner = state.side_one.active_index_of(1 - caster).unwrap();
+                state.side_one.pokemon[partner]
+                    .replace_move(PokemonMoveIndex::M0, Choices::AERIALACE);
+                state.side_one.pokemon[partner].speed = 300;
+                let foe = state.side_two.active_index_of(target).unwrap();
+                state.side_two.pokemon[foe].hp = 1;
+                assert_future_strike_at(
+                    &mut state,
+                    [action(SlotTarget::Foe(target)); 2],
+                    PASS,
+                    1 - target,
+                    caster as i8 + 1 + offset,
+                    accuracy,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn lunar_dance_restores_the_max_pp_of_each_generation() {
+    let generation = if cfg!(feature = "gen4") {
+        0
+    } else if cfg!(feature = "gen5") {
+        1
+    } else if cfg!(feature = "gen6") {
+        2
+    } else if cfg!(feature = "gen7") {
+        3
+    } else if cfg!(feature = "gen8") {
+        4
+    } else if cfg!(feature = "gen9") {
+        5
+    } else {
+        6
+    };
+    for (restored, max_pp) in [
+        (Choices::CLAMP, [16, 24, 24, 24, 24, 24, 16]),
+        (Choices::DRAINPUNCH, [8, 16, 16, 16, 16, 16, 12]),
+        (Choices::SWORDSDANCE, [48, 48, 32, 32, 32, 32, 20]),
+        (Choices::GROWTH, [64, 64, 32, 32, 32, 32, 20]),
+        (Choices::LEECHLIFE, [24, 24, 24, 16, 16, 16, 12]),
+        (Choices::ZIPPYZAP, [24, 24, 24, 24, 16, 16, 12]),
+        (Choices::RECOVER, [16, 16, 16, 16, 16, 8, 8]),
+        (Choices::PROTECT, [16, 16, 16, 16, 16, 16, 8]),
+        (Choices::NIGHTSLASH, [24, 24, 24, 24, 24, 24, 20]),
+        (Choices::HIDDENPOWERFIRE60, [24, 24, 24, 24, 24, 24, 16]),
+        (Choices::HIDDENPOWERICE70, [24, 24, 24, 24, 24, 24, 16]),
+        (Choices::RETURN102, [32, 32, 32, 32, 32, 32, 20]),
+        (Choices::TRUMPCARD, [5, 5, 5, 5, 5, 5, 8]),
+        (Choices::SKETCH, [1, 1, 1, 1, 1, 1, 1]),
+        (Choices::TACKLE, [56, 56, 56, 56, 56, 56, 20]),
+    ] {
+        let mut state = battle();
+        state.side_one.doubles_effects.lunar_dance[1] = true;
+        let reserve = &mut state.side_one.pokemon[PokemonIndex::P2];
+        reserve.hp = 160;
+        reserve.replace_move(PokemonMoveIndex::M3, restored);
+        reserve.moves[&PokemonMoveIndex::M3].pp = 0;
+        let mut state = reload(&state);
+        for branch in turn(
+            &mut state,
+            [SlotChoice::NONE, switch(PokemonIndex::P2)],
+            PASS,
+        ) {
+            let after = reload(&apply(&state, &branch));
+            assert!(!after.side_one.doubles_effects.lunar_dance[1]);
+            assert_eq!(
+                after.side_one.pokemon[PokemonIndex::P2].moves[&PokemonMoveIndex::M3].pp,
+                max_pp[generation],
+                "{restored:?}"
+            );
+        }
+    }
 }
