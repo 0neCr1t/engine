@@ -13,6 +13,31 @@ use crate::engine::state::SlotTarget;
 #[cfg(feature = "doubles")]
 pub use doubles::{ActiveSlot, BattlePosition, DOUBLES_SIDE_FIELDS, SINGLES_SIDE_FIELDS};
 
+#[cfg(not(any(feature = "gen1", feature = "gen2")))]
+pub(crate) fn reset_yawn_duration(
+    duration: &mut i8,
+    side_ref: SideReference,
+    instructions: &mut Vec<Instruction>,
+) {
+    use crate::instruction::ChangeVolatileStatusDurationInstruction;
+    let mut remaining = -i16::from(*duration);
+    loop {
+        let amount = remaining.clamp(-127, 127) as i8;
+        instructions.push(Instruction::ChangeVolatileStatusDuration(
+            ChangeVolatileStatusDurationInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::YAWN,
+                amount,
+            },
+        ));
+        *duration += amount;
+        remaining -= i16::from(amount);
+        if remaining == 0 {
+            break;
+        }
+    }
+}
+
 #[cfg(not(feature = "champions"))]
 const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
 
