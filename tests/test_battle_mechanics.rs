@@ -8326,6 +8326,103 @@ fn test_cannot_use_bloodmoon_after_using_bloodmoon() {
 }
 
 #[test]
+#[cfg(feature = "champions")]
+fn aura_guard_halves_contact_damage_in_a_full_mega_turn() {
+    let mut state = State::default();
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::BRICKBREAK);
+    let lucario = state.side_two.get_active();
+    lucario.id = PokemonName::LUCARIO;
+    lucario.item = Items::LUCARIONITEZ;
+    lucario.hp = 300;
+    lucario.maxhp = 300;
+    lucario.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    let before = (format!("{:?}", state), state.serialize());
+
+    let branches = generate_instructions_from_move_pair(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        true,
+    );
+
+    assert_eq!(before, (format!("{:?}", state), state.serialize()));
+    assert_eq!(2, branches.len());
+    let mass: f32 = branches.iter().map(|branch| branch.percentage).sum();
+    assert!((mass - 100.0).abs() < 0.001);
+    for (branch, damage) in branches.iter().zip([30, 45]) {
+        state.apply_instructions(&branch.instruction_list);
+        let mega = state.side_two.get_active_immutable();
+        assert_eq!(
+            (
+                PokemonName::LUCARIOMEGAZ,
+                Abilities::AURAGUARD,
+                300 - damage
+            ),
+            (mega.id, mega.ability, mega.hp)
+        );
+        let after = (format!("{:?}", state), state.serialize());
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before, (format!("{:?}", state), state.serialize()));
+        state.apply_instructions(&branch.instruction_list);
+        assert_eq!(after, (format!("{:?}", state), state.serialize()));
+        state.reverse_instructions(&branch.instruction_list);
+    }
+}
+
+#[test]
+#[cfg(feature = "champions")]
+fn aura_guard_follows_move_contact_and_mold_breaker_in_a_full_turn() {
+    for (attack, item, ability, halved) in [
+        (Choices::TACKLE, Items::NONE, Abilities::NONE, true),
+        (
+            Choices::TACKLE,
+            Items::PROTECTIVEPADS,
+            Abilities::NONE,
+            true,
+        ),
+        (Choices::TACKLE, Items::NONE, Abilities::LONGREACH, false),
+        (Choices::TACKLE, Items::NONE, Abilities::MOLDBREAKER, false),
+        (Choices::WATERGUN, Items::NONE, Abilities::NONE, false),
+        (Choices::MACHPUNCH, Items::NONE, Abilities::NONE, true),
+        (
+            Choices::MACHPUNCH,
+            Items::PUNCHINGGLOVE,
+            Abilities::NONE,
+            false,
+        ),
+    ] {
+        let damage = |defender_ability: Abilities| {
+            let mut state = State::default();
+            state.side_one.get_active().item = item;
+            state.side_one.get_active().ability = ability;
+            state.side_two.get_active().ability = defender_ability;
+            let branches = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                attack,
+                Choices::SPLASH,
+            );
+            assert_eq!(1, branches.len());
+            state.apply_instructions(&branches[0].instruction_list);
+            let active = state.side_two.get_active_immutable();
+            active.maxhp - active.hp
+        };
+        let normal = damage(Abilities::NONE);
+        let expected = if halved { normal / 2 } else { normal };
+        assert_eq!(
+            expected,
+            damage(Abilities::AURAGUARD),
+            "{:?} {:?} {:?}",
+            attack,
+            item,
+            ability
+        );
+    }
+}
+
+#[test]
 #[cfg(feature = "terastallization")]
 fn test_terastallization_side_one() {
     let mut state = State::default();

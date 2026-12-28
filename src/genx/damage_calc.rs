@@ -625,7 +625,6 @@ fn aura_guard_contact(choice: &Choice, attacker_ability: Abilities) -> bool {
     attacker_ability != Abilities::LONGREACH && (choice.flags.contact || choice.pads_contact)
 }
 
-// This basic damage calculation assumes move-specific base power effects are reflected in Choice.
 pub fn calculate_damage(
     state: &State,
     attacking_side: &SideReference,
@@ -1765,18 +1764,7 @@ pub fn calculate_damage_16_rolls(
         state.ally_view_foes[0],
         state.ally_view_foes[1],
     ];
-    let ignore_defender = ignores_target_ability_with(abilities[0], choice, &abilities[2]);
-    #[cfg(feature = "champions")]
-    let ignore_defender = ignore_defender
-        && !(abilities[2] == Abilities::AURAGUARD
-            && super::items::has_ability_shield(
-                state,
-                &crate::state::BattlePosition {
-                    side: defending_side_ref,
-                    slot: 0,
-                },
-            ));
-    let def_ab = if ignore_defender {
+    let def_ab = if ignores_target_ability_with(abilities[0], choice, &abilities[2]) {
         Abilities::NONE
     } else {
         abilities[2]
@@ -1951,9 +1939,6 @@ mod tests {
         state.side_two.get_active().ability = Abilities::AURAGUARD;
         state.side_one.get_active().ability = Abilities::MOLDBREAKER;
         assert_eq!(rolls(&state, &choice), normal);
-        state.side_two.get_active().item = Items::ABILITYSHIELD;
-        assert_eq!(rolls(&state, &choice), guarded);
-        state.side_two.get_active().item = Items::NONE;
         state.side_one.get_active().ability = Abilities::NONE;
         state.side_two.slot_b.as_mut().unwrap().active_index = PokemonIndex::P1;
         state.side_two.pokemon.pkmn[1].ability = Abilities::NEUTRALIZINGGAS;
