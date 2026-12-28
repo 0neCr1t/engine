@@ -36,7 +36,6 @@ pub fn expectiminimax_search(
     .unwrap()
 }
 
-// A timed search returns None only after reversing every applied instruction.
 fn search(
     state: &mut State,
     mut depth: i8,
@@ -244,6 +243,8 @@ pub fn iterative_deepen_expectiminimax(
 #[cfg(test)]
 mod budget_tests {
     use super::*;
+    use crate::mcts::perform_mcts;
+    use crate::mcts_threaded::perform_mcts_shared_tree;
 
     #[test]
     fn zero_budget_returns_full_fallback_without_mutation() {
@@ -302,10 +303,42 @@ mod budget_tests {
     }
 
     #[test]
-    fn zero_time_mcts_preserves_options_and_state() {
-        use crate::mcts::perform_mcts;
-        use crate::mcts_threaded::perform_mcts_shared_tree;
+    fn any_cutoff_restores_state_and_returns_a_full_matrix() {
+        let mut state = State::default();
+        let before = format!("{:?}", state);
+        let (one, two) = get_all_side_options(&state);
+        for exponent in 0..17 {
+            let budget = Duration::from_micros(1 << exponent);
+            let (returned_one, returned_two, scores, depth) =
+                iterative_deepen_expectiminimax(&mut state, one.clone(), two.clone(), budget);
+            assert_eq!(format!("{:?}", state), before);
+            assert_eq!(returned_one.len(), one.len());
+            assert!(one.iter().all(|action| returned_one.contains(action)));
+            assert_eq!(returned_two, two);
+            assert_eq!(scores.len(), one.len() * two.len());
+            assert!(depth >= 0);
 
+            perform_mcts(&mut state, one.clone(), two.clone(), budget, 0);
+            assert_eq!(format!("{:?}", state), before);
+        }
+    }
+
+    #[test]
+    fn single_option_timed_mcts_stops_after_a_short_batch() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (mut one, two) = get_all_side_options(&state);
+        one.truncate(1);
+        let budget = Duration::from_secs(60);
+        let single = perform_mcts(&mut state, one.clone(), two.clone(), budget, 0);
+        let shared = perform_mcts_shared_tree(&mut state, one, two, budget, 0, 2);
+        assert_eq!(single.iteration_count, 1000);
+        assert!((1000..=1001).contains(&shared.iteration_count));
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn zero_time_mcts_preserves_options_and_state() {
         let mut state = State::default();
         let before = state.serialize();
         let (one, two) = get_all_side_options(&mut state);

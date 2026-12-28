@@ -1,15 +1,44 @@
+import os
 import sys
 import threading
+import time
+from functools import partial
 
 import pytest
 
-from poke_engine import iterative_deepening_expectiminimax, monte_carlo_tree_search
+from poke_engine import (
+    Move,
+    Pokemon,
+    Side,
+    State,
+    iterative_deepening_expectiminimax,
+    monte_carlo_tree_search,
+)
 from .test_poke_engine import state
 
+CPU_COUNT = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+THREADS = [1, 2] if CPU_COUNT >= 2 else [1]
+SEARCHES = [iterative_deepening_expectiminimax] + [
+    partial(monte_carlo_tree_search, threads=threads) for threads in THREADS
+]
+SEARCH_IDS = ["id"] + [f"mcts-{threads}" for threads in THREADS]
 
-@pytest.mark.parametrize(
-    "search", [iterative_deepening_expectiminimax, monte_carlo_tree_search]
-)
+
+def _splash_side(*extra_moves: str) -> Side:
+    return Side(
+        pokemon=[
+            Pokemon(
+                id="pikachu",
+                types=("electric", "typeless"),
+                hp=100,
+                maxhp=100,
+                moves=[Move(id=move, pp=32) for move in ("splash", *extra_moves)],
+            )
+        ]
+    )
+
+
+@pytest.mark.parametrize("search", SEARCHES, ids=SEARCH_IDS)
 def test_timed_search_releases_gil(search):
     ready = threading.Event()
     begin = threading.Event()
@@ -33,3 +62,40 @@ def test_timed_search_releases_gil(search):
         sys.setswitchinterval(interval)
         begin.set()
         thread.join()
+
+
+@pytest.mark.parametrize("threads", THREADS)
+@pytest.mark.parametrize("iterations", [0, 1_000_000])
+def test_single_option_search_stops_after_a_short_batch(iterations, threads):
+    single_option = State(side_one=_splash_side(), side_two=_splash_side("tackle"))
+    start = time.monotonic()
+    result = monte_carlo_tree_search(
+        single_option, duration_ms=60_000, iterations=iterations, threads=threads
+    )
+    assert time.monotonic() - start < 30
+    assert len(result.side_one) == 1
+    assert 1000 <= result.total_visits <= 1000 * threads
+
+
+@pytest.mark.parametrize("threads", THREADS)
+def test_single_option_search_respects_an_exhausted_budget(threads):
+    single_option = State(side_one=_splash_side(), side_two=_splash_side("tackle"))
+    result = monte_carlo_tree_search(single_option, duration_ms=0, threads=threads)
+    assert len(result.side_one) == 1
+    assert result.total_visits == 0
+
+
+@pytest.mark.parametrize("threads", THREADS)
+def test_single_opposing_option_keeps_the_time_budget(threads):
+    opposing_option = State(side_one=_splash_side("tackle"), side_two=_splash_side())
+    start = time.monotonic()
+    result = monte_carlo_tree_search(opposing_option, duration_ms=200, threads=threads)
+    assert time.monotonic() - start >= 0.19
+    assert len(result.side_two) == 1
+
+
+@pytest.mark.parametrize("search", SEARCHES, ids=SEARCH_IDS)
+def test_largest_duration_is_accepted(search):
+    single_options = State(side_one=_splash_side(), side_two=_splash_side())
+    result = search(single_options, duration_ms=2**64 - 1)
+    assert len(result.side_one) == len(result.side_two) == 1

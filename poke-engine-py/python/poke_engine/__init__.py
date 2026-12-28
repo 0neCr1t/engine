@@ -155,6 +155,9 @@ def monte_carlo_tree_search(
     """
     Perform monte-carlo-tree-search on the given state and for the given duration
 
+    A very small duration_ms can return total_visits == 0. If side one has at most one
+    option, the search stops after about 1,000 iterations even if time remains.
+
     :param state: the state to search through
     :type state: State
     :param duration_ms: time in milliseconds to run the search. ignored if iterations > 0

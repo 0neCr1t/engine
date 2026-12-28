@@ -179,6 +179,27 @@ fn test_iterative_deepening_returns_legal_doubles_action() {
 }
 
 #[test]
+fn test_any_search_cutoff_restores_the_doubles_state() {
+    let mut state = full_team_state();
+    let before = format!("{:?}", state);
+    let (s1, s2) = root_options(&state);
+    for exponent in 0..17 {
+        let budget = Duration::from_micros(1 << exponent);
+        let (returned_s1, returned_s2, scores, depth) =
+            iterative_deepen_expectiminimax(&mut state, s1.clone(), s2.clone(), budget);
+        assert_eq!(before, format!("{:?}", state));
+        assert_eq!(s1.len(), returned_s1.len());
+        assert!(s1.iter().all(|action| returned_s1.contains(action)));
+        assert_eq!(s2, returned_s2);
+        assert_eq!(s1.len() * s2.len(), scores.len());
+        assert!(depth >= 0);
+
+        perform_mcts(&mut state, s1.clone(), s2.clone(), budget, 0);
+        assert_eq!(before, format!("{:?}", state));
+    }
+}
+
+#[test]
 fn test_expectiminimax_resolves_doubles_turns_from_given_actions() {
     let mut state = doubles_state();
     let before = state.serialize();
