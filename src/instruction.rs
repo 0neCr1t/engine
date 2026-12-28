@@ -190,7 +190,11 @@ impl fmt::Debug for Instruction {
             }
             #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
             Instruction::Transform(t) => {
-                write!(f, "Transform {:?} (restoring: {})", t.side_ref, t.restoring)
+                write!(
+                    f,
+                    "Transform {:?}: {:?} -> {:?}",
+                    t.side_ref, t.old.id, t.new.id
+                )
             }
             Instruction::ChangeType(c) => {
                 write!(
@@ -653,7 +657,6 @@ pub struct ChangeAbilityInstruction {
 mod test {
     use super::Instruction;
 
-    // Make sure that the size of the Instruction enum doesn't change
     #[test]
     fn test_instruction_size() {
         #[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
@@ -661,7 +664,6 @@ mod test {
             assert_eq!(size_of::<Instruction>(), 6);
             assert_eq!(align_of::<Instruction>(), 2);
         }
-        // Transform stores its reversible payload behind a pointer.
         #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
         {
             assert_eq!(size_of::<Instruction>(), 2 * size_of::<usize>());
@@ -675,5 +677,18 @@ pub struct TransformInstruction {
     pub side_ref: SideReference,
     pub old: crate::state::TransformData,
     pub new: crate::state::TransformData,
-    pub restoring: bool,
+    pub old_original: Option<Box<crate::state::TransformData>>,
+    pub new_original: Option<Box<crate::state::TransformData>>,
+}
+
+#[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+impl TransformInstruction {
+    pub fn starts_ability(&self) -> bool {
+        use crate::engine::abilities::Abilities;
+
+        !matches!(
+            self.new.ability,
+            Abilities::NONE | Abilities::NOABILITY | Abilities::IMPOSTER
+        ) && (cfg!(feature = "gen4") || self.old.ability != self.new.ability)
+    }
 }

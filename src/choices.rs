@@ -18003,6 +18003,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TRANSFORM,
         Choice {
             move_id: Choices::TRANSFORM,
+            accuracy: f32::INFINITY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 ..Default::default()

@@ -364,6 +364,12 @@ impl<'a> Iterator for PokemonMoveIterator<'a> {
     }
 }
 
+impl PokemonMoves {
+    pub fn each_mut(&mut self) -> [&mut Move; 4] {
+        [&mut self.m0, &mut self.m1, &mut self.m2, &mut self.m3]
+    }
+}
+
 impl<'a> IntoIterator for &'a PokemonMoves {
     type Item = &'a Move;
     type IntoIter = PokemonMoveIterator<'a>;
@@ -1140,10 +1146,19 @@ impl PartialEq for Move {
 }
 
 impl TransformData {
-    pub fn to_wire(&self) -> String {
+    fn to_pokemon(&self) -> Pokemon {
         let mut pokemon = Pokemon::default();
         pokemon.copy_transform_fields(self);
-        pokemon.serialize()
+        pokemon
+    }
+
+    pub fn to_wire(&self) -> String {
+        self.to_pokemon().serialize()
+    }
+
+    pub fn from_wire(serialized: &str) -> Self {
+        assert_eq!(serialized.split(',').count(), 29, "transform snapshot");
+        Self::from_pokemon(&Pokemon::deserialize(serialized))
     }
 
     pub fn from_pokemon(p: &Pokemon) -> Self {
@@ -1160,9 +1175,40 @@ impl TransformData {
             moves: p.moves.clone(),
         }
     }
+
+    pub fn copied(&self) -> Self {
+        let mut copied = self.clone();
+        for mv in copied.moves.each_mut() {
+            if mv.id != Choices::NONE {
+                mv.pp = copied_pp(mv.id);
+                mv.disabled = false;
+            }
+        }
+        copied
+    }
+
+    pub fn with_enabled_moves(&self) -> Self {
+        let mut enabled = self.clone();
+        for mv in enabled.moves.each_mut() {
+            mv.disabled = false;
+        }
+        enabled
+    }
+}
+
+fn copied_pp(id: Choices) -> i8 {
+    match id {
+        Choices::REVIVALBLESSING | Choices::SKETCH => 1,
+        _ => 5,
+    }
 }
 
 impl Pokemon {
+    pub fn copied_move_is_unused(&self, index: &PokemonMoveIndex) -> bool {
+        let mv = &self.moves[index];
+        self.transform_original.is_some() && mv.pp == copied_pp(mv.id)
+    }
+
     pub fn copy_transform_fields(&mut self, source: &TransformData) {
         self.id = source.id;
         self.types = source.types;
@@ -1284,11 +1330,10 @@ impl Pokemon {
             DEFAULT_EVS
         };
         Pokemon {
-            transform_original: split.get(29).and_then(|v| v.strip_prefix("t:")).map(|v| {
-                Box::new(TransformData::from_pokemon(&Pokemon::deserialize(
-                    &v.replace('~', ","),
-                )))
-            }),
+            transform_original: split
+                .get(29)
+                .and_then(|field| field.strip_prefix("t:"))
+                .map(|snapshot| Box::new(TransformData::from_wire(&snapshot.replace('~', ",")))),
             id: PokemonName::from_str(split[0]).unwrap(),
             level: split[1].parse::<i8>().unwrap(),
             types: (
@@ -2240,11 +2285,7 @@ impl State {
             Instruction::Transform(instruction) => {
                 let active = self.get_side(&instruction.side_ref).get_active();
                 active.copy_transform_fields(&instruction.new);
-                active.transform_original = if instruction.restoring {
-                    None
-                } else {
-                    Some(Box::new(instruction.old.clone()))
-                };
+                active.transform_original = instruction.new_original.clone();
             }
             Instruction::ChangeType(instruction) => {
                 self.change_types(&instruction.side_ref, instruction.new_types)
@@ -2482,11 +2523,7 @@ impl State {
             Instruction::Transform(instruction) => {
                 let active = self.get_side(&instruction.side_ref).get_active();
                 active.copy_transform_fields(&instruction.old);
-                active.transform_original = if instruction.restoring {
-                    Some(Box::new(instruction.new.clone()))
-                } else {
-                    None
-                };
+                active.transform_original = instruction.old_original.clone();
             }
             Instruction::ChangeType(instruction) => {
                 self.change_types(&instruction.side_ref, instruction.old_types)
@@ -3784,28 +3821,28 @@ mod doubles {
         }
     }
 
+    impl TransformData {
+        pub fn try_from_wire(serialized: &str) -> Result<TransformData, String> {
+            split_exact(serialized, ',', 29, "transform snapshot")?;
+            Pokemon::try_deserialize(serialized).map(|pokemon| Self::from_pokemon(&pokemon))
+        }
+    }
+
     impl Pokemon {
         pub fn try_deserialize(serialized: &str) -> Result<Pokemon, String> {
-            let fields: Vec<&str> = serialized.split(',').collect();
-            if fields.len() != 29 && fields.len() != 30 {
-                return Err("invalid pokemon field count".into());
-            }
-            let original = if fields.len() == 30 {
-                let encoded = fields[29]
-                    .strip_prefix("t:")
-                    .ok_or("invalid transform snapshot")?;
-                let decoded = encoded.replace('~', ",");
-                if decoded.split(',').count() != 29 {
-                    return Err("invalid transform snapshot".into());
+            let (serialized, transform_original) = match serialized.split_once(",t:") {
+                Some((_, snapshot)) if snapshot.contains(',') => {
+                    return Err(invalid("transform snapshot", snapshot));
                 }
-                Pokemon::try_deserialize(&decoded)?;
-                Some(Box::new(TransformData::from_pokemon(
-                    &Pokemon::try_deserialize(&decoded)?,
-                )))
-            } else {
-                None
+                Some((pokemon, snapshot)) => (
+                    pokemon,
+                    Some(Box::new(TransformData::try_from_wire(
+                        &snapshot.replace('~', ","),
+                    )?)),
+                ),
+                None => (serialized, None),
             };
-            let f = fields;
+            let f = split_exact(serialized, ',', 29, "pokemon")?;
             let evs = if f[12].is_empty() {
                 DEFAULT_EVS
             } else {
@@ -3813,7 +3850,7 @@ mod doubles {
                 (v[0], v[1], v[2], v[3], v[4], v[5])
             };
             let pokemon = Pokemon {
-                transform_original: original,
+                transform_original,
                 id: parse_enum(PokemonName::try_from_str, f[0])?,
                 level: parse(f[1])?,
                 types: (
@@ -3889,7 +3926,10 @@ mod doubles {
             for mv in self.moves.into_iter() {
                 mv.validate()?;
             }
-            Ok(())
+            match &self.transform_original {
+                Some(original) => original.to_pokemon().validate(),
+                None => Ok(()),
+            }
         }
     }
 }

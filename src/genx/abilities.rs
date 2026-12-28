@@ -1,13 +1,13 @@
 #![allow(unused_variables)]
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
-    add_remove_status_instructions, apply_boost_focused, apply_boost_instruction, set_terrain,
-    set_weather,
+    add_remove_status_instructions, apply_boost_focused, apply_boost_instruction, push_and_apply,
+    set_terrain, set_weather,
 };
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{
     combine_duplicate_instructions, get_active_protosynthesis, get_active_quarkdrive,
-    get_effective_speed, push_and_apply,
+    get_effective_speed,
 };
 #[cfg(feature = "doubles")]
 use super::items::{ability_shield_active, activate_mirror_herb, has_ability_shield};
@@ -18,20 +18,19 @@ use crate::choices::{
     VolatileStatus,
 };
 use crate::define_enum_with_from_str;
-#[cfg(feature = "doubles")]
-use crate::instruction::RemoveVolatileStatusInstruction;
 use crate::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeAbilityInstruction,
     ChangeItemInstruction, ChangeSideConditionInstruction, ChangeStatusInstruction, ChangeType,
     ChangeVolatileStatusDurationInstruction, DamageInstruction, FormeChangeInstruction,
-    HealInstruction, Instruction, StateInstructions,
+    HealInstruction, Instruction, RemoveVolatileStatusInstruction, StateInstructions,
+    TransformInstruction,
 };
 use crate::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
-use crate::state::{is_doubles_state, BattlePosition, PokemonIndex, VolatileStatusBitset};
+use crate::state::{is_doubles_state, BattlePosition, PokemonIndex};
 use crate::state::{
     Pokemon, PokemonBoostableStat, PokemonSideCondition, PokemonStatus, PokemonType, Side,
-    SideReference, State,
+    SideReference, State, VolatileStatusBitset,
 };
 use std::cmp;
 
@@ -555,8 +554,14 @@ pub(crate) fn quarkdrive_volatile_from_side(side: &Side) -> PokemonVolatileStatu
     }
 }
 
-// (own, partner, focused foe) abilities of the focused pair: raw in singles, after global
-// suppression in doubles. The partner's is `Some` only in doubles states.
+pub(crate) fn usable_ability(pkmn: &Pokemon) -> Abilities {
+    if pkmn.transform_original.is_some() && ability_no_transform(pkmn.ability) {
+        Abilities::NONE
+    } else {
+        pkmn.ability
+    }
+}
+
 pub fn focused_abilities(
     state: &State,
     side_ref: &SideReference,
@@ -571,9 +576,9 @@ pub fn focused_abilities(
     }
     let (own_side, foe_side) = state.get_both_sides_immutable(side_ref);
     (
-        own_side.get_active_immutable().ability,
+        usable_ability(own_side.get_active_immutable()),
         None,
-        foe_side.get_active_immutable().ability,
+        usable_ability(foe_side.get_active_immutable()),
     )
 }
 
@@ -669,11 +674,11 @@ pub fn ability_no_receiver(ability: Abilities) -> bool {
     ability_no_trace(ability) || ability == Abilities::WONDERGUARD
 }
 
-#[cfg(feature = "doubles")]
 fn ability_no_transform(ability: Abilities) -> bool {
     matches!(
         ability,
-        Abilities::DISGUISE
+        Abilities::BATTLEBOND
+            | Abilities::DISGUISE
             | Abilities::EMBODYASPECT
             | Abilities::EMBODYASPECTCORNERSTONE
             | Abilities::EMBODYASPECTHEARTHFLAME
@@ -685,9 +690,19 @@ fn ability_no_transform(ability: Abilities) -> bool {
             | Abilities::NEUTRALIZINGGAS
             | Abilities::PROTOSYNTHESIS
             | Abilities::QUARKDRIVE
+            | Abilities::SCHOOLING
+            | Abilities::SHIELDSDOWN
             | Abilities::TERASHIFT
             | Abilities::ZEROTOHERO
     )
+}
+
+fn is_transformed(pkmn: &Pokemon, volatiles: &VolatileStatusBitset) -> bool {
+    #[cfg(feature = "doubles")]
+    if volatiles.contains(&PokemonVolatileStatus::TRANSFORMED) {
+        return true;
+    }
+    pkmn.transform_original.is_some()
 }
 
 #[cfg(feature = "doubles")]
@@ -722,7 +737,7 @@ fn neutralizing_gas_active_excluding(
             None => continue,
         };
         if !volatiles.contains(&PokemonVolatileStatus::GASTROACID)
-            && !volatiles.contains(&PokemonVolatileStatus::TRANSFORMED)
+            && !is_transformed(pkmn, volatiles)
         {
             return true;
         }
@@ -745,8 +760,7 @@ fn effective_ability(
     if pkmn.ability == Abilities::NONE {
         return Abilities::NONE;
     }
-    if volatiles.contains(&PokemonVolatileStatus::TRANSFORMED) && ability_no_transform(pkmn.ability)
-    {
+    if is_transformed(pkmn, volatiles) && ability_no_transform(pkmn.ability) {
         return Abilities::NONE;
     }
     if ability_cant_suppress(pkmn.ability) {
@@ -1219,7 +1233,6 @@ fn run_focused_pos(
     }
 }
 
-#[cfg(feature = "doubles")]
 fn set_boost_direct(
     side: &mut Side,
     side_ref: SideReference,
@@ -1250,7 +1263,6 @@ fn set_boost_direct(
         }));
 }
 
-#[cfg(feature = "doubles")]
 const ALL_BOOST_STATS: [PokemonBoostableStat; 7] = [
     PokemonBoostableStat::Attack,
     PokemonBoostableStat::Defense,
@@ -1273,37 +1285,46 @@ fn slot_boosts(side: &Side, slot: usize) -> [i8; 7] {
             sb.accuracy_boost,
             sb.evasion_boost,
         ],
-        None => [
-            side.attack_boost,
-            side.defense_boost,
-            side.special_attack_boost,
-            side.special_defense_boost,
-            side.speed_boost,
-            side.accuracy_boost,
-            side.evasion_boost,
-        ],
+        None => side_boosts(side),
     }
 }
 
-#[cfg(feature = "doubles")]
+fn side_boosts(side: &Side) -> [i8; 7] {
+    [
+        side.attack_boost,
+        side.defense_boost,
+        side.special_attack_boost,
+        side.special_defense_boost,
+        side.speed_boost,
+        side.accuracy_boost,
+        side.evasion_boost,
+    ]
+}
+
 const CRIT_VOLATILES: [PokemonVolatileStatus; 2] = [
     PokemonVolatileStatus::FOCUSENERGY,
     PokemonVolatileStatus::LASERFOCUS,
 ];
 
-// Copies boosts and Focus Energy / Laser Focus onto the focused active (Imposter, Costar)
-#[cfg(feature = "doubles")]
-fn copy_boosts_and_crit_volatiles(
+fn copy_boosts(
     side: &mut Side,
     side_ref: &SideReference,
     boosts: [i8; 7],
-    crit_volatiles: [(PokemonVolatileStatus, bool); 2],
     instructions: &mut StateInstructions,
 ) {
     for (stat, val) in ALL_BOOST_STATS.iter().zip(boosts.iter()) {
         set_boost_direct(side, *side_ref, *stat, *val, instructions);
     }
-    for (vol, present) in crit_volatiles {
+}
+
+fn copy_crit_volatiles(
+    side: &mut Side,
+    side_ref: &SideReference,
+    source: &VolatileStatusBitset,
+    instructions: &mut StateInstructions,
+) {
+    for vol in CRIT_VOLATILES {
+        let present = source.contains(&vol);
         if present && !side.volatile_statuses.contains(&vol) {
             side.volatile_statuses.insert(vol);
             instructions
@@ -1818,8 +1839,8 @@ pub fn ability_on_faint(
     let fainted_ability = side.pokemon[idx].ability;
     let was_commanded = slot_volatiles(side, fainted.slot)
         .map_or(false, |v| v.contains(&PokemonVolatileStatus::COMMANDED));
-    let was_transformed = slot_volatiles(side, fainted.slot)
-        .map_or(false, |v| v.contains(&PokemonVolatileStatus::TRANSFORMED));
+    let was_transformed =
+        slot_volatiles(side, fainted.slot).map_or(false, |v| is_transformed(&side.pokemon[idx], v));
 
     if was_commanded {
         clear_commanding_partner(state, fainted.side, 1 - fainted.slot, instructions);
@@ -2234,49 +2255,71 @@ fn apply_supersweet_syrup_to_focused_foe(
     }
 }
 
-pub fn transform_pokemon(
-    side: &mut Side,
+fn transform_into(
+    state: &mut State,
     side_ref: &SideReference,
     target: &Pokemon,
+    target_boosts: [i8; 7],
+    target_volatiles: &VolatileStatusBitset,
     instructions: &mut StateInstructions,
-) {
-    let active = side.get_active();
-    let old = active.transform_data();
-    let mut copied = active.clone();
-    copied.id = target.id;
-    copied.types = target.types;
-    copied.ability = target.ability;
-    copied.attack = target.attack;
-    copied.defense = target.defense;
-    copied.special_attack = target.special_attack;
-    copied.special_defense = target.special_defense;
-    copied.speed = target.speed;
-    copied.weight_kg = target.weight_kg;
-    copied.moves = target.moves.clone();
-    for mv in [
-        &mut copied.moves.m0,
-        &mut copied.moves.m1,
-        &mut copied.moves.m2,
-        &mut copied.moves.m3,
-    ] {
-        if mv.id != Choices::NONE {
-            mv.pp = 5;
-            mv.disabled = false;
-        }
+) -> bool {
+    let side = state.get_side_immutable(side_ref);
+    let active = side.get_active_immutable();
+    if active.hp <= 0 || target.hp <= 0 || is_transformed(target, target_volatiles) {
+        return false;
     }
-    let new = copied.transform_data();
-    active.copy_transform_fields(&copied.transform_data());
-    active.transform_original = Some(Box::new(old.clone()));
-    instructions
-        .instruction_list
-        .push(Instruction::Transform(Box::new(
-            crate::instruction::TransformInstruction {
+    #[cfg(not(feature = "gen4"))]
+    if is_transformed(active, &side.volatile_statuses)
+        || target_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE)
+    {
+        return false;
+    }
+    let old = active.transform_data();
+    let original = active.transform_original.clone().unwrap_or_else(|| {
+        let mut original = old.clone();
+        if side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::TYPECHANGE)
+        {
+            original.types = active.base_types;
+        }
+        Box::new(original)
+    });
+    let transform = TransformInstruction {
+        side_ref: *side_ref,
+        old,
+        new: target.transform_data().copied(),
+        old_original: active.transform_original.clone(),
+        new_original: Some(original),
+    };
+    let starts_ability = transform.starts_ability();
+    push_and_apply(
+        state,
+        instructions,
+        Instruction::Transform(Box::new(transform)),
+    );
+    let side = state.get_side(side_ref);
+    copy_boosts(side, side_ref, target_boosts, instructions);
+    if !cfg!(any(feature = "gen4", feature = "gen5")) {
+        copy_crit_volatiles(side, side_ref, target_volatiles, instructions);
+    }
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state)
+        && !state
+            .get_side_immutable(side_ref)
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::TRANSFORMED)
+    {
+        push_and_apply(
+            state,
+            instructions,
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
                 side_ref: *side_ref,
-                old,
-                new,
-                restoring: false,
-            },
-        )));
+                volatile_status: PokemonVolatileStatus::TRANSFORMED,
+            }),
+        );
+    }
+    starts_ability
 }
 
 pub fn transform_focused(
@@ -2289,53 +2332,12 @@ pub fn transform_focused(
         imposter_transform_focused(state, side_ref, 0, instructions, None, false);
         return;
     }
-    let foe_ref = side_ref.get_other_side();
-    let foe = state.get_side_immutable(&foe_ref);
-    if foe.get_active_immutable().hp <= 0
-        || state
-            .get_side_immutable(side_ref)
-            .get_active_immutable()
-            .transform_original
-            .is_some()
-    {
-        return;
-    }
-    #[cfg(not(feature = "gen4"))]
-    if foe
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::SUBSTITUTE)
-    {
-        return;
-    }
-    if foe.get_active_immutable().transform_original.is_some() {
-        return;
-    }
-    let target = foe.get_active_immutable().clone();
-    let boosts = [
-        foe.attack_boost,
-        foe.defense_boost,
-        foe.special_attack_boost,
-        foe.special_defense_boost,
-        foe.speed_boost,
-        foe.accuracy_boost,
-        foe.evasion_boost,
-    ];
-    let side = state.get_side(side_ref);
-    transform_pokemon(side, side_ref, &target, instructions);
-    let stats = [
-        PokemonBoostableStat::Attack,
-        PokemonBoostableStat::Defense,
-        PokemonBoostableStat::SpecialAttack,
-        PokemonBoostableStat::SpecialDefense,
-        PokemonBoostableStat::Speed,
-        PokemonBoostableStat::Accuracy,
-        PokemonBoostableStat::Evasion,
-    ];
-    for (stat, val) in IntoIterator::into_iter(stats).zip(boosts) {
-        let delta = val - side.get_boost_from_boost_enum(&stat);
-        if delta != 0 {
-            apply_boost_instruction(side, &stat, &delta, side_ref, side_ref, instructions);
-        }
+    let foe_side = state.get_side_immutable(&side_ref.get_other_side());
+    let target = foe_side.get_active_immutable().clone();
+    let boosts = side_boosts(foe_side);
+    let volatiles = foe_side.volatile_statuses.clone();
+    if transform_into(state, side_ref, &target, boosts, &volatiles, instructions) {
+        ability_on_switch_in(state, side_ref, instructions);
     }
 }
 
@@ -2348,71 +2350,16 @@ fn imposter_transform_focused(
     excluded_gas: Option<(SideReference, PokemonIndex)>,
     start_ability: bool,
 ) {
-    let foe_side_ref = side_ref.get_other_side();
-    let foe_side = state.get_side_immutable(&foe_side_ref);
-    if !foe_side.slot_alive(foe_slot) {
-        return;
-    }
-    let Some(foe_vol) = slot_volatiles(foe_side, foe_slot) else {
-        return;
-    };
-    let atk_side = state.get_side_immutable(side_ref);
-    #[cfg(not(feature = "gen4"))]
-    if atk_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::TRANSFORMED)
-        || foe_vol.contains(&PokemonVolatileStatus::SUBSTITUTE)
-    {
-        return;
-    }
-    if foe_vol.contains(&PokemonVolatileStatus::TRANSFORMED) {
-        return;
-    }
-    let Some(target_idx) = foe_side.active_index_of(foe_slot) else {
+    let foe_side = state.get_side_immutable(&side_ref.get_other_side());
+    let (Some(target_idx), Some(volatiles)) = (
+        foe_side.active_index_of(foe_slot),
+        slot_volatiles(foe_side, foe_slot).cloned(),
+    ) else {
         return;
     };
     let target = foe_side.pokemon[target_idx].clone();
-    let target_boosts = slot_boosts(foe_side, foe_slot);
-    #[cfg(any(feature = "gen4", feature = "gen5"))]
-    let crit_source = &atk_side.volatile_statuses;
-    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
-    let crit_source = foe_vol;
-    let target_crit_volatiles = CRIT_VOLATILES.map(|vol| (vol, crit_source.contains(&vol)));
-    let target_ability = target.ability;
-    let side = state.get_side(side_ref);
-    transform_pokemon(side, side_ref, &target, instructions);
-
-    copy_boosts_and_crit_volatiles(
-        side,
-        side_ref,
-        target_boosts,
-        target_crit_volatiles,
-        instructions,
-    );
-
-    if !side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::TRANSFORMED)
-    {
-        side.volatile_statuses
-            .insert(PokemonVolatileStatus::TRANSFORMED);
-        instructions
-            .instruction_list
-            .push(Instruction::ApplyVolatileStatus(
-                ApplyVolatileStatusInstruction {
-                    side_ref: *side_ref,
-                    volatile_status: PokemonVolatileStatus::TRANSFORMED,
-                },
-            ));
-    }
-
-    let copied_ability = target_ability;
-    if start_ability
-        && !matches!(
-            copied_ability,
-            Abilities::NONE | Abilities::NOABILITY | Abilities::IMPOSTER
-        )
-    {
+    let boosts = slot_boosts(foe_side, foe_slot);
+    if transform_into(state, side_ref, &target, boosts, &volatiles, instructions) && start_ability {
         ability_on_switch_in_doubles(state, side_ref, instructions, None, excluded_gas, None);
     }
 }
@@ -2664,15 +2611,9 @@ fn ability_on_switch_in_doubles_dispatch(
             let side = state.get_side(side_ref);
             if side.slot_alive(1) {
                 let partner_boosts = slot_boosts(side, 1);
-                let partner_vol = &side.slot_b.as_ref().unwrap().volatile_statuses;
-                let crit_volatiles = CRIT_VOLATILES.map(|vol| (vol, partner_vol.contains(&vol)));
-                copy_boosts_and_crit_volatiles(
-                    side,
-                    side_ref,
-                    partner_boosts,
-                    crit_volatiles,
-                    instructions,
-                );
+                let partner_volatiles = side.slot_b.as_ref().unwrap().volatile_statuses.clone();
+                copy_boosts(side, side_ref, partner_boosts, instructions);
+                copy_crit_volatiles(side, side_ref, &partner_volatiles, instructions);
             }
         }
         Abilities::HOSPITALITY => {
@@ -3906,24 +3847,24 @@ fn restore_transform(
     state: &mut State,
     side_ref: &SideReference,
     instructions: &mut StateInstructions,
-) {
-    // Switching clears volatiles before this hook. The snapshot survives that clearing.
-    let active = state.get_side(side_ref).get_active();
-    if let Some(original) = active.transform_original.clone() {
-        let old = active.transform_data();
-        active.copy_transform_fields(&original);
-        active.transform_original = None;
-        instructions
-            .instruction_list
-            .push(Instruction::Transform(Box::new(
-                crate::instruction::TransformInstruction {
-                    side_ref: *side_ref,
-                    old,
-                    new: *original,
-                    restoring: true,
-                },
-            )));
-    }
+) -> bool {
+    let active = state.get_side_immutable(side_ref).get_active_immutable();
+    let Some(original) = active.transform_original.clone() else {
+        return false;
+    };
+    let restore = TransformInstruction {
+        side_ref: *side_ref,
+        old: active.transform_data(),
+        new: original.with_enabled_moves(),
+        old_original: Some(original),
+        new_original: None,
+    };
+    push_and_apply(
+        state,
+        instructions,
+        Instruction::Transform(Box::new(restore)),
+    );
+    true
 }
 
 pub fn ability_on_switch_out(
@@ -3946,10 +3887,7 @@ pub fn ability_on_switch_out(
         let side = state.get_side_immutable(side_ref);
         (
             side.active_index,
-            doubles
-                && side
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::TRANSFORMED),
+            doubles && is_transformed(side.get_active_immutable(), &side.volatile_statuses),
         )
     };
     let Some((ability, _)) = hook_abilities(state, side_ref, false) else {
@@ -4047,9 +3985,9 @@ pub fn ability_on_switch_out(
         _ => {}
     }
 
-    restore_transform(state, side_ref, instructions);
+    let restored = restore_transform(state, side_ref, instructions);
     #[cfg(feature = "doubles")]
-    if was_transformed {
+    if was_transformed && !restored {
         let active_pkmn = state.get_side(side_ref).get_active();
         if active_pkmn.types != active_pkmn.base_types {
             instructions
@@ -4344,24 +4282,15 @@ pub fn ability_on_switch_in(
     let (attacking_side, defending_side) = state.get_both_sides(side_ref);
     let active_pkmn = attacking_side.get_active();
     let defending_pkmn = defending_side.get_active_immutable();
-    if defending_pkmn.ability == Abilities::NEUTRALIZINGGAS {
+    if usable_ability(defending_pkmn) == Abilities::NEUTRALIZINGGAS {
         return;
     }
 
     if active_pkmn.ability == Abilities::IMPOSTER {
         transform_focused(state, side_ref, instructions);
-        let copied = state
-            .get_side_immutable(side_ref)
-            .get_active_immutable()
-            .ability;
-        if copied != Abilities::IMPOSTER && copied != Abilities::NONE {
-            ability_on_switch_in(state, side_ref, instructions);
-        }
         return;
     }
 
-    // trace copying an ability needs to happen before the ability check to activate on switch-in
-    // e.g. tracing intimidate will activate intimidate
     if active_pkmn.ability == Abilities::TRACE && active_pkmn.ability != defending_pkmn.ability {
         instructions
             .instruction_list
@@ -4372,7 +4301,7 @@ pub fn ability_on_switch_in(
         active_pkmn.ability = defending_pkmn.ability;
     }
 
-    match active_pkmn.ability {
+    match usable_ability(active_pkmn) {
         Abilities::EMBODYASPECTTEAL => {
             apply_boost_instruction(
                 attacking_side,
@@ -4414,15 +4343,14 @@ pub fn ability_on_switch_in(
             );
         }
         Abilities::INTREPIDSWORD => {
-            // no need to check for boost at +6 because we are switching in
-            attacking_side.attack_boost += 1;
-            instructions
-                .instruction_list
-                .push(Instruction::Boost(BoostInstruction {
-                    side_ref: *side_ref,
-                    stat: PokemonBoostableStat::Attack,
-                    amount: 1,
-                }));
+            apply_boost_instruction(
+                attacking_side,
+                &PokemonBoostableStat::Attack,
+                &1,
+                side_ref,
+                side_ref,
+                instructions,
+            );
         }
         Abilities::INTIMIDATE => {
             let defender = defending_side.get_active_immutable();
@@ -4468,15 +4396,14 @@ pub fn ability_on_switch_in(
             }
         }
         Abilities::DAUNTLESSSHIELD => {
-            // no need to check for boost at +6 because we are switching in
-            attacking_side.defense_boost += 1;
-            instructions
-                .instruction_list
-                .push(Instruction::Boost(BoostInstruction {
-                    side_ref: *side_ref,
-                    stat: PokemonBoostableStat::Defense,
-                    amount: 1,
-                }));
+            apply_boost_instruction(
+                attacking_side,
+                &PokemonBoostableStat::Defense,
+                &1,
+                side_ref,
+                side_ref,
+                instructions,
+            );
         }
         Abilities::DOWNLOAD => {
             if defending_side.calculate_boosted_stat(PokemonBoostableStat::Defense)

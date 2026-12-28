@@ -1,7 +1,8 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, focused_abilities, Abilities,
+    ability_on_switch_out, focused_abilities, ignores_target_ability_with, usable_ability,
+    Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
@@ -43,7 +44,9 @@ use crate::instruction::{DecrementFutureSightInstruction, FormeChangeInstruction
 use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
 
 use super::damage_calc::calculate_futuresight_damage;
-use super::damage_calc::{calculate_damage, type_effectiveness_modifier, DamageRolls};
+use super::damage_calc::{
+    calculate_damage, is_semi_invulnerable, type_effectiveness_modifier, DamageRolls,
+};
 #[cfg(feature = "doubles")]
 use super::items::{
     activate_room_service, covert_cloak_filters, eject_pack_branches, item_before_move_against,
@@ -2672,7 +2675,7 @@ pub(crate) fn generate_doubles_hit(
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
         && !champions_stalwart(state, &side_ref)
-        // Status moves with the bypasssub flag (data/moves.ts)
+        && !(cfg!(feature = "gen4") && choice.move_id == Choices::TRANSFORM)
         && !matches!(
             choice.move_id,
             Choices::HELPINGHAND
@@ -3671,13 +3674,21 @@ fn move_has_no_effect(
         && defender.has_type(&PokemonType::GROUND)
     {
         return true;
+    } else if choice.move_id == Choices::TRANSFORM {
+        let (user_ability, _, target_ability) = focused_abilities(state, attacking_side_ref);
+        return is_semi_invulnerable(&defending_side.volatile_statuses)
+            || (target_ability == Abilities::GOODASGOLD
+                && !ignores_target_ability_with(user_ability, choice, &target_ability));
     } else if choice.move_id == Choices::ENCORE {
         return match state
             .get_side_immutable(&attacking_side_ref.get_other_side())
             .last_used_move
         {
             LastUsedMove::None => true,
-            LastUsedMove::Move(_) => false,
+            LastUsedMove::Move(index) => {
+                defender.moves[&index].id == Choices::TRANSFORM
+                    || defender.copied_move_is_unused(&index)
+            }
             LastUsedMove::Switch(_) => true,
         };
     } else if check_psychic_terrain
@@ -4874,7 +4885,7 @@ pub(crate) fn active_is_grounded(state: &State, side_ref: &SideReference) -> boo
     let active = side.get_active_immutable();
     let foe_active = foe.get_active_immutable();
     let gas_active = foe_active.hp > 0
-        && foe_active.ability == Abilities::NEUTRALIZINGGAS
+        && usable_ability(foe_active) == Abilities::NEUTRALIZINGGAS
         && !foe
             .volatile_statuses
             .contains(&PokemonVolatileStatus::GASTROACID);
@@ -5712,7 +5723,7 @@ fn add_per_active_end_of_turn_instructions(
             }
             PokemonStatus::TOXIC => {
                 if active_pkmn.ability != Abilities::POISONHEAL
-                    || other_side_active.ability == Abilities::NEUTRALIZINGGAS
+                    || usable_ability(other_side_active) == Abilities::NEUTRALIZINGGAS
                 {
                     let toxic_multiplier = (1.0 / 16.0) * toxic_count + (1.0 / 16.0);
                     let damage_amount = cmp::max(

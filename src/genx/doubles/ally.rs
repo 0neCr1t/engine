@@ -17,7 +17,7 @@ pub fn run_ally_ability_start_hooks(
         if ins
             .instruction_list
             .iter()
-            .any(|i| matches!(i, Instruction::Transform(_)))
+            .any(|i| matches!(i, Instruction::Transform(transform) if transform.starts_ability()))
         {
             state.apply_instructions(&ins.instruction_list);
             focused(state, ins, attacker, |state, ins| {
