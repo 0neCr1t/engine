@@ -391,19 +391,13 @@ pub fn modify_choice(
             }
         }
         Choices::RISINGVOLTAGE => {
-            #[cfg(feature = "doubles")]
-            if is_doubles_state(state) {
-                if state.terrain_is_active(&Terrain::ELECTRICTERRAIN)
-                    && doubles_active_is_grounded(state, &attacking_side_ref.get_other_side())
-                {
-                    attacker_choice.base_power *= 2.0;
-                }
-            } else if state.terrain.terrain_type == Terrain::ELECTRICTERRAIN {
-                attacker_choice.base_power *= 1.5;
-            }
-            #[cfg(not(feature = "doubles"))]
-            if state.terrain.terrain_type == Terrain::ELECTRICTERRAIN {
-                attacker_choice.base_power *= 1.5;
+            if state.terrain_is_active(&Terrain::ELECTRICTERRAIN)
+                && super::generate_instructions::active_is_grounded(
+                    state,
+                    &attacking_side_ref.get_other_side(),
+                )
+            {
+                attacker_choice.base_power *= 2.0;
             }
         }
         Choices::SHOREUP => {

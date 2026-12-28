@@ -6036,6 +6036,125 @@ fn test_terrainpulse_gen9() {
 }
 
 #[test]
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+fn test_rising_voltage_requires_active_electric_terrain_and_grounded_target() {
+    use poke_engine::engine::choice_effects::modify_choice;
+
+    let mut state = State::default();
+    let base_power = |state: &State| {
+        let mut choice = MOVES[&Choices::RISINGVOLTAGE].clone();
+        modify_choice(
+            state,
+            &mut choice,
+            &MOVES[&Choices::NONE],
+            &SideReference::SideOne,
+        );
+        choice.base_power
+    };
+
+    assert_eq!(base_power(&state), 70.0);
+    state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
+    assert_eq!(base_power(&state), 70.0);
+    state.terrain.turns_remaining = 5;
+    assert_eq!(base_power(&state), 140.0);
+
+    state.side_two.get_active().ability = Abilities::LEVITATE;
+    assert_eq!(base_power(&state), 70.0);
+    state.side_one.get_active().ability = Abilities::NEUTRALIZINGGAS;
+    assert_eq!(base_power(&state), 140.0);
+    state.side_one.get_active().ability = Abilities::NONE;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GASTROACID);
+    assert_eq!(base_power(&state), 140.0);
+    state
+        .side_two
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::GASTROACID);
+    state.side_two.get_active().ability = Abilities::NONE;
+    state.side_two.get_active().item = Items::AIRBALLOON;
+    assert_eq!(base_power(&state), 70.0);
+    state.side_two.get_active().ability = Abilities::KLUTZ;
+    assert_eq!(base_power(&state), 140.0);
+    state.side_two.get_active().ability = Abilities::NONE;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::EMBARGO);
+    assert_eq!(base_power(&state), 140.0);
+    state
+        .side_two
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::EMBARGO);
+    state.side_two.get_active().item = Items::NONE;
+    state.side_two.get_active().types = (PokemonType::FLYING, PokemonType::TYPELESS);
+    assert_eq!(base_power(&state), 70.0);
+
+    state.side_two.get_active().item = Items::IRONBALL;
+    assert_eq!(base_power(&state), 140.0);
+    state.side_two.get_active().item = Items::NONE;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::INGRAIN);
+    assert_eq!(base_power(&state), 140.0);
+    state
+        .side_two
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::INGRAIN);
+    state.side_two.get_active().types = (PokemonType::NORMAL, PokemonType::TYPELESS);
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::MAGNETRISE);
+    assert_eq!(base_power(&state), 70.0);
+}
+
+#[test]
+#[cfg(feature = "gen9")]
+fn test_rising_voltage_terrain_boost_is_independent_of_users_grounding() {
+    for (ability, expected_damage) in [(Abilities::NONE, 142), (Abilities::LEVITATE, 110)] {
+        let mut state = State::default();
+        state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
+        state.terrain.turns_remaining = 5;
+        state.side_one.get_active().ability = ability;
+        state.side_two.get_active().maxhp = 300;
+        state.side_two.get_active().hp = 300;
+
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::RISINGVOLTAGE,
+            Choices::SPLASH,
+        );
+        assert_eq!(
+            branches,
+            vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: SideReference::SideTwo,
+                        damage_amount: expected_damage,
+                    }),
+                    Instruction::DecrementTerrainTurnsRemaining,
+                ],
+            }]
+        );
+
+        let initial_state = format!("{state:?}");
+        let instructions = &branches[0].instruction_list;
+        state.apply_instructions(instructions);
+        assert_eq!(
+            state.side_two.get_active_immutable().hp,
+            300 - expected_damage
+        );
+        assert_eq!(state.terrain.turns_remaining, 4);
+        state.reverse_instructions(instructions);
+        assert_eq!(format!("{state:?}"), initial_state);
+    }
+}
+
+#[test]
 fn test_terablast_into_ghost_makes_normal_immune() {
     let mut state = State::default();
     state.side_one.get_active().tera_type = PokemonType::GHOST;
