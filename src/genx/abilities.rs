@@ -697,9 +697,9 @@ fn ability_no_transform(ability: Abilities) -> bool {
     )
 }
 
-fn is_transformed(pkmn: &Pokemon, volatiles: &VolatileStatusBitset) -> bool {
+fn is_transformed(state: &State, pkmn: &Pokemon, volatiles: &VolatileStatusBitset) -> bool {
     #[cfg(feature = "doubles")]
-    if volatiles.contains(&PokemonVolatileStatus::TRANSFORMED) {
+    if is_doubles_state(state) && volatiles.contains(&PokemonVolatileStatus::TRANSFORMED) {
         return true;
     }
     pkmn.transform_original.is_some()
@@ -737,7 +737,7 @@ fn neutralizing_gas_active_excluding(
             None => continue,
         };
         if !volatiles.contains(&PokemonVolatileStatus::GASTROACID)
-            && !is_transformed(pkmn, volatiles)
+            && !is_transformed(state, pkmn, volatiles)
         {
             return true;
         }
@@ -760,7 +760,7 @@ fn effective_ability(
     if pkmn.ability == Abilities::NONE {
         return Abilities::NONE;
     }
-    if is_transformed(pkmn, volatiles) && ability_no_transform(pkmn.ability) {
+    if is_transformed(state, pkmn, volatiles) && ability_no_transform(pkmn.ability) {
         return Abilities::NONE;
     }
     if ability_cant_suppress(pkmn.ability) {
@@ -1839,8 +1839,8 @@ pub fn ability_on_faint(
     let fainted_ability = side.pokemon[idx].ability;
     let was_commanded = slot_volatiles(side, fainted.slot)
         .map_or(false, |v| v.contains(&PokemonVolatileStatus::COMMANDED));
-    let was_transformed =
-        slot_volatiles(side, fainted.slot).map_or(false, |v| is_transformed(&side.pokemon[idx], v));
+    let was_transformed = slot_volatiles(side, fainted.slot)
+        .map_or(false, |v| is_transformed(state, &side.pokemon[idx], v));
 
     if was_commanded {
         clear_commanding_partner(state, fainted.side, 1 - fainted.slot, instructions);
@@ -2265,11 +2265,11 @@ fn transform_into(
 ) -> bool {
     let side = state.get_side_immutable(side_ref);
     let active = side.get_active_immutable();
-    if active.hp <= 0 || target.hp <= 0 || is_transformed(target, target_volatiles) {
+    if active.hp <= 0 || target.hp <= 0 || is_transformed(state, target, target_volatiles) {
         return false;
     }
     #[cfg(not(feature = "gen4"))]
-    if is_transformed(active, &side.volatile_statuses)
+    if is_transformed(state, active, &side.volatile_statuses)
         || target_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE)
     {
         return false;
@@ -3887,7 +3887,7 @@ pub fn ability_on_switch_out(
         let side = state.get_side_immutable(side_ref);
         (
             side.active_index,
-            doubles && is_transformed(side.get_active_immutable(), &side.volatile_statuses),
+            doubles && is_transformed(state, side.get_active_immutable(), &side.volatile_statuses),
         )
     };
     let Some((ability, _)) = hook_abilities(state, side_ref, false) else {
@@ -4342,6 +4342,16 @@ pub fn ability_on_switch_in(
                 instructions,
             );
         }
+        Abilities::INTREPIDSWORD if active_pkmn.transform_original.is_none() => {
+            attacking_side.attack_boost += 1;
+            instructions
+                .instruction_list
+                .push(Instruction::Boost(BoostInstruction {
+                    side_ref: *side_ref,
+                    stat: PokemonBoostableStat::Attack,
+                    amount: 1,
+                }));
+        }
         Abilities::INTREPIDSWORD => {
             apply_boost_instruction(
                 attacking_side,
@@ -4394,6 +4404,16 @@ pub fn ability_on_switch_in(
                     }
                 }
             }
+        }
+        Abilities::DAUNTLESSSHIELD if active_pkmn.transform_original.is_none() => {
+            attacking_side.defense_boost += 1;
+            instructions
+                .instruction_list
+                .push(Instruction::Boost(BoostInstruction {
+                    side_ref: *side_ref,
+                    stat: PokemonBoostableStat::Defense,
+                    amount: 1,
+                }));
         }
         Abilities::DAUNTLESSSHIELD => {
             apply_boost_instruction(

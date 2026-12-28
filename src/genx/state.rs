@@ -1616,7 +1616,8 @@ impl State {
     fn _state_contains_any_move(&self, moves: &[Choices]) -> bool {
         for s in [&self.side_one, &self.side_two] {
             for pkmn in s.pokemon.into_iter() {
-                for mv in pkmn.moves.into_iter() {
+                let original = pkmn.transform_original.iter().map(|data| &data.moves);
+                for mv in original.chain([&pkmn.moves]).flatten() {
                     if moves.contains(&mv.id) {
                         return true;
                     }

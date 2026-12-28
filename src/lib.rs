@@ -46,7 +46,6 @@ macro_rules! assert_unique_feature {
 #[macro_export]
 macro_rules! impl_try_from_str {
     ($name:ident { $($variant:ident),+ }) => {
-        #[cfg(feature = "doubles")]
         impl $name {
             pub fn try_from_str(input: &str) -> Option<Self> {
                 match input.to_uppercase().as_str() {

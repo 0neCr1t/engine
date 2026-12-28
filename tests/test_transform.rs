@@ -3,14 +3,15 @@ use poke_engine::decision::{
     generate_instructions_from_side_actions, root_get_all_side_options, side_action_to_string,
 };
 use poke_engine::engine::abilities::{transform_focused, Abilities};
+use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::items::Items;
-use poke_engine::engine::state::{PokemonVolatileStatus, Weather};
+use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use poke_engine::instruction::{Instruction, StateInstructions};
 use poke_engine::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
-use poke_engine::state::{ActiveSlot, PokemonIndex};
+use poke_engine::state::ActiveSlot;
 use poke_engine::state::{
-    LastUsedMove, Move, Pokemon, PokemonMoveIndex, PokemonType, SideReference, State,
+    LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoveIndex, PokemonType, SideReference, State,
 };
 
 const SPLASH: &str = "SPLASH;false;8";
@@ -70,6 +71,10 @@ fn options(state: &State) -> Vec<String> {
 
 fn play(state: &mut State, one: &str, two: &str) -> Vec<Instruction> {
     state.set_conditional_mechanics();
+    turn(state, one, two)
+}
+
+fn turn(state: &mut State, one: &str, two: &str) -> Vec<Instruction> {
     let (ones, twos) = root_get_all_side_options(state);
     let one = ones
         .iter()
@@ -582,6 +587,110 @@ fn encore_fails_against_a_failed_transform() {
     assert!(!encored(&state));
 }
 
+#[test]
+fn encore_fails_against_an_empty_copied_slot() {
+    let mut state = mew_against(PokemonName::SNORLAX, Abilities::NONE);
+    set_moves(
+        state.side_one.get_active(),
+        ["PSYCHIC;false;16", "TRANSFORM;false;16", EMPTY, EMPTY],
+    );
+    set_moves(
+        state.side_two.get_active(),
+        ["ENCORE;false;8", EMPTY, EMPTY, EMPTY],
+    );
+    #[cfg(feature = "doubles")]
+    {
+        let mut state = in_doubles(state.clone());
+        play(&mut state, "transform,0;splash", "encore,0;splash");
+        assert!(!encored(&state));
+    }
+    play(&mut state, "transform", "encore");
+    assert!(!encored(&state));
+    assert_eq!(options(&state)[0], "encore");
+}
+
+#[test]
+fn reloading_keeps_the_mechanics_of_the_original_moves() {
+    for (name, foe_move) in [
+        ("encore", "harden"),
+        ("counter", "tackle"),
+        ("focuspunch", "tackle"),
+    ] {
+        let mut state = mew_against(PokemonName::SNORLAX, Abilities::NONE);
+        let own_move = format!("{};false;8", name.to_uppercase());
+        set_moves(
+            state.side_one.get_active(),
+            ["TRANSFORM;false;16", &own_move, EMPTY, EMPTY],
+        );
+        set_moves(
+            state.side_two.get_active(),
+            [SPLASH, "HARDEN;false;8", "TACKLE;false;8", EMPTY],
+        );
+        play(&mut state, "transform", "splash");
+        let mut reloaded = state.clone();
+        reload(&mut reloaded);
+        for (one, two) in [("pikachu", "harden"), ("mew", "harden"), (name, foe_move)] {
+            for state in [&mut state, &mut reloaded] {
+                turn(state, one, two);
+            }
+            assert_eq!(
+                reloaded.serialize().replace("=NONE:", "="),
+                state.serialize().replace("=NONE:", "="),
+                "{}",
+                name
+            );
+        }
+        let foe = &state.side_two;
+        assert_eq!(
+            foe.volatile_statuses
+                .contains(&PokemonVolatileStatus::ENCORE),
+            name == "encore"
+        );
+        assert_eq!(foe.get_active_immutable().hp < 100, name == "counter");
+    }
+}
+
+#[test]
+fn entry_boosts_without_transform_ignore_fainting_and_the_cap() {
+    for ability in [Abilities::INTREPIDSWORD, Abilities::DAUNTLESSSHIELD] {
+        for (boost, hp, stealth_rock) in [(6, 100, 0), (0, 1, 1)] {
+            let mut state = mew_against(PokemonName::PIKACHU, Abilities::NONE);
+            let side = &mut state.side_one;
+            side.pokemon.pkmn[1].ability = ability;
+            side.pokemon.pkmn[1].hp = hp;
+            side.attack_boost = boost;
+            side.defense_boost = boost;
+            side.baton_passing = boost > 0;
+            side.force_switch = boost > 0;
+            side.side_conditions.stealth_rock = stealth_rock;
+            let foe = if boost > 0 {
+                MoveChoice::None
+            } else {
+                MoveChoice::Move(PokemonMoveIndex::M0)
+            };
+            let before = format!("{:?}", state);
+            let branches = generate_instructions_from_move_pair(
+                &mut state,
+                &MoveChoice::Switch(PokemonIndex::P1),
+                &foe,
+                false,
+            );
+            assert_eq!(branches.len(), 1);
+            state.apply_instructions(&branches[0].instruction_list);
+            let side = &state.side_one;
+            let boosted = if ability == Abilities::INTREPIDSWORD {
+                (boost + 1, boost)
+            } else {
+                (boost, boost + 1)
+            };
+            assert_eq!((side.attack_boost, side.defense_boost), boosted);
+            assert_eq!(side.get_active_immutable().hp == 0, stealth_rock > 0);
+            state.reverse_instructions(&branches[0].instruction_list);
+            assert_eq!(format!("{:?}", state), before);
+        }
+    }
+}
+
 #[cfg(feature = "gen9")]
 #[test]
 fn copied_blood_moon_is_selectable_until_it_is_used() {
@@ -656,6 +765,42 @@ fn transform_does_not_reach_a_semi_invulnerable_target() {
     );
     play(&mut state, "transform", "dig");
     assert_eq!(state.side_one.get_active_immutable().id, PokemonName::MEW);
+}
+
+#[test]
+fn psychic_terrain_blocks_a_prankster_transform() {
+    for (ability, foe_type, copies) in [
+        (Abilities::PRANKSTER, PokemonType::ELECTRIC, false),
+        (Abilities::PRANKSTER, PokemonType::FLYING, true),
+        (Abilities::NONE, PokemonType::ELECTRIC, true),
+    ] {
+        let mut state = mew_against(PokemonName::PIKACHU, Abilities::NONE);
+        state.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
+        state.terrain.turns_remaining = 5;
+        state.side_one.get_active().ability = ability;
+        state.side_two.get_active().types.0 = foe_type;
+        play(&mut state, "transform", "splash");
+        let mew = state.side_one.get_active_immutable();
+        assert_eq!(mew.id == PokemonName::PIKACHU, copies);
+    }
+}
+
+#[cfg(feature = "doubles")]
+#[test]
+fn singles_states_ignore_the_doubles_transformed_volatile() {
+    for foe_has_it in [false, true] {
+        let mut state = mew_against(PokemonName::PIKACHU, Abilities::NONE);
+        let side = if foe_has_it {
+            &mut state.side_two
+        } else {
+            &mut state.side_one
+        };
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::TRANSFORMED);
+        play(&mut state, "transform", "splash");
+        let mew = state.side_one.get_active_immutable();
+        assert_eq!(mew.id, PokemonName::PIKACHU);
+    }
 }
 
 #[cfg(feature = "gen9")]

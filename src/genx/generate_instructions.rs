@@ -3661,6 +3661,16 @@ fn move_has_no_effect(
     let (_attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let defender = defending_side.get_active_immutable();
 
+    if choice.move_id == Choices::TRANSFORM {
+        let (user_ability, _, target_ability) = focused_abilities(state, attacking_side_ref);
+        if is_semi_invulnerable(&defending_side.volatile_statuses)
+            || (target_ability == Abilities::GOODASGOLD
+                && !ignores_target_ability_with(user_ability, choice, &target_ability))
+        {
+            return true;
+        }
+    }
+
     #[cfg(not(any(feature = "gen4", feature = "gen5")))]
     if choice.flags.powder
         && choice.target == MoveTarget::Opponent
@@ -3674,11 +3684,6 @@ fn move_has_no_effect(
         && defender.has_type(&PokemonType::GROUND)
     {
         return true;
-    } else if choice.move_id == Choices::TRANSFORM {
-        let (user_ability, _, target_ability) = focused_abilities(state, attacking_side_ref);
-        return is_semi_invulnerable(&defending_side.volatile_statuses)
-            || (target_ability == Abilities::GOODASGOLD
-                && !ignores_target_ability_with(user_ability, choice, &target_ability));
     } else if choice.move_id == Choices::ENCORE {
         return match state
             .get_side_immutable(&attacking_side_ref.get_other_side())
