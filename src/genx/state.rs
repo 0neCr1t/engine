@@ -342,7 +342,13 @@ define_enum_with_from_str! {
 define_volatiles!();
 
 #[cfg(feature = "doubles")]
-define_volatiles!(COMMANDING, COMMANDED, TRANSFORMED);
+define_volatiles!(
+    COMMANDING,
+    COMMANDED,
+    TRANSFORMED,
+    DRAGONCHEER1,
+    DRAGONCHEER2
+);
 
 define_enum_with_from_str! {
     #[repr(u8)]
@@ -1506,6 +1512,10 @@ impl State {
 
         volatile_statuses.retain(&mut |pkmn_volatile_status| {
             let should_retain = match pkmn_volatile_status {
+                #[cfg(feature = "doubles")]
+                PokemonVolatileStatus::DRAGONCHEER1 | PokemonVolatileStatus::DRAGONCHEER2 => {
+                    baton_passing
+                }
                 PokemonVolatileStatus::SUBSTITUTE => baton_passing || shed_tailing,
                 PokemonVolatileStatus::LEECHSEED => baton_passing,
                 PokemonVolatileStatus::TYPECHANGE => {
