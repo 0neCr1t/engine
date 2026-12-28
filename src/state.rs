@@ -2819,6 +2819,7 @@ impl State {
 #[cfg(feature = "doubles")]
 mod doubles {
     use super::*;
+    use crate::engine::doubles::turn::force_switch_pending;
     use crate::engine::generate_instructions::MAX_SLEEP_TURNS;
     use std::fmt::Display;
     use std::iter::once;
@@ -3493,7 +3494,33 @@ mod doubles {
             self.side_two.validate()?;
             self.weather.validate()?;
             self.terrain.validate()?;
-            self.trick_room.validate()
+            self.trick_room.validate()?;
+            self.validate_saved_quash()
+        }
+
+        fn validate_saved_quash(&self) -> Result<(), String> {
+            let marked = [&self.side_one, &self.side_two]
+                .iter()
+                .flat_map(|side| {
+                    once((side.slot_alive(0), ActiveSlot::from_side(side)))
+                        .chain(side.slot_b.clone().map(|slot| (side.slot_alive(1), slot)))
+                })
+                .filter(|(_, slot)| {
+                    slot.volatile_statuses
+                        .contains(&PokemonVolatileStatus::SAVEDQUASH)
+                })
+                .collect::<Vec<_>>();
+            let valid = match marked.as_slice() {
+                [] => true,
+                [(alive, slot)] => {
+                    *alive
+                        && slot.switch_out_move_second_saved_move != Choices::NONE
+                        && force_switch_pending(self)
+                        && !self.side_one.doubles_effects.residual_switch
+                }
+                _ => false,
+            };
+            check(valid, "Quash marker", || marked.len())
         }
 
         pub fn try_deserialize(serialized: &str) -> Result<State, String> {
@@ -3509,6 +3536,7 @@ mod doubles {
                 use_last_used_move: false,
                 ally_view_foes: [Abilities::NONE; 2],
             };
+            state.validate_saved_quash()?;
             state.set_conditional_mechanics();
             Ok(state)
         }
