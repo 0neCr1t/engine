@@ -2,6 +2,7 @@
 
 use poke_engine::choices::{Choices, MoveCategory, MOVES};
 use poke_engine::engine::abilities::{Abilities, WEATHER_ABILITY_TURNS};
+use poke_engine::engine::choice_effects::choice_special_effect;
 use poke_engine::engine::damage_calc::CRIT_MULTIPLIER;
 use poke_engine::engine::generate_instructions::{
     generate_instructions_from_move_pair, BASE_CRIT_CHANCE, BURN_RESIDUAL_DAMAGE_PCT,
@@ -27,7 +28,8 @@ use poke_engine::instruction::{
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, LastUsedMove, Move, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
-    PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State, StateWeather,
+    PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State, StateTrickRoom,
+    StateWeather,
 };
 
 #[cfg(feature = "terastallization")]
@@ -6084,6 +6086,125 @@ fn test_terrainpulse_gen9() {
 }
 
 #[test]
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+fn test_rising_voltage_requires_active_electric_terrain_and_grounded_target() {
+    use poke_engine::engine::choice_effects::modify_choice;
+
+    let mut state = State::default();
+    let base_power = |state: &State| {
+        let mut choice = MOVES[&Choices::RISINGVOLTAGE].clone();
+        modify_choice(
+            state,
+            &mut choice,
+            &MOVES[&Choices::NONE],
+            &SideReference::SideOne,
+        );
+        choice.base_power
+    };
+
+    assert_eq!(base_power(&state), 70.0);
+    state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
+    assert_eq!(base_power(&state), 70.0);
+    state.terrain.turns_remaining = 5;
+    assert_eq!(base_power(&state), 140.0);
+
+    state.side_two.get_active().ability = Abilities::LEVITATE;
+    assert_eq!(base_power(&state), 70.0);
+    state.side_one.get_active().ability = Abilities::NEUTRALIZINGGAS;
+    assert_eq!(base_power(&state), 140.0);
+    state.side_one.get_active().ability = Abilities::NONE;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GASTROACID);
+    assert_eq!(base_power(&state), 140.0);
+    state
+        .side_two
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::GASTROACID);
+    state.side_two.get_active().ability = Abilities::NONE;
+    state.side_two.get_active().item = Items::AIRBALLOON;
+    assert_eq!(base_power(&state), 70.0);
+    state.side_two.get_active().ability = Abilities::KLUTZ;
+    assert_eq!(base_power(&state), 140.0);
+    state.side_two.get_active().ability = Abilities::NONE;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::EMBARGO);
+    assert_eq!(base_power(&state), 140.0);
+    state
+        .side_two
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::EMBARGO);
+    state.side_two.get_active().item = Items::NONE;
+    state.side_two.get_active().types = (PokemonType::FLYING, PokemonType::TYPELESS);
+    assert_eq!(base_power(&state), 70.0);
+
+    state.side_two.get_active().item = Items::IRONBALL;
+    assert_eq!(base_power(&state), 140.0);
+    state.side_two.get_active().item = Items::NONE;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::INGRAIN);
+    assert_eq!(base_power(&state), 140.0);
+    state
+        .side_two
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::INGRAIN);
+    state.side_two.get_active().types = (PokemonType::NORMAL, PokemonType::TYPELESS);
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::MAGNETRISE);
+    assert_eq!(base_power(&state), 70.0);
+}
+
+#[test]
+#[cfg(feature = "gen9")]
+fn test_rising_voltage_terrain_boost_is_independent_of_users_grounding() {
+    for (ability, expected_damage) in [(Abilities::NONE, 142), (Abilities::LEVITATE, 110)] {
+        let mut state = State::default();
+        state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
+        state.terrain.turns_remaining = 5;
+        state.side_one.get_active().ability = ability;
+        state.side_two.get_active().maxhp = 300;
+        state.side_two.get_active().hp = 300;
+
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::RISINGVOLTAGE,
+            Choices::SPLASH,
+        );
+        assert_eq!(
+            branches,
+            vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: SideReference::SideTwo,
+                        damage_amount: expected_damage,
+                    }),
+                    Instruction::DecrementTerrainTurnsRemaining,
+                ],
+            }]
+        );
+
+        let initial_state = format!("{state:?}");
+        let instructions = &branches[0].instruction_list;
+        state.apply_instructions(instructions);
+        assert_eq!(
+            state.side_two.get_active_immutable().hp,
+            300 - expected_damage
+        );
+        assert_eq!(state.terrain.turns_remaining, 4);
+        state.reverse_instructions(instructions);
+        assert_eq!(format!("{state:?}"), initial_state);
+    }
+}
+
+#[test]
 fn test_terablast_into_ghost_makes_normal_immune() {
     let mut state = State::default();
     state.side_one.get_active().tera_type = PokemonType::GHOST;
@@ -9770,6 +9891,49 @@ fn test_hardpress() {
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_trickroom_effect_updates_singles_state_before_replay() {
+    for (active, previous_turns, new_turns) in [(false, 0, 5), (true, 3, 0)] {
+        let mut state = State::default();
+        state.trick_room = StateTrickRoom {
+            active,
+            turns_remaining: previous_turns,
+        };
+        let initial_state = state.serialize();
+        let mut choice = MOVES[&Choices::TRICKROOM].clone();
+        let mut instructions = StateInstructions::default();
+
+        choice_special_effect(
+            &mut state,
+            &mut choice,
+            &SideReference::SideOne,
+            &mut instructions,
+        );
+
+        assert_eq!(
+            instructions.instruction_list,
+            vec![Instruction::ToggleTrickRoom(ToggleTrickRoomInstruction {
+                currently_active: active,
+                new_trickroom_turns_remaining: new_turns,
+                previous_trickroom_turns_remaining: previous_turns,
+            })]
+        );
+        assert_eq!(
+            state.trick_room,
+            StateTrickRoom {
+                active: !active,
+                turns_remaining: new_turns,
+            }
+        );
+
+        let updated_state = state.serialize();
+        state.reverse_instructions(&instructions.instruction_list);
+        assert_eq!(state.serialize(), initial_state);
+        state.apply_instructions(&instructions.instruction_list);
+        assert_eq!(state.serialize(), updated_state);
+    }
 }
 
 #[test]
@@ -18490,6 +18654,62 @@ fn test_orichalcumpulse_weather_application() {
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_court_change_swaps_mist_safeguard_and_lucky_chant() {
+    use PokemonSideCondition::{LuckyChant, Mist, Safeguard};
+    use SideReference::{SideOne, SideTwo};
+
+    let mut state = State::default();
+    state.side_one.side_conditions.mist = 4;
+    state.side_one.side_conditions.safeguard = 2;
+    state.side_two.side_conditions.mist = 1;
+    state.side_two.side_conditions.lucky_chant = 3;
+
+    let branches = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::COURTCHANGE,
+        Choices::SPLASH,
+    );
+    let expected = [
+        (SideOne, Mist, -4),
+        (SideTwo, Mist, 4),
+        (SideOne, Safeguard, -2),
+        (SideTwo, Safeguard, 2),
+        (SideTwo, Mist, -1),
+        (SideOne, Mist, 1),
+        (SideTwo, LuckyChant, -3),
+        (SideOne, LuckyChant, 3),
+    ];
+    assert_eq!(
+        branches,
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: expected
+                .iter()
+                .map(|&(side_ref, side_condition, amount)| {
+                    Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                        side_ref,
+                        side_condition,
+                        amount,
+                    })
+                })
+                .collect(),
+        }]
+    );
+
+    let initial_state = format!("{state:?}");
+    let instructions = &branches[0].instruction_list;
+    state.apply_instructions(instructions);
+    assert_eq!(state.side_one.side_conditions.mist, 1);
+    assert_eq!(state.side_one.side_conditions.safeguard, 0);
+    assert_eq!(state.side_one.side_conditions.lucky_chant, 3);
+    assert_eq!(state.side_two.side_conditions.mist, 4);
+    assert_eq!(state.side_two.side_conditions.safeguard, 2);
+    assert_eq!(state.side_two.side_conditions.lucky_chant, 0);
+    state.reverse_instructions(instructions);
+    assert_eq!(format!("{state:?}"), initial_state);
 }
 
 #[test]
