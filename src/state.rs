@@ -956,6 +956,9 @@ impl StateTrickRoom {
     }
 }
 
+pub(crate) const DISABLE_TIMER: usize = 0;
+pub(crate) const TRAP_SOURCE: usize = 6;
+
 #[derive(Debug, Clone)]
 pub struct VolatileStatusDurations {
     pub confusion: i8,
@@ -964,9 +967,7 @@ pub struct VolatileStatusDurations {
     pub slowstart: i8,
     pub taunt: i8,
     pub yawn: i8,
-    /// Disable, Throat Chop, Heal Block, Magnet Rise, Embargo, partial trapping.
     pub timed: [i8; 7],
-    // A negative streak was refreshed this turn.
     #[cfg(feature = "doubles")]
     pub ally_switch_streak: i8,
     #[cfg(feature = "doubles")]
@@ -1032,13 +1033,22 @@ impl VolatileStatusDurations {
         }
         if self.timed != [0; 7] {
             serialized.push_str(";t");
-            let count = if self.timed[6] == 0 { 6 } else { 7 };
+            let count = TRAP_SOURCE + usize::from(self.timed[TRAP_SOURCE] != 0);
             for value in &self.timed[..count] {
                 serialized.push(':');
                 serialized.push_str(&value.to_string());
             }
         }
         serialized
+    }
+
+    fn valid_timers(timed: &[i8; 7]) -> bool {
+        let disable = timed[DISABLE_TIMER];
+        (disable == 0 || ((0..=3).contains(&(disable >> 4)) && (1..=8).contains(&(disable & 15))))
+            && timed[DISABLE_TIMER + 1..TRAP_SOURCE]
+                .iter()
+                .all(|turns| (0..=8).contains(turns))
+            && (0..=12).contains(&timed[TRAP_SOURCE])
     }
 
     fn split_timed(serialized: &str) -> Result<(&str, [i8; 7]), String> {
@@ -1048,7 +1058,7 @@ impl VolatileStatusDurations {
         };
         let mut parts = suffix.split(':');
         for (index, value) in timed.iter_mut().enumerate() {
-            if index == 6 && parts.clone().next().is_none() {
+            if index == TRAP_SOURCE && parts.clone().next().is_none() {
                 break;
             }
             *value = parts
@@ -1056,13 +1066,7 @@ impl VolatileStatusDurations {
                 .and_then(|part| part.parse::<i8>().ok())
                 .ok_or_else(|| format!("invalid timed volatiles: {suffix}"))?;
         }
-        let disable = timed[0];
-        if parts.next().is_some()
-            || (disable != 0
-                && (!(1..=8).contains(&(disable & 15)) || !(0..=3).contains(&(disable >> 4))))
-            || timed[1..6].iter().any(|value| !(0..=8).contains(value))
-            || !(0..=12).contains(&timed[6])
-        {
+        if parts.next().is_some() || !Self::valid_timers(&timed) {
             return Err(format!("invalid timed volatiles: {suffix}"));
         }
         Ok((base, timed))
@@ -1565,7 +1569,7 @@ impl Side {
                 self.damage_dealt.occupant_effects.octolock_source
             }
             #[cfg(feature = "doubles")]
-            PokemonSideCondition::TrapSource => self.volatile_status_durations.timed[6],
+            PokemonSideCondition::TrapSource => self.volatile_status_durations.timed[TRAP_SOURCE],
             #[cfg(feature = "doubles")]
             PokemonSideCondition::ResidualSwitch => i8::from(self.doubles_effects.residual_switch),
             #[cfg(feature = "doubles")]
@@ -1634,7 +1638,9 @@ impl Side {
                 self.damage_dealt.occupant_effects.octolock_source += amount
             }
             #[cfg(feature = "doubles")]
-            PokemonSideCondition::TrapSource => self.volatile_status_durations.timed[6] += amount,
+            PokemonSideCondition::TrapSource => {
+                self.volatile_status_durations.timed[TRAP_SOURCE] += amount
+            }
             #[cfg(feature = "doubles")]
             PokemonSideCondition::ResidualSwitch => {
                 self.doubles_effects.residual_switch = amount > 0
@@ -3253,6 +3259,7 @@ mod doubles {
                         || d.slowstart >= 1)
                     && (0..=2).contains(&d.taunt)
                     && (0..=1).contains(&d.yawn)
+                    && VolatileStatusDurations::valid_timers(&d.timed)
                     && (-6..=6).contains(&d.ally_switch_streak)
                     && d.last_move_target.is_valid(),
                 "volatile durations",

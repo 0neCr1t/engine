@@ -393,8 +393,6 @@ fn available_move_slot_options(
         focused.can_use_mega(),
     );
     focused.retain_unblocked_moves(&mut raw_moves);
-    // Champions disables these after the user's first action
-    // (data/mods/champions/moves.ts:329-336,361-368)
     if cfg!(feature = "champions") && matches!(focused.last_used_move, LastUsedMove::Move(_)) {
         let moves = &focused.get_active_immutable().moves;
         raw_moves.retain(|choice| match choice {

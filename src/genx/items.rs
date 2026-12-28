@@ -689,7 +689,9 @@ mod doubles {
             PokemonVolatileStatus::CONFUSION => target.volatile_status_durations.confusion,
             PokemonVolatileStatus::TAUNT => target.volatile_status_durations.taunt,
             PokemonVolatileStatus::ENCORE => target.volatile_status_durations.encore,
-            _ => 0,
+            _ => volatile_status
+                .timed_index()
+                .map_or(0, |index| target.volatile_status_durations.timed[index]),
         };
         if duration != 0 {
             push_and_apply(

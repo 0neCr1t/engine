@@ -17,6 +17,7 @@ use crate::state::VolatileStatusBitset;
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonNature,
     PokemonSideCondition, PokemonStatus, PokemonType, Side, SideReference, State, StateWeather,
+    DISABLE_TIMER,
 };
 use core::panic;
 
@@ -367,7 +368,7 @@ impl Side {
         {
             return true;
         }
-        let disable = self.volatile_status_durations.timed[0];
+        let disable = self.volatile_status_durations.timed[DISABLE_TIMER];
         if disable == 0 || !self.volatile_statuses.contains(&V::DISABLE) {
             return false;
         }
@@ -379,6 +380,12 @@ impl Side {
     }
 
     pub(crate) fn retain_unblocked_moves(&self, options: &mut Vec<MoveChoice>) {
+        if self
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+        {
+            return;
+        }
         options.retain(|option| match option {
             MoveChoice::Move(index) | MoveChoice::MoveMega(index) | MoveChoice::MoveTera(index) => {
                 !self.move_blocked_by_volatile(&self.get_active_immutable().moves[index].choice)
@@ -1373,6 +1380,7 @@ impl State {
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
             );
+            self.side_one.retain_unblocked_moves(&mut s1_options);
         }
 
         if self.side_two.force_trapped {
@@ -1403,10 +1411,9 @@ impl State {
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
             );
+            self.side_two.retain_unblocked_moves(&mut s2_options);
         }
 
-        self.side_one.retain_unblocked_moves(&mut s1_options);
-        self.side_two.retain_unblocked_moves(&mut s2_options);
         if s1_options.len() == 0 {
             s1_options.push(MoveChoice::None);
         }
@@ -1494,6 +1501,7 @@ impl State {
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
             );
+            self.side_one.retain_unblocked_moves(&mut side_one_options);
             if !self.side_one.trapped(side_two_active) {
                 self.side_one.add_switches(&mut side_one_options);
             }
@@ -1524,13 +1532,12 @@ impl State {
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
             );
+            self.side_two.retain_unblocked_moves(&mut side_two_options);
             if !self.side_two.trapped(side_one_active) {
                 self.side_two.add_switches(&mut side_two_options);
             }
         }
 
-        self.side_one.retain_unblocked_moves(&mut side_one_options);
-        self.side_two.retain_unblocked_moves(&mut side_two_options);
         if side_one_options.len() == 0 {
             side_one_options.push(MoveChoice::None);
         }
@@ -1568,15 +1575,17 @@ impl State {
     ) {
         let side = self.get_side(side_ref);
 
-        // Take ownership of the current set to avoid borrow conflicts
-        // since we may need to modify the side in the loop
         let mut volatile_statuses = std::mem::take(&mut side.volatile_statuses);
 
         volatile_statuses.retain(&mut |pkmn_volatile_status| {
             let should_retain = match pkmn_volatile_status {
                 PokemonVolatileStatus::SUBSTITUTE => baton_passing || shed_tailing,
-                PokemonVolatileStatus::LEECHSEED => baton_passing,
-                PokemonVolatileStatus::MAGNETRISE | PokemonVolatileStatus::EMBARGO => baton_passing,
+                PokemonVolatileStatus::LEECHSEED
+                | PokemonVolatileStatus::THROATCHOP
+                | PokemonVolatileStatus::HEALBLOCK
+                | PokemonVolatileStatus::MAGNETRISE
+                | PokemonVolatileStatus::EMBARGO
+                | PokemonVolatileStatus::PARTIALLYTRAPPED => baton_passing,
                 PokemonVolatileStatus::TYPECHANGE => {
                     let active = side.get_active();
                     if active.base_types != active.types {
@@ -1589,7 +1598,6 @@ impl State {
                     }
                     false
                 }
-                // While you can't switch out of a locked move you can be forced out in other ways
                 PokemonVolatileStatus::LOCKEDMOVE => {
                     instructions.push(Instruction::ChangeVolatileStatusDuration(
                         ChangeVolatileStatusDurationInstruction {
