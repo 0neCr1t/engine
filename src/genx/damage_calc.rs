@@ -1823,8 +1823,11 @@ pub fn calculate_damage_16_rolls(
     #[cfg(feature = "gen4")]
     let (atk, crit_atk, def, crit_def) = if choice.move_id == Choices::BEATUP {
         let attack = choice.beat_up_base_attack.map(i32::from);
-        let defense =
-            super::beat_up_stats::beat_up_base_stats(defender.id).map(|(_, def)| i32::from(def));
+        let species =
+            super::choice_effects::beat_up_species(defending_side, defending_side.active_index);
+        let defense = super::beat_up_stats::beat_up_base_stats(species)
+            .filter(|_| !choice.ally_target)
+            .map(|(_, def)| i32::from(def));
         (
             attack.unwrap_or(atk),
             attack.unwrap_or(crit_atk),
