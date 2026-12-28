@@ -9,6 +9,7 @@ from poke_engine import (
     Side,
     SideConditions,
     State,
+    VolatileStatusDurations,
     battle_is_over,
     calculate_damage,
     generate_instructions,
@@ -787,6 +788,84 @@ def test_default_state_kwargs_with_field_conditions_and_mcts():
     assert State.from_string(legacy_serialized).to_string() == legacy_serialized
     legacy_res = monte_carlo_tree_search(legacy_inactive, duration_ms=50, iterations=20)
     assert legacy_res.total_visits > 0
+
+
+@pytest.mark.parametrize(
+    "timed",
+    [
+        [0, 0, 0, 0, 0, -128, 0],
+        [0, 0, 0, 0, 0, 100, 0],
+        [0x41, 0, 0, 0, 0, 0, 0],
+        [0x10, 0, 0, 0, 0, 0, 0],
+        [0, 9, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 13],
+    ],
+)
+def test_out_of_range_timed_volatiles_raise_value_error(timed):
+    base = _integration_api_style_state()
+    invalid = State(
+        side_one=Side(
+            pokemon=base.side_one.pokemon,
+            active_indices=["0", "1"],
+            volatile_statuses={"partiallytrapped"},
+            volatile_status_durations=VolatileStatusDurations(timed=timed),
+        ),
+        side_two=base.side_two,
+    )
+    with pytest.raises(ValueError):
+        get_options(invalid)
+    with pytest.raises(ValueError):
+        State.from_string(invalid.to_string())
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [";t:", ";t:1", ";t:0:0:0:0:0:300", ";t:0:0:x:0:0:0", ";t:0:0:0:0:0:0:0:0"],
+)
+@pytest.mark.parametrize("active_indices", [["0"], ["0", "1"]])
+def test_malformed_timed_volatiles_raise_value_error(active_indices, suffix):
+    base = _integration_api_style_state()
+    side = Side(pokemon=base.side_one.pokemon, active_indices=active_indices)
+    serialized = State(side_one=side, side_two=side).to_string()
+    malformed = serialized.replace("=0;0;0;0;0;0=", f"=0;0;0;0;0;0{suffix}=")
+    assert malformed != serialized
+    with pytest.raises(ValueError):
+        State.from_string(malformed)
+
+
+def test_trap_source_survives_serialization():
+    def mon(species, move):
+        return Pokemon(
+            id=species, level=50, hp=300, maxhp=300, speed=100, moves=[Move(id=move)]
+        )
+
+    state = State(
+        side_one=Side(
+            pokemon=[mon("charizard", "firespin")]
+            + [mon(name, "splash") for name in ("snorlax", "pikachu", "eevee")],
+            active_indices=["0", "1"],
+        ),
+        side_two=Side(
+            pokemon=[mon("snorlax", "splash"), mon("pikachu", "splash")],
+            active_indices=["0", "1"],
+        ),
+    )
+    trapped = next(
+        after
+        for branch in generate_instructions(state, "firespin,0;splash", "splash;splash")
+        for after in [state.apply_instructions(branch)]
+        if after.side_two.volatile_status_durations.timed[5]
+    )
+    assert trapped.side_two.volatile_status_durations.timed[6] == 1
+    for action, active in [
+        ("firespin,1;switch pikachu", True),
+        ("switch eevee;splash", False),
+    ]:
+        trapped = State.from_string(trapped.to_string())
+        trapped = trapped.apply_instructions(
+            generate_instructions(trapped, action, "splash;splash")[0]
+        )
+        assert bool(trapped.side_two.volatile_status_durations.timed[6]) == active
 
 
 def test_doubles_effects_and_ally_switch_streak_round_trip():
