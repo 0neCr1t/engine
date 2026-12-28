@@ -16,7 +16,7 @@ use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_fr
 use super::choice_effects::run_beat_up_doubles;
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
-    choice_special_effect, modify_choice,
+    choice_special_effect, modify_choice, CHOICE_THAWS_USER,
 };
 #[cfg(feature = "doubles")]
 use super::doubles::focus::{focused, with_focus, wrap_actor};
@@ -3803,8 +3803,16 @@ fn abort_blocked_move(
     stopped: &mut Vec<StateInstructions>,
 ) {
     abort_forced_move(state, choice, side_ref, &mut ins);
-    let actor = state.get_side_immutable(&side_ref).get_active_immutable();
-    if status_first && matches!(actor.status, PokemonStatus::SLEEP | PokemonStatus::FREEZE) {
+    let checks_status = match state
+        .get_side_immutable(&side_ref)
+        .get_active_immutable()
+        .status
+    {
+        PokemonStatus::SLEEP => true,
+        PokemonStatus::FREEZE => !CHOICE_THAWS_USER.contains(&choice.move_id),
+        _ => false,
+    };
+    if status_first && checks_status {
         status_before_move(state, &side_ref, choice, &mut ins, stopped);
     }
     state.reverse_instructions(&ins.instruction_list);

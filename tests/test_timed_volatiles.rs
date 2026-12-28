@@ -405,6 +405,14 @@ fn blocked_moves_still_spend_the_sleep_turn() {
         }
         assert!((20.0..=25.0).contains(&thawed), "{}", thawed);
     }
+
+    let mut state = sleeper(Choices::FLAMEWHEEL);
+    state.side_two.pokemon[P0].status = PokemonStatus::FREEZE;
+    teach(&mut state.side_one, 0, M1, Choices::DISABLE);
+    state.side_one.pokemon[P0].moves[&M1].choice.accuracy = 100.0;
+    for (_, after) in outcomes(&mut state, "disable", "flamewheel") {
+        assert_eq!(after.side_two.pokemon[P0].status, PokemonStatus::FREEZE);
+    }
 }
 
 #[test]
