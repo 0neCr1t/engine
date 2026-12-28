@@ -2236,3 +2236,50 @@ fn champions_move_data_overrides_bp_accuracy_flags_and_secondaries() {
         PokemonStatus::NONE
     );
 }
+
+#[cfg(feature = "champions")]
+#[test]
+fn sheer_force_does_not_boost_freeze_dry_in_champions_doubles() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::FREEZEDRY);
+    let hp_after = |state: &mut State| {
+        let out = simulate(
+            state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(out.len(), 1);
+        apply(state, &out[0]).side_two.pokemon[P0].hp
+    };
+    let plain = hp_after(&mut state);
+    state.side_one.pokemon[P0].ability = Abilities::SHEERFORCE;
+    assert_eq!(hp_after(&mut state), plain);
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn protean_growth_turns_grass_in_champions_doubles() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].types = (PokemonType::WATER, PokemonType::TYPELESS);
+    state.side_one.pokemon[P0].ability = Abilities::PROTEAN;
+    set_move(&mut state, A, P0, Choices::GROWTH);
+    for branch in simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false) {
+        assert_eq!(
+            apply(&state, &branch).side_one.pokemon[P0].types.0,
+            PokemonType::GRASS
+        );
+    }
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn partner_victory_star_raises_rock_slide_accuracy_in_champions_doubles() {
+    let mut state = battle();
+    state.side_one.pokemon[P1].ability = Abilities::VICTORYSTAR;
+    set_move(&mut state, A, P0, Choices::ROCKSLIDE);
+    for branch in simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false) {
+        let foes = apply(&state, &branch).side_two;
+        assert!(foes.pokemon[P0].hp < 200 && foes.pokemon[P1].hp < 200);
+    }
+}

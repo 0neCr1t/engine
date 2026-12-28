@@ -373,6 +373,7 @@ define_enum_with_from_str! {
         PIERCINGDRILL,
         EELEVATE,
         FIREMANE,
+        AURAGUARD,
     },
     default = NONE
 }
@@ -470,6 +471,7 @@ fn mold_breaker_ignores(ability: &Abilities) -> bool {
         | Abilities::TELEPATHY
         | Abilities::WONDERSKIN
         | Abilities::AURABREAK
+        | Abilities::AURAGUARD
         | Abilities::AROMAVEIL
         | Abilities::BULLETPROOF
         | Abilities::FLOWERVEIL
