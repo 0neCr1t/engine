@@ -815,7 +815,11 @@ fn beat_up_damage(
         A => simulate(state, actions, [PASS, PASS], false),
         B => simulate(state, [PASS, PASS], actions, false),
     };
-    out[0]
+    damage_to(&out[0], damaged)
+}
+
+fn damage_to(branch: &StateInstructions, damaged: SideReference) -> Vec<i16> {
+    branch
         .instruction_list
         .iter()
         .filter_map(|instruction| match instruction {
@@ -867,6 +871,101 @@ fn beat_up_transformed_ditto_uses_its_own_species_in_either_slot() {
             }
         }
     }
+}
+
+const fn switch_to(index: PokemonIndex) -> SlotChoice {
+    SlotChoice {
+        choice: MoveChoice::Switch(index),
+        target: SlotTarget::None,
+    }
+}
+
+fn add_bench_ditto(state: &mut State, side: SideReference) {
+    let ditto = &mut state.get_side(&side).pokemon[P2];
+    ditto.id = PokemonName::DITTO;
+    ditto.level = 50;
+    ditto.hp = 200;
+    ditto.maxhp = 200;
+    ditto.ability = Abilities::IMPOSTER;
+    ditto.base_ability = Abilities::IMPOSTER;
+}
+
+#[test]
+fn beat_up_benched_ditto_uses_its_own_species_after_transforming() {
+    for side in [A, B] {
+        for user in [0, 1] {
+            let foe = side.get_other_side();
+            let mut state = battle();
+            state.get_side(&side).pokemon[P0].id = PokemonName::INCINEROAR;
+            state.get_side(&side).pokemon[P1].id = PokemonName::SNORLAX;
+            state.get_side(&foe).pokemon[P0].id = PokemonName::GARCHOMP;
+            state.get_side(&foe).pokemon[P1].id = PokemonName::GARCHOMP;
+            add_bench_ditto(&mut state, side);
+            set_move(&mut state, side, [P0, P1][user], Choices::BEATUP);
+            let play = |state: &mut State, entering: PokemonIndex| {
+                let mut actions = [switch_to(entering); 2];
+                actions[user] = action(SlotTarget::Foe(0));
+                let out = match side {
+                    A => simulate(state, actions, [PASS, PASS], false),
+                    B => simulate(state, [PASS, PASS], actions, false),
+                };
+                out[0].clone()
+            };
+            let entry = play(&mut state, P2);
+            let mut state = apply(&state, &entry);
+            assert_eq!(state.get_side(&side).pokemon[P2].id, PokemonName::GARCHOMP);
+            let mut reference = state.clone();
+            reference.get_side(&side).pokemon[P2].id = PokemonName::DITTO;
+            let exit = play(&mut state, [P1, P0][user]);
+            let expected = play(&mut reference, [P1, P0][user]);
+            let damage = damage_to(&exit, foe);
+            assert_eq!(damage.len(), 3);
+            assert_eq!(damage, damage_to(&expected, foe));
+            assert_eq!(
+                beat_up_hit_powers(apply(&state, &exit).get_side(&side)),
+                if cfg!(feature = "gen4") {
+                    vec![10.0, 10.0, 10.0]
+                } else {
+                    vec![16.0, 16.0, 9.0]
+                }
+            );
+        }
+    }
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_target_defense_uses_ditto_when_it_returns_without_transforming() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::STEELIX;
+    state.side_one.pokemon[P1].hp = 0;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    add_bench_ditto(&mut state, B);
+    for actions in [[PASS, switch_to(P2)], [PASS, switch_to(P1)]] {
+        let out = simulate(&mut state, [PASS, PASS], actions, false);
+        state = apply(&state, &out[0]);
+    }
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [switch_to(P2), PASS],
+        false,
+    );
+    assert!(!apply(&state, &out[0])
+        .side_two
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::TRANSFORMED));
+    assert_eq!(damage_to(&out[0], B), vec![8]);
+}
+
+#[test]
+fn beat_up_mega_zygarde_uses_its_original_base_attack() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::ZYGARDEMEGA;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 15.0 }
+    );
 }
 
 #[test]

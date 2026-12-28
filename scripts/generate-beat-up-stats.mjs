@@ -28,7 +28,7 @@ for (const name of names) {
   if (!Pokedex[key]) key = id(Aliases[key] ?? '');
   let base = Pokedex[key];
   const original = typeof base?.battleOnly === 'string' ? base.battleOnly
-    : !base?.battleOnly && /^(Mega|Primal)/.test(base?.forme) ? base.baseSpecies : null;
+    : /^(Mega|Primal)/.test(base?.forme) ? base.baseSpecies : null;
   if (original && engineNames.has(id(original))) originalForms.push([name, engineNames.get(id(original))]);
   if (base?.isCosmeticForme && !base.baseStats) {
     key = id(base.baseSpecies);
