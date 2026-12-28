@@ -1,1781 +1,217 @@
-// Maximum PP from Pokemon Showdown 7aa073f data/moves.ts and generation overrides.
-// The state stores current PP only, so a fully PP-upped move is assumed.
 use crate::choices::Choices;
 
-pub(crate) fn max_pp(id: Choices) -> i8 {
-    #[cfg(feature = "gen4")]
-    {
-        let overridden = match id {
-            Choices::DRAINPUNCH => 8,
-            Choices::CLAMP => 16,
-            Choices::FUTURESIGHT | Choices::OUTRAGE => 24,
-            Choices::HIGHJUMPKICK | Choices::PETALDANCE | Choices::THRASH => 32,
-            Choices::JUMPKICK => 40,
-            _ => 0,
-        };
-        if overridden != 0 {
-            return overridden;
-        }
-    }
-    #[cfg(feature = "gen5")]
-    {
-        let overridden = match id {
-            Choices::ROCKTOMB | Choices::THIEF => 16,
-            Choices::SKULLBASH | Choices::SYNCHRONOISE | Choices::VINEWHIP => 24,
-            Choices::AIRSLASH | Choices::MINIMIZE | Choices::SACREDSWORD => 32,
-            Choices::SUBMISSION => 40,
-            Choices::BARRIER | Choices::EXTRASENSORY | Choices::SWORDSDANCE | Choices::TAILWIND => {
-                48
+macro_rules! base_pp {
+    ($($pp:literal: $($id:ident)+;)+) => {
+        fn base_pp(id: Choices) -> i8 {
+            match id {
+                $($(Choices::$id)|+ => $pp,)+
             }
-            Choices::ACIDARMOR | Choices::COVET | Choices::GROWTH => 64,
-            _ => 0,
-        };
-        if overridden != 0 {
-            return overridden;
         }
+    };
+}
+
+base_pp! {
+    0: NONE NOTHING RECHARGE;
+    1: REVIVALBLESSING SKETCH STRUGGLE;
+    5: AEROBLAST ANCIENTPOWER ARMORCANNON AROMATHERAPY ASTRALBARRAGE BEHEMOTHBASH BEHEMOTHBLADE
+        BLASTBURN BLIZZARD BLOCK BLOODMOON BLUEFLARE BOLTSTRIKE BOUNCE BURNINGJEALOUSY BURNUP
+        CHLOROBLAST CLANGINGSCALES CLANGOROUSSOUL CLOSECOMBAT COLLISIONCOURSE CROSSCHOP
+        CRUSHGRIP DESTINYBOND DETECT DIAMONDSTORM DOOMDESIRE DOUBLEIRONBASH DOUBLESHOCK
+        DRACOMETEOR DRAGONASCENT DRAGONENERGY DYNAMAXCANNON DYNAMICPUNCH EERIESPELL ELECTRODRIFT
+        ENCORE ENDEAVOR ERUPTION ETERNABEAM EXPLOSION EXTREMESPEED FICKLEBEAM FINALGAMBIT
+        FIREBLAST FISSURE FLEURCANNON FOCUSBLAST FREEZESHOCK FRENZYPLANT FUSIONBOLT FUSIONFLARE
+        GIGAIMPACT GIGATONHAMMER GLACIALLANCE GLAIVERUSH GRAVITY GRUDGE GUILLOTINE GUNKSHOT
+        GYROBALL HEADLONGRUSH HEADSMASH HEALBELL HORNDRILL HYDROCANNON HYDROPUMP HYPERBEAM
+        HYPERDRILL HYPERSPACEFURY HYPERSPACEHOLE ICEBURN INFERNO LASHOUT LASTRESORT LEAFSTORM
+        LIGHTOFRUIN LOCKON LUNARBLESSING LUSTERPURGE MAGMASTORM MAKEITRAIN MALIGNANTCHAIN
+        MEANLOOK MEGAKICK METEORASSAULT MIGHTYCLEAVE MILKDRINK MINDBLOWN MINDREADER MISTBALL
+        MISTYEXPLOSION MOONGEISTBEAM MOONLIGHT MORNINGSUN NORETREAT OMINOUSWIND OVERHEAT
+        PERISHSONG PHOTONGEYSER POLTERGEIST PSYCHOBOOST PUNISHMENT PYROBALL RAINDANCE RECOVER
+        REST RETALIATE ROAROFTIME ROCKWRECKER ROOST SACREDFIRE SEARINGSHOT SEEDFLARE
+        SELFDESTRUCT SHADOWFORCE SHEERCOLD SHELLTRAP SHOREUP SILVERWIND SKYATTACK SLACKOFF
+        SOFTBOILED SPACIALREND SPARKLYSWIRL SPINOUT SPRINGTIDESTORM STEAMERUPTION STEELBEAM
+        STEELROLLER STONEEDGE SUCKERPUNCH SUNNYDAY SUNSTEELSTRIKE SUPERPOWER SURGINGSTRIKES
+        SYNTHESIS TECHNOBLAST TERASTARSTORM THUNDERCLAP TRICKROOM TRUMPCARD VCREATE WATERSPOUT
+        WICKEDBLOW WRINGOUT ZAPCANNON;
+    10: ALLURINGVOICE APPLEACID AQUASTEP AQUATAIL ASSURANCE AURAWHEEL AVALANCHE AXEKICK
+        BANEFULBUNKER BARBBARRAGE BEATUP BELCH BELLYDRUM BIDE BITTERBLADE BITTERMALICE BLAZEKICK
+        BLAZINGTORQUE BLEAKWINDSTORM BODYPRESS BOLTBEAK BONEMERANG BONERUSH BOOMBURST BRINE
+        BUGBUZZ BURNINGBULWARK CHARGEBEAM CHILLYRECEPTION CIRCLETHROW COACHING COMBATTORQUE
+        COMEUPPANCE CONFUSERAY COREENFORCER COTTONGUARD COURTCHANGE CRABHAMMER CRAFTYSHIELD
+        CRUSHCLAW CURSE DARKESTLARIAT DARKVOID DAZZLINGGLEAM DEFENDORDER DIG DIVE DIZZYPUNCH
+        DOODLE DOUBLEHIT DOUBLESLAP DRAGONDARTS DRAGONPULSE DRAGONRAGE DRAGONRUSH DRAGONTAIL
+        DRAININGKISS DRAINPUNCH DRILLRUN DRUMBEATING DUALWINGBEAT EARTHPOWER EARTHQUAKE EGGBOMB
+        ELECTRICTERRAIN ELECTROBALL ELECTROSHOT ENDURE ENERGYBALL ESPERWING EXPANDINGFORCE
+        FAIRYLOCK FAKEOUT FALSESURRENDER FEINT FIERYDANCE FIERYWRATH FILLETAWAY FIREPLEDGE
+        FIRSTIMPRESSION FISHIOUSREND FLASHCANNON FLING FLORALHEALING FLOWERSHIELD FLOWERTRICK
+        FLYINGPRESS FORCEPALM FREEZINGGLARE FREEZYFROST FROSTBREATH FUTURESIGHT GASTROACID
+        GEOMANCY GIGADRAIN GLACIATE GRASSPLEDGE GRASSYTERRAIN GRAVAPPLE GUARDSPLIT GUARDSWAP
+        HAIL HAMMERARM HARDPRESS HEALINGWISH HEALORDER HEALPULSE HEARTSWAP HEATCRASH HEATWAVE
+        HEAVYSLAM HEX HIGHHORSEPOWER HIGHJUMPKICK HORNLEECH HURRICANE HYPERVOICE ICEBEAM
+        ICEHAMMER ICICLECRASH IMPRISON IVYCUDGEL JAWLOCK JUDGMENT JUMPKICK JUNGLEHEALING
+        KINGSSHIELD KOWTOWCLEAVE LANDSWRATH LASTRESPECTS LEAFTORNADO LEECHLIFE LEECHSEED LIFEDEW
+        LIQUIDATION LOVELYKISS LUMINACRASH LUNARDANCE MAGICALTORQUE MAGICROOM MAGNETRISE
+        MATBLOCK MEGAHORN MEMENTO METALBURST METEORBEAM METEORMASH METRONOME MIMIC MINIMIZE
+        MIRRORSHOT MISTYTERRAIN MOUNTAINGALE MUDBOMB MUDDYWATER MUDSLAP MULTIATTACK MYSTICALFIRE
+        MYSTICALPOWER NATURESMADNESS NIGHTDAZE NOXIOUSTORQUE OBLIVIONWING OBSTRUCT OCTAZOOKA
+        ORDERUP ORIGINPULSE OUTRAGE OVERDRIVE PAYBACK PETALDANCE PHANTOMFORCE PLAYROUGH
+        POPULATIONBOMB POWERSHIFT POWERSPLIT POWERSWAP POWERTRICK POWERTRIP POWERWHIP
+        PRECIPICEBLADES PRISMATICLASER PROTECT PSYCHIC PSYCHICFANGS PSYCHICNOISE PSYCHICTERRAIN
+        PSYCHOSHIFT PSYCHUP PSYSHIELDBASH PSYSHOCK PSYSTRIKE RAGEFIST RAGINGBULL RAGINGFURY
+        RAZORSHELL RAZORWIND RECYCLE RELICSONG REVENGE ROCKBLAST ROCKSLIDE ROLEPLAY ROTOTILLER
+        RUINATION SANDSEARSTORM SANDSTORM SAPPYSEED SCARYFACE SCORCHINGSANDS SECRETSWORD
+        SHADOWBONE SHADOWSTRIKE SHEDTAIL SHELLSIDEARM SHELTER SHIFTGEAR SILKTRAP SKILLSWAP
+        SKITTERSMACK SKULLBASH SKYDROP SLEEPTALK SLUDGEBOMB SLUDGEWAVE SMARTSTRIKE SMELLINGSALTS
+        SNATCH SNOWSCAPE SOLARBEAM SOLARBLADE SPARKLINGARIA SPECTRALTHIEF SPEEDSWAP SPIDERWEB
+        SPIKYSHIELD SPIRITSHACKLE SPITE SPITUP STOMPINGTANTRUM STOREDPOWER STORMTHROW
+        STRANGESTEAM STRENGTHSAP STUFFCHEEKS SUBSTITUTE SUPERFANG SWALLOW SWEETKISS SWITCHEROO
+        SYNCHRONOISE SYRUPBOMB TACHYONCUTTER TAILSLAP TEATIME TEMPERFLARE TERABLAST TERRAINPULSE
+        THOUSANDARROWS THOUSANDWAVES THRASH THUNDER THUNDEROUSKICK TIDYUP TORCHSONG TOXIC
+        TRANSFORM TRIATTACK TRICK TRIPLEARROWS TRIPLEAXEL TRIPLEDIVE TRIPLEKICK TWINBEAM UPROAR
+        VENOSHOCK VICTORYDANCE VITALTHROW WAKEUPSLAP WATERPLEDGE WAVECRASH WEATHERBALL
+        WICKEDTORQUE WIDEGUARD WILDBOLTSTORM WISH WONDERROOM WORRYSEED YAWN ZINGZAP ZIPPYZAP;
+    15: ACROBATICS AFTERYOU AIRSLASH ALLYSWITCH ASTONISH ATTACKORDER ATTRACT AUTOTOMIZE BADDYBAD
+        BEAKBLAST BESTOW BODYSLAM BRAVEBIRD BREAKINGSWIPE BRICKBREAK CEASELESSEDGE CLAMP
+        CLEARSMOG COMETPUNCH CRUNCH DARKPULSE DECORATE DEFOG DIRECLAW DISARMINGVOICE DISCHARGE
+        DOUBLEEDGE DOUBLETEAM DRAGONCHEER DRAGONCLAW DRAGONHAMMER DREAMEATER DUALCHOP
+        ECHOEDVOICE EERIEIMPULSE ELECTROWEB EMBARGO ENTRAINMENT FEATHERDANCE FIREFANG FIRELASH
+        FIREPUNCH FIRESPIN FLAIL FLAMEBURST FLAMETHROWER FLAREBLITZ FLATTER FLOATYFALL FLY
+        FOULPLAY FURYSWIPES GEARGRIND GLITZYGLOW GRASSWHISTLE HEADBUTT HEADCHARGE HEALBLOCK
+        HIDDENPOWER HIDDENPOWERBUG60 HIDDENPOWERBUG70 HIDDENPOWERDARK60 HIDDENPOWERDARK70
+        HIDDENPOWERDRAGON60 HIDDENPOWERDRAGON70 HIDDENPOWERELECTRIC60 HIDDENPOWERELECTRIC70
+        HIDDENPOWERFIGHTING60 HIDDENPOWERFIGHTING70 HIDDENPOWERFIRE60 HIDDENPOWERFIRE70
+        HIDDENPOWERFLYING60 HIDDENPOWERFLYING70 HIDDENPOWERGHOST60 HIDDENPOWERGHOST70
+        HIDDENPOWERGRASS60 HIDDENPOWERGRASS70 HIDDENPOWERGROUND60 HIDDENPOWERGROUND70
+        HIDDENPOWERICE60 HIDDENPOWERICE70 HIDDENPOWERPOISON60 HIDDENPOWERPOISON70
+        HIDDENPOWERPSYCHIC60 HIDDENPOWERPSYCHIC70 HIDDENPOWERROCK60 HIDDENPOWERROCK70
+        HIDDENPOWERSTEEL60 HIDDENPOWERSTEEL70 HIDDENPOWERWATER60 HIDDENPOWERWATER70 HONECLAWS
+        HYDROSTEAM HYPERFANG ICEFANG ICEPUNCH ICESPINNER ICYWIND INCINERATE INFERNALPARADE
+        INSTRUCT IRONDEFENSE IRONHEAD IRONTAIL JETPUNCH KINESIS LAVAPLUME LEAFBLADE LUNGE
+        MAGICCOAT MATCHAGOTCHA MEGADRAIN MOONBLAST MORTALSPIN MUDSHOT MUDSPORT NATURALGIFT
+        NEEDLEARM NIGHTMARE NIGHTSHADE NIGHTSLASH OCTOLOCK PALEOWAVE PETALBLIZZARD PLASMAFISTS
+        POISONFANG POLLENPUFF PRESENT PSYBLADE PSYWAVE QUASH QUICKGUARD REFLECTTYPE
+        REVELATIONDANCE REVERSAL ROCKSMASH ROCKTHROW ROCKTOMB ROLLINGKICK ROUND SACREDSWORD
+        SALTCURE SANDATTACK SANDTOMB SCALD SEEDBOMB SHADOWBALL SHADOWCLAW SHELLSMASH SIGNALBEAM
+        SIMPLEBEAM SING SKYUPPERCUT SLEEPPOWDER SMACKDOWN SNAPTRAP SNARL SNIPESHOT SNORE
+        SPICYEXTRACT SPIKECANNON SPIRITBREAK SPLISHYSPLASH SPORE SPOTLIGHT STONEAXE STRENGTH
+        SUPERCELLSLAM SURF SWAGGER TAILWIND TAKEHEART TARSHOT TELEKINESIS THROATCHOP THUNDERBOLT
+        THUNDERCAGE THUNDERFANG THUNDERPUNCH TORMENT TROPKICK UPPERHAND VOLTTACKLE WATERFALL
+        WATERSPORT WHIRLPOOL WILDCHARGE WILLOWISP WOODHAMMER XSCISSOR ZENHEADBUTT;
+    20: ACCELEROCK ACIDARMOR ACIDSPRAY AERIALACE AMNESIA ANCHORSHOT AQUACUTTER AQUAJET AQUARING
+        ARMTHRUST AROMATICMIST ASSIST AURASPHERE AURORABEAM AURORAVEIL BARRAGE BARRIER BIND
+        BONECLUB BOUNCYBUBBLE BRUTALSWING BUBBLEBEAM BUGBITE BULKUP BULLDOZE BUZZYBUZZ CALMMIND
+        CAMOUFLAGE CAPTIVATE CHARGE CHARM CHATTER CHILLINGWATER CHIPAWAY COIL CONFIDE COPYCAT
+        COSMICPOWER COUNTER CROSSPOISON DISABLE DRAGONBREATH DRAGONDANCE DRILLPECK ELECTRIFY
+        EXTRASENSORY FACADE FAKETEARS FEINTATTACK FLAMECHARGE FLASH FLIPTURN FOCUSPUNCH FOLLOWME
+        FORESTSCURSE FREEZEDRY FRUSTRATION FURYATTACK FURYCUTTER GEARUP GRASSKNOT GRASSYGLIDE
+        GROWTH HELPINGHAND HYPNOSIS ICEBALL INFESTATION INGRAIN KNOCKOFF LOWKICK LOWSWEEP
+        MAGICALLEAF MAGICPOWDER MAGNETBOMB MAGNETICFLUX MEFIRST MEGAPUNCH MIRRORCOAT MIRRORMOVE
+        NASTYPLOT NATUREPOWER NUZZLE PAINSPLIT PARABOLICCHARGE PARTINGSHOT PAYDAY PIKAPAPOW
+        PINMISSILE PLAYNICE PLUCK POISONJAB POUNCE POWDER POWERGEM POWERUPPUNCH PSYBEAM
+        PSYCHOCUT PURIFY PURSUIT QUIVERDANCE RAGE RAGEPOWDER REFLECT REFRESH RETURN RETURN102
+        RISINGVOLTAGE ROAR ROCKCLIMB ROCKPOLISH ROLLOUT SCALESHOT SECRETPOWER SEISMICTOSS
+        SHADOWPUNCH SHOCKWAVE SIZZLYSLIDE SLAM SLASH SLUDGE SMOG SMOKESCREEN SOAK SONICBOOM
+        SPARK SPIKES STEALTHROCK STEAMROLLER STICKYWEB STOCKPILE STOMP STRUGGLEBUG SUBMISSION
+        SUPERSONIC SWEETSCENT SWIFT SWORDSDANCE TAILGLOW TAKEDOWN TAUNT TEARFULLOOK TEETERDANCE
+        TELEPORT THUNDERWAVE TICKLE TOPSYTURVY TOXICSPIKES TOXICTHREAD TRAILBLAZE TRICKORTREAT
+        TWINEEDLE TWISTER UTURN VEEVEEVOLLEY VENOMDRENCH VOLTSWITCH WATERPULSE WATERSHURIKEN
+        WHIRLWIND WRAP;
+    25: ABSORB AIRCUTTER BITE CONFUSION COVET EMBER FELLSTINGER FLAMEWHEEL HEARTSTAMP HORNATTACK
+        IONDELUGE KARATECHOP POISONTAIL POWDERSNOW RAZORLEAF SAFEGUARD STEELWING THIEF VINEWHIP
+        WATERGUN;
+    30: ACID ACUPRESSURE AGILITY BABYDOLLEYES BUBBLE BULLETPUNCH BULLETSEED CONVERSION
+        CONVERSION2 CUT DOUBLEKICK FAIRYWIND FOCUSENERGY GLARE HAPPYHOUR HARDEN HAZE ICESHARD
+        ICICLESPEAR LASERFOCUS LEER LICK LIGHTSCREEN LUCKYCHANT MACHPUNCH MAGNITUDE MIST
+        NOBLEROAR QUICKATTACK SHADOWSNEAK SHARPEN STUNSPORE TAILWHIP THUNDERSHOCK VACUUMWAVE
+        VISEGRIP WORKUP;
+    35: CONSTRICT GUST METALCLAW PECK POISONPOWDER POISONSTING POUND SCRATCH TACKLE WINGATTACK;
+    40: BATONPASS BRANCHPOKE CELEBRATE CORROSIVEGAS COTTONSPORE DEFENSECURL FALSESWIPE FORESIGHT
+        GROWL HOLDBACK HOLDHANDS HOWL LEAFAGE MEDITATE METALSOUND MIRACLEEYE ODORSLEUTH
+        POISONGAS RAPIDSPIN SCREECH SPLASH STRINGSHOT WITHDRAW;
+}
+
+fn generation_pp(id: Choices) -> i8 {
+    #[cfg(feature = "gen4")]
+    match id {
+        Choices::DRAINPUNCH => return 5,
+        Choices::CLAMP => return 10,
+        Choices::FUTURESIGHT | Choices::OUTRAGE => return 15,
+        Choices::HIGHJUMPKICK | Choices::PETALDANCE | Choices::THRASH => return 20,
+        Choices::JUMPKICK => return 25,
+        _ => {}
     }
-    #[cfg(feature = "gen6")]
-    {
-        let overridden = match id {
-            Choices::LEECHLIFE => 24,
-            _ => 0,
-        };
-        if overridden != 0 {
-            return overridden;
+    #[cfg(any(feature = "gen4", feature = "gen5"))]
+    match id {
+        Choices::ROCKTOMB | Choices::THIEF => return 10,
+        Choices::SKULLBASH | Choices::SYNCHRONOISE | Choices::VINEWHIP => return 15,
+        Choices::AIRSLASH | Choices::MINIMIZE | Choices::SACREDSWORD => return 20,
+        Choices::SUBMISSION => return 25,
+        Choices::BARRIER | Choices::EXTRASENSORY | Choices::SWORDSDANCE | Choices::TAILWIND => {
+            return 30
         }
+        Choices::ACIDARMOR | Choices::COVET | Choices::GROWTH => return 40,
+        _ => {}
     }
-    #[cfg(feature = "gen7")]
-    {
-        let overridden = match id {
-            Choices::BOUNCYBUBBLE
-            | Choices::BUZZYBUZZ
-            | Choices::FREEZYFROST
-            | Choices::SAPPYSEED
-            | Choices::SIZZLYSLIDE
-            | Choices::SPARKLYSWIRL
-            | Choices::ZIPPYZAP => 24,
-            _ => 0,
-        };
-        if overridden != 0 {
-            return overridden;
-        }
+    #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]
+    match id {
+        Choices::LEECHLIFE => return 15,
+        _ => {}
     }
-    #[cfg(feature = "gen8")]
-    {
-        let overridden = match id {
-            Choices::MILKDRINK
-            | Choices::RECOVER
-            | Choices::REST
-            | Choices::ROOST
-            | Choices::SHOREUP
-            | Choices::SLACKOFF
-            | Choices::SOFTBOILED => 16,
-            _ => 0,
-        };
-        if overridden != 0 {
-            return overridden;
-        }
+    #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7"))]
+    match id {
+        Choices::BOUNCYBUBBLE
+        | Choices::BUZZYBUZZ
+        | Choices::FREEZYFROST
+        | Choices::SAPPYSEED
+        | Choices::SIZZLYSLIDE
+        | Choices::SPARKLYSWIRL
+        | Choices::ZIPPYZAP => return 15,
+        _ => {}
+    }
+    #[cfg(any(
+        feature = "gen4",
+        feature = "gen5",
+        feature = "gen6",
+        feature = "gen7",
+        feature = "gen8"
+    ))]
+    match id {
+        Choices::MILKDRINK
+        | Choices::RECOVER
+        | Choices::REST
+        | Choices::ROOST
+        | Choices::SHOREUP
+        | Choices::SLACKOFF
+        | Choices::SOFTBOILED => return 10,
+        _ => {}
     }
     #[cfg(feature = "champions")]
     match id {
-        Choices::REVIVALBLESSING | Choices::SKETCH | Choices::STRUGGLE => 1,
-        Choices::AEROBLAST
-        | Choices::ANCIENTPOWER
-        | Choices::ARMORCANNON
-        | Choices::AROMATHERAPY
-        | Choices::ASTRALBARRAGE
-        | Choices::BEHEMOTHBASH
-        | Choices::BEHEMOTHBLADE
-        | Choices::BLASTBURN
-        | Choices::BLIZZARD
-        | Choices::BLOCK
-        | Choices::BLOODMOON
-        | Choices::BLUEFLARE
-        | Choices::BOLTSTRIKE
-        | Choices::BOUNCE
-        | Choices::BURNINGJEALOUSY
-        | Choices::BURNUP
-        | Choices::CHLOROBLAST
-        | Choices::CLANGINGSCALES
-        | Choices::CLANGOROUSSOUL
-        | Choices::CLOSECOMBAT
-        | Choices::COLLISIONCOURSE
-        | Choices::CROSSCHOP
-        | Choices::CRUSHGRIP
-        | Choices::DESTINYBOND
-        | Choices::DETECT
-        | Choices::DIAMONDSTORM
-        | Choices::DOOMDESIRE
-        | Choices::DOUBLEIRONBASH
-        | Choices::DOUBLESHOCK
-        | Choices::DRACOMETEOR
-        | Choices::DRAGONASCENT
-        | Choices::DRAGONENERGY
-        | Choices::DYNAMAXCANNON
-        | Choices::DYNAMICPUNCH
-        | Choices::EERIESPELL
-        | Choices::ELECTRODRIFT
-        | Choices::ENCORE
-        | Choices::ENDEAVOR
-        | Choices::ERUPTION
-        | Choices::ETERNABEAM
-        | Choices::EXPLOSION
-        | Choices::EXTREMESPEED
-        | Choices::FICKLEBEAM
-        | Choices::FINALGAMBIT
-        | Choices::FIREBLAST
-        | Choices::FISSURE
-        | Choices::FLEURCANNON
-        | Choices::FOCUSBLAST
-        | Choices::FREEZESHOCK
-        | Choices::FRENZYPLANT
-        | Choices::FUSIONBOLT
-        | Choices::FUSIONFLARE
-        | Choices::GIGAIMPACT
-        | Choices::GIGATONHAMMER
-        | Choices::GLACIALLANCE
-        | Choices::GLAIVERUSH
-        | Choices::GRAVITY
-        | Choices::GRUDGE
-        | Choices::GUILLOTINE
-        | Choices::GUNKSHOT
-        | Choices::GYROBALL
-        | Choices::HEADLONGRUSH
-        | Choices::HEADSMASH
-        | Choices::HEALBELL
-        | Choices::HORNDRILL
-        | Choices::HYDROCANNON
-        | Choices::HYDROPUMP
-        | Choices::HYPERBEAM
-        | Choices::HYPERDRILL
-        | Choices::HYPERSPACEFURY
-        | Choices::HYPERSPACEHOLE
-        | Choices::ICEBURN
-        | Choices::INFERNO
-        | Choices::LASHOUT
-        | Choices::LASTRESORT
-        | Choices::LEAFSTORM
-        | Choices::LIGHTOFRUIN
-        | Choices::LOCKON
-        | Choices::LUNARBLESSING
-        | Choices::LUSTERPURGE
-        | Choices::MAGMASTORM
-        | Choices::MAKEITRAIN
-        | Choices::MALIGNANTCHAIN
-        | Choices::MEANLOOK
-        | Choices::MEGAKICK
-        | Choices::METEORASSAULT
-        | Choices::MIGHTYCLEAVE
-        | Choices::MILKDRINK
-        | Choices::MINDBLOWN
-        | Choices::MINDREADER
-        | Choices::MISTBALL
-        | Choices::MISTYEXPLOSION
-        | Choices::MOONGEISTBEAM
-        | Choices::MOONLIGHT
-        | Choices::MORNINGSUN
-        | Choices::NORETREAT
-        | Choices::OMINOUSWIND
-        | Choices::OVERHEAT
-        | Choices::PERISHSONG
-        | Choices::PHOTONGEYSER
-        | Choices::POLTERGEIST
-        | Choices::PSYCHOBOOST
-        | Choices::PUNISHMENT
-        | Choices::PYROBALL
-        | Choices::RAINDANCE
-        | Choices::RECOVER
-        | Choices::REST
-        | Choices::RETALIATE
-        | Choices::ROAROFTIME
-        | Choices::ROCKWRECKER
-        | Choices::ROOST
-        | Choices::SACREDFIRE
-        | Choices::SEARINGSHOT
-        | Choices::SEEDFLARE
-        | Choices::SELFDESTRUCT
-        | Choices::SHADOWFORCE
-        | Choices::SHEERCOLD
-        | Choices::SHELLTRAP
-        | Choices::SHOREUP
-        | Choices::SILVERWIND
-        | Choices::SKYATTACK
-        | Choices::SLACKOFF
-        | Choices::SOFTBOILED
-        | Choices::SPACIALREND
-        | Choices::SPARKLYSWIRL
-        | Choices::SPINOUT
-        | Choices::SPRINGTIDESTORM
-        | Choices::STEAMERUPTION
-        | Choices::STEELBEAM
-        | Choices::STEELROLLER
-        | Choices::STONEEDGE
-        | Choices::SUCKERPUNCH
-        | Choices::SUNNYDAY
-        | Choices::SUNSTEELSTRIKE
-        | Choices::SUPERPOWER
-        | Choices::SURGINGSTRIKES
-        | Choices::SYNTHESIS
-        | Choices::TECHNOBLAST
-        | Choices::TERASTARSTORM
-        | Choices::THUNDERCLAP
-        | Choices::TRICKROOM
-        | Choices::TRUMPCARD
-        | Choices::VCREATE
-        | Choices::WATERSPOUT
-        | Choices::WICKEDBLOW
-        | Choices::WRINGOUT
-        | Choices::ZAPCANNON => 8,
-        Choices::ALLURINGVOICE
-        | Choices::APPLEACID
-        | Choices::AQUASTEP
-        | Choices::AQUATAIL
-        | Choices::ASSURANCE
-        | Choices::AURAWHEEL
-        | Choices::AVALANCHE
-        | Choices::AXEKICK
-        | Choices::BANEFULBUNKER
-        | Choices::BARBBARRAGE
-        | Choices::BEATUP
-        | Choices::BELCH
-        | Choices::BELLYDRUM
-        | Choices::BIDE
-        | Choices::BITTERBLADE
-        | Choices::BITTERMALICE
-        | Choices::BLAZEKICK
-        | Choices::BLAZINGTORQUE
-        | Choices::BLEAKWINDSTORM
-        | Choices::BODYPRESS
-        | Choices::BOLTBEAK
-        | Choices::BONEMERANG
-        | Choices::BONERUSH
-        | Choices::BOOMBURST
-        | Choices::BRINE
-        | Choices::BUGBUZZ
-        | Choices::BURNINGBULWARK
-        | Choices::CHARGEBEAM
-        | Choices::CHILLYRECEPTION
-        | Choices::CIRCLETHROW
-        | Choices::COACHING
-        | Choices::COMBATTORQUE
-        | Choices::COMEUPPANCE
-        | Choices::CONFUSERAY
-        | Choices::COREENFORCER
-        | Choices::COTTONGUARD
-        | Choices::COURTCHANGE
-        | Choices::CRABHAMMER
-        | Choices::CRAFTYSHIELD
-        | Choices::CRUSHCLAW
-        | Choices::CURSE
-        | Choices::DARKESTLARIAT
-        | Choices::DARKVOID
-        | Choices::DAZZLINGGLEAM
-        | Choices::DEFENDORDER
-        | Choices::DIG
-        | Choices::DIVE
-        | Choices::DIZZYPUNCH
-        | Choices::DOODLE
-        | Choices::DOUBLEHIT
-        | Choices::DOUBLESLAP
-        | Choices::DRAGONDARTS
-        | Choices::DRAGONPULSE
-        | Choices::DRAGONRAGE
-        | Choices::DRAGONRUSH
-        | Choices::DRAGONTAIL
-        | Choices::DRAININGKISS
-        | Choices::DRAINPUNCH
-        | Choices::DRILLRUN
-        | Choices::DRUMBEATING
-        | Choices::DUALWINGBEAT
-        | Choices::EARTHPOWER
-        | Choices::EARTHQUAKE
-        | Choices::EGGBOMB
-        | Choices::ELECTRICTERRAIN
-        | Choices::ELECTROBALL
-        | Choices::ELECTROSHOT
-        | Choices::ENDURE
-        | Choices::ENERGYBALL
-        | Choices::ESPERWING
-        | Choices::EXPANDINGFORCE
-        | Choices::FAIRYLOCK
-        | Choices::FAKEOUT
-        | Choices::FALSESURRENDER
-        | Choices::FEINT
-        | Choices::FIERYDANCE
-        | Choices::FIERYWRATH
-        | Choices::FILLETAWAY
-        | Choices::FIREPLEDGE
-        | Choices::FIRSTIMPRESSION
-        | Choices::FISHIOUSREND
-        | Choices::FLASHCANNON
-        | Choices::FLING
-        | Choices::FLORALHEALING
-        | Choices::FLOWERSHIELD
-        | Choices::FLOWERTRICK
-        | Choices::FLYINGPRESS
-        | Choices::FORCEPALM
-        | Choices::FREEZINGGLARE
-        | Choices::FREEZYFROST
-        | Choices::FROSTBREATH
-        | Choices::FUTURESIGHT
-        | Choices::GASTROACID
-        | Choices::GEOMANCY
-        | Choices::GIGADRAIN
-        | Choices::GLACIATE
-        | Choices::GRASSPLEDGE
-        | Choices::GRASSYTERRAIN
-        | Choices::GRAVAPPLE
-        | Choices::GUARDSPLIT
-        | Choices::GUARDSWAP
-        | Choices::HAIL
-        | Choices::HAMMERARM
-        | Choices::HARDPRESS
-        | Choices::HEALINGWISH
-        | Choices::HEALORDER
-        | Choices::HEALPULSE
-        | Choices::HEARTSWAP
-        | Choices::HEATCRASH
-        | Choices::HEATWAVE
-        | Choices::HEAVYSLAM
-        | Choices::HEX
-        | Choices::HIGHHORSEPOWER
-        | Choices::HIGHJUMPKICK
-        | Choices::HORNLEECH
-        | Choices::HURRICANE
-        | Choices::HYPERVOICE
-        | Choices::ICEBEAM
-        | Choices::ICEHAMMER
-        | Choices::ICICLECRASH
-        | Choices::IMPRISON
-        | Choices::IVYCUDGEL
-        | Choices::JAWLOCK
-        | Choices::JUDGMENT
-        | Choices::JUMPKICK
-        | Choices::JUNGLEHEALING
-        | Choices::KINGSSHIELD
-        | Choices::KOWTOWCLEAVE
-        | Choices::LANDSWRATH
-        | Choices::LASTRESPECTS
-        | Choices::LEAFTORNADO
-        | Choices::LEECHLIFE
-        | Choices::LEECHSEED
-        | Choices::LIFEDEW
-        | Choices::LIQUIDATION
-        | Choices::LOVELYKISS
-        | Choices::LUMINACRASH
-        | Choices::LUNARDANCE
-        | Choices::MAGICALTORQUE
-        | Choices::MAGICROOM
-        | Choices::MAGNETRISE
-        | Choices::MATBLOCK
-        | Choices::MEGAHORN
-        | Choices::MEMENTO
-        | Choices::METALBURST
-        | Choices::METEORBEAM
-        | Choices::METEORMASH
-        | Choices::METRONOME
-        | Choices::MIMIC
-        | Choices::MINIMIZE
-        | Choices::MIRRORSHOT
-        | Choices::MISTYTERRAIN
-        | Choices::MOUNTAINGALE
-        | Choices::MUDBOMB
-        | Choices::MUDDYWATER
-        | Choices::MUDSLAP
-        | Choices::MULTIATTACK
-        | Choices::MYSTICALFIRE
-        | Choices::MYSTICALPOWER
-        | Choices::NATURESMADNESS
-        | Choices::NIGHTDAZE
-        | Choices::NOXIOUSTORQUE
-        | Choices::OBLIVIONWING
-        | Choices::OBSTRUCT
-        | Choices::OCTAZOOKA
-        | Choices::ORDERUP
-        | Choices::ORIGINPULSE
-        | Choices::OUTRAGE
-        | Choices::OVERDRIVE
-        | Choices::PAYBACK
-        | Choices::PETALDANCE
-        | Choices::PHANTOMFORCE
-        | Choices::PLAYROUGH
-        | Choices::POPULATIONBOMB
-        | Choices::POWERSHIFT
-        | Choices::POWERSPLIT
-        | Choices::POWERSWAP
-        | Choices::POWERTRICK
-        | Choices::POWERTRIP
-        | Choices::POWERWHIP
-        | Choices::PRECIPICEBLADES
-        | Choices::PRISMATICLASER
-        | Choices::PROTECT
-        | Choices::PSYCHIC
-        | Choices::PSYCHICFANGS
-        | Choices::PSYCHICNOISE
-        | Choices::PSYCHICTERRAIN
-        | Choices::PSYCHOSHIFT
-        | Choices::PSYCHUP
-        | Choices::PSYSHIELDBASH
-        | Choices::PSYSHOCK
-        | Choices::PSYSTRIKE
-        | Choices::RAGEFIST
-        | Choices::RAGINGBULL
-        | Choices::RAGINGFURY
-        | Choices::RAZORSHELL
-        | Choices::RAZORWIND
-        | Choices::RECYCLE
-        | Choices::RELICSONG
-        | Choices::REVENGE
-        | Choices::ROCKBLAST
-        | Choices::ROCKSLIDE
-        | Choices::ROLEPLAY
-        | Choices::ROTOTILLER
-        | Choices::RUINATION
-        | Choices::SANDSEARSTORM
-        | Choices::SANDSTORM
-        | Choices::SAPPYSEED
-        | Choices::SCARYFACE
-        | Choices::SCORCHINGSANDS
-        | Choices::SECRETSWORD
-        | Choices::SHADOWBONE
-        | Choices::SHADOWSTRIKE
-        | Choices::SHEDTAIL
-        | Choices::SHELLSIDEARM
-        | Choices::SHELTER
-        | Choices::SHIFTGEAR
-        | Choices::SILKTRAP
-        | Choices::SKILLSWAP
-        | Choices::SKITTERSMACK
-        | Choices::SKULLBASH
-        | Choices::SKYDROP
-        | Choices::SLEEPTALK
-        | Choices::SLUDGEBOMB
-        | Choices::SLUDGEWAVE
-        | Choices::SMARTSTRIKE
-        | Choices::SMELLINGSALTS
-        | Choices::SNATCH
-        | Choices::SNOWSCAPE
-        | Choices::SOLARBEAM
-        | Choices::SOLARBLADE
-        | Choices::SPARKLINGARIA
-        | Choices::SPECTRALTHIEF
-        | Choices::SPEEDSWAP
-        | Choices::SPIDERWEB
-        | Choices::SPIKYSHIELD
-        | Choices::SPIRITSHACKLE
-        | Choices::SPITE
-        | Choices::SPITUP
-        | Choices::STOMPINGTANTRUM
-        | Choices::STOREDPOWER
-        | Choices::STORMTHROW
-        | Choices::STRANGESTEAM
-        | Choices::STRENGTHSAP
-        | Choices::STUFFCHEEKS
-        | Choices::SUBSTITUTE
-        | Choices::SUPERFANG
-        | Choices::SWALLOW
-        | Choices::SWEETKISS
-        | Choices::SWITCHEROO
-        | Choices::SYNCHRONOISE
-        | Choices::SYRUPBOMB
-        | Choices::TACHYONCUTTER
-        | Choices::TAILSLAP
-        | Choices::TEATIME
-        | Choices::TEMPERFLARE
-        | Choices::TERABLAST
-        | Choices::TERRAINPULSE
-        | Choices::THOUSANDARROWS
-        | Choices::THOUSANDWAVES
-        | Choices::THRASH
-        | Choices::THUNDER
-        | Choices::THUNDEROUSKICK
-        | Choices::TIDYUP
-        | Choices::TORCHSONG
-        | Choices::TOXIC
-        | Choices::TRANSFORM
-        | Choices::TRIATTACK
-        | Choices::TRICK
-        | Choices::TRIPLEARROWS
-        | Choices::TRIPLEAXEL
-        | Choices::TRIPLEDIVE
-        | Choices::TRIPLEKICK
-        | Choices::TWINBEAM
-        | Choices::UPROAR
-        | Choices::VENOSHOCK
-        | Choices::VICTORYDANCE
-        | Choices::VITALTHROW
-        | Choices::WAKEUPSLAP
-        | Choices::WATERPLEDGE
-        | Choices::WAVECRASH
-        | Choices::WEATHERBALL
-        | Choices::WICKEDTORQUE
-        | Choices::WIDEGUARD
-        | Choices::WILDBOLTSTORM
-        | Choices::WISH
-        | Choices::WONDERROOM
-        | Choices::WORRYSEED
-        | Choices::YAWN
-        | Choices::ZINGZAP
-        | Choices::ZIPPYZAP => 12,
-        Choices::ACROBATICS
-        | Choices::AFTERYOU
-        | Choices::AIRSLASH
-        | Choices::ALLYSWITCH
-        | Choices::ASTONISH
-        | Choices::ATTACKORDER
-        | Choices::ATTRACT
-        | Choices::AUTOTOMIZE
-        | Choices::BADDYBAD
+        Choices::BANEFULBUNKER
         | Choices::BEAKBLAST
-        | Choices::BESTOW
-        | Choices::BODYSLAM
-        | Choices::BRAVEBIRD
-        | Choices::BREAKINGSWIPE
-        | Choices::BRICKBREAK
-        | Choices::CEASELESSEDGE
-        | Choices::CLAMP
-        | Choices::CLEARSMOG
-        | Choices::COMETPUNCH
-        | Choices::CRUNCH
-        | Choices::DARKPULSE
-        | Choices::DECORATE
-        | Choices::DEFOG
-        | Choices::DIRECLAW
-        | Choices::DISARMINGVOICE
-        | Choices::DISCHARGE
-        | Choices::DOUBLEEDGE
-        | Choices::DOUBLETEAM
-        | Choices::DRAGONCHEER
-        | Choices::DRAGONCLAW
-        | Choices::DRAGONHAMMER
-        | Choices::DREAMEATER
-        | Choices::DUALCHOP
-        | Choices::ECHOEDVOICE
-        | Choices::EERIEIMPULSE
-        | Choices::ELECTROWEB
-        | Choices::EMBARGO
-        | Choices::ENTRAINMENT
-        | Choices::FEATHERDANCE
-        | Choices::FIREFANG
-        | Choices::FIRELASH
-        | Choices::FIREPUNCH
-        | Choices::FIRESPIN
-        | Choices::FLAIL
-        | Choices::FLAMEBURST
-        | Choices::FLAMETHROWER
-        | Choices::FLAREBLITZ
-        | Choices::FLATTER
-        | Choices::FLOATYFALL
-        | Choices::FLY
-        | Choices::FOULPLAY
-        | Choices::FURYSWIPES
-        | Choices::GEARGRIND
-        | Choices::GLITZYGLOW
-        | Choices::GRASSWHISTLE
-        | Choices::HEADBUTT
-        | Choices::HEADCHARGE
-        | Choices::HEALBLOCK
-        | Choices::HIDDENPOWER
-        | Choices::HONECLAWS
-        | Choices::HYDROSTEAM
-        | Choices::HYPERFANG
-        | Choices::ICEFANG
-        | Choices::ICEPUNCH
-        | Choices::ICESPINNER
-        | Choices::ICYWIND
-        | Choices::INCINERATE
-        | Choices::INFERNALPARADE
-        | Choices::INSTRUCT
-        | Choices::IRONDEFENSE
-        | Choices::IRONHEAD
-        | Choices::IRONTAIL
-        | Choices::JETPUNCH
-        | Choices::KINESIS
-        | Choices::LAVAPLUME
-        | Choices::LEAFBLADE
-        | Choices::LUNGE
-        | Choices::MAGICCOAT
-        | Choices::MATCHAGOTCHA
-        | Choices::MEGADRAIN
-        | Choices::MOONBLAST
-        | Choices::MORTALSPIN
-        | Choices::MUDSHOT
-        | Choices::MUDSPORT
-        | Choices::NATURALGIFT
-        | Choices::NEEDLEARM
-        | Choices::NIGHTMARE
-        | Choices::NIGHTSHADE
-        | Choices::NIGHTSLASH
-        | Choices::OCTOLOCK
-        | Choices::PALEOWAVE
-        | Choices::PETALBLIZZARD
-        | Choices::PLASMAFISTS
-        | Choices::POISONFANG
-        | Choices::POLLENPUFF
-        | Choices::PRESENT
-        | Choices::PSYBLADE
-        | Choices::PSYWAVE
-        | Choices::QUASH
-        | Choices::QUICKGUARD
-        | Choices::REFLECTTYPE
-        | Choices::REVELATIONDANCE
-        | Choices::REVERSAL
-        | Choices::ROCKSMASH
-        | Choices::ROCKTHROW
-        | Choices::ROCKTOMB
-        | Choices::ROLLINGKICK
-        | Choices::ROUND
-        | Choices::SACREDSWORD
-        | Choices::SALTCURE
-        | Choices::SANDATTACK
-        | Choices::SANDTOMB
-        | Choices::SCALD
-        | Choices::SEEDBOMB
-        | Choices::SHADOWBALL
-        | Choices::SHADOWCLAW
-        | Choices::SHELLSMASH
-        | Choices::SIGNALBEAM
-        | Choices::SIMPLEBEAM
-        | Choices::SING
-        | Choices::SKYUPPERCUT
-        | Choices::SLEEPPOWDER
-        | Choices::SMACKDOWN
-        | Choices::SNAPTRAP
-        | Choices::SNARL
-        | Choices::SNIPESHOT
-        | Choices::SNORE
-        | Choices::SPICYEXTRACT
-        | Choices::SPIKECANNON
-        | Choices::SPIRITBREAK
-        | Choices::SPLISHYSPLASH
-        | Choices::SPORE
-        | Choices::SPOTLIGHT
-        | Choices::STONEAXE
-        | Choices::STRENGTH
-        | Choices::SUPERCELLSLAM
-        | Choices::SURF
-        | Choices::SWAGGER
-        | Choices::TAILWIND
-        | Choices::TAKEHEART
-        | Choices::TARSHOT
-        | Choices::TELEKINESIS
-        | Choices::THROATCHOP
-        | Choices::THUNDERBOLT
-        | Choices::THUNDERCAGE
-        | Choices::THUNDERFANG
-        | Choices::THUNDERPUNCH
-        | Choices::TORMENT
-        | Choices::TROPKICK
-        | Choices::UPPERHAND
-        | Choices::VOLTTACKLE
-        | Choices::WATERFALL
-        | Choices::WATERSPORT
-        | Choices::WHIRLPOOL
-        | Choices::WILDCHARGE
-        | Choices::WILLOWISP
-        | Choices::WOODHAMMER
-        | Choices::XSCISSOR
-        | Choices::ZENHEADBUTT => 16,
-        Choices::ABSORB
-        | Choices::ACCELEROCK
-        | Choices::ACID
-        | Choices::ACIDARMOR
-        | Choices::ACIDSPRAY
-        | Choices::ACUPRESSURE
-        | Choices::AERIALACE
-        | Choices::AGILITY
-        | Choices::AIRCUTTER
-        | Choices::AMNESIA
-        | Choices::ANCHORSHOT
-        | Choices::AQUACUTTER
-        | Choices::AQUAJET
-        | Choices::AQUARING
-        | Choices::ARMTHRUST
-        | Choices::AROMATICMIST
-        | Choices::ASSIST
-        | Choices::AURASPHERE
-        | Choices::AURORABEAM
-        | Choices::AURORAVEIL
-        | Choices::BABYDOLLEYES
-        | Choices::BARRAGE
-        | Choices::BARRIER
-        | Choices::BATONPASS
-        | Choices::BIND
-        | Choices::BITE
-        | Choices::BONECLUB
-        | Choices::BOUNCYBUBBLE
-        | Choices::BRANCHPOKE
-        | Choices::BRUTALSWING
-        | Choices::BUBBLE
-        | Choices::BUBBLEBEAM
-        | Choices::BUGBITE
-        | Choices::BULKUP
-        | Choices::BULLDOZE
-        | Choices::BULLETPUNCH
-        | Choices::BULLETSEED
-        | Choices::BUZZYBUZZ
-        | Choices::CALMMIND
-        | Choices::CAMOUFLAGE
-        | Choices::CAPTIVATE
-        | Choices::CELEBRATE
-        | Choices::CHARGE
-        | Choices::CHARM
-        | Choices::CHATTER
-        | Choices::CHILLINGWATER
-        | Choices::CHIPAWAY
-        | Choices::COIL
-        | Choices::CONFIDE
-        | Choices::CONFUSION
-        | Choices::CONSTRICT
-        | Choices::CONVERSION
-        | Choices::CONVERSION2
-        | Choices::COPYCAT
-        | Choices::CORROSIVEGAS
-        | Choices::COSMICPOWER
-        | Choices::COTTONSPORE
-        | Choices::COUNTER
-        | Choices::COVET
-        | Choices::CROSSPOISON
-        | Choices::CUT
-        | Choices::DEFENSECURL
-        | Choices::DISABLE
-        | Choices::DOUBLEKICK
-        | Choices::DRAGONBREATH
-        | Choices::DRAGONDANCE
-        | Choices::DRILLPECK
-        | Choices::ELECTRIFY
-        | Choices::EMBER
-        | Choices::EXTRASENSORY
-        | Choices::FACADE
-        | Choices::FAIRYWIND
-        | Choices::FAKETEARS
-        | Choices::FALSESWIPE
-        | Choices::FEINTATTACK
-        | Choices::FELLSTINGER
-        | Choices::FLAMECHARGE
-        | Choices::FLAMEWHEEL
-        | Choices::FLASH
-        | Choices::FLIPTURN
-        | Choices::FOCUSENERGY
-        | Choices::FOCUSPUNCH
-        | Choices::FOLLOWME
-        | Choices::FORESIGHT
-        | Choices::FORESTSCURSE
-        | Choices::FREEZEDRY
-        | Choices::FRUSTRATION
-        | Choices::FURYATTACK
-        | Choices::FURYCUTTER
-        | Choices::GEARUP
-        | Choices::GLARE
-        | Choices::GRASSKNOT
-        | Choices::GRASSYGLIDE
-        | Choices::GROWL
-        | Choices::GROWTH
-        | Choices::GUST
-        | Choices::HAPPYHOUR
-        | Choices::HARDEN
-        | Choices::HAZE
-        | Choices::HEARTSTAMP
-        | Choices::HELPINGHAND
-        | Choices::HOLDBACK
-        | Choices::HOLDHANDS
-        | Choices::HORNATTACK
-        | Choices::HOWL
-        | Choices::HYPNOSIS
-        | Choices::ICEBALL
-        | Choices::ICESHARD
-        | Choices::ICICLESPEAR
-        | Choices::INFESTATION
-        | Choices::INGRAIN
-        | Choices::IONDELUGE
-        | Choices::KARATECHOP
-        | Choices::KNOCKOFF
-        | Choices::LASERFOCUS
-        | Choices::LEAFAGE
-        | Choices::LEER
-        | Choices::LICK
-        | Choices::LIGHTSCREEN
-        | Choices::LOWKICK
-        | Choices::LOWSWEEP
-        | Choices::LUCKYCHANT
-        | Choices::MACHPUNCH
-        | Choices::MAGICALLEAF
-        | Choices::MAGICPOWDER
-        | Choices::MAGNETBOMB
-        | Choices::MAGNETICFLUX
-        | Choices::MAGNITUDE
-        | Choices::MEDITATE
-        | Choices::MEFIRST
-        | Choices::MEGAPUNCH
-        | Choices::METALCLAW
-        | Choices::METALSOUND
-        | Choices::MIRACLEEYE
-        | Choices::MIRRORCOAT
-        | Choices::MIRRORMOVE
-        | Choices::MIST
-        | Choices::NASTYPLOT
-        | Choices::NATUREPOWER
-        | Choices::NOBLEROAR
-        | Choices::NUZZLE
-        | Choices::ODORSLEUTH
-        | Choices::PAINSPLIT
-        | Choices::PARABOLICCHARGE
-        | Choices::PARTINGSHOT
-        | Choices::PAYDAY
-        | Choices::PECK
-        | Choices::PIKAPAPOW
-        | Choices::PINMISSILE
-        | Choices::PLAYNICE
-        | Choices::PLUCK
-        | Choices::POISONGAS
-        | Choices::POISONJAB
-        | Choices::POISONPOWDER
-        | Choices::POISONSTING
-        | Choices::POISONTAIL
-        | Choices::POUNCE
-        | Choices::POUND
-        | Choices::POWDER
-        | Choices::POWDERSNOW
-        | Choices::POWERGEM
-        | Choices::POWERUPPUNCH
-        | Choices::PSYBEAM
-        | Choices::PSYCHOCUT
+        | Choices::KINGSSHIELD
+        | Choices::OBSTRUCT
+        | Choices::PROTECT
         | Choices::PURIFY
-        | Choices::PURSUIT
-        | Choices::QUICKATTACK
-        | Choices::QUIVERDANCE
-        | Choices::RAGE
-        | Choices::RAGEPOWDER
-        | Choices::RAPIDSPIN
-        | Choices::RAZORLEAF
-        | Choices::REFLECT
-        | Choices::REFRESH
-        | Choices::RETURN
-        | Choices::RISINGVOLTAGE
-        | Choices::ROAR
-        | Choices::ROCKCLIMB
-        | Choices::ROCKPOLISH
-        | Choices::ROLLOUT
-        | Choices::SAFEGUARD
-        | Choices::SCALESHOT
-        | Choices::SCRATCH
-        | Choices::SCREECH
-        | Choices::SECRETPOWER
-        | Choices::SEISMICTOSS
-        | Choices::SHADOWPUNCH
-        | Choices::SHADOWSNEAK
-        | Choices::SHARPEN
-        | Choices::SHOCKWAVE
-        | Choices::SIZZLYSLIDE
-        | Choices::SLAM
-        | Choices::SLASH
-        | Choices::SLUDGE
-        | Choices::SMOG
-        | Choices::SMOKESCREEN
-        | Choices::SOAK
-        | Choices::SONICBOOM
-        | Choices::SPARK
-        | Choices::SPIKES
-        | Choices::SPLASH
-        | Choices::STEALTHROCK
-        | Choices::STEAMROLLER
-        | Choices::STEELWING
-        | Choices::STICKYWEB
-        | Choices::STOCKPILE
-        | Choices::STOMP
-        | Choices::STRINGSHOT
-        | Choices::STRUGGLEBUG
-        | Choices::STUNSPORE
-        | Choices::SUBMISSION
-        | Choices::SUPERSONIC
-        | Choices::SWEETSCENT
-        | Choices::SWIFT
-        | Choices::SWORDSDANCE
-        | Choices::TACKLE
-        | Choices::TAILGLOW
-        | Choices::TAILWHIP
-        | Choices::TAKEDOWN
-        | Choices::TAUNT
-        | Choices::TEARFULLOOK
-        | Choices::TEETERDANCE
-        | Choices::TELEPORT
-        | Choices::THIEF
-        | Choices::THUNDERSHOCK
-        | Choices::THUNDERWAVE
-        | Choices::TICKLE
-        | Choices::TOPSYTURVY
-        | Choices::TOXICSPIKES
-        | Choices::TOXICTHREAD
-        | Choices::TRAILBLAZE
-        | Choices::TRICKORTREAT
-        | Choices::TWINEEDLE
-        | Choices::TWISTER
-        | Choices::UTURN
-        | Choices::VACUUMWAVE
-        | Choices::VEEVEEVOLLEY
-        | Choices::VENOMDRENCH
-        | Choices::VINEWHIP
-        | Choices::VISEGRIP
-        | Choices::VOLTSWITCH
-        | Choices::WATERGUN
-        | Choices::WATERPULSE
-        | Choices::WATERSHURIKEN
-        | Choices::WHIRLWIND
-        | Choices::WINGATTACK
-        | Choices::WITHDRAW
-        | Choices::WORKUP
-        | Choices::WRAP => 20,
-        _ => 1,
+        | Choices::SANDSTORM
+        | Choices::SNOWSCAPE
+        | Choices::SPIKYSHIELD
+        | Choices::STRENGTHSAP
+        | Choices::WISH => return 5,
+        Choices::SHELLTRAP | Choices::SPINOUT => return 10,
+        Choices::NIGHTSLASH => return 20,
+        _ => {}
     }
-    #[cfg(not(feature = "champions"))]
-    match id {
-        Choices::REVIVALBLESSING | Choices::SKETCH | Choices::STRUGGLE => 1,
-        Choices::AEROBLAST
-        | Choices::ANCIENTPOWER
-        | Choices::ARMORCANNON
-        | Choices::AROMATHERAPY
-        | Choices::ASTRALBARRAGE
-        | Choices::BEHEMOTHBASH
-        | Choices::BEHEMOTHBLADE
-        | Choices::BLASTBURN
-        | Choices::BLIZZARD
-        | Choices::BLOCK
-        | Choices::BLOODMOON
-        | Choices::BLUEFLARE
-        | Choices::BOLTSTRIKE
-        | Choices::BOUNCE
-        | Choices::BURNINGJEALOUSY
-        | Choices::BURNUP
-        | Choices::CHLOROBLAST
-        | Choices::CLANGINGSCALES
-        | Choices::CLANGOROUSSOUL
-        | Choices::CLOSECOMBAT
-        | Choices::COLLISIONCOURSE
-        | Choices::CROSSCHOP
-        | Choices::CRUSHGRIP
-        | Choices::DESTINYBOND
-        | Choices::DETECT
-        | Choices::DIAMONDSTORM
-        | Choices::DOOMDESIRE
-        | Choices::DOUBLEIRONBASH
-        | Choices::DOUBLESHOCK
-        | Choices::DRACOMETEOR
-        | Choices::DRAGONASCENT
-        | Choices::DRAGONENERGY
-        | Choices::DYNAMAXCANNON
-        | Choices::DYNAMICPUNCH
-        | Choices::EERIESPELL
-        | Choices::ELECTRODRIFT
-        | Choices::ENCORE
-        | Choices::ENDEAVOR
-        | Choices::ERUPTION
-        | Choices::ETERNABEAM
-        | Choices::EXPLOSION
-        | Choices::EXTREMESPEED
-        | Choices::FICKLEBEAM
-        | Choices::FINALGAMBIT
-        | Choices::FIREBLAST
-        | Choices::FISSURE
-        | Choices::FLEURCANNON
-        | Choices::FOCUSBLAST
-        | Choices::FREEZESHOCK
-        | Choices::FRENZYPLANT
-        | Choices::FUSIONBOLT
-        | Choices::FUSIONFLARE
-        | Choices::GIGAIMPACT
-        | Choices::GIGATONHAMMER
-        | Choices::GLACIALLANCE
-        | Choices::GLAIVERUSH
-        | Choices::GRAVITY
-        | Choices::GRUDGE
-        | Choices::GUILLOTINE
-        | Choices::GUNKSHOT
-        | Choices::GYROBALL
-        | Choices::HEADLONGRUSH
-        | Choices::HEADSMASH
-        | Choices::HEALBELL
-        | Choices::HORNDRILL
-        | Choices::HYDROCANNON
-        | Choices::HYDROPUMP
-        | Choices::HYPERBEAM
-        | Choices::HYPERDRILL
-        | Choices::HYPERSPACEFURY
-        | Choices::HYPERSPACEHOLE
-        | Choices::ICEBURN
-        | Choices::INFERNO
-        | Choices::LASHOUT
-        | Choices::LASTRESORT
-        | Choices::LEAFSTORM
-        | Choices::LIGHTOFRUIN
-        | Choices::LOCKON
-        | Choices::LUNARBLESSING
-        | Choices::LUSTERPURGE
-        | Choices::MAGMASTORM
-        | Choices::MAKEITRAIN
-        | Choices::MALIGNANTCHAIN
-        | Choices::MEANLOOK
-        | Choices::MEGAKICK
-        | Choices::METEORASSAULT
-        | Choices::MIGHTYCLEAVE
-        | Choices::MILKDRINK
-        | Choices::MINDBLOWN
-        | Choices::MINDREADER
-        | Choices::MISTBALL
-        | Choices::MISTYEXPLOSION
-        | Choices::MOONGEISTBEAM
-        | Choices::MOONLIGHT
-        | Choices::MORNINGSUN
-        | Choices::NORETREAT
-        | Choices::OMINOUSWIND
-        | Choices::OVERHEAT
-        | Choices::PERISHSONG
-        | Choices::PHOTONGEYSER
-        | Choices::POLTERGEIST
-        | Choices::PSYCHOBOOST
-        | Choices::PUNISHMENT
-        | Choices::PYROBALL
-        | Choices::RAINDANCE
-        | Choices::RECOVER
-        | Choices::REST
-        | Choices::RETALIATE
-        | Choices::ROAROFTIME
-        | Choices::ROCKWRECKER
-        | Choices::ROOST
-        | Choices::SACREDFIRE
-        | Choices::SEARINGSHOT
-        | Choices::SEEDFLARE
-        | Choices::SELFDESTRUCT
-        | Choices::SHADOWFORCE
-        | Choices::SHEERCOLD
-        | Choices::SHELLTRAP
-        | Choices::SHOREUP
-        | Choices::SILVERWIND
-        | Choices::SKYATTACK
-        | Choices::SLACKOFF
-        | Choices::SOFTBOILED
-        | Choices::SPACIALREND
-        | Choices::SPARKLYSWIRL
-        | Choices::SPINOUT
-        | Choices::SPRINGTIDESTORM
-        | Choices::STEAMERUPTION
-        | Choices::STEELBEAM
-        | Choices::STEELROLLER
-        | Choices::STONEEDGE
-        | Choices::SUCKERPUNCH
-        | Choices::SUNNYDAY
-        | Choices::SUNSTEELSTRIKE
-        | Choices::SUPERPOWER
-        | Choices::SURGINGSTRIKES
-        | Choices::SYNTHESIS
-        | Choices::TECHNOBLAST
-        | Choices::TERASTARSTORM
-        | Choices::THUNDERCLAP
-        | Choices::TRICKROOM
-        | Choices::TRUMPCARD
-        | Choices::VCREATE
-        | Choices::WATERSPOUT
-        | Choices::WICKEDBLOW
-        | Choices::WRINGOUT
-        | Choices::ZAPCANNON => 8,
-        Choices::ALLURINGVOICE
-        | Choices::APPLEACID
-        | Choices::AQUASTEP
-        | Choices::AQUATAIL
-        | Choices::ASSURANCE
-        | Choices::AURAWHEEL
-        | Choices::AVALANCHE
-        | Choices::AXEKICK
-        | Choices::BANEFULBUNKER
-        | Choices::BARBBARRAGE
-        | Choices::BEATUP
-        | Choices::BELCH
-        | Choices::BELLYDRUM
-        | Choices::BIDE
-        | Choices::BITTERBLADE
-        | Choices::BITTERMALICE
-        | Choices::BLAZEKICK
-        | Choices::BLAZINGTORQUE
-        | Choices::BLEAKWINDSTORM
-        | Choices::BODYPRESS
-        | Choices::BOLTBEAK
-        | Choices::BONEMERANG
-        | Choices::BONERUSH
-        | Choices::BOOMBURST
-        | Choices::BRINE
-        | Choices::BUGBUZZ
-        | Choices::BURNINGBULWARK
-        | Choices::CHARGEBEAM
-        | Choices::CHILLYRECEPTION
-        | Choices::CIRCLETHROW
-        | Choices::COACHING
-        | Choices::COMBATTORQUE
-        | Choices::COMEUPPANCE
-        | Choices::CONFUSERAY
-        | Choices::COREENFORCER
-        | Choices::COTTONGUARD
-        | Choices::COURTCHANGE
-        | Choices::CRABHAMMER
-        | Choices::CRAFTYSHIELD
-        | Choices::CRUSHCLAW
-        | Choices::CURSE
-        | Choices::DARKESTLARIAT
-        | Choices::DARKVOID
-        | Choices::DAZZLINGGLEAM
-        | Choices::DEFENDORDER
-        | Choices::DIG
-        | Choices::DIVE
-        | Choices::DIZZYPUNCH
-        | Choices::DOODLE
-        | Choices::DOUBLEHIT
-        | Choices::DOUBLESLAP
-        | Choices::DRAGONDARTS
-        | Choices::DRAGONPULSE
-        | Choices::DRAGONRAGE
-        | Choices::DRAGONRUSH
-        | Choices::DRAGONTAIL
-        | Choices::DRAININGKISS
-        | Choices::DRAINPUNCH
-        | Choices::DRILLRUN
-        | Choices::DRUMBEATING
-        | Choices::DUALWINGBEAT
-        | Choices::EARTHPOWER
-        | Choices::EARTHQUAKE
-        | Choices::EGGBOMB
-        | Choices::ELECTRICTERRAIN
-        | Choices::ELECTROBALL
-        | Choices::ELECTROSHOT
-        | Choices::ENDURE
-        | Choices::ENERGYBALL
-        | Choices::ESPERWING
-        | Choices::EXPANDINGFORCE
-        | Choices::FAIRYLOCK
-        | Choices::FAKEOUT
-        | Choices::FALSESURRENDER
-        | Choices::FEINT
-        | Choices::FIERYDANCE
-        | Choices::FIERYWRATH
-        | Choices::FILLETAWAY
-        | Choices::FIREPLEDGE
-        | Choices::FIRSTIMPRESSION
-        | Choices::FISHIOUSREND
-        | Choices::FLASHCANNON
-        | Choices::FLING
-        | Choices::FLORALHEALING
-        | Choices::FLOWERSHIELD
-        | Choices::FLOWERTRICK
-        | Choices::FLYINGPRESS
-        | Choices::FORCEPALM
-        | Choices::FREEZINGGLARE
-        | Choices::FREEZYFROST
-        | Choices::FROSTBREATH
-        | Choices::FUTURESIGHT
-        | Choices::GASTROACID
-        | Choices::GEOMANCY
-        | Choices::GIGADRAIN
-        | Choices::GLACIATE
-        | Choices::GRASSPLEDGE
-        | Choices::GRASSYTERRAIN
-        | Choices::GRAVAPPLE
-        | Choices::GUARDSPLIT
-        | Choices::GUARDSWAP
-        | Choices::HAIL
-        | Choices::HAMMERARM
-        | Choices::HARDPRESS
-        | Choices::HEALINGWISH
-        | Choices::HEALORDER
-        | Choices::HEALPULSE
-        | Choices::HEARTSWAP
-        | Choices::HEATCRASH
-        | Choices::HEATWAVE
-        | Choices::HEAVYSLAM
-        | Choices::HEX
-        | Choices::HIGHHORSEPOWER
-        | Choices::HIGHJUMPKICK
-        | Choices::HORNLEECH
-        | Choices::HURRICANE
-        | Choices::HYPERVOICE
-        | Choices::ICEBEAM
-        | Choices::ICEHAMMER
-        | Choices::ICICLECRASH
-        | Choices::IMPRISON
-        | Choices::IVYCUDGEL
-        | Choices::JAWLOCK
-        | Choices::JUDGMENT
-        | Choices::JUMPKICK
-        | Choices::JUNGLEHEALING
-        | Choices::KINGSSHIELD
-        | Choices::KOWTOWCLEAVE
-        | Choices::LANDSWRATH
-        | Choices::LASTRESPECTS
-        | Choices::LEAFTORNADO
-        | Choices::LEECHLIFE
-        | Choices::LEECHSEED
-        | Choices::LIFEDEW
-        | Choices::LIQUIDATION
-        | Choices::LOVELYKISS
-        | Choices::LUMINACRASH
-        | Choices::LUNARDANCE
-        | Choices::MAGICALTORQUE
-        | Choices::MAGICROOM
-        | Choices::MAGNETRISE
-        | Choices::MATBLOCK
-        | Choices::MEGAHORN
-        | Choices::MEMENTO
-        | Choices::METALBURST
-        | Choices::METEORBEAM
-        | Choices::METEORMASH
-        | Choices::METRONOME
-        | Choices::MIMIC
-        | Choices::MINIMIZE
-        | Choices::MIRRORSHOT
-        | Choices::MISTYTERRAIN
-        | Choices::MOUNTAINGALE
-        | Choices::MUDBOMB
-        | Choices::MUDDYWATER
-        | Choices::MUDSLAP
-        | Choices::MULTIATTACK
-        | Choices::MYSTICALFIRE
-        | Choices::MYSTICALPOWER
-        | Choices::NATURESMADNESS
-        | Choices::NIGHTDAZE
-        | Choices::NOXIOUSTORQUE
-        | Choices::OBLIVIONWING
-        | Choices::OBSTRUCT
-        | Choices::OCTAZOOKA
-        | Choices::ORDERUP
-        | Choices::ORIGINPULSE
-        | Choices::OUTRAGE
-        | Choices::OVERDRIVE
-        | Choices::PAYBACK
-        | Choices::PETALDANCE
-        | Choices::PHANTOMFORCE
-        | Choices::PLAYROUGH
-        | Choices::POPULATIONBOMB
-        | Choices::POWERSHIFT
-        | Choices::POWERSPLIT
-        | Choices::POWERSWAP
-        | Choices::POWERTRICK
-        | Choices::POWERTRIP
-        | Choices::POWERWHIP
-        | Choices::PRECIPICEBLADES
-        | Choices::PRISMATICLASER
-        | Choices::PROTECT
-        | Choices::PSYCHIC
-        | Choices::PSYCHICFANGS
-        | Choices::PSYCHICNOISE
-        | Choices::PSYCHICTERRAIN
-        | Choices::PSYCHOSHIFT
-        | Choices::PSYCHUP
-        | Choices::PSYSHIELDBASH
-        | Choices::PSYSHOCK
-        | Choices::PSYSTRIKE
-        | Choices::RAGEFIST
-        | Choices::RAGINGBULL
-        | Choices::RAGINGFURY
-        | Choices::RAZORSHELL
-        | Choices::RAZORWIND
-        | Choices::RECYCLE
-        | Choices::RELICSONG
-        | Choices::REVENGE
-        | Choices::ROCKBLAST
-        | Choices::ROCKSLIDE
-        | Choices::ROLEPLAY
-        | Choices::ROTOTILLER
-        | Choices::RUINATION
-        | Choices::SANDSEARSTORM
-        | Choices::SANDSTORM
-        | Choices::SAPPYSEED
-        | Choices::SCARYFACE
-        | Choices::SCORCHINGSANDS
-        | Choices::SECRETSWORD
-        | Choices::SHADOWBONE
-        | Choices::SHADOWSTRIKE
-        | Choices::SHEDTAIL
-        | Choices::SHELLSIDEARM
-        | Choices::SHELTER
-        | Choices::SHIFTGEAR
-        | Choices::SILKTRAP
-        | Choices::SKILLSWAP
-        | Choices::SKITTERSMACK
-        | Choices::SKULLBASH
-        | Choices::SKYDROP
-        | Choices::SLEEPTALK
-        | Choices::SLUDGEBOMB
-        | Choices::SLUDGEWAVE
-        | Choices::SMARTSTRIKE
-        | Choices::SMELLINGSALTS
-        | Choices::SNATCH
-        | Choices::SNOWSCAPE
-        | Choices::SOLARBEAM
-        | Choices::SOLARBLADE
-        | Choices::SPARKLINGARIA
-        | Choices::SPECTRALTHIEF
-        | Choices::SPEEDSWAP
-        | Choices::SPIDERWEB
-        | Choices::SPIKYSHIELD
-        | Choices::SPIRITSHACKLE
-        | Choices::SPITE
-        | Choices::SPITUP
-        | Choices::STOMPINGTANTRUM
-        | Choices::STOREDPOWER
-        | Choices::STORMTHROW
-        | Choices::STRANGESTEAM
-        | Choices::STRENGTHSAP
-        | Choices::STUFFCHEEKS
-        | Choices::SUBSTITUTE
-        | Choices::SUPERFANG
-        | Choices::SWALLOW
-        | Choices::SWEETKISS
-        | Choices::SWITCHEROO
-        | Choices::SYNCHRONOISE
-        | Choices::SYRUPBOMB
-        | Choices::TACHYONCUTTER
-        | Choices::TAILSLAP
-        | Choices::TEATIME
-        | Choices::TEMPERFLARE
-        | Choices::TERABLAST
-        | Choices::TERRAINPULSE
-        | Choices::THOUSANDARROWS
-        | Choices::THOUSANDWAVES
-        | Choices::THRASH
-        | Choices::THUNDER
-        | Choices::THUNDEROUSKICK
-        | Choices::TIDYUP
-        | Choices::TORCHSONG
-        | Choices::TOXIC
-        | Choices::TRANSFORM
-        | Choices::TRIATTACK
-        | Choices::TRICK
-        | Choices::TRIPLEARROWS
-        | Choices::TRIPLEAXEL
-        | Choices::TRIPLEDIVE
-        | Choices::TRIPLEKICK
-        | Choices::TWINBEAM
-        | Choices::UPROAR
-        | Choices::VENOSHOCK
-        | Choices::VICTORYDANCE
-        | Choices::VITALTHROW
-        | Choices::WAKEUPSLAP
-        | Choices::WATERPLEDGE
-        | Choices::WAVECRASH
-        | Choices::WEATHERBALL
-        | Choices::WICKEDTORQUE
-        | Choices::WIDEGUARD
-        | Choices::WILDBOLTSTORM
-        | Choices::WISH
-        | Choices::WONDERROOM
-        | Choices::WORRYSEED
-        | Choices::YAWN
-        | Choices::ZINGZAP
-        | Choices::ZIPPYZAP => 16,
-        Choices::ACROBATICS
-        | Choices::AFTERYOU
-        | Choices::AIRSLASH
-        | Choices::ALLYSWITCH
-        | Choices::ASTONISH
-        | Choices::ATTACKORDER
-        | Choices::ATTRACT
-        | Choices::AUTOTOMIZE
-        | Choices::BADDYBAD
-        | Choices::BEAKBLAST
-        | Choices::BESTOW
-        | Choices::BODYSLAM
-        | Choices::BRAVEBIRD
-        | Choices::BREAKINGSWIPE
-        | Choices::BRICKBREAK
-        | Choices::CEASELESSEDGE
-        | Choices::CLAMP
-        | Choices::CLEARSMOG
-        | Choices::COMETPUNCH
-        | Choices::CRUNCH
-        | Choices::DARKPULSE
-        | Choices::DECORATE
-        | Choices::DEFOG
-        | Choices::DIRECLAW
-        | Choices::DISARMINGVOICE
-        | Choices::DISCHARGE
-        | Choices::DOUBLEEDGE
-        | Choices::DOUBLETEAM
-        | Choices::DRAGONCHEER
-        | Choices::DRAGONCLAW
-        | Choices::DRAGONHAMMER
-        | Choices::DREAMEATER
-        | Choices::DUALCHOP
-        | Choices::ECHOEDVOICE
-        | Choices::EERIEIMPULSE
-        | Choices::ELECTROWEB
-        | Choices::EMBARGO
-        | Choices::ENTRAINMENT
-        | Choices::FEATHERDANCE
-        | Choices::FIREFANG
-        | Choices::FIRELASH
-        | Choices::FIREPUNCH
-        | Choices::FIRESPIN
-        | Choices::FLAIL
-        | Choices::FLAMEBURST
-        | Choices::FLAMETHROWER
-        | Choices::FLAREBLITZ
-        | Choices::FLATTER
-        | Choices::FLOATYFALL
-        | Choices::FLY
-        | Choices::FOULPLAY
-        | Choices::FURYSWIPES
-        | Choices::GEARGRIND
-        | Choices::GLITZYGLOW
-        | Choices::GRASSWHISTLE
-        | Choices::HEADBUTT
-        | Choices::HEADCHARGE
-        | Choices::HEALBLOCK
-        | Choices::HIDDENPOWER
-        | Choices::HONECLAWS
-        | Choices::HYDROSTEAM
-        | Choices::HYPERFANG
-        | Choices::ICEFANG
-        | Choices::ICEPUNCH
-        | Choices::ICESPINNER
-        | Choices::ICYWIND
-        | Choices::INCINERATE
-        | Choices::INFERNALPARADE
-        | Choices::INSTRUCT
-        | Choices::IRONDEFENSE
-        | Choices::IRONHEAD
-        | Choices::IRONTAIL
-        | Choices::JETPUNCH
-        | Choices::KINESIS
-        | Choices::LAVAPLUME
-        | Choices::LEAFBLADE
-        | Choices::LUNGE
-        | Choices::MAGICCOAT
-        | Choices::MATCHAGOTCHA
-        | Choices::MEGADRAIN
-        | Choices::MOONBLAST
-        | Choices::MORTALSPIN
-        | Choices::MUDSHOT
-        | Choices::MUDSPORT
-        | Choices::NATURALGIFT
-        | Choices::NEEDLEARM
-        | Choices::NIGHTMARE
-        | Choices::NIGHTSHADE
-        | Choices::NIGHTSLASH
-        | Choices::OCTOLOCK
-        | Choices::PALEOWAVE
-        | Choices::PETALBLIZZARD
-        | Choices::PLASMAFISTS
-        | Choices::POISONFANG
-        | Choices::POLLENPUFF
-        | Choices::PRESENT
-        | Choices::PSYBLADE
-        | Choices::PSYWAVE
-        | Choices::QUASH
-        | Choices::QUICKGUARD
-        | Choices::REFLECTTYPE
-        | Choices::REVELATIONDANCE
-        | Choices::REVERSAL
-        | Choices::ROCKSMASH
-        | Choices::ROCKTHROW
-        | Choices::ROCKTOMB
-        | Choices::ROLLINGKICK
-        | Choices::ROUND
-        | Choices::SACREDSWORD
-        | Choices::SALTCURE
-        | Choices::SANDATTACK
-        | Choices::SANDTOMB
-        | Choices::SCALD
-        | Choices::SEEDBOMB
-        | Choices::SHADOWBALL
-        | Choices::SHADOWCLAW
-        | Choices::SHELLSMASH
-        | Choices::SIGNALBEAM
-        | Choices::SIMPLEBEAM
-        | Choices::SING
-        | Choices::SKYUPPERCUT
-        | Choices::SLEEPPOWDER
-        | Choices::SMACKDOWN
-        | Choices::SNAPTRAP
-        | Choices::SNARL
-        | Choices::SNIPESHOT
-        | Choices::SNORE
-        | Choices::SPICYEXTRACT
-        | Choices::SPIKECANNON
-        | Choices::SPIRITBREAK
-        | Choices::SPLISHYSPLASH
-        | Choices::SPORE
-        | Choices::SPOTLIGHT
-        | Choices::STONEAXE
-        | Choices::STRENGTH
-        | Choices::SUPERCELLSLAM
-        | Choices::SURF
-        | Choices::SWAGGER
-        | Choices::TAILWIND
-        | Choices::TAKEHEART
-        | Choices::TARSHOT
-        | Choices::TELEKINESIS
-        | Choices::THROATCHOP
-        | Choices::THUNDERBOLT
-        | Choices::THUNDERCAGE
-        | Choices::THUNDERFANG
-        | Choices::THUNDERPUNCH
-        | Choices::TORMENT
-        | Choices::TROPKICK
-        | Choices::UPPERHAND
-        | Choices::VOLTTACKLE
-        | Choices::WATERFALL
-        | Choices::WATERSPORT
-        | Choices::WHIRLPOOL
-        | Choices::WILDCHARGE
-        | Choices::WILLOWISP
-        | Choices::WOODHAMMER
-        | Choices::XSCISSOR
-        | Choices::ZENHEADBUTT => 24,
-        Choices::ACCELEROCK
-        | Choices::ACIDARMOR
-        | Choices::ACIDSPRAY
-        | Choices::AERIALACE
-        | Choices::AMNESIA
-        | Choices::ANCHORSHOT
-        | Choices::AQUACUTTER
-        | Choices::AQUAJET
-        | Choices::AQUARING
-        | Choices::ARMTHRUST
-        | Choices::AROMATICMIST
-        | Choices::ASSIST
-        | Choices::AURASPHERE
-        | Choices::AURORABEAM
-        | Choices::AURORAVEIL
-        | Choices::BARRAGE
-        | Choices::BARRIER
-        | Choices::BIND
-        | Choices::BONECLUB
-        | Choices::BOUNCYBUBBLE
-        | Choices::BRUTALSWING
-        | Choices::BUBBLEBEAM
-        | Choices::BUGBITE
-        | Choices::BULKUP
-        | Choices::BULLDOZE
-        | Choices::BUZZYBUZZ
-        | Choices::CALMMIND
-        | Choices::CAMOUFLAGE
-        | Choices::CAPTIVATE
-        | Choices::CHARGE
-        | Choices::CHARM
-        | Choices::CHATTER
-        | Choices::CHILLINGWATER
-        | Choices::CHIPAWAY
-        | Choices::COIL
-        | Choices::CONFIDE
-        | Choices::COPYCAT
-        | Choices::COSMICPOWER
-        | Choices::COUNTER
-        | Choices::CROSSPOISON
-        | Choices::DISABLE
-        | Choices::DRAGONBREATH
-        | Choices::DRAGONDANCE
-        | Choices::DRILLPECK
-        | Choices::ELECTRIFY
-        | Choices::EXTRASENSORY
-        | Choices::FACADE
-        | Choices::FAKETEARS
-        | Choices::FEINTATTACK
-        | Choices::FLAMECHARGE
-        | Choices::FLASH
-        | Choices::FLIPTURN
-        | Choices::FOCUSPUNCH
-        | Choices::FOLLOWME
-        | Choices::FORESTSCURSE
-        | Choices::FREEZEDRY
-        | Choices::FRUSTRATION
-        | Choices::FURYATTACK
-        | Choices::FURYCUTTER
-        | Choices::GEARUP
-        | Choices::GRASSKNOT
-        | Choices::GRASSYGLIDE
-        | Choices::GROWTH
-        | Choices::HELPINGHAND
-        | Choices::HYPNOSIS
-        | Choices::ICEBALL
-        | Choices::INFESTATION
-        | Choices::INGRAIN
-        | Choices::KNOCKOFF
-        | Choices::LOWKICK
-        | Choices::LOWSWEEP
-        | Choices::MAGICALLEAF
-        | Choices::MAGICPOWDER
-        | Choices::MAGNETBOMB
-        | Choices::MAGNETICFLUX
-        | Choices::MEFIRST
-        | Choices::MEGAPUNCH
-        | Choices::MIRRORCOAT
-        | Choices::MIRRORMOVE
-        | Choices::NASTYPLOT
-        | Choices::NATUREPOWER
-        | Choices::NUZZLE
-        | Choices::PAINSPLIT
-        | Choices::PARABOLICCHARGE
-        | Choices::PARTINGSHOT
-        | Choices::PAYDAY
-        | Choices::PIKAPAPOW
-        | Choices::PINMISSILE
-        | Choices::PLAYNICE
-        | Choices::PLUCK
-        | Choices::POISONJAB
-        | Choices::POUNCE
-        | Choices::POWDER
-        | Choices::POWERGEM
-        | Choices::POWERUPPUNCH
-        | Choices::PSYBEAM
-        | Choices::PSYCHOCUT
-        | Choices::PURIFY
-        | Choices::PURSUIT
-        | Choices::QUIVERDANCE
-        | Choices::RAGE
-        | Choices::RAGEPOWDER
-        | Choices::REFLECT
-        | Choices::REFRESH
-        | Choices::RETURN
-        | Choices::RISINGVOLTAGE
-        | Choices::ROAR
-        | Choices::ROCKCLIMB
-        | Choices::ROCKPOLISH
-        | Choices::ROLLOUT
-        | Choices::SCALESHOT
-        | Choices::SECRETPOWER
-        | Choices::SEISMICTOSS
-        | Choices::SHADOWPUNCH
-        | Choices::SHOCKWAVE
-        | Choices::SIZZLYSLIDE
-        | Choices::SLAM
-        | Choices::SLASH
-        | Choices::SLUDGE
-        | Choices::SMOG
-        | Choices::SMOKESCREEN
-        | Choices::SOAK
-        | Choices::SONICBOOM
-        | Choices::SPARK
-        | Choices::SPIKES
-        | Choices::STEALTHROCK
-        | Choices::STEAMROLLER
-        | Choices::STICKYWEB
-        | Choices::STOCKPILE
-        | Choices::STOMP
-        | Choices::STRUGGLEBUG
-        | Choices::SUBMISSION
-        | Choices::SUPERSONIC
-        | Choices::SWEETSCENT
-        | Choices::SWIFT
-        | Choices::SWORDSDANCE
-        | Choices::TAILGLOW
-        | Choices::TAKEDOWN
-        | Choices::TAUNT
-        | Choices::TEARFULLOOK
-        | Choices::TEETERDANCE
-        | Choices::TELEPORT
-        | Choices::THUNDERWAVE
-        | Choices::TICKLE
-        | Choices::TOPSYTURVY
-        | Choices::TOXICSPIKES
-        | Choices::TOXICTHREAD
-        | Choices::TRAILBLAZE
-        | Choices::TRICKORTREAT
-        | Choices::TWINEEDLE
-        | Choices::TWISTER
-        | Choices::UTURN
-        | Choices::VEEVEEVOLLEY
-        | Choices::VENOMDRENCH
-        | Choices::VOLTSWITCH
-        | Choices::WATERPULSE
-        | Choices::WATERSHURIKEN
-        | Choices::WHIRLWIND
-        | Choices::WRAP => 32,
-        Choices::ABSORB
-        | Choices::AIRCUTTER
-        | Choices::BITE
-        | Choices::CONFUSION
-        | Choices::COVET
-        | Choices::EMBER
-        | Choices::FELLSTINGER
-        | Choices::FLAMEWHEEL
-        | Choices::HEARTSTAMP
-        | Choices::HORNATTACK
-        | Choices::IONDELUGE
-        | Choices::KARATECHOP
-        | Choices::POISONTAIL
-        | Choices::POWDERSNOW
-        | Choices::RAZORLEAF
-        | Choices::SAFEGUARD
-        | Choices::STEELWING
-        | Choices::THIEF
-        | Choices::VINEWHIP
-        | Choices::WATERGUN => 40,
-        Choices::ACID
-        | Choices::ACUPRESSURE
-        | Choices::AGILITY
-        | Choices::BABYDOLLEYES
-        | Choices::BUBBLE
-        | Choices::BULLETPUNCH
-        | Choices::BULLETSEED
-        | Choices::CONVERSION
-        | Choices::CONVERSION2
-        | Choices::CUT
-        | Choices::DOUBLEKICK
-        | Choices::FAIRYWIND
-        | Choices::FOCUSENERGY
-        | Choices::GLARE
-        | Choices::HAPPYHOUR
-        | Choices::HARDEN
-        | Choices::HAZE
-        | Choices::ICESHARD
-        | Choices::ICICLESPEAR
-        | Choices::LASERFOCUS
-        | Choices::LEER
-        | Choices::LICK
-        | Choices::LIGHTSCREEN
-        | Choices::LUCKYCHANT
-        | Choices::MACHPUNCH
-        | Choices::MAGNITUDE
-        | Choices::MIST
-        | Choices::NOBLEROAR
-        | Choices::QUICKATTACK
-        | Choices::SHADOWSNEAK
-        | Choices::SHARPEN
-        | Choices::STUNSPORE
-        | Choices::TAILWHIP
-        | Choices::THUNDERSHOCK
-        | Choices::VACUUMWAVE
-        | Choices::VISEGRIP
-        | Choices::WORKUP => 48,
-        Choices::CONSTRICT
-        | Choices::GUST
-        | Choices::METALCLAW
-        | Choices::PECK
-        | Choices::POISONPOWDER
-        | Choices::POISONSTING
-        | Choices::POUND
-        | Choices::SCRATCH
-        | Choices::TACKLE
-        | Choices::WINGATTACK => 56,
-        Choices::BATONPASS
-        | Choices::BRANCHPOKE
-        | Choices::CELEBRATE
-        | Choices::CORROSIVEGAS
-        | Choices::COTTONSPORE
-        | Choices::DEFENSECURL
-        | Choices::FALSESWIPE
-        | Choices::FORESIGHT
-        | Choices::GROWL
-        | Choices::HOLDBACK
-        | Choices::HOLDHANDS
-        | Choices::HOWL
-        | Choices::LEAFAGE
-        | Choices::MEDITATE
-        | Choices::METALSOUND
-        | Choices::MIRACLEEYE
-        | Choices::ODORSLEUTH
-        | Choices::POISONGAS
-        | Choices::RAPIDSPIN
-        | Choices::SCREECH
-        | Choices::SPLASH
-        | Choices::STRINGSHOT
-        | Choices::WITHDRAW => 64,
-        _ => 1,
+    base_pp(id)
+}
+
+pub(crate) fn max_pp(id: Choices) -> i8 {
+    let pp = generation_pp(id);
+    if pp <= 1 || (id == Choices::TRUMPCARD && !cfg!(feature = "champions")) {
+        pp
+    } else if cfg!(feature = "champions") {
+        (pp.min(20) / 5 + 1) * 4
+    } else {
+        pp / 5 * 8
     }
 }
