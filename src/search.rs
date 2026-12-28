@@ -1,13 +1,17 @@
 use crate::decision::{generate_instructions_from_side_actions, get_all_side_options, SideAction};
 use crate::engine::evaluate::evaluate;
 use crate::state::State;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 enum IterativeDeependingThreadMessage {
     Stop((Vec<SideAction>, Vec<SideAction>, Vec<f32>, i8)),
+}
+
+fn next_search_depth(depth: i8) -> Option<i8> {
+    depth.checked_add(1)
 }
 
 pub fn expectiminimax_search(
@@ -167,9 +171,7 @@ pub fn iterative_deepen_expectiminimax(
     side_two_options: Vec<SideAction>,
     max_time: Duration,
 ) -> (Vec<SideAction>, Vec<SideAction>, Vec<f32>, i8) {
-    let mut state_clone = state.clone();
-
-    let mut result = expectiminimax_search(
+    let result = expectiminimax_search(
         state,
         1,
         side_one_options.clone(),
@@ -177,9 +179,10 @@ pub fn iterative_deepen_expectiminimax(
         true,
         &Arc::new(Mutex::new(true)),
     );
-    let (mut re_ordered_s1_options, mut re_ordered_s2_options) =
-        re_order_moves_for_iterative_deepening(&result, side_one_options, side_two_options);
-    let mut i = 1;
+    if state.battle_is_over() != 0.0 {
+        return (side_one_options, side_two_options, result, 1);
+    }
+    let mut state_clone = state.clone();
     let running = Arc::new(Mutex::new(true));
     let running_clone = Arc::clone(&running);
 
@@ -189,50 +192,88 @@ pub fn iterative_deepen_expectiminimax(
     ) = channel();
 
     let handle = thread::spawn(move || {
-        let mut previous_turn_s1_options = re_ordered_s1_options.clone();
-        let mut previous_turn_s2_options = re_ordered_s2_options.clone();
-        loop {
-            let previous_result = result;
-            i += 1;
-            result = expectiminimax_search(
+        let mut completed = (side_one_options, side_two_options, result, 1i8);
+        while let Some(depth) = next_search_depth(completed.3) {
+            let (options_one, options_two) = re_order_moves_for_iterative_deepening(
+                &completed.2,
+                completed.0.clone(),
+                completed.1.clone(),
+            );
+            let result = expectiminimax_search(
                 &mut state_clone,
-                i,
-                re_ordered_s1_options.clone(),
-                re_ordered_s2_options.clone(),
+                depth,
+                options_one.clone(),
+                options_two.clone(),
                 true,
                 &running_clone,
             );
-
-            // when we are told to stop, return the *previous* result.
-            // the current result will be invalid
-            if *running_clone.lock().unwrap() == false {
-                sender
-                    .send(IterativeDeependingThreadMessage::Stop((
-                        previous_turn_s1_options,
-                        previous_turn_s2_options,
-                        previous_result,
-                        i - 1,
-                    )))
-                    .unwrap();
+            if !*running_clone.lock().unwrap() {
                 break;
             }
-            previous_turn_s1_options = re_ordered_s1_options.clone();
-            previous_turn_s2_options = re_ordered_s2_options.clone();
-            (re_ordered_s1_options, re_ordered_s2_options) = re_order_moves_for_iterative_deepening(
-                &result,
-                re_ordered_s1_options,
-                re_ordered_s2_options,
-            );
+            completed = (options_one, options_two, result, depth);
         }
+        let _ = sender.send(IterativeDeependingThreadMessage::Stop(completed));
     });
 
-    thread::sleep(max_time);
-    *running.lock().unwrap() = false;
-    match receiver.recv() {
+    let start = Instant::now();
+    let message = loop {
+        let remaining = max_time.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            *running.lock().unwrap() = false;
+            break receiver.recv();
+        }
+        match receiver.recv_timeout(remaining.min(Duration::from_millis(100))) {
+            Err(RecvTimeoutError::Timeout) => continue,
+            Ok(message) => break Ok(message),
+            Err(RecvTimeoutError::Disconnected) => break receiver.recv(),
+        }
+    };
+    match message {
         Ok(IterativeDeependingThreadMessage::Stop(result)) => {
             handle.join().unwrap();
             result
         }
         _ => panic!("Failed to receive stop message"),
+    }
+}
+
+#[cfg(test)]
+mod iterative_tests {
+    use super::*;
+
+    #[test]
+    fn depth_advancement_stops_at_representable_limit() {
+        assert_eq!(next_search_depth(1), Some(2));
+        assert_eq!(next_search_depth(i8::MAX - 1), Some(i8::MAX));
+        assert_eq!(next_search_depth(i8::MAX), None);
+    }
+
+    #[test]
+    fn terminal_root_returns_depth_one_without_changing_state() {
+        let mut state = State::default();
+        let (one, two) = get_all_side_options(&mut state);
+        for pokemon in state.side_two.pokemon.pkmn.iter_mut() {
+            pokemon.hp = 0;
+        }
+        let before = state.serialize();
+        let expected = expectiminimax_search(
+            &mut state,
+            1,
+            one.clone(),
+            two.clone(),
+            true,
+            &Arc::new(Mutex::new(true)),
+        );
+        let (returned_one, returned_two, scores, depth) = iterative_deepen_expectiminimax(
+            &mut state,
+            one.clone(),
+            two.clone(),
+            Duration::from_secs(1),
+        );
+        assert_eq!(returned_one, one);
+        assert_eq!(returned_two, two);
+        assert_eq!(scores, expected);
+        assert_eq!(depth, 1);
+        assert_eq!(state.serialize(), before);
     }
 }
