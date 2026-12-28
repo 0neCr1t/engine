@@ -987,3 +987,143 @@ fn acupressure_boosts_the_selected_living_ally() {
     assert_eq!(next.side_one.speed_boost, 2);
     assert_eq!(next.side_one.slot_b.as_ref().unwrap().speed_boost, 0);
 }
+
+#[cfg(feature = "champions")]
+#[test]
+fn aura_guard_halves_contact_damage_for_a_mega_lucario_in_either_slot() {
+    use poke_engine::pokemon::PokemonName;
+
+    for (slot, index) in [(0, P0), (1, P1)] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, Choices::BRICKBREAK);
+        set_move(&mut state, B, index, Choices::SPLASH);
+        let lucario = &mut state.side_two.pokemon[index];
+        lucario.id = PokemonName::LUCARIO;
+        lucario.item = Items::LUCARIONITEZ;
+        let before = state.serialize();
+        let mut foes = [PASS; 2];
+        foes[slot] = SlotChoice {
+            choice: MoveChoice::MoveMega(M0),
+            target: SlotTarget::None,
+        };
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(slot)), PASS],
+            foes,
+            true,
+        );
+        assert_eq!(out.len(), 2);
+        for (branch, damage) in out.iter().zip([31, 47]) {
+            assert_eq!(damage_positions(branch), vec![(B, slot, damage)]);
+            let mut result = apply(&state, branch);
+            let mega = &result.side_two.pokemon[index];
+            assert_eq!(
+                (mega.id, mega.ability),
+                (PokemonName::LUCARIOMEGAZ, Abilities::AURAGUARD)
+            );
+            result.reverse_instructions(&branch.instruction_list);
+            assert_eq!(before, result.serialize());
+        }
+    }
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn aura_guard_follows_move_contact_and_suppression_in_doubles() {
+    for (attack, item, ability, partner, halved) in [
+        (
+            Choices::TACKLE,
+            Items::NONE,
+            Abilities::NONE,
+            Abilities::NONE,
+            true,
+        ),
+        (
+            Choices::TACKLE,
+            Items::PROTECTIVEPADS,
+            Abilities::NONE,
+            Abilities::NONE,
+            true,
+        ),
+        (
+            Choices::TACKLE,
+            Items::NONE,
+            Abilities::LONGREACH,
+            Abilities::NONE,
+            false,
+        ),
+        (
+            Choices::TACKLE,
+            Items::NONE,
+            Abilities::MOLDBREAKER,
+            Abilities::NONE,
+            false,
+        ),
+        (
+            Choices::TACKLE,
+            Items::NONE,
+            Abilities::NONE,
+            Abilities::NEUTRALIZINGGAS,
+            false,
+        ),
+        (
+            Choices::WATERGUN,
+            Items::NONE,
+            Abilities::NONE,
+            Abilities::NONE,
+            false,
+        ),
+        (
+            Choices::MACHPUNCH,
+            Items::NONE,
+            Abilities::NONE,
+            Abilities::NONE,
+            true,
+        ),
+        (
+            Choices::MACHPUNCH,
+            Items::PUNCHINGGLOVE,
+            Abilities::NONE,
+            Abilities::NONE,
+            false,
+        ),
+        (
+            Choices::BRUTALSWING,
+            Items::NONE,
+            Abilities::NONE,
+            Abilities::NONE,
+            true,
+        ),
+        (
+            Choices::BRUTALSWING,
+            Items::PROTECTIVEPADS,
+            Abilities::NONE,
+            Abilities::NONE,
+            true,
+        ),
+    ] {
+        let target = if attack == Choices::BRUTALSWING {
+            SPREAD
+        } else {
+            action(SlotTarget::Foe(1))
+        };
+        let damage = |defender_ability: Abilities| {
+            let mut state = battle();
+            set_move(&mut state, A, P0, attack);
+            state.side_one.pokemon[P0].item = item;
+            state.side_one.pokemon[P0].ability = ability;
+            state.side_one.pokemon[P1].ability = partner;
+            state.side_two.pokemon[P1].ability = defender_ability;
+            let out = simulate(&mut state, [target, PASS], [PASS; 2], false);
+            assert_eq!(out.len(), 1);
+            300 - apply(&state, &out[0]).side_two.pokemon[P1].hp
+        };
+        let normal = damage(Abilities::NONE);
+        let expected = if halved { normal / 2 } else { normal };
+        assert_eq!(
+            expected,
+            damage(Abilities::AURAGUARD),
+            "{attack:?} {item:?} {ability:?} {partner:?}"
+        );
+    }
+}
