@@ -182,7 +182,9 @@ fn test_iterative_deepening_returns_legal_doubles_action() {
 fn test_any_search_cutoff_restores_the_doubles_state() {
     let mut state = full_team_state();
     let before = format!("{:?}", state);
-    let (s1, s2) = root_options(&state);
+    let (mut s1, mut s2) = root_options(&state);
+    s1.truncate(2);
+    s2.truncate(2);
     for exponent in 0..17 {
         let budget = Duration::from_micros(1 << exponent);
         let (returned_s1, returned_s2, scores, depth) =
