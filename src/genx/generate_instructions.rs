@@ -3845,15 +3845,14 @@ fn modify_hit_choice<const STRUGGLE: bool>(
         item_modify_attack_against(state, choice, attacking_side);
     }
 
-    /*
-        TODO: this needs to be here because from_drag is called after the substitute volatilestatus
-            has already been removed
-    */
     let defending_side = state.get_side_immutable(&attacking_side.get_other_side());
     if defending_side
         .volatile_statuses
-        .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && choice.category != MoveCategory::Status
+        .contains(&PokemonVolatileStatus::INGRAIN)
+        || (defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+            && choice.category != MoveCategory::Status)
     {
         choice.flags.drag = false;
     }

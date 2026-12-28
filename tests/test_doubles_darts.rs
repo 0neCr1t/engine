@@ -3,6 +3,8 @@
 use poke_engine::choices::Choices;
 use poke_engine::decision::{generate_instructions_from_side_actions, SideAction};
 use poke_engine::engine::abilities::Abilities;
+#[cfg(not(feature = "gen4"))]
+use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
 use poke_engine::instruction::{DamageInstruction, Instruction, StateInstructions};
 use poke_engine::state::{
@@ -322,5 +324,79 @@ fn roar_drags_the_chosen_foe_slot() {
             assert!(matches!(dragged, P2 | P3));
             assert_eq!(kept, if slot == 0 { P1 } else { P0 });
         }
+    }
+}
+
+#[test]
+fn ingrain_blocks_drags_in_every_target_slot_and_the_holder_still_acts() {
+    for drag_move in [Choices::DRAGONTAIL, Choices::ROAR] {
+        for target in [SlotTarget::Foe(0), SlotTarget::Foe(1), SlotTarget::Own(1)] {
+            for ingrain in [false, true] {
+                let mut state = battle(&[P2, P3]);
+                set_move(&mut state, A, P0, drag_move);
+                set_move(&mut state, B, P1, Choices::TRICKROOM);
+                let holder = match target {
+                    SlotTarget::Foe(0) => &mut state.side_two.volatile_statuses,
+                    SlotTarget::Foe(_) => {
+                        &mut state.side_two.slot_b.as_mut().unwrap().volatile_statuses
+                    }
+                    _ => &mut state.side_one.slot_b.as_mut().unwrap().volatile_statuses,
+                };
+                if ingrain {
+                    holder.insert(PokemonVolatileStatus::INGRAIN);
+                }
+                let out = simulate(
+                    &mut state,
+                    [aim(target), PASS],
+                    [PASS, aim(SlotTarget::None)],
+                );
+                let dragged = out.iter().any(|branch| {
+                    branch
+                        .instruction_list
+                        .iter()
+                        .any(|ins| matches!(ins, Instruction::Switch(_)))
+                });
+                assert_eq!(dragged, !ingrain, "{drag_move:?} {target:?}");
+                if ingrain {
+                    for branch in &out {
+                        state.apply_instructions(&branch.instruction_list);
+                        assert!(state.trick_room.active, "{:?} {:?}", drag_move, target);
+                        state.reverse_instructions(&branch.instruction_list);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn ingrain_leaves_the_holders_red_card_active_and_blocks_a_red_card_drag() {
+    for attacker_rooted in [false, true] {
+        let mut state = battle(&[P2, P3]);
+        set_move(&mut state, A, P0, Choices::DRAGONTAIL);
+        state.side_two.pokemon[P0].item = Items::REDCARD;
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::INGRAIN);
+        if attacker_rooted {
+            state
+                .side_one
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::INGRAIN);
+        }
+        let out = simulate(&mut state, [aim(SlotTarget::Foe(0)), PASS], [PASS, PASS]);
+        let mut landed = 0;
+        for branch in &out {
+            let hit = !hits(branch).is_empty();
+            landed += i32::from(hit);
+            state.apply_instructions(&branch.instruction_list);
+            assert_eq!(state.side_two.active_index, P0);
+            assert_eq!(state.side_two.pokemon[P0].item == Items::NONE, hit);
+            assert_eq!(state.side_one.active_index != P0, hit && !attacker_rooted);
+            state.reverse_instructions(&branch.instruction_list);
+        }
+        assert!(landed > 0);
     }
 }
