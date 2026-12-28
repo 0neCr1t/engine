@@ -1160,22 +1160,13 @@ pub fn choice_hazard_clear(
                 PokemonSideCondition::LightScreen,
                 PokemonSideCondition::AuroraVeil,
                 PokemonSideCondition::Tailwind,
+                PokemonSideCondition::Mist,
+                PokemonSideCondition::Safeguard,
+                PokemonSideCondition::LuckyChant,
             ];
-            #[cfg(feature = "doubles")]
-            let doubles_swaps: &[PokemonSideCondition] = if is_doubles_state(state) {
-                &[
-                    PokemonSideCondition::Mist,
-                    PokemonSideCondition::Safeguard,
-                    PokemonSideCondition::LuckyChant,
-                ]
-            } else {
-                &[]
-            };
-            #[cfg(not(feature = "doubles"))]
-            let doubles_swaps: &[PokemonSideCondition] = &[];
 
             for side in [SideReference::SideOne, SideReference::SideTwo] {
-                for &side_condition in courtchange_swaps.iter().chain(doubles_swaps) {
+                for side_condition in courtchange_swaps {
                     let side_condition_num = state
                         .get_side_immutable(&side)
                         .get_side_condition(side_condition);
