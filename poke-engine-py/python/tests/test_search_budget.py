@@ -24,7 +24,7 @@ SEARCHES = [iterative_deepening_expectiminimax] + [
 SEARCH_IDS = ["id"] + [f"mcts-{threads}" for threads in THREADS]
 
 
-def _splash_side(*extra_moves: str) -> Side:
+def _splash_side(*extra_moves: str, speed: int = 100) -> Side:
     return Side(
         pokemon=[
             Pokemon(
@@ -32,6 +32,7 @@ def _splash_side(*extra_moves: str) -> Side:
                 types=("electric", "typeless"),
                 hp=100,
                 maxhp=100,
+                speed=speed,
                 moves=[Move(id=move, pp=32) for move in ("splash", *extra_moves)],
             )
         ]
@@ -96,6 +97,6 @@ def test_single_opposing_option_keeps_the_time_budget(threads):
 
 @pytest.mark.parametrize("search", SEARCHES, ids=SEARCH_IDS)
 def test_largest_duration_is_accepted(search):
-    single_options = State(side_one=_splash_side(), side_two=_splash_side())
+    single_options = State(side_one=_splash_side(), side_two=_splash_side(speed=50))
     result = search(single_options, duration_ms=2**64 - 1)
     assert len(result.side_one) == len(result.side_two) == 1
