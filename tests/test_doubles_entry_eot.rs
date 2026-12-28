@@ -1050,7 +1050,7 @@ fn lunar_dance_restores_pp_on_a_healthy_replacement() {
     let after = apply(&after, &branches[0]);
     assert_eq!(
         after.side_one.pokemon[PokemonIndex::P2].moves[&PokemonMoveIndex::M0].pp,
-        56
+        if cfg!(feature = "champions") { 20 } else { 56 }
     );
     assert!(!after.side_one.doubles_effects.lunar_dance[1]);
 }
