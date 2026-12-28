@@ -620,11 +620,11 @@ fn common_pkmn_damage_calc(
     (damage, crit_damage)
 }
 
-// This is a basic damage calculation function that assumes special effects/modifiers
-// are reflected in the `Choice` struct
-//
-// i.e. if an ability would multiply a move's base-power by 1.3x, that should already
-// be reflected in the `Choice`
+#[cfg(feature = "champions")]
+fn aura_guard_contact(choice: &Choice, attacker_ability: Abilities) -> bool {
+    attacker_ability != Abilities::LONGREACH && (choice.flags.contact || choice.pads_contact)
+}
+
 pub fn calculate_damage(
     state: &State,
     attacking_side: &SideReference,
@@ -718,6 +718,21 @@ pub fn calculate_damage(
             damage = damage.floor();
             crit_damage = crit_damage.floor();
         }
+    }
+
+    #[cfg(feature = "champions")]
+    if defender.ability == Abilities::AURAGUARD
+        && !ignores_target_ability(attacker, choice, &defender.ability)
+        && aura_guard_contact(choice, attacker.ability)
+    {
+        let halve = |damage: f32| {
+            if damage > 0.0 {
+                ((damage as i16) / 2).max(1)
+            } else {
+                0
+            }
+        };
+        return Some((halve(damage), halve(crit_damage)));
     }
 
     Some((damage as i16, crit_damage as i16))
@@ -1661,6 +1676,10 @@ fn doubles_roll_damage(
         {
             final_mod = chain_mod(final_mod, 2048);
         }
+        #[cfg(feature = "champions")]
+        if def_ab == Abilities::AURAGUARD && aura_guard_contact(choice, atk_ab) {
+            final_mod = chain_mod(final_mod, 2048);
+        }
         if def_ab == Abilities::FLUFFY {
             let mut mod_fluffy = 4096i32;
             if choice.move_type == PokemonType::FIRE {
@@ -1842,9 +1861,149 @@ pub fn calculate_damage_16_rolls(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(all(feature = "champions", not(feature = "doubles")))]
+    use super::super::items::Items;
     use super::super::state::{PokemonVolatileStatus, Weather};
     use super::*;
+    #[cfg(feature = "champions")]
+    use crate::pokemon::PokemonName;
     use crate::state::{PokemonStatus, PokemonType, SideReference, State, VolatileStatusBitset};
+
+    #[cfg(feature = "champions")]
+    #[test]
+    fn aura_guard_singles_contact_and_breaking() {
+        let mut state = State::default();
+        state.side_two.get_active().ability = Abilities::AURAGUARD;
+        let mut choice = MOVES[&Choices::TACKLE].clone();
+        choice.move_type = PokemonType::TYPELESS;
+        let damage = |s: &State, c: &Choice| {
+            calculate_damage(s, &SideReference::SideOne, c, DamageRolls::Max).unwrap()
+        };
+        let guarded = damage(&state, &choice);
+        for index in 0..3 {
+            let roll = || match index {
+                0 => DamageRolls::Min,
+                1 => DamageRolls::Average,
+                _ => DamageRolls::Max,
+            };
+            let guarded_roll =
+                calculate_damage(&state, &SideReference::SideOne, &choice, roll()).unwrap();
+            state.side_two.get_active().ability = Abilities::NONE;
+            let normal_roll =
+                calculate_damage(&state, &SideReference::SideOne, &choice, roll()).unwrap();
+            assert_eq!(
+                guarded_roll,
+                ((normal_roll.0 / 2).max(1), (normal_roll.1 / 2).max(1))
+            );
+            state.side_two.get_active().ability = Abilities::AURAGUARD;
+        }
+        state.side_two.get_active().ability = Abilities::NONE;
+        let normal = damage(&state, &choice);
+        assert!(normal.0 >= guarded.0 * 2 && normal.0 <= guarded.0 * 2 + 1);
+        assert!(normal.1 >= guarded.1 * 2 && normal.1 <= guarded.1 * 2 + 1);
+        state.side_two.get_active().ability = Abilities::AURAGUARD;
+        state.side_one.get_active().ability = Abilities::MOLDBREAKER;
+        assert_eq!(damage(&state, &choice), normal);
+        state.side_one.get_active().ability = Abilities::LONGREACH;
+        assert_eq!(damage(&state, &choice), normal);
+        state.side_one.get_active().ability = Abilities::NONE;
+        choice.flags.contact = false;
+        assert_eq!(damage(&state, &choice), normal);
+        choice.pads_contact = true;
+        assert_eq!(damage(&state, &choice), guarded);
+    }
+
+    #[cfg(all(feature = "champions", feature = "doubles"))]
+    #[test]
+    fn aura_guard_doubles_rolls_and_suppression() {
+        use crate::state::ActiveSlot;
+        let mut state = State::default();
+        state.side_two.slot_b = Some(ActiveSlot::default());
+        state.side_two.get_active().ability = Abilities::AURAGUARD;
+        let mut choice = MOVES[&Choices::TACKLE].clone();
+        choice.move_type = PokemonType::TYPELESS;
+        let rolls = |s: &State, c: &Choice| {
+            calculate_damage_16_rolls(s, &SideReference::SideOne, c).unwrap()
+        };
+        let guarded = rolls(&state, &choice);
+        state.side_two.get_active().ability = Abilities::NONE;
+        let normal = rolls(&state, &choice);
+        for (a, b) in guarded
+            .0
+            .iter()
+            .chain(guarded.1.iter())
+            .zip(normal.0.iter().chain(normal.1.iter()))
+        {
+            assert_eq!(*a, *b / 2);
+        }
+        state.side_two.get_active().ability = Abilities::AURAGUARD;
+        state.side_one.get_active().ability = Abilities::MOLDBREAKER;
+        assert_eq!(rolls(&state, &choice), normal);
+        state.side_one.get_active().ability = Abilities::NONE;
+        state.side_two.slot_b.as_mut().unwrap().active_index = PokemonIndex::P1;
+        state.side_two.pokemon.pkmn[1].ability = Abilities::NEUTRALIZINGGAS;
+        assert_eq!(rolls(&state, &choice), normal);
+        state.side_two.get_active().item = Items::ABILITYSHIELD;
+        assert_eq!(rolls(&state, &choice), guarded);
+    }
+
+    #[cfg(feature = "champions")]
+    #[test]
+    fn aura_guard_pads_and_glove_contact() {
+        use super::super::items::item_before_move_user;
+        use crate::instruction::StateInstructions;
+        let mut state = State::default();
+        let mut pads = MOVES[&Choices::TACKLE].clone();
+        state.side_one.get_active().item = Items::PROTECTIVEPADS;
+        item_before_move_user(
+            &mut state,
+            &mut pads,
+            &SideReference::SideOne,
+            &mut StateInstructions::default(),
+        );
+        assert!(!pads.flags.contact && pads.pads_contact);
+        assert!(aura_guard_contact(&pads, Abilities::NONE));
+        assert!(!aura_guard_contact(&pads, Abilities::LONGREACH));
+        let mut punch = MOVES[&Choices::DRAINPUNCH].clone();
+        state.side_one.get_active().item = Items::PUNCHINGGLOVE;
+        super::super::items::item_modify_attack_being_used(
+            &state,
+            &mut punch,
+            &SideReference::SideOne,
+        );
+        assert!(!aura_guard_contact(&punch, Abilities::NONE));
+    }
+
+    #[cfg(feature = "champions")]
+    #[test]
+    fn aura_guard_mega_evolution_reverses() {
+        let mut state = State::default();
+        let p = state.side_one.get_active();
+        p.id = PokemonName::LUCARIO;
+        p.item = Items::LUCARIONITEZ;
+        let original = state.clone();
+        let mut ins = crate::instruction::StateInstructions::default();
+        crate::engine::generate_instructions::mega_evolve(
+            &mut state,
+            SideReference::SideOne,
+            &mut ins,
+        );
+        assert_eq!(
+            state.side_one.get_active_immutable().ability,
+            Abilities::AURAGUARD
+        );
+        assert_eq!(
+            state.side_one.get_active_immutable().base_ability,
+            Abilities::AURAGUARD
+        );
+        state.reverse_instructions(&ins.instruction_list);
+        assert_eq!(state.serialize(), original.serialize());
+        state.apply_instructions(&ins.instruction_list);
+        assert_eq!(
+            state.side_one.get_active_immutable().id,
+            PokemonName::LUCARIOMEGAZ
+        );
+    }
 
     #[test]
     fn test_basic_damaging_move() {
