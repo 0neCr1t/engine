@@ -2677,7 +2677,6 @@ pub(crate) fn generate_doubles_hit(
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
         && !champions_stalwart(state, &side_ref)
-        // Status moves with the bypasssub flag (data/moves.ts)
         && !matches!(
             choice.move_id,
             Choices::HELPINGHAND
@@ -4770,8 +4769,6 @@ pub(crate) fn crit_rate(choice: &Choice, defender: &Pokemon) -> f32 {
     }
 }
 
-// (chance, damage) of the regular outcome and of the kill-roll or crit branch, if any.
-// Without a branch the regular chance is 1
 pub(crate) fn damage_outcomes(
     choice: &Choice,
     defender: &Pokemon,

@@ -2221,3 +2221,71 @@ fn dragon_cheer_validation_rejects_overlapping_crit_volatiles() {
         }
     }
 }
+
+#[test]
+fn dragon_cheer_crit_stages_follow_effective_abilities() {
+    use Abilities::{
+        BATTLEARMOR, MERCILESS, MOLDBREAKER, NEUTRALIZINGGAS, NONE, SHELLARMOR, SUPERLUCK,
+    };
+    use Choices::{FLOWERTRICK, TACKLE};
+    use PokemonStatus::{NONE as HEALTHY, POISON, TOXIC};
+    use PokemonVolatileStatus::{DRAGONCHEER1 as ONE, DRAGONCHEER2 as TWO};
+    for (user, ally, target, target_status, cheer, move_id, expected) in [
+        (NONE, NONE, SHELLARMOR, HEALTHY, TWO, TACKLE, 0.0),
+        (NONE, NONE, BATTLEARMOR, HEALTHY, TWO, TACKLE, 0.0),
+        (NONE, NONE, SHELLARMOR, HEALTHY, TWO, FLOWERTRICK, 0.0),
+        (MOLDBREAKER, NONE, SHELLARMOR, HEALTHY, TWO, TACKLE, 50.0),
+        (MOLDBREAKER, NONE, BATTLEARMOR, HEALTHY, TWO, TACKLE, 50.0),
+        (
+            NONE,
+            NEUTRALIZINGGAS,
+            BATTLEARMOR,
+            HEALTHY,
+            ONE,
+            TACKLE,
+            12.5,
+        ),
+        (SUPERLUCK, NONE, NONE, HEALTHY, ONE, TACKLE, 50.0),
+        (SUPERLUCK, NONE, NONE, HEALTHY, TWO, TACKLE, 100.0),
+        (SUPERLUCK, NEUTRALIZINGGAS, NONE, HEALTHY, ONE, TACKLE, 12.5),
+        (MERCILESS, NONE, NONE, POISON, ONE, TACKLE, 100.0),
+        (MERCILESS, NONE, NONE, TOXIC, ONE, TACKLE, 100.0),
+        (MERCILESS, NONE, NONE, HEALTHY, ONE, TACKLE, 12.5),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].ability = user;
+        state.side_one.pokemon[P1].ability = ally;
+        state.side_two.pokemon[P0].ability = target;
+        state.side_two.pokemon[P0].status = target_status;
+        set_move(&mut state, A, P0, move_id);
+        let outcomes = |state: &mut State| -> Vec<(i16, f32)> {
+            simulate(
+                state,
+                [action(SlotTarget::Foe(0)), PASS],
+                [PASS, PASS],
+                true,
+            )
+            .iter()
+            .map(|b| (apply(state, b).side_two.pokemon[P0].hp, b.percentage))
+            .collect()
+        };
+        let ordinary_hp = outcomes(&mut state).iter().map(|(hp, _)| *hp).max();
+        state.side_one.volatile_statuses.insert(cheer);
+        let chance: f32 = outcomes(&mut state)
+            .iter()
+            .filter(|(hp, _)| Some(*hp) < ordinary_hp)
+            .map(|(_, percentage)| percentage)
+            .sum();
+        assert!(
+            (chance - expected).abs() < 0.001,
+            "{:?} with {:?} against {:?} {:?}, {:?} {:?}: {}",
+            user,
+            ally,
+            target,
+            target_status,
+            cheer,
+            move_id,
+            chance
+        );
+    }
+}
