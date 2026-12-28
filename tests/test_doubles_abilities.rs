@@ -1153,7 +1153,6 @@ fn test_perish_body_ignores_soundproof() {
 // 930/954/3465 (Strong weathers on switch-out), 725 (Cotton Down).
 #[test]
 fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down() {
-    // Victory Star on partner boosts accuracy in ability_before_move
     let mut st_vs = make_state(
         make_side(
             make_pkmn(PokemonName::GARCHOMP, Abilities::NONE, 200),
@@ -1186,6 +1185,7 @@ fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down(
     st_vs.side_one.get_active().ability = Abilities::VICTORYSTAR;
     st_vs.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NONE;
     let mut own_rock_slide = MOVES[&Choices::ROCKSLIDE].clone();
+    own_rock_slide.accuracy = 90.0;
     ability_before_move(
         &mut st_vs,
         &mut own_rock_slide,

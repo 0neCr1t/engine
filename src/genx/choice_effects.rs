@@ -75,10 +75,6 @@ pub fn modify_choice(
     defender_choice: &Choice,
     attacking_side_ref: &SideReference,
 ) {
-    #[cfg(all(feature = "champions", feature = "doubles"))]
-    if is_doubles_state(state) {
-        crate::choices::apply_champions_doubles_modifiers(attacker_choice);
-    }
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     match attacker_choice.move_id {
         Choices::ROOST => {
@@ -140,6 +136,10 @@ pub fn modify_choice(
                 attacker_choice.remove_all_effects();
             }
         }
+        #[cfg(all(feature = "champions", not(feature = "doubles")))]
+        Choices::DRAGONCHEER => attacker_choice.remove_all_effects(),
+        #[cfg(all(feature = "champions", feature = "doubles"))]
+        Choices::DRAGONCHEER if !is_doubles_state(state) => attacker_choice.remove_all_effects(),
         Choices::BURNUP => {
             if !attacking_side
                 .get_active_immutable()
