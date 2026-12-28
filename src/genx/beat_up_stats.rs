@@ -1920,6 +1920,7 @@ pub(crate) fn beat_up_original_species(species: PokemonName) -> PokemonName {
         PokemonName::TATSUGIRIDROOPYMEGA => PokemonName::TATSUGIRIDROOPY,
         PokemonName::TATSUGIRISTRETCHYMEGA => PokemonName::TATSUGIRISTRETCHY,
         PokemonName::ZERAORAMEGA => PokemonName::ZERAORA,
+        PokemonName::ZYGARDEMEGA => PokemonName::ZYGARDE,
         _ => species,
     }
 }
