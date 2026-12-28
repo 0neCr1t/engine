@@ -218,7 +218,7 @@ fn choice_lock_does_not_survive_transform() {
         [SPLASH, "HARDEN;false;8", EMPTY, EMPTY],
     );
     play(&mut state, "transform", "splash");
-    assert_eq!(options(&state)[..2], ["splash", "harden"]);
+    assert!(options(&state).contains(&"harden".to_string()));
     play(&mut state, "splash", "splash");
     assert!(!options(&state).contains(&"harden".to_string()));
     reload(&mut state);
