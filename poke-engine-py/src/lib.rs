@@ -28,7 +28,7 @@ use poke_engine::state::{pokemon_index_iter, ActiveSlot, DamageDealt, DoublesSid
 use poke_engine::state::{
     LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoves, PokemonNature, PokemonStatus,
     PokemonType, Side, SideConditions, SidePokemon, SideReference, State, StateTerrain,
-    StateTrickRoom, StateWeather, VolatileStatusBitset, VolatileStatusDurations,
+    StateTrickRoom, StateWeather, TransformData, VolatileStatusBitset, VolatileStatusDurations,
 };
 
 #[cfg(feature = "doubles")]
@@ -1187,11 +1187,9 @@ impl Into<Pokemon> for PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         Pokemon {
-            transform_original: self.transform_original.map(|s| {
-                Box::new(poke_engine::state::TransformData::from_pokemon(
-                    &Pokemon::deserialize(&s),
-                ))
-            }),
+            transform_original: self
+                .transform_original
+                .map(|snapshot| Box::new(TransformData::from_wire(&snapshot))),
             id: PokemonName::from_str(&self.id).unwrap(),
             level: self.level,
             types: (
@@ -1247,18 +1245,15 @@ impl PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         let parse_type = |value| parse_identifier(PokemonType::try_from_str, "type", value);
-        if let Some(ref original) = self.transform_original {
-            if original.split(',').count() != 29 {
-                return Err(PyValueError::new_err("invalid transform snapshot"));
-            }
-            Pokemon::try_deserialize(original).map_err(PyValueError::new_err)?;
-        }
+        let transform_original = self
+            .transform_original
+            .as_deref()
+            .map(TransformData::try_from_wire)
+            .transpose()
+            .map_err(PyValueError::new_err)?
+            .map(Box::new);
         Ok(Pokemon {
-            transform_original: self.transform_original.clone().map(|s| {
-                Box::new(poke_engine::state::TransformData::from_pokemon(
-                    &Pokemon::deserialize(&s),
-                ))
-            }),
+            transform_original,
             id: parse_identifier(PokemonName::try_from_str, "species", &self.id)?,
             level: self.level,
             types: (parse_type(&self.types.0)?, parse_type(&self.types.1)?),
@@ -1330,6 +1325,7 @@ impl PyPokemon {
         mega_evolved=false,
         terastallized=false,
         tera_type="typeless".to_string(),
+        transform_original=None,
     ))]
     fn new(
         id: String,
@@ -1356,12 +1352,13 @@ impl PyPokemon {
         mega_evolved: bool,
         terastallized: bool,
         tera_type: String,
+        transform_original: Option<String>,
     ) -> Self {
         if base_ability == "" {
             base_ability = ability.clone();
         }
         PyPokemon {
-            transform_original: None,
+            transform_original,
             id,
             level,
             types,
@@ -1421,6 +1418,7 @@ impl PyPokemon {
         special_attack_boost=0,
         special_defense_boost=0,
         speed_boost=0,
+        transform_original=None,
     ))]
     fn new(
         id: String,
@@ -1452,6 +1450,7 @@ impl PyPokemon {
         special_attack_boost: i8,
         special_defense_boost: i8,
         speed_boost: i8,
+        transform_original: Option<String>,
     ) -> PyResult<Self> {
         if moves.len() > 4 {
             return Err(PyValueError::new_err(format!(
@@ -1463,7 +1462,7 @@ impl PyPokemon {
             base_ability = ability.clone();
         }
         Ok(PyPokemon {
-            transform_original: None,
+            transform_original,
             id,
             level,
             types,

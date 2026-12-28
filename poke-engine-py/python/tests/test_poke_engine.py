@@ -96,3 +96,39 @@ def test_calculate_damage():
 def test_generate_instructions_errors_when_move_does_not_exist():
     with pytest.raises(ValueError):
         generate_instructions(state, "not_a_move", "ember")
+
+
+def test_transform_snapshot_survives_text_objects_and_reverse():
+    def side(species, move):
+        pokemon = Pokemon(id=species, hp=100, maxhp=100, moves=[Move(id=move, pp=10)])
+        return Side(pokemon=[pokemon])
+
+    before = State(
+        side_one=side("ditto", "transform"), side_two=side("squirtle", "splash")
+    )
+    assert before.side_one.pokemon[0].transform_original is None
+    branches = generate_instructions(before, "transform", "splash")
+    assert sum(branch.percentage for branch in branches) == pytest.approx(100)
+    after = before.apply_instructions(branches[0])
+    transformed = after.side_one.pokemon[0]
+    assert transformed.id == "SQUIRTLE"
+    snapshot = transformed.transform_original
+    assert snapshot.split(",")[0] == "DITTO"
+    assert len(snapshot.split(",")) == 29
+
+    text = after.to_string()
+    assert State.from_string(text).to_string() == text
+    rebuilt = Pokemon(
+        id="squirtle",
+        hp=100,
+        maxhp=100,
+        moves=[Move(id="splash", pp=5)],
+        transform_original=snapshot,
+    )
+    assert rebuilt.transform_original == snapshot
+    rebuilt_text = State(
+        side_one=Side(pokemon=[rebuilt]), side_two=side("squirtle", "splash")
+    ).to_string()
+    assert ",t:" + snapshot.replace(",", "~") in rebuilt_text
+    reverted = after.reverse_instructions(branches[0])
+    assert reverted.to_string() == before.to_string()
