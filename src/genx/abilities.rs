@@ -5341,7 +5341,8 @@ pub fn ability_modify_attack_against(
             attacker_choice.flags.drag = false;
         }
         Abilities::WONDERGUARD => {
-            if attacker_choice.category != MoveCategory::Status
+            if !(is_doubles && cfg!(feature = "gen4") && attacker_choice.move_id == Choices::BEATUP)
+                && attacker_choice.category != MoveCategory::Status
                 && type_effectiveness_modifier(&attacker_choice.move_type, &target_pkmn) <= 1.0
             {
                 attacker_choice.remove_all_effects();
