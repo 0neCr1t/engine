@@ -1035,8 +1035,6 @@ pub fn choice_before_move(
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
-    #[cfg(feature = "doubles")]
-    let doom_desire = is_doubles_state(state) && choice.move_id == Choices::DOOMDESIRE;
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
 
     destinybond_before_move(attacking_side, attacking_side_ref, choice, instructions);
@@ -1056,18 +1054,7 @@ pub fn choice_before_move(
     let defender = defending_side.get_active_immutable();
 
     match choice.move_id {
-        move_id
-            if move_id == Choices::FUTURESIGHT || {
-                #[cfg(feature = "doubles")]
-                {
-                    doom_desire
-                }
-                #[cfg(not(feature = "doubles"))]
-                {
-                    false
-                }
-            } =>
-        {
+        Choices::FUTURESIGHT => {
             choice.remove_all_effects();
             if attacking_side.future_sight.0 == 0 {
                 instructions
@@ -1828,10 +1815,9 @@ fn modify_choice_doubles(
     let def_ref = attacking_side_ref.get_other_side();
     let defending_side = state.get_side_immutable(&def_ref);
     match attacker_choice.move_id {
-        Choices::LUNARDANCE => {
-            let healing_wish = &MOVES[&Choices::HEALINGWISH];
-            attacker_choice.side_condition = healing_wish.side_condition.clone();
-            attacker_choice.heal = healing_wish.heal.clone();
+        Choices::HEALINGWISH | Choices::LUNARDANCE => {
+            attacker_choice.side_condition = None;
+            attacker_choice.heal = MOVES[&Choices::HEALINGWISH].heal.clone();
         }
         Choices::HELPINGHAND => {
             attacker_choice.accuracy = f32::INFINITY;

@@ -3244,3 +3244,42 @@ fn test_smogon_calc_comparison_gen7_scenarios() {
         [67, 67, 68, 69, 70, 71, 71, 72, 73, 74, 75, 75, 76, 77, 78, 79]
     );
 }
+
+#[test]
+fn future_strike_damage_rolls_match_singles() {
+    for strike in [Choices::FUTURESIGHT, Choices::DOOMDESIRE] {
+        let [a0, a1, b0, b1] = [(); 4].map(|_| {
+            make_pokemon(
+                PokemonName::NONE,
+                50,
+                (PokemonType::ROCK, PokemonType::TYPELESS),
+                (200, 100, 100, 100, 100, 100),
+                Abilities::NONE,
+                Items::NONE,
+            )
+        });
+        let state = make_doubles_state(a0, a1, b0, b1);
+        let mut singles = state.clone();
+        singles.side_one.slot_b = None;
+        singles.side_two.slot_b = None;
+        let [doubles, singles] = [state, singles].map(|state| {
+            calculate_damage_rolls(
+                state,
+                &SideReference::SideOne,
+                MOVES[&strike].clone(),
+                &MOVES[&Choices::SPLASH],
+            )
+            .unwrap()
+        });
+        assert!(doubles[0] > 0);
+        for (doubles, singles) in doubles.iter().zip(&singles) {
+            assert!(
+                (doubles - singles).abs() <= 1,
+                "{:?} {} {}",
+                strike,
+                doubles,
+                singles
+            );
+        }
+    }
+}

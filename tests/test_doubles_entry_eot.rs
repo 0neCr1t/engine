@@ -1120,6 +1120,223 @@ fn future_strikes_follow_redirection() {
 }
 
 #[test]
+fn future_strikes_on_an_ally_follow_the_foe_redirection() {
+    for (strike, offset, accuracy) in FUTURE_STRIKES {
+        for caster in 0..2 {
+            for redirector in 0..2 {
+                let mut state = battle();
+                let user = state.side_one.active_index_of(caster).unwrap();
+                state.side_one.pokemon[user].replace_move(PokemonMoveIndex::M0, strike);
+                let foe = state.side_two.active_index_of(redirector).unwrap();
+                state.side_two.pokemon[foe].replace_move(PokemonMoveIndex::M0, Choices::FOLLOWME);
+                let (mut one, mut two) = (PASS, PASS);
+                one[caster] = action(SlotTarget::Own(1 - caster));
+                let on_ally: f32 = turn(&mut state, one, two)
+                    .iter()
+                    .filter(|branch| {
+                        let after = reload(&apply(&state, branch));
+                        after.side_one.doubles_effects.future_strike_turns[1 - caster] == 2
+                    })
+                    .map(|branch| branch.percentage)
+                    .sum();
+                assert!((on_ally - accuracy).abs() < 0.001, "{}", on_ally);
+                two[redirector] = action(SlotTarget::None);
+                let source = caster as i8 + 1 + offset;
+                assert_future_strike_at(&mut state, one, two, redirector, source, accuracy);
+            }
+        }
+    }
+}
+
+#[test]
+fn sleep_talk_schedules_the_called_future_strike() {
+    for (strike, offset, accuracy) in FUTURE_STRIKES {
+        for caster in 0..2 {
+            let mut state = battle();
+            let user = state.side_one.active_index_of(caster).unwrap();
+            let user = &mut state.side_one.pokemon[user];
+            user.replace_move(PokemonMoveIndex::M0, Choices::SLEEPTALK);
+            user.replace_move(PokemonMoveIndex::M1, strike);
+            for index in [PokemonMoveIndex::M2, PokemonMoveIndex::M3] {
+                user.replace_move(index, Choices::NONE);
+            }
+            user.status = PokemonStatus::SLEEP;
+            let mut one = PASS;
+            one[caster] = action(SlotTarget::None);
+            let mut scheduled = [0.0; 2];
+            for branch in turn(&mut state, one, PASS) {
+                let after = reload(&apply(&state, &branch));
+                assert_eq!(after.side_one.future_sight.0, 0);
+                assert_eq!(after.side_one.slot_b.unwrap().future_sight.0, 0);
+                let effects = after.side_two.doubles_effects;
+                for slot in 0..2 {
+                    if effects.future_strike_turns[slot] > 0 {
+                        assert_eq!(
+                            effects.future_strike_source[slot],
+                            caster as i8 + 1 + offset
+                        );
+                        scheduled[slot] += branch.percentage;
+                    }
+                }
+            }
+            for chance in scheduled {
+                assert!((chance - accuracy / 2.0).abs() < 0.001, "{}", chance);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+#[test]
+fn instruct_schedules_the_repeated_future_strike() {
+    for (strike, offset, accuracy) in FUTURE_STRIKES {
+        for caster in 0..2 {
+            for target in 0..2 {
+                let mut state = battle();
+                state.use_last_used_move = true;
+                let user = state.side_one.active_index_of(caster).unwrap();
+                state.side_one.pokemon[user].replace_move(PokemonMoveIndex::M0, strike);
+                let partner = state.side_one.active_index_of(1 - caster).unwrap();
+                state.side_one.pokemon[partner]
+                    .replace_move(PokemonMoveIndex::M0, Choices::INSTRUCT);
+                if caster == 1 {
+                    state.side_one.swap_slots();
+                }
+                state.side_one.last_used_move =
+                    poke_engine::state::LastUsedMove::Move(PokemonMoveIndex::M0);
+                state.side_one.volatile_status_durations.last_move_target = SlotTarget::Foe(target);
+                if caster == 1 {
+                    state.side_one.swap_slots();
+                }
+                let mut one = PASS;
+                one[1 - caster] = action(SlotTarget::Own(caster));
+                let source = caster as i8 + 1 + offset;
+                assert_future_strike_at(&mut state, one, PASS, target, source, accuracy);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pending_future_strike_blocks_another_on_its_position() {
+    for (strike, _, _) in FUTURE_STRIKES {
+        for legacy in [false, true] {
+            let mut state = battle();
+            state.side_one.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, strike);
+            if legacy {
+                state.side_one.future_sight = (2, PokemonIndex::P0);
+            } else {
+                state.side_two.doubles_effects.future_strike_turns[0] = 2;
+                state.side_two.doubles_effects.future_strike_source[0] = 1;
+            }
+            for branch in turn(
+                &mut state,
+                [SlotChoice::NONE, action(SlotTarget::Foe(0))],
+                PASS,
+            ) {
+                let after = reload(&apply(&state, &branch));
+                let effects = after.side_two.doubles_effects;
+                assert_eq!(after.side_one.future_sight.0, i8::from(legacy));
+                assert_eq!(effects.future_strike_turns, [i8::from(!legacy), 0]);
+                assert_eq!(effects.future_strike_source, [i8::from(!legacy), 0]);
+            }
+        }
+    }
+}
+
+#[test]
+fn sleep_talk_lunar_dance_marks_its_own_condition() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P2].hp = 160;
+    let user = &mut state.side_one.pokemon[PokemonIndex::P1];
+    user.replace_move(PokemonMoveIndex::M0, Choices::SLEEPTALK);
+    user.replace_move(PokemonMoveIndex::M1, Choices::LUNARDANCE);
+    for index in [PokemonMoveIndex::M2, PokemonMoveIndex::M3] {
+        user.replace_move(index, Choices::NONE);
+    }
+    user.status = PokemonStatus::SLEEP;
+    let one = [SlotChoice::NONE, action(SlotTarget::None)];
+    for branch in turn(&mut state, one, PASS) {
+        let after = reload(&apply(&state, &branch)).side_one;
+        assert_eq!(after.pokemon[PokemonIndex::P1].hp, 0);
+        assert_eq!(after.doubles_effects.lunar_dance, [false, true]);
+        assert_eq!(after.doubles_effects.healing_wish, [false, false]);
+    }
+    state.side_one.pokemon[PokemonIndex::P2].hp = 0;
+    for branch in turn(&mut state, one, PASS) {
+        let after = reload(&apply(&state, &branch)).side_one;
+        assert_eq!(after.pokemon[PokemonIndex::P1].hp, 160);
+        assert_eq!(after.doubles_effects.lunar_dance, [false, false]);
+    }
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+#[test]
+fn a_dancer_copying_lunar_dance_marks_its_own_slot() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P2].hp = 160;
+    state.side_one.pokemon[PokemonIndex::P0]
+        .replace_move(PokemonMoveIndex::M0, Choices::LUNARDANCE);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::DANCER;
+    for branch in turn(
+        &mut state,
+        [action(SlotTarget::None), SlotChoice::NONE],
+        PASS,
+    ) {
+        let after = reload(&apply(&state, &branch)).side_one;
+        assert_eq!(after.pokemon[PokemonIndex::P0].hp, 0);
+        assert_eq!(after.pokemon[PokemonIndex::P1].hp, 0);
+        assert_eq!(after.doubles_effects.lunar_dance, [true, true]);
+        assert_eq!(after.doubles_effects.healing_wish, [false, false]);
+    }
+}
+
+#[test]
+fn pending_healing_wish_and_lunar_dance_resolve_in_turn() {
+    let spends_unused = cfg!(any(
+        feature = "gen4",
+        feature = "gen5",
+        feature = "gen6",
+        feature = "gen7"
+    ));
+    for (missing_hp, missing_pp) in [(0, 0), (0, 5), (50, 0), (50, 5)] {
+        let mut state = battle();
+        state.side_one.doubles_effects.healing_wish[0] = true;
+        state.side_one.doubles_effects.lunar_dance[0] = true;
+        let reserve = &mut state.side_one.pokemon[PokemonIndex::P2];
+        reserve.hp = 160 - missing_hp;
+        for index in [
+            PokemonMoveIndex::M1,
+            PokemonMoveIndex::M2,
+            PokemonMoveIndex::M3,
+        ] {
+            reserve.replace_move(index, Choices::NONE);
+        }
+        reserve.replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+        let max_pp = if cfg!(feature = "champions") { 20 } else { 56 };
+        reserve.moves[&PokemonMoveIndex::M0].pp = max_pp - missing_pp;
+        for branch in turn(
+            &mut state,
+            [switch(PokemonIndex::P2), SlotChoice::NONE],
+            PASS,
+        ) {
+            let after = reload(&apply(&state, &branch)).side_one;
+            let entered = &after.pokemon[PokemonIndex::P2];
+            assert_eq!(entered.hp, 160);
+            assert_eq!(entered.moves[&PokemonMoveIndex::M0].pp, max_pp);
+            assert_eq!(
+                after.doubles_effects.healing_wish[0],
+                missing_hp == 0 && !spends_unused
+            );
+            assert_eq!(
+                after.doubles_effects.lunar_dance[0],
+                missing_pp == 0 && !spends_unused
+            );
+        }
+    }
+}
+
+#[test]
 fn future_strikes_retarget_when_the_target_faints_first() {
     for (strike, offset, accuracy) in FUTURE_STRIKES {
         for caster in 0..2 {
