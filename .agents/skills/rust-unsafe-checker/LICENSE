@@ -1,0 +1,71 @@
+rust-unsafe-checker is a third-party skill redistributed under the MIT license.
+
+Source repository: https://github.com/actionbook/rust-skills
+Source commit: 5c40d3ad785193231b7d0dbfb8e1eb447e5edd94
+Original folder: skills/unsafe-checker
+Author: ZhangHanDong
+
+The source declares the MIT license in its README.md and in its manifests
+(.claude-plugin/plugin.json and metadata.json). At the commit above it has no
+license file, although README.md links to one, and publishes no copyright line.
+No copyright line is given here: ZhangHanDong is identified as the author.
+
+This copy is modified. In SKILL.md the skill is renamed from unsafe-checker to
+rust-unsafe-checker and the ASCII art banner is removed. SKILL.md and AGENTS.md
+ask for each unsafe to be justified in a decision record instead of in safety
+comments, and SKILL.md quotes the no-comments rule behind that change. The
+source file metadata.json is not included. This LICENSE file is added to the
+copy.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Rules adapted from a third-party guide
+
+The rules of this skill were adapted from the guide below. The source names it
+in skills/unsafe-checker/metadata.json, and the original_id field of each rule
+is an identifier of the guide.
+
+https://github.com/Rust-Coding-Guidelines/rust-coding-guidelines-zh
+
+License of the guide, verbatim from its LICENSE file at commit
+6b3fc48b285b4f87696634a3e18572d010b30fd4:
+
+MIT License
+
+Copyright (c) 2021 Rust Coding Guidelines (Unofficial)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

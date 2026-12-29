@@ -1,0 +1,402 @@
+# Pokémon Showdown sources
+
+Which Pokémon Showdown code each function or test follows. Paths and line numbers
+are from commit `7aa073f`. Entries marked *Smogon calc* are the damage calculator
+code a test compares against; where both disagree the engine follows Showdown, as
+[the damage chain](doubles.md#damage-chain) explains.
+
+[The mechanics matrix](doubles.md#mechanics-matrix) has the main source, status and
+tests of each mechanic; this list adds the exact lines behind a specific function.
+Add or update a row when you write a test or a branch whose expected value comes
+from Showdown.
+
+Tables copied from Showdown data are distributed under its MIT license, in
+[data/showdown-license.txt](../data/showdown-license.txt).
+
+## src/genx/abilities.rs
+
+| Function | Sources |
+| --- | --- |
+| `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
+| `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
+
+## src/genx/choice_effects.rs
+
+| Function | Sources |
+| --- | --- |
+| `choice_special_effect` | `data/moves.ts:13142-13149` |
+| `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
+
+## src/genx/doubles/targets.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `data/moves.ts`, `data/mods/{champions,championsregmb}/moves.ts` |
+
+## src/genx/doubles/turn.rs
+
+| Function | Sources |
+| --- | --- |
+| `smart_targets` | `sim/pokemon.ts:778` |
+| `finalize_move_branch` | `sim/battle-actions.ts:1066`, `data/items.ts:1692,5172` |
+| `apply_field_move` | `data/moves.ts:13247-13262`, `data/abilities.ts:4437-4443` |
+| `run_target_set` | `sim/battle-actions.ts:673`, `sim/battle-actions.ts:959` |
+| `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791` |
+| `apply_move_effect` | `data/moves.ts:15506-15524`, `sim/battle-queue.ts:282` |
+| `move_step` | `data/items.ts:5348-5353`, `data/items.ts:4941-4945`, `data/items.ts:1744-1748` |
+| `fractional_priorities` | `data/items.ts:1247-1262` |
+| `quick_draw_and_claw_emit_at_most_two_paths_before_turn_deduplication` | `data/abilities.ts:3736-3745`, `data/items.ts:5015-5028` |
+
+## src/genx/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
+| `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
+| `uncloaked_secondaries` | `data/items.ts:1213-1222` |
+| `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
+
+## src/genx/items.rs
+
+| Function | Sources |
+| --- | --- |
+| `quick_claw_probability` | `sim/battle-queue.ts:249` |
+
+## tests/doubles_common/mod.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `data/pokedex.ts`, `sim/team-validator.ts:1316`, `data/mods/champions/scripts.ts:24-39`, `data/mods/champions/{formats-data,items,learnsets,moves,scripts}.ts` |
+| `nature_modifiers` | `data/moves.ts`, `data/mods/champions/moves.ts` |
+| `champions_pp` | `data/mods/champions/scripts.ts:4-8,41-43` |
+
+## tests/test_doubles_abilities.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_intimidate_both_foes_and_immunities` | `data/abilities.ts:2194-2213` |
+| `test_intimidate_mirror_armor_guard_dog_defiant_competitive` | `data/abilities.ts:1728-1745` |
+| `test_intimidate_gen8_immunities_and_rattled` | `data/abilities.ts:2154,3009,3145,3772,4080`, `data/mods/gen7/abilities.ts:34-81` |
+| `test_intimidate_adrenaline_orb_blocked_and_clamped` | `data/items.ts:111-134` |
+| `test_supersweet_syrup_both_foes` | `data/abilities.ts:4723-4740` |
+| `test_trace_uniform_branches_and_notrace` | `data/abilities.ts:5130-5163`, `data/mods/gen4/abilities.ts:555-567` |
+| `test_download_sums_both_foes` | `data/abilities.ts:1017-1035`, `data/mods/gen4/abilities.ts:85-102` |
+| `test_frisk_is_noop` | `data/abilities.ts:1546-1558` |
+| `test_unnerve_and_as_one_both_foes` | `data/abilities.ts:249-296,5270-5287` |
+| `test_neutralizing_gas_global_suppression_and_end_restart` | `data/abilities.ts:2906-2970`, `sim/pokemon.ts:879-898` |
+| `test_air_lock_cloud_nine_global_weather_suppression` | `data/abilities.ts:90-109,543-562`, `sim/field.ts:106-116` |
+| `test_imposter_copies_opposite_foe_and_reverts_on_switch_out` | `data/abilities.ts:2116-2131`, `sim/pokemon.ts:1291-1375` |
+| `test_healer_end_of_turn_branches` | `data/abilities.ts:1818-1833`, `data/mods/champions/abilities.ts:58-68` |
+| `test_costar_hospitality_curious_medicine` | `data/abilities.ts:698-724` |
+| `test_ally_veils_status_boosts_and_volatiles` | `data/abilities.ts:234` |
+| `test_commander_activation_cleanup_and_order_up` | `data/abilities.ts:604-644`, `data/conditions.ts:813-848`, `data/mods/champions/moves.ts:708-725` |
+| `test_wind_rider_and_wind_power` | `data/abilities.ts:5522-5565` |
+| `test_opportunist_copies_positive_boosts_only` | `data/abilities.ts:3042-3088` |
+| `test_dancer_collection_speed_order_and_targeting` | `sim/battle-actions.ts:376-402` |
+| `test_receiver_and_power_of_alchemy_copy_fainted_ally` | `data/abilities.ts:3401,3788` |
+| `test_symbiosis_transfers_item_to_ally` | `data/abilities.ts:4849-4868` |
+| `test_perish_body_ignores_soundproof` | `data/abilities.ts:3228-3239` |
+| `test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down` | `data/abilities.ts:5315`, `data/mods/gen4/abilities.ts:269/488` |
+| `test_neutralizing_gas_switch_out_and_second_carrier_and_no_imposter` | `data/abilities.ts:2934-2965` |
+| `test_imposter_fails_against_fainted_or_substitute_opposite_foe` | `data/abilities.ts:2116-2131`, `sim/pokemon.ts:1291-1301` |
+| `test_pastel_veil_cures_incoming_poisoned_ally` | `data/abilities.ts:3205-3207` |
+| `test_cloud_nine_enter_and_exit_syncs_protosynthesis` | `data/abilities.ts:96-103` |
+| `test_clear_amulet_blocks_before_mirror_armor` | `data/items.ts:1082`, `data/abilities.ts:2658` |
+| `test_leaf_guard_and_shields_down_preserve_normal_immunities` | `data/abilities.ts:2292` |
+| `test_imposter_notransform_abilities_stay_suppressed` | `sim/pokemon.ts:883`, `data/abilities.ts:3576` |
+| `test_neutralizing_gas_on_any_active_suppresses_clear_body_against_snarl` | `sim/pokemon.ts:889-893` |
+| `test_imposter_revert_recalculates_ditto_stats_with_nature` | `sim/pokemon.ts:1291-1375` |
+
+## tests/test_doubles_bugfix.rs
+
+| Function | Sources |
+| --- | --- |
+| `cotton_down_audit_turn_and_mcts_respect_the_speed_floor` | `data/abilities.ts:725`, `sim/battle.ts:2054` |
+| `cotton_down_on_ally_hits_lowers_each_other_slot_once_per_hit` | `data/abilities.ts:725`, `sim/battle.ts:2054` |
+| `defog_against_ally_clears_reflect_once` | `data/moves.ts:3450-3475` |
+| `validation_rejects_multiple_perish_stages_in_either_slot` | `data/moves.ts:13238-13271` |
+
+## tests/test_doubles_damage.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_spread_modifier_gen_order_and_singles_absence` | `sim/battle-actions.ts:1791`, `data/mods/gen4/scripts.ts:47`, `sim/battle-actions.ts:1789-1795`, `data/mods/gen4/scripts.ts:47-61` |
+| `test_earthquake_turn_applies_spread_only_with_multiple_recipients` | `data/moves.ts:4396`, `sim/battle-actions.ts:617,1791`, `data/mods/gen4/scripts.ts:47` |
+| `test_earthquake_on_ally_observes_foe_sword_of_ruin` | `data/abilities.ts:4831-4842` |
+| `test_earthquake_on_levitate_ally_observes_foe_neutralizing_gas` | `data/abilities.ts:2906`, `sim/pokemon.ts:879`, `data/abilities.ts:2312` |
+| `test_dark_move_on_ally_observes_foe_dark_aura_and_aura_break` | `data/abilities.ts:836-851` |
+| `test_surf_on_ally_observes_foe_air_lock` | `data/abilities.ts:90`, `sim/field.ts:102` |
+| `test_doubles_screens_by_generation_no_stack_crit_infiltrator_and_singles` | `data/moves.ts:851,10340,14865`, `data/mods/gen5/moves.ts:502,703`, `data/mods/gen4/moves.ts:745,1126` |
+| `test_doubles_screens_apply_to_ally_hit_with_round_trip` | `data/moves.ts:14866` |
+| `test_helping_hand_boosts_bp_by_1_5x_in_doubles` | `data/moves.ts:8602-8606` |
+| `test_friend_guard_protects_partner_only_and_respects_mold_breaker_and_ngas` | `data/abilities.ts:1534-1545` |
+| `test_battery_boosts_partner_special_only_not_self` | `data/abilities.ts:342-354` |
+| `test_power_spot_boosts_partner_physical_and_special_not_self` | `data/abilities.ts:3413-3425` |
+| `test_steely_spirit_self_partner_and_double_stacking` | `data/abilities.ts:4600-4612` |
+| `test_plus_minus_gen4_opposite_only_vs_gen5_plus_any` | `data/abilities.ts:2644,3318`, `data/mods/gen4/abilities.ts:294,355` |
+| `test_flower_gift_in_sun_species_rule_cloud_nine_and_mold_breaker` | `data/abilities.ts:1383-1419`, `data/mods/gen4/abilities.ts:155-169` |
+| `test_fairy_dark_aura_and_aura_break_field_wide_and_mold_breaker` | `data/abilities.ts:297,836,1267`, `data/mods/gen7/abilities.ts:26-33` |
+| `test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock` | `data/abilities.ts:384,4831,4884,5297` |
+| `test_cloud_nine_and_air_lock_in_slot_1_suppress_weather_damage` | `sim/field.ts:106-116` |
+| `test_telepathy_blocks_ally_damaging_moves_only` | `data/abilities.ts:4943-4954` |
+| `test_priority_blockers_protect_ally_and_exempt_foeside_and_weather` | `data/abilities.ts:215-233,864-882,3717-3735` |
+| `test_magic_bounce_in_slot_1_reflects_foe_side_hazards_only` | `data/abilities.ts:2438-2465` |
+| `test_gen4_life_orb_truncates_13_over_10` | `data/mods/gen4/items.ts:253`, `data/mods/gen4/scripts.ts:64` |
+| `test_ate_and_sheer_force_in_4096_chain_and_no_double_application` | `data/abilities.ts:69,1049,1610,3309,3825` |
+| `test_before_move_and_calculate_damage_no_double_application` | `sim/battle-actions.ts:568-586`, `sim/pokemon.ts:880-893` |
+| `test_champions_unseen_fist_and_piercing_drill_bypass_protect_only` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:471-478` |
+| `test_toxic_boost_champions_2x_vs_standard_1_5x` | `data/mods/champions/abilities.ts:118-125`, `data/abilities.ts:5090` |
+| `test_smogon_calc_comparison_24_champions_scenarios` | `data/mods/champions/scripts.ts:469-478`, Smogon calc `util.ts:556-557` |
+| `test_smogon_calc_comparison_26_gen9_scenarios` | `data/abilities.ts:4600`, Smogon calc `gen789.ts:1434`, `data/abilities.ts:3414`, `data/abilities.ts:1272`, `data/moves.ts:8602`, Smogon calc `gen789.ts:1136,1193,1220`, `data/abilities.ts:1541`, Smogon calc `gen789.ts:1777`, `data/abilities.ts:305,1279`, Smogon calc `gen789.ts:1187` |
+| `test_smogon_calc_comparison_gen4_scenarios` | `data/mods/gen4/scripts.ts:44-64`, `data/mods/gen4/items.ts:253` |
+| `test_smogon_calc_comparison_gen5_scenarios` | `data/mods/gen5/moves.ts:502,703` |
+| `test_smogon_calc_comparison_gen7_scenarios` | `data/mods/gen7/abilities.ts:30-33`, Smogon calc `gen789.ts:1187` |
+
+## tests/test_doubles_darts.rs
+
+| Function | Sources |
+| --- | --- |
+| `dragon_darts_hits_each_foe_once_without_the_spread_modifier` | `sim/pokemon.ts:778-788`, `sim/battle-actions.ts:617,959-1013`, `data/moves.ts:4124` |
+| `dragon_darts_second_hit_reaches_the_partner_after_a_ko` | `sim/battle-actions.ts:959-1013` |
+| `dragon_darts_skips_an_immune_or_semi_invulnerable_target` | `sim/battle-actions.ts:673,721-729`, `sim/battle-actions.ts:687-707` |
+| `dragon_darts_against_protect_hits_the_unprotected_foe_twice` | `data/moves.ts:13988-13995`, `sim/battle-actions.ts:673` |
+| `dragon_darts_miss_on_one_foe_sends_both_hits_to_the_other` | `sim/battle-actions.ts:756-818` |
+| `dragon_darts_hits_a_lone_target_twice` | `sim/pokemon.ts:778-783` |
+| `dragon_darts_follows_follow_me_but_splits_from_a_spotlight` | `data/moves.ts:6068-6072`, `data/moves.ts:17791-17795` |
+| `dragon_tail_replaces_the_hit_slot_with_either_reserve` | `sim/battle-actions.ts:1413-1428`, `sim/battle.ts:2884-2887`, `sim/battle-actions.ts:216-217` |
+| `dragon_tail_does_not_drag_suction_cups_or_ingrain` | `data/abilities.ts:4704-4708`, `data/moves.ts:9636-9639` |
+| `roar_drags_the_chosen_foe_slot` | `data/moves.ts:15162-15176`, `sim/battle-actions.ts:1413-1428` |
+
+## tests/test_doubles_entry_eot.rs
+
+| Function | Sources |
+| --- | --- |
+| `preview_trace_branches_over_both_leads` | `sim/battle-actions.ts:230-244`, `sim/battle.ts:2758-2771` |
+| `simultaneous_replacements_install_both_before_weather` | `sim/battle-actions.ts:230-244`, `data/abilities.ts:1078,1088` |
+| `gen4_weather_priority_overrides_intimidate_speed` | `data/mods/gen4/abilities.ts:103,234` |
+| File level | `data/abilities.ts:1708-1718`, `data/items.ts:2607-2627`, `data/abilities.ts:1250-1266`, `sim/battle.ts:2945-2952`, `data/mods/champions/abilities.ts:26-34` |
+| `booster_energy_boost_survives_sun_expiration_after_reload` | `data/items.ts:634-659`, `data/abilities.ts:3514-3558` |
+| `two_replacements_use_distinct_reserves_and_both_take_hazards` | `sim/side.ts:1345`, `data/moves.ts:17507,17821,17942` |
+| `healer_in_slot_one_cures_before_poison_damage` | `data/abilities.ts:1818-1828`, `data/mods/champions/abilities.ts:58-68` |
+| `wish_and_last_turn_grassy_terrain_heal_both_positions` | `data/moves.ts:20946-20964` |
+| `leech_seed_follows_the_original_sources_slot` | `data/moves.ts:10216-10248` |
+| `last_perish_faint_wins_using_the_expiring_trick_room` | `data/moves.ts:13266-13277`, `sim/battle.ts:2677-2688` |
+| `terminal_poison_damage_skips_later_burn_damage` | `sim/battle.ts:576-585` |
+| `bad_dreams_damages_both_and_faint_runs_receiver` | `data/abilities.ts:321-334` |
+| `future_sight_hits_the_replacement_in_the_targeted_slot` | `data/conditions.ts:395-451`, `data/moves.ts:6397-6432` |
+| `healing_wish_only_heals_the_replacement_in_its_slot` | `data/moves.ts:8354-8385`, `sim/battle.ts:2923-2941` |
+| `healing_wish_keeps_the_user_alive_without_reserves` | `data/moves.ts:8363-8369` |
+| `moody_raises_and_lowers_different_stats_and_opportunist_only_copies_raise` | `data/abilities.ts:2702-2730`, `data/mods/gen7/abilities.ts:39-68` |
+| `explosion_users_lose_the_last_double_ko_in_modern_generations` | `sim/battle.ts:2677-2688`, `sim/battle-actions.ts:568-585` |
+| `harvest_recovers_consumed_berry_between_turns` | `data/abilities.ts:1801-1813` |
+| `tied_last_perish_faints_have_equal_win_probabilities` | `sim/battle.ts:2578-2688`, `data/moves.ts:13272` |
+| `residual_items_status_and_speed_boost_are_ordered_per_position` | `data/items.ts:2161,3358,6375`, `data/abilities.ts:4454-4464` |
+| `salt_cure_and_syrup_bomb_tick_in_the_target_slots` | `data/moves.ts:15646-15662,18768-18798` |
+| `leaving_source_clears_octolock_and_syrup_bomb` | `data/moves.ts:12979-12995` |
+| `ally_switch_leaves_position_effects_in_place` | `sim/battle.ts:1621-1638`, `data/moves.ts:6397-6432`, `data/abilities.ts:1801-1813` |
+| `heavy_duty_boots_still_absorb_toxic_spikes` | `data/moves.ts:19777-19782` |
+| `double_ko_is_terminal_in_every_generation` | `sim/battle.ts:2677-2681` |
+| `residual_speed_ties_branch_only_when_observable` | `sim/battle.ts:499-585` |
+| `preview_drop_of_a_damaged_reserve_is_reversible` | `sim/side.ts:1042`, `sim/battle.ts:2741-2743` |
+
+## tests/test_doubles_helpers.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_partner_helpers_alive_fainted_and_absent` | `sim/pokemon.ts:741` |
+| `test_partner_and_active_at_after_swap_slots_round_trip` | `sim/pokemon.ts:741`, `sim/pokemon.ts:791` |
+| `test_live_active_positions_order_and_active_at` | `sim/battle.ts:1389` |
+| `test_choice_default_spread_hit_is_false` | `sim/battle-actions.ts:617` |
+
+## tests/test_doubles_int2.rs
+
+| Function | Sources |
+| --- | --- |
+| `double_ko_is_terminal_for_search_in_every_generation` | `sim/battle.ts:2677-2681` |
+| File level | `data/moves.ts:4959-4967` |
+| `helping_hand_succeeds_on_an_ally_that_just_switched_in` | `data/moves.ts:8589-8590` |
+| `skill_swap_on_an_ally_starts_the_new_abilities_in_a_full_turn` | `data/moves.ts:16594` |
+| `perish_song_reads_effective_soundproof_and_misses_semi_invulnerable_targets` | `data/moves.ts:13247-13262`, `data/abilities.ts:4437-4443` |
+| `round_promotes_the_queued_round_and_doubles_its_power` | `data/moves.ts:15506-15524`, `sim/battle-queue.ts:282` |
+| `fake_out_priority_is_plus_one_only_in_gen4` | `data/mods/gen4/moves.ts:446-449` |
+| `quick_claw_moves_its_holder_first_a_fifth_of_the_time` | `data/items.ts:5015-5024`, `sim/battle-queue.ts:249` |
+| `safety_goggles_ignore_rage_powder_and_block_powder_moves` | `data/moves.ts:14603`, `data/items.ts:5484-5498` |
+| `eject_button_and_red_card_act_after_the_hit` | `data/items.ts:1692-1716` |
+| `eject_pack_switches_after_own_and_spread_drops_but_not_parting_shot` | `data/items.ts:1717-1762`, `data/moves.ts:2574` |
+| `eject_pack_reacts_to_intimidate_on_switch_and_replacement` | `data/items.ts:1733-1738`, `data/abilities.ts:2194` |
+| `eject_pack_switches_after_a_residual_syrup_bomb_drop` | `data/items.ts:1749-1754`, `data/moves.ts:18768-18798` |
+| `taunt_counter_follows_its_pokemon_through_ally_switch_and_switches` | `data/moves.ts:18981` |
+| `covert_cloak_keeps_the_users_secondaries` | `data/items.ts:1213-1222`, `data/moves.ts:5593` |
+| `sitrus_berry_heals_right_after_the_hit` | `sim/battle-actions.ts:1066`, `data/items.ts:5770` |
+| `weakness_policy_consumption_triggers_symbiosis` | `data/items.ts:7622`, `data/abilities.ts:4849` |
+| `safety_goggles_block_sandstorm_damage` | `data/items.ts:5484-5492` |
+| `room_service_reacts_to_trick_room_and_to_entry_under_it` | `data/items.ts:5336-5353`, `data/moves.ts:19947` |
+| `terrain_seed_reacts_to_a_terrain_move_mid_turn` | `data/items.ts:4941-4945`, `data/moves.ts` |
+| `booster_energy_waits_for_a_slower_partners_sun_in_a_batched_entry` | `data/items.ts:634-661` |
+| `role_play_and_skill_swap_bypass_substitute` | `data/moves.ts:15328`, `data/moves.ts` |
+| `extreme_speed_priority_is_plus_one_only_in_gen4` | `data/mods/gen4/moves.ts:442-445` |
+| `unused_helping_hand_ends_with_the_turn` | `data/moves.ts:8593` |
+| `a_flinched_fake_out_user_cannot_fake_out_next_turn` | `sim/battle-actions.ts:274`, `data/moves.ts:5103` |
+| `champions_disables_fake_out_after_the_first_action` | `data/mods/champions/moves.ts:329-336,361-368` |
+| `emergency_exit_only_triggers_if_the_holder_stays_below_half` | `data/abilities.ts:1252`, `sim/battle-actions.ts:1066-1077` |
+| `champions_stalwart_hits_through_substitute` | `data/mods/champions/abilities.ts:110-117` |
+
+## tests/test_doubles_items.rs
+
+| Function | Sources |
+| --- | --- |
+| `eject_button_precedes_red_card_and_preserves_a_champions_pivot` | `data/items.ts:1692-1715,5172-5193`, `data/mods/champions/items.ts:246-261` |
+| `two_eject_buttons_use_event_speed_and_branch_on_ties` | `sim/battle.ts:805-812,967-1030`, `data/items.ts:1692-1715` |
+| `red_card_consumes_against_suction_cups_but_not_without_a_bench` | `data/items.ts:5172-5193`, `data/abilities.ts:4705-4711` |
+| `eject_pack_observes_both_intimidate_drops_and_respects_parting_shot` | `data/items.ts:1717-1770`, `data/abilities.ts:2194-2213` |
+| `white_herb_restores_its_slot_and_intimidate_uses_one_orb` | `data/items.ts:7705-7720`, `data/abilities.ts:2194-2213` |
+| File level | `data/items.ts:1074-1096`, `data/abilities.ts:2194-2213`, `data/items.ts:4170-4219`, `sim/battle.ts:982-999`, `data/items.ts:634-661`, `data/abilities.ts:3514-3566,3651-3707`, `data/items.ts:2-21`, `sim/pokemon.ts:880-906`, `sim/battle.ts:1335-1350` |
+| `mental_herb_clears_supported_volatiles_and_durations` | `data/items.ts:3909-3945`, `data/mods/gen4/items.ts:303-319` |
+| `spread_weakness_policy_applies_to_the_ally_and_both_foes` | `data/items.ts:7622-7639`, `sim/battle.ts:805-807` |
+| `white_herb_checks_the_second_foe_after_a_spread_move` | `data/items.ts:7684-7738`, `sim/battle-actions.ts:1068-1076` |
+| `room_service_on_active_trick_room_affects_both_sides` | `data/items.ts:5336-5359`, `data/moves.ts:19947-19980` |
+| `goggles_protect_the_holder_and_cloak_filters_only_target_secondaries` | `data/items.ts:5484-5501,1213-1225`, `data/moves.ts:14603-14626` |
+| `pads_and_glove_prevent_contact_recoil_for_eligible_attacks` | `sim/battle.ts:1313-1325`, `data/items.ts:4880-4889,4964-4980` |
+| `partner_unnerve_blocks_both_berries_and_symbiosis_transfers_after_lum` | `data/items.ts:3557-3574,5770-5791`, `data/abilities.ts:4849-4867` |
+| `quick_claw_and_custap_respect_fractional_priority_and_gen4_queue_rules` | `sim/battle-queue.ts:249`, `data/items.ts:1247-1272,5015-5032`, `data/mods/gen4/items.ts:73-101,364-391`, `data/items.ts:1259,5019` |
+
+## tests/test_doubles_k2.rs
+
+| Function | Sources |
+| --- | --- |
+| `follow_me_deflects_an_enemy_move_and_spotlight_has_precedence` | `data/moves.ts:6045,17770`, `sim/battle.ts:428` |
+| `rage_powder_respects_grass_and_overcoat_since_gen6` | `data/moves.ts:14603`, `data/mods/gen5/moves.ts:685` |
+| `typed_redirection_includes_allies_and_gen4_only_redirects` | `data/abilities.ts:2344,4647`, `data/mods/gen4/abilities.ts:269,488` |
+| `equal_speed_redirectors_share_probability` | `sim/battle.ts:428-433` |
+| `stalwart_propeller_tail_and_snipe_shot_bypass_follow_me` | `sim/battle.ts:2470-2487`, `data/moves.ts:17142`, `data/abilities.ts:3487,4514` |
+| `wide_guard_blocks_ally_spread_and_rolls_only_in_gen5` | `data/moves.ts:20815`, `data/mods/gen5/moves.ts:990` |
+| `quick_guard_sees_prankster_after_gen5_and_blocks_quick_attack` | `data/moves.ts:14494`, `data/mods/gen5/moves.ts:655` |
+| `crafty_shield_blocks_status_and_mat_block_requires_the_first_action` | `data/moves.ts:3146,10990` |
+| `protect_family_shares_per_slot_stall_and_a_failed_roll_spends_pp` | `data/conditions.ts:443`, `data/mods/gen4/conditions.ts:138`, `data/mods/gen5/conditions.ts:24` |
+| `slot_shields_use_the_correct_status_filter_and_contact_effect` | `data/moves.ts:985,2023,9912,12878,16409,17539`, `data/mods/gen7/moves.ts:496` |
+| `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |
+| `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:468` |
+| `ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place` | `data/moves.ts:302`, `sim/battle.ts:1621` |
+| `ally_switch_streak_follows_the_user_and_resets_after_a_failed_roll` | `data/moves.ts:330-346` |
+| `after_you_and_quash_change_the_order_of_pending_actions` | `data/moves.ts:195,14459` |
+| `multiple_quashed_actions_follow_the_generation_queue_order` | `data/mods/gen7/moves.ts:750-766`, `data/moves.ts:14459-14477` |
+| File level | `data/moves.ts:9646`, `sim/battle-queue.ts:282`, `data/moves.ts:9653-9676`, `sim/pokemon.ts:925-935`, `data/items.ts:1256-1268`, `data/abilities.ts:4849-4870`, `data/moves.ts:14113-14157`, `data/items.ts:1247`, `sim/battle-actions.ts:376-402`, `data/abilities.ts:829`, `sim/battle-actions.ts:505-535`, `data/abilities.ts:4647-4667`, `data/moves.ts:20815`, `data/mods/gen6/moves.ts:168`, `data/moves.ts:18698` |
+| `quick_draw_branches_at_thirty_percent_and_preempts_custap_on_activation` | `data/abilities.ts:3736`, `data/items.ts:1247` |
+| `custap_uses_fractional_priority_and_respects_unnerve_in_the_other_slot` | `sim/battle-queue.ts:249`, `data/items.ts:1247-1268` |
+| `commander_removes_tatsugiri_from_actions_and_champions_spread_scaling` | `data/abilities.ts:604`, `data/conditions.ts:813`, `data/mods/champions/scripts.ts:44-132`, `data/moves.ts:708` |
+| `telepathy_uses_real_foe_gas_and_pressure_counts_redirected_recipients` | `data/abilities.ts:4943`, `sim/pokemon.ts:867-874` |
+| `spread_bypasses_position_redirection_and_finishes_canonical` | `data/moves.ts:6045`, `data/abilities.ts:2344`, `sim/pokemon.ts:812-874` |
+| `feint_clears_an_ally_shield_in_gen5_and_its_side_guard_from_gen6` | `sim/battle-actions.ts:821-845` |
+| `quick_guard_does_not_block_quick_draw_or_custap_on_a_zero_priority_move` | `data/moves.ts:14494`, `data/abilities.ts:3736` |
+| `snipe_shot_tracks_its_original_occupant_through_ally_switch` | `sim/battle.ts:2470-2487`, `data/moves.ts:17142` |
+
+## tests/test_doubles_kernel.rs
+
+| Function | Sources |
+| --- | --- |
+| `surf_visits_ally_then_foes_spends_pp_once_and_keeps_protected_targets_in_spread` | `sim/pokemon.ts:812-874`, `sim/battle-actions.ts:535-552,617` |
+| `earthquake_hits_the_ally_and_both_foes_in_order` | `sim/battle-actions.ts:616-652`, `data/moves.ts:4396` |
+| `rock_slide_rolls_accuracy_and_flinch_independently_per_foe` | `sim/battle-actions.ts:756-818,1396-1411`, `data/moves.ts:15244`, `data/mods/champions/moves.ts:836` |
+| `spread_branches_combine_each_foes_average_and_critical_damage` | `sim/battle-actions.ts:1681-1705,1806-1813` |
+| `earthquake_and_rock_slide_bound_damage_branches` | `sim/battle-actions.ts:616-652,1681-1705`, `data/moves.ts:15244` |
+| `contact_events_follow_recipient_damage_and_life_orb_is_paid_once` | `sim/battle-actions.ts:1120-1193`, `data/abilities.ts:2225,3939,4203`, `data/items.ts:5321`, `data/mods/champions/scripts.ts:486-595` |
+| `discharge_can_paralyze_any_subset_of_three_recipients` | `data/moves.ts:3736`, `sim/battle-actions.ts:1396-1411` |
+| `explosion_without_recipients_checks_the_generation_and_damp` | `sim/battle-actions.ts:554-586`, `data/abilities.ts:811` |
+| `explosion_checks_effective_damp_once_before_the_hits` | `data/abilities.ts:811`, `sim/pokemon.ts:880-893` |
+| `fainted_foe_retargets_and_acupressure_has_generation_specific_fallback` | `sim/battle.ts:2497-2554`, `data/moves.ts:137,18347` |
+| `struggle_samples_both_live_foes_and_recoils_once` | `data/moves.ts:13087,18218`, `sim/battle.ts:2523-2554` |
+| `counter_uses_last_physical_foe_that_hit_the_actor` | `data/moves.ts:2990`, `sim/pokemon.ts:938-962` |
+| `metal_burst_ignores_a_more_recent_allied_hit` | `data/moves.ts:11665`, `sim/pokemon.ts:938-962` |
+| `retaliation_distinguishes_moves_when_the_source_faints_before_replying` | `sim/battle-actions.ts:478-482`, `sim/pokemon.ts:842-850`, `data/moves.ts:2684,3018-3022,11665,11993` |
+| `sleep_talk_only_executes_replies_that_do_not_require_a_before_turn_callback` | `data/moves.ts:2684,3003-3008,11665,12006-12011,16870` |
+| `ally_substitute_and_weakness_policy_share_the_damage_path` | `sim/battle-actions.ts:960-1079`, `data/items.ts:7622` |
+| `sleep_talk_calls_a_spread_move_and_spends_only_the_callers_pp` | `sim/battle-actions.ts:312-348`, `data/moves.ts:16870` |
+| `field_side_and_group_moves_apply_to_their_own_scope` | `sim/pokemon.ts:812-874`, `data/moves.ts:8162,9015,10293,17510` |
+| `both_hits_on_an_ally_can_trigger_contact_reactions` | `data/moves.ts:3936`, `sim/battle-actions.ts:950-1045,1179-1193` |
+| `ally_hits_use_actual_hp_for_drain_and_recoil` | `sim/battle-actions.ts:1044-1045,1443`, `sim/battle.ts:2198-2206` |
+| `an_ally_targeted_charge_pays_once_and_checks_protect_on_release` | `sim/battle-actions.ts:339-351`, `data/moves.ts:17228,13966` |
+| `charge_moves_resolve_immediately_in_their_matching_weather` | `data/moves.ts:4636,17228,17260`, `data/mods/champions/abilities.ts:69` |
+| `move_order_reads_the_new_occupant_and_upper_hand_requires_a_priority_attack` | `data/moves.ts:5498,20194`, `sim/battle.ts:2497-2522` |
+| `ally_team_moves_cure_active_slots_and_reserves_with_one_pp_cost` | `data/moves.ts:556,8246`, `sim/pokemon.ts:812-874` |
+| `metal_burst_returns_at_least_one_when_an_hp_hit_is_reduced_to_zero` | `data/moves.ts:11665-11679`, `sim/pokemon.ts:938-962` |
+| `rampaging_moves_sample_a_new_foe_during_a_lock` | `data/moves.ts:13087,13296,19380`, `sim/battle.ts:2497-2554` |
+| `mirror_coat_uses_the_last_special_hit_even_after_a_physical_hit` | `data/moves.ts:2990,11993`, `sim/pokemon.ts:938-962` |
+| `comeuppance_uses_the_last_received_damage_even_from_the_second_foe` | `data/moves.ts:2684,11665`, `sim/pokemon.ts:938-962` |
+| `truant_checks_the_user_once_even_when_a_spread_move_hits_three_targets` | `data/abilities.ts:5193`, `sim/battle-actions.ts:312-348` |
+| `acupressure_boosts_the_selected_living_ally` | `data/moves.ts:137-159`, `sim/battle.ts:2497-2522` |
+
+## tests/test_doubles_moves.rs
+
+| Function | Sources |
+| --- | --- |
+| `helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_ally` | `data/moves.ts:8579-8612`, `sim/battle-actions.ts:688`, `data/moves.ts:8593` |
+| `coaching_aromatic_mist_and_decorate_target_rules_and_slot_orders` | `data/moves.ts:591,2593,3394` |
+| `pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_block` | `data/moves.ts:13567-13599`, `data/mods/gen7/moves.ts:691` |
+| `floral_healing_and_heal_pulse_exact_amounts_terrain_mega_launcher_and_heal_block` | `data/moves.ts:5824,8405`, `data/mods/gen5/moves.ts:360`, `data/mods/gen7/moves.ts:214,341` |
+| `life_dew_jungle_healing_and_howl_group_scopes_and_generations` | `data/moves.ts:9015,9863,10293`, `data/mods/gen7/moves.ts:444` |
+| `gear_up_and_magnetic_flux_boost_only_plus_minus_actives_not_bench` | `data/moves.ts:6484,10833` |
+| `aromatherapy_and_heal_bell_team_cure_toxic_reset_and_gen_immunities` | `data/moves.ts:556,8246`, `data/mods/gen4/moves.ts:26,622`, `data/mods/gen5/moves.ts:18,349`, `data/mods/gen7/moves.ts:303` |
+| `beat_up_hits_per_healthy_teammate_including_ally_and_triggers_justified` | `data/moves.ts:1150`, `data/mods/gen4/moves.ts:72` |
+| `beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit` | `data/moves.ts:1150-1168` |
+| `fling_berry_ignores_unnerve_and_ability_changes_start_costar_hospitality_and_end_gas` | `data/moves.ts:5739`, `data/moves.ts:15328,4865`, `data/abilities.ts:698,1875,2934-2967` |
+| `skill_swap_role_play_entrainment_and_doodle_flags_and_on_start` | `data/moves.ts:3819,4865,15328,16594`, `sim/battle.ts:1335-1369` |
+| `tailwind_duration_by_gen_wind_rider_wind_power_and_same_turn_speed` | `data/moves.ts:18882`, `data/mods/gen4/moves.ts:1382`, `data/abilities.ts:5522-5565` |
+| `trick_room_toggles_activates_for_five_turns_and_inverts_order` | `data/moves.ts:19947` |
+| `court_change_swaps_all_modeled_side_conditions_and_leaves_guards` | `data/moves.ts:3035-3101`, `data/moves.ts:3045`, `data/moves.ts:20832` |
+| `perish_song_hits_all_actives_respects_soundproof_and_does_not_reset` | `data/moves.ts:13238` |
+| `haze_resets_all_actives_and_clear_smog_resets_only_hit_recipient` | `data/moves.ts:8162,2557` |
+| `foe_side_hazards_pressure_and_magic_bounce_from_slot_1` | `data/moves.ts:17507,17821,17965,19756`, `data/abilities.ts:2438,3438` |
+| `fake_out_per_slot_first_turn_and_switch_reset` | `data/moves.ts:5093` |
+| `aroma_veil_blocks_mental_volatiles_and_psychic_noise_unless_mold_breaker` | `data/abilities.ts:234-248`, `data/moves.ts:3693,4760,8279,14084,18981,19708` |
+| `spread_stat_drop_moves_apply_per_recipient_with_immunities` | `data/moves.ts:1792,4666,9475,17089,18240` |
+| `expanding_force_and_rising_voltage_terrain_and_grounded_rules` | `data/moves.ts:4949,15142` |
+| `steel_roller_and_ice_spinner_terrain_clearing_and_failure_without_terrain` | `data/moves.ts:9422,17900` |
+| `make_it_rain_drops_spa_once_across_two_targets` | `data/moves.ts:10941`, `data/mods/champions/moves.ts:599` |
+| `round_and_echoed_voice_sound_mechanics_in_doubles` | `data/moves.ts:4409,15502` |
+| `fling_bestow_and_trick_on_ally_and_foe` | `data/moves.ts:1237,5739,19872` |
+| `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
+| `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
+| `champions_move_data_overrides_bp_accuracy_flags_and_secondaries` | `data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035` |
+
+## tests/test_doubles_perf.rs
+
+| Function | Sources |
+| --- | --- |
+| `random_foe_targets_redirect_to_one_hit` | `sim/battle.ts:2497-2547`, `data/moves.ts:6045-6070` |
+| `quick_draw_and_quick_claw_share_the_advanced_outcome` | `data/abilities.ts:3736-3745`, `data/items.ts:5015-5028` |
+
+## tests/test_doubles_preview_ally.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_vgc_preview_entry_abilities_run_by_speed` | `data/abilities.ts:2194-2207`, `data/mods/gen4/abilities.ts:103-110,234-236` |
+| `test_tackle_damages_only_the_ally` | `sim/battle-actions.ts:334-348` |
+| `test_ground_move_has_no_effect_on_flying_ally` | `sim/battle-actions.ts:339,720-730` |
+| `test_thunder_wave_fails_on_ground_ally` | `data/moves.ts:19598-19611`, `sim/battle-actions.ts:339,720-730` |
+
+## tests/test_doubles_security.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_pain_split_caps_at_maxhp_and_continues_generating_branches` | `data/moves.ts:13142-13149` |
+
+## tests/test_doubles_showdown_f2.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_uturn_faint_from_rocky_helmet_or_gen4_rough_skin_does_not_force_switch` | `data/items.ts:5321-5335`, `data/mods/gen4/abilities.ts:383-390`, `sim/battle-actions.ts:1370` |
+
+## tests/test_doubles_struggle.rs
+
+| Function | Sources |
+| --- | --- |
+| `deals_typeless_damage_to_either_foe_and_recoils_from_max_hp` | `data/moves.ts:18218-18238`, `sim/battle.ts:2497,2554`, `sim/battle-actions.ts:1441`, `data/mods/gen4/scripts.ts:181` |
+| `protect_and_full_paralysis_prevent_recoil` | `data/moves.ts:13966-13999,18218-18238`, `sim/battle-actions.ts:1044`, `data/conditions.ts:41`, `data/mods/champions/conditions.ts:5` |
+| `resumes_struggle_after_a_pivot` | `sim/battle.ts:2954` |
+
+## tests/test_doubles_turn.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_end_of_turn_runs_once_per_slot` | `data/moves.ts:13978`, `sim/battle-queue.ts:315-322` |
+| `test_choice_without_move_ignores_ally_target` | `sim/battle.ts:2830`, `sim/battle-actions.ts:334-348` |

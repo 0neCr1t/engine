@@ -1,0 +1,222 @@
+# Engine notes
+
+Design decisions, approximations and known limits of the engine that are not
+visible in the code. They cover singles unless a note says otherwise.
+[doubles.md](doubles.md) does the same for doubles, and
+[state-format.md](state-format.md) describes the state text.
+
+## Turn and state
+
+### Conditional tracking
+
+The engine records the last used move and the damage received only if some
+Pokémon in the state has a move that needs them. Upstream estimated the cost of
+always tracking them at about 20 %.
+
+`State::set_conditional_mechanics` sets both flags. The reader and the Python
+binding call it. Code that builds a `State` in Rust, or gives a Pokémon a new
+move, must call it too.
+
+| Engine | Last used move | Damage received |
+| --- | --- | --- |
+| gen1 | Not tracked | Counter |
+| gen2 | Encore, Fake Out, First Impression, Blood Moon, Gigaton Hammer | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch |
+| gen3 | Encore, Fake Out | Counter, Mirror Coat, Focus Punch |
+| gen4 and later | The gen2 list and Disable | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch, Avalanche |
+
+### PP
+
+Singles spends PP only when the move has fewer than 10 left, which avoids an
+extra instruction on most turns. A move with 10 PP or more never loses any, so a
+singles search cannot see PP stalling from a full move. In gen4 and later,
+Transform always spends PP. Doubles spends exact PP: see the "Pressure and move
+PP" row in
+[Multi-target moves, damage and protection](doubles.md#multi-target-moves-damage-and-protection).
+
+### Reversible instructions
+
+- `FormeChangeInstruction.name_change` and
+  `ChangeAbilityInstruction.ability_change` hold the difference between two enum
+  indices, not the new value. This makes them reversible without storing the old
+  one.
+- `TeamPreviewFaintIndex`, used by the BSS preview, restores maximum HP when it
+  is reversed. It is exact only for reserves at full HP. The doubles preview uses
+  `TeamPreviewFaintHp`, which stores the previous HP.
+- `reset_damage_dealt` adds instructions without changing the side, because it
+  runs before they are applied.
+
+### Turn order
+
+- The normal order is switches, Terastallization and Mega Evolution, then moves.
+  When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
+  and then the foe switches.
+- When both sides Mega Evolve with the same Speed, side two goes first. The
+  engine does not branch on this tie.
+
+### Battle rules
+
+- Sleep Clause is always on. A foe cannot put a Pokémon to sleep if another one
+  on the same side is alive and asleep without having used Rest. Gen1 and
+  gen2 also prevent a second frozen Pokémon.
+- The BSS preview has 60 options per side: 20 groups of three, with three
+  possible leads each. The order of the reserves does not matter.
+- `State::default()` gives side two's active Pokémon one more point of Speed.
+  Many tests depend on this to have a fixed turn order.
+
+## Damage and hits
+
+### Damage rolls and branches
+
+- A hit deals the average roll, `trunc(max * 0.925)`.
+- From gen2, with `branch_on_damage`, a hit whose rolls may or may not knock the
+  target out splits in two: a knockout for exactly the remaining HP, and the
+  average of the rolls that do not knock out. The knockout chance is
+  `(1 - crit) * ko_rolls / 16 + crit`, because every critical hit counts as a
+  knockout.
+- If no normal roll can knock out, the branches are average and critical damage.
+- Gen1 always branches on the critical hit, unless normal damage already knocks
+  the target out.
+
+### Multi-hit moves
+
+The number of hits is fixed instead of branching:
+
+| Move | Hits |
+| --- | --- |
+| Two to five hits | 3. In gen4 and later, 5 with Skill Link and 4 with Loaded Dice. The real average is about 3.2. |
+| Triple Axel | 3. The gen1 and gen2 engines use 1. |
+| Population Bomb | 6, or 9 with Wide Lens. The gen1 and gen2 engines use 1. |
+
+Accuracy is checked once per move, not once per hit. `Choice::multi_accuracy`
+only excludes moves from the minimum power of Terastallized moves.
+
+### Defense stat selection
+
+Psyshock, Psystrike and Secret Sword select the Defense stat inside the damage
+calculation. Do not emulate this by scaling base power with the Defense to
+Special Defense ratio: later Special Defense modifiers, such as sandstorm on Rock
+types, would change the damage.
+
+### Secondary effects
+
+- A multi-hit move rolls its secondary effects once, not once per hit. Upstream
+  chose this for speed.
+- From gen2, Tri Attack rolls paralysis, burn and freeze as three separate 6.67 %
+  effects. The game rolls 20 % once and then picks the status. The engine gives
+  18.7 % in total, with paralysis slightly more likely than burn, and burn than
+  freeze.
+- Dire Claw uses three chained effects of 16.67, 20 and 25 % so that each status
+  has the same total chance. Champions uses 10, 11.125 and 12.25 %. When the
+  target is immune to one status, the others become too likely.
+
+### Move approximations
+
+- Outrage and similar moves always last three turns. The game picks two or three.
+- Raging Bull doubles its power against Reflect or Aurora Veil instead of
+  ignoring them, and removes the screens after the hit. In singles the result is
+  right for a normal hit. Critical hits and users with Infiltrator already ignore
+  screens, so they deal double damage by mistake.
+- Last Respects counts the Pokémon that are fainted now. It does not count one
+  that was revived.
+- Light Metal halves the weight in hectograms and truncates it, as Showdown does.
+- Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
+  grounded. Doubles requires a grounded user.
+
+### Known issue: dragging moves
+
+From gen2, if the first Pokémon to move uses a move that drags the foe out, such
+as Dragon Tail, the second one loses its turn even when that move misses. Doubles
+handles this correctly.
+
+### Move data and behavior in code
+
+`MOVES` does not describe every move completely. Rest and Shed Tail, for example,
+act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning and
+`Choice.switch_id` names the Pokémon that comes in.
+
+## Abilities and items
+
+These notes apply to gen4 and later unless they name another generation.
+
+- **Shed Skin** always cures, also in gen3. The game cures one time in three.
+- **Disguise and Ice Face** change forme before the accuracy check, so a move
+  that misses also breaks them.
+- **Ice Face** turns the move into a status move. This removes the damage and
+  keeps the secondary effects; setting the power to 0 would remove both.
+- **Toxic Debris** sets no spikes when a Substitute takes the hit.
+- **Good as Gold:** `MoveTarget` does not separate the foe from the foe's side.
+  Stealth Rock, Spikes, Toxic Spikes and Sticky Web are therefore an explicit
+  list of exceptions. A new move that targets the foe's side must be added to it.
+- **Mold Breaker:** `mold_breaker_ignores` lists the abilities it ignores, from
+  Bulbapedia. Dark Aura and Fairy Aura are on it only in gen6 and gen7.
+- **Berries:** a move that inflicts a status uses up Lum Berry, or Chesto Berry
+  for sleep, at once. The engine checks the other cases before the holder moves
+  and at the end of the turn. In gen3 it checks them only at the end of the turn,
+  so a Pokémon that wakes up or thaws during the turn keeps its berry.
+- **Taunt and Encore**, from gen5, count the moves that the Pokémon tries to use
+  and end on the third. The game ends them at the end of a turn.
+
+## Gen1 and gen2
+
+Gen1:
+
+- `special_attack` holds the Special stat.
+- Rest sets two turns of sleep, because the turn on which the Pokémon wakes up is
+  lost.
+- A frozen Pokémon never thaws by itself.
+- The recharge turn is skipped when the move knocks the target out.
+- A secondary paralysis does not affect a target that shares the move's type.
+- Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.
+  The volatiles `GEN1BURNNULLIFY` and `GEN1PARALYSISNULLIFY` record it.
+- Seismic Toss, Night Shade and Super Fang ignore type effectiveness in
+  `calculate_damage_rolls`.
+
+Gen2:
+
+- A second Protect in a row always fails.
+
+## Evaluation
+
+- A burn costs more for each physical move, and half as much when Special Attack
+  is higher than Attack. It counts as an advantage with Guts or Marvel Scale, and
+  with Quick Feet from gen4.
+- The score of a living Pokémon cannot go below zero before the bonus for being
+  alive. Otherwise, a weak Pokémon would be worth more to the foe alive.
+- In gen3, a move with 10 PP or less costs `30 - 3 * pp`. Gen4 and later have no
+  PP term.
+
+## MCTS
+
+- The score of a node is `1 / (1 + exp(-0.0125 * x))`, where `x` is the change in
+  evaluation since the root. A lead of 200 points gives 0.92.
+- The child map uses the memory address of the parent node as its key, so nodes
+  must never move. This is why the children are stored in a boxed slice, or in an
+  `Arc<[Node]>` in the threaded version, and never in a `Vec` that can grow.
+- In the threaded version the root and the child map own every node until the
+  search ends, which keeps the raw pointers valid. No branch may be removed or
+  replaced during a search.
+- Two threads can expand the same pair of moves. `entry().or_insert()` keeps the
+  first result, and both threads use it.
+- Every virtual loss must be undone, also when a node is not expanded because the
+  battle is over or neither side can act.
+
+### Known issue: aliasing in `src/mcts.rs`
+
+The single-threaded search breaks Rust's aliasing rules, so it has undefined
+behavior. It takes raw pointers to nodes and then creates new `&mut` references
+to the same nodes while those pointers are still in use. Miri reports it with
+both of its aliasing models: in `mcts_iteration` with Stacked Borrows, and in
+`sample_node`, called from `selection`, with Tree Borrows. The tests pass in
+compiled builds, but the compiler gives no guarantee.
+
+The four `unsafe` blocks in `mcts_iteration` therefore have no `SAFETY` comment:
+there is no valid justification to write. A fix must remove the overlapping
+references, for example with indices or with the shared-reference design of
+`src/mcts_threaded.rs`. Miri found no problem in that one, in short timed
+searches of one singles state with two threads.
+
+## Item size in doubles builds
+
+With `doubles` there are more than 256 items. `Items` stores its index in two
+separate bytes instead of a `u16`, so that it needs no alignment and
+`Instruction` stays small.
