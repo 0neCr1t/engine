@@ -75,10 +75,6 @@ pub fn modify_choice(
     defender_choice: &Choice,
     attacking_side_ref: &SideReference,
 ) {
-    #[cfg(all(feature = "champions", feature = "doubles"))]
-    if is_doubles_state(state) {
-        crate::choices::apply_champions_doubles_modifiers(attacker_choice);
-    }
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     match attacker_choice.move_id {
         Choices::ROOST => {
@@ -140,6 +136,10 @@ pub fn modify_choice(
                 attacker_choice.remove_all_effects();
             }
         }
+        #[cfg(all(feature = "champions", not(feature = "doubles")))]
+        Choices::DRAGONCHEER => attacker_choice.remove_all_effects(),
+        #[cfg(all(feature = "champions", feature = "doubles"))]
+        Choices::DRAGONCHEER if !is_doubles_state(state) => attacker_choice.remove_all_effects(),
         Choices::BURNUP => {
             if !attacking_side
                 .get_active_immutable()
@@ -1814,7 +1814,45 @@ fn modify_choice_doubles(
 ) {
     let def_ref = attacking_side_ref.get_other_side();
     let defending_side = state.get_side_immutable(&def_ref);
+    let attacking_side = state.get_side_immutable(attacking_side_ref);
     match attacker_choice.move_id {
+        Choices::FOCUSENERGY
+            if attacking_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::DRAGONCHEER1)
+                || attacking_side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::DRAGONCHEER2) =>
+        {
+            attacker_choice.volatile_status = None;
+        }
+        Choices::DRAGONCHEER => {
+            attacker_choice.base_power = 0.0;
+            attacker_choice.accuracy = f32::INFINITY;
+            use PokemonVolatileStatus as V;
+            let statuses = &defending_side.volatile_statuses;
+            let target = defending_side.get_active_immutable();
+            let dragon = if target.terastallized && target.tera_type != PokemonType::STELLAR {
+                target.tera_type == PokemonType::DRAGON
+            } else {
+                target.types.0 == PokemonType::DRAGON || target.types.1 == PokemonType::DRAGON
+            };
+            attacker_choice.volatile_status = if statuses.contains(&V::FOCUSENERGY)
+                || statuses.contains(&V::DRAGONCHEER1)
+                || statuses.contains(&V::DRAGONCHEER2)
+            {
+                None
+            } else {
+                Some(VolatileStatus {
+                    target: MoveTarget::Opponent,
+                    volatile_status: if dragon {
+                        V::DRAGONCHEER2
+                    } else {
+                        V::DRAGONCHEER1
+                    },
+                })
+            };
+        }
         Choices::HEALINGWISH | Choices::LUNARDANCE => {
             attacker_choice.side_condition = None;
             attacker_choice.heal = MOVES[&Choices::HEALINGWISH].heal.clone();
@@ -1861,19 +1899,6 @@ fn modify_choice_doubles(
         #[cfg(feature = "gen4")]
         Choices::BEATUP => {
             attacker_choice.move_type = PokemonType::TYPELESS;
-        }
-        Choices::DRAGONCHEER => {
-            attacker_choice.base_power = 0.0;
-            attacker_choice.accuracy = f32::INFINITY;
-            if !defending_side
-                .volatile_statuses
-                .contains(&PokemonVolatileStatus::FOCUSENERGY)
-            {
-                attacker_choice.volatile_status = Some(VolatileStatus {
-                    target: MoveTarget::Opponent,
-                    volatile_status: PokemonVolatileStatus::FOCUSENERGY,
-                });
-            }
         }
         Choices::POLLENPUFF if attacker_choice.category == MoveCategory::Status => {
             let blocked_gen7_sub = cfg!(feature = "gen7")

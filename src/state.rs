@@ -13,6 +13,31 @@ use crate::engine::state::SlotTarget;
 #[cfg(feature = "doubles")]
 pub use doubles::{ActiveSlot, BattlePosition, DOUBLES_SIDE_FIELDS, SINGLES_SIDE_FIELDS};
 
+#[cfg(not(any(feature = "gen1", feature = "gen2")))]
+pub(crate) fn reset_yawn_duration(
+    duration: &mut i8,
+    side_ref: SideReference,
+    instructions: &mut Vec<Instruction>,
+) {
+    use crate::instruction::ChangeVolatileStatusDurationInstruction;
+    let mut remaining = -i16::from(*duration);
+    loop {
+        let amount = remaining.clamp(-127, 127) as i8;
+        instructions.push(Instruction::ChangeVolatileStatusDuration(
+            ChangeVolatileStatusDurationInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::YAWN,
+                amount,
+            },
+        ));
+        *duration += amount;
+        remaining -= i16::from(amount);
+        if remaining == 0 {
+            break;
+        }
+    }
+}
+
 #[cfg(not(feature = "champions"))]
 const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
 
@@ -2829,6 +2854,7 @@ impl State {
 #[cfg(feature = "doubles")]
 mod doubles {
     use super::*;
+    use crate::engine::doubles::turn::force_switch_pending;
     use crate::engine::generate_instructions::MAX_SLEEP_TURNS;
     use std::fmt::Display;
     use std::iter::once;
@@ -3250,6 +3276,20 @@ mod doubles {
                 "Perish Song counter",
                 || self.volatile_statuses.serialize(),
             )?;
+            let crit_volatiles = [
+                PokemonVolatileStatus::FOCUSENERGY,
+                PokemonVolatileStatus::DRAGONCHEER1,
+                PokemonVolatileStatus::DRAGONCHEER2,
+            ];
+            check(
+                crit_volatiles
+                    .iter()
+                    .filter(|status| self.volatile_statuses.contains(status))
+                    .count()
+                    <= 1,
+                "Focus Energy and Dragon Cheer",
+                || self.volatile_statuses.serialize(),
+            )?;
             check(
                 (0..=MAX_HP).contains(&self.substitute_health),
                 "substitute_health",
@@ -3512,7 +3552,34 @@ mod doubles {
             self.side_two.validate()?;
             self.weather.validate()?;
             self.terrain.validate()?;
-            self.trick_room.validate()
+            self.trick_room.validate()?;
+            self.validate_saved_quash()
+        }
+
+        fn validate_saved_quash(&self) -> Result<(), String> {
+            let marked = [&self.side_one, &self.side_two]
+                .iter()
+                .flat_map(|side| {
+                    once((side.slot_alive(0), ActiveSlot::from_side(side)))
+                        .chain(side.slot_b.clone().map(|slot| (side.slot_alive(1), slot)))
+                })
+                .filter(|(_, slot)| {
+                    slot.volatile_statuses
+                        .contains(&PokemonVolatileStatus::SAVEDQUASH)
+                })
+                .collect::<Vec<_>>();
+            let valid = match marked.as_slice() {
+                [] => true,
+                [(alive, slot)] => {
+                    is_doubles_state(self)
+                        && *alive
+                        && slot.switch_out_move_second_saved_move != Choices::NONE
+                        && force_switch_pending(self)
+                        && !self.side_one.doubles_effects.residual_switch
+                }
+                _ => false,
+            };
+            check(valid, "Quash marker", || marked.len())
         }
 
         pub fn try_deserialize(serialized: &str) -> Result<State, String> {
@@ -3528,6 +3595,7 @@ mod doubles {
                 use_last_used_move: false,
                 ally_view_foes: [Abilities::NONE; 2],
             };
+            state.validate_saved_quash()?;
             state.set_conditional_mechanics();
             Ok(state)
         }
