@@ -25,7 +25,6 @@ pub(crate) const MCTS_MAX_ITERATIONS_PER_TREE: u32 = 10_000_000;
 const SINGLE_OPTION_MAX_ITERATIONS: u32 = 1000;
 
 fn sigmoid(x: f32) -> f32 {
-    // Tuned so that ~200 points is very close to 1.0
     1.0 / (1.0 + (-0.0125 * x).exp())
 }
 
@@ -35,13 +34,10 @@ pub struct Node {
     pub parent: *mut Node,
     pub times_visited: u32,
 
-    // represents the instructions & s1/s2 moves that led to this node from the parent
     pub instructions: StateInstructions,
     pub s1_choice: ChoiceIndex,
     pub s2_choice: ChoiceIndex,
 
-    // represents the total score and number of visits for this node
-    // de-coupled for s1 and s2
     pub s1_options: Option<Vec<MoveNode>>,
     pub s2_options: Option<Vec<MoveNode>>,
 }
@@ -94,6 +90,11 @@ impl Node {
         choice
     }
 
+    /// # Safety
+    ///
+    /// `self` and every node reachable from it through `children` must be live and
+    /// must not have moved since they were expanded. No other reference to any of
+    /// them may be used during the call.
     pub unsafe fn selection(
         &mut self,
         state: &mut State,
@@ -136,10 +137,16 @@ impl Node {
             }
         }
 
-        // fallback: return last node (handles float rounding issues that can come up)
         &mut nodes[nodes.len() - 1] as *mut Node
     }
 
+    /// # Safety
+    ///
+    /// Unless `self.root` is true, `self.parent` must point to a live node that no
+    /// `&mut` reference is using. The caller must not move `self` while the nodes
+    /// added to `children` are in use, because they store a pointer to it.
+    /// `children` must not already hold a branch for this node and pair of moves:
+    /// the call would replace it and free its nodes.
     pub unsafe fn expand(
         &mut self,
         state: &mut State,
@@ -150,7 +157,6 @@ impl Node {
     ) -> *mut Node {
         let s1_move = &self.s1_options.as_ref().unwrap()[s1_move_index].move_choice;
         let s2_move = &self.s2_options.as_ref().unwrap()[s2_move_index].move_choice;
-        // if the battle is over or both moves are none there is no need to expand
         if (state.battle_is_over() != 0.0 && !self.root)
             || (is_none_action(s1_move) && is_none_action(s2_move))
         {
@@ -173,11 +179,6 @@ impl Node {
             this_pair_vec.push(new_node);
         }
 
-        // sample a node from the new instruction list.
-        // this is the node that the rollout will be done on.
-        // into_boxed_slice drops the Vec's spare capacity and, more importantly,
-        // makes it a type that cannot be resized, which ensures the node
-        // addresses are stable for the children map keys
         let mut boxed = this_pair_vec.into_boxed_slice();
         let new_node_ptr = self.sample_node(&mut boxed, rng);
         state.apply_instructions(&(*new_node_ptr).instructions.instruction_list);
@@ -187,6 +188,11 @@ impl Node {
         new_node_ptr
     }
 
+    /// # Safety
+    ///
+    /// `self` and every ancestor up to the root must be live, and each `parent` must
+    /// point to the node that expanded it. No other reference to any ancestor may be
+    /// used during the call.
     pub unsafe fn backpropagate(&mut self, score: f32, state: &mut State) {
         self.times_visited += 1;
         if self.root {
@@ -335,6 +341,8 @@ pub fn perform_mcts(
         SearchLimit::Time(max_time, timed_iteration_limit(side_one_options.len()))
     };
     let mut root_node = Node::new();
+    // SAFETY: `populate` performs no unsafe operation. It only writes to `root_node`
+    // through a valid exclusive reference.
     unsafe {
         root_node.populate(side_one_options, side_two_options);
     }

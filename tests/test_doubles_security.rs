@@ -185,7 +185,6 @@ fn test_mega_without_stone_codec_and_public_api() {
     assert!(!state.side_two.pokemon[P1].mega_evolved);
     state.reverse_instructions(&branches[0].instruction_list);
 
-    // Tied 4-way MoveMega where only P0 on each side holds a Mega Stone: at most 1 Mega per side.
     state.side_one.pokemon[P0].item = Items::VENUSAURITE;
     state.side_two.pokemon[P0].item = Items::VENUSAURITE;
     state.side_two.pokemon[P0].speed = 100;
@@ -208,7 +207,6 @@ fn test_mega_without_stone_codec_and_public_api() {
 fn test_unbounded_i8_counters_and_bounds_rejected() {
     let valid = doubles_state_text();
     let bad_replacements = [
-        // SideConditions overflow / negative values
         (
             "0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0;2;0;0",
             "0;0;0;0;0;0;0;0;127;0;0;0;0;0;0;0;2;0;0",
@@ -241,7 +239,6 @@ fn test_unbounded_i8_counters_and_bounds_rejected() {
             "0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0;2;0;0",
             "0;0;-128;0;0;0;0;0;1;0;0;0;0;0;0;0;2;0;0",
         ),
-        // Slot B protect / toxic_count / wish / future_sight / substitute_health
         ("=1=0=-2=1/", "=127=0=-2=1/"),
         ("=1=0=-2=1/", "=1=127=-2=1/"),
         ("=1=0=-2=1/", "=-128=0=-2=1/"),
@@ -249,7 +246,6 @@ fn test_unbounded_i8_counters_and_bounds_rejected() {
         ("=2=50=1=3=", "=2=-32768=1=3="),
         ("=2=50=1=3=", "=2=50=4=3="),
         ("=0;0;0;0;0;0=25=", "=0;0;0;0;0;0=-32768="),
-        // VolatileStatusDurations upper bounds and SLOWSTART=0
         ("=1;0;0;0;0;0=", "=6;0;0;0;0;0="),
         ("=1;0;0;0;0;0=", "=0;3;0;0;0;0="),
         ("=1;0;0;0;0;0=", "=0;127;0;0;0;0="),
@@ -257,7 +253,6 @@ fn test_unbounded_i8_counters_and_bounds_rejected() {
         ("=1;0;0;0;0;0=", "=0;0;127;0;0;0="),
         ("=1;0;0;0;0;0=", "=0;0;0;7;0;0="),
         ("=CONFUSION:=1;0;0;0;0;0=", "=SLOWSTART:=0;0;0;0;0;0="),
-        // Move PP, Pokemon level, stats, maxhp, field timers
         ("ICEBEAM;false;16", "ICEBEAM;false;-128"),
         ("ICEBEAM;false;16", "ICEBEAM;false;-17"),
         ("ICEBEAM;false;16", "ICEBEAM;false;127"),
@@ -289,7 +284,6 @@ fn test_unbounded_i8_counters_and_bounds_rejected() {
         );
     }
 
-    // States with overflow-inducing i8 counters must fail validate() and try_deserialize().
     let mut bad_states: Vec<(&str, State)> = Vec::new();
     {
         let mut s = make_doubles_state();
@@ -386,7 +380,6 @@ fn test_pain_split_caps_at_maxhp_and_continues_generating_branches() {
     let turn1 = generate_instructions_from_side_actions(&mut state, &turn1_s1, &turn1_s2, false);
     assert_branches_valid(&mut state, &turn1);
 
-    // Showdown 7aa073f data/moves.ts:13142-13149: sethp caps the user at its maxhp.
     state.apply_instructions(&turn1[0].instruction_list);
     let user = &state.side_one.pokemon[P0];
     assert!(user.hp <= user.maxhp);
@@ -436,14 +429,12 @@ fn test_team_preview_doubles_invalid_and_direct_api() {
         sc(MoveChoice::Move(M0), SlotTarget::Foe(1)),
     ];
 
-    // Out-of-phase preview action when team_preview == false
     let branches = no_panic("preview outside team_preview", || {
         generate_instructions_from_side_actions(&mut state, &preview_action, &move_action, false)
     });
     assert_eq!(1, branches.len());
     assert!(branches[0].instruction_list.is_empty());
 
-    // Duplicate selection or non-preview action during team_preview == true
     state.team_preview = true;
     for (label, a1, a2) in [
         ("dup preview via decision", dup_action, preview_action),
@@ -456,7 +447,6 @@ fn test_team_preview_doubles_invalid_and_direct_api() {
         assert!(branches[0].instruction_list.is_empty());
     }
 
-    // Direct call to preview::generate_instructions_for_vgc_team_preview with duplicates or invalid state
     let branches = no_panic("direct preview duplicate indices", || {
         preview::generate_instructions_for_vgc_team_preview(
             &mut state,
@@ -482,7 +472,6 @@ fn test_team_preview_doubles_invalid_and_direct_api() {
 
 #[test]
 fn test_encore_and_taunt_invariants_foe_and_ally_routes() {
-    // 1. States with Encore without LastUsedMove::Move or Taunt > 2 fail validate()/try_deserialize()
     let mut encore_bad = make_doubles_state();
     encore_bad
         .side_one
@@ -509,7 +498,6 @@ fn test_encore_and_taunt_invariants_foe_and_ally_routes() {
         );
     }
 
-    // 2. Legal turn regression: fast Slot 0 uses Encore on ally Slot 1 before Slot 1 has moved.
     let mut state = make_doubles_state();
     state.side_one.pokemon[P0].replace_move(M0, Choices::ENCORE);
     state.side_one.pokemon[P0].speed = 150;
@@ -534,7 +522,6 @@ fn test_encore_and_taunt_invariants_foe_and_ally_routes() {
     );
     state.reverse_instructions(&branches[0].instruction_list);
 
-    // 3. When ally DOES have LastUsedMove::Move(M0), Encore on ally succeeds without panic.
     state.side_one.slot_b.as_mut().unwrap().last_used_move = LastUsedMove::Move(M0);
     let branches = no_panic("legal encore on ally with last_used_move", || {
         generate_instructions_from_side_actions(&mut state, &s1, &s2, false)
@@ -574,7 +561,6 @@ fn test_out_of_range_slot_and_pokemon_indices() {
         assert!(branches[0].instruction_list.is_empty());
     }
 
-    // Out-of-range SlotTarget passed via codec to_string and via turn (including pivot save)
     state.side_one.pokemon[P0].replace_move(M0, Choices::UTURN);
     state.side_one.pokemon[P0].speed = 150;
     let bad_s1: SideAction = [
@@ -599,13 +585,11 @@ fn test_out_of_range_slot_and_pokemon_indices() {
 
 #[test]
 fn test_slot_b_duplicate_and_fainted_occupant() {
-    // 1. State with slot_b.active_index == side.active_index fails validate() and try_deserialize()
     let mut dup_state = make_doubles_state();
     dup_state.side_one.slot_b.as_mut().unwrap().active_index = P0;
     assert!(dup_state.validate().is_err());
     assert!(State::try_deserialize(&dup_state.serialize()).is_err());
 
-    // 2. Fainted slot_b with no bench (empty slot): valid state, slot 1 cannot act/switch/be targeted
     let mut empty_slot = make_doubles_state();
     for idx in [P1, P2, P3, P4, P5] {
         empty_slot.side_one.pokemon[idx].hp = 0;
@@ -629,7 +613,6 @@ fn test_slot_b_duplicate_and_fainted_occupant() {
     });
     assert_branches_valid(&mut empty_slot, &branches);
 
-    // 3. Fainted slot_b with bench: duplicate Switch(P2) via public API must not duplicate occupant
     let mut rep = make_doubles_state();
     rep.side_one.pokemon[P0].hp = 0;
     rep.side_one.pokemon[P1].hp = 0;
@@ -656,7 +639,6 @@ fn test_slot_b_duplicate_and_fainted_occupant() {
 
 #[test]
 fn test_arithmetic_overflow_damage_hp_stats_and_trickroom() {
-    // Boundary-valid extreme state (maxhp=2047, stats=4095, +6/-6 boosts, spikes=3, Trick Room)
     let mut extreme = make_doubles_state();
     extreme.trick_room.active = true;
     extreme.trick_room.turns_remaining = 5;
@@ -700,7 +682,6 @@ fn test_arithmetic_overflow_damage_hp_stats_and_trickroom() {
     });
     assert_branches_valid(&mut extreme, &branches);
 
-    // States that would overflow i16 or divide by zero fail validate() and try_deserialize()
     let mut bad_tr = make_doubles_state();
     bad_tr.trick_room.active = true;
     bad_tr.side_one.pokemon[P0].speed = i16::MIN;
@@ -766,14 +747,12 @@ fn test_branching_and_option_bounds() {
         max_side
     );
 
-    // Team preview bound: C(6,2) * C(4,2) = 90
     state.team_preview = true;
     let (p1, p2) = get_all_side_options(&state);
     assert_eq!(90, p1.len());
     assert_eq!(90, p2.len());
     state.team_preview = false;
 
-    // 4-way speed tie move phase: at most 24 actor orders, probabilities sum to 100
     let s1 = [
         sc(MoveChoice::Move(M0), SlotTarget::Foe(0)),
         sc(MoveChoice::Move(M0), SlotTarget::Foe(1)),
@@ -897,19 +876,16 @@ fn mutate_string(rng: &mut XorShift64, base: &str) -> String {
             continue;
         }
         match rng.usize(5) {
-            // Delete a character range
             0 => {
                 let a = rng.usize(boundaries.len() - 1);
                 let b = (a + 1 + rng.usize(4)).min(boundaries.len() - 1);
                 s.replace_range(boundaries[a]..boundaries[b], "");
             }
-            // Insert a boundary or non-ASCII token
             1 => {
                 let a = rng.usize(boundaries.len());
                 let tok = FUZZ_TOKENS[rng.usize(FUZZ_TOKENS.len())];
                 s.insert_str(boundaries[a], tok);
             }
-            // Duplicate a slice
             2 => {
                 let a = rng.usize(boundaries.len() - 1);
                 let b = (a + 1 + rng.usize(8)).min(boundaries.len() - 1);
@@ -917,7 +893,6 @@ fn mutate_string(rng: &mut XorShift64, base: &str) -> String {
                 let dst = rng.usize(boundaries.len());
                 s.insert_str(boundaries[dst], &chunk);
             }
-            // Replace a field separated by '=', ',', ';', or '/'
             3 => {
                 let sep = ['=', ',', ';', '/'][rng.usize(4)];
                 let mut parts: Vec<String> = s.split(sep).map(str::to_string).collect();
@@ -927,7 +902,6 @@ fn mutate_string(rng: &mut XorShift64, base: &str) -> String {
                     s = parts.join(&sep.to_string());
                 }
             }
-            // Truncate at a char boundary
             _ => {
                 let a = rng.usize(boundaries.len());
                 s.truncate(boundaries[a]);
@@ -953,7 +927,6 @@ fn test_deterministic_fuzz_state_and_action_text() {
     for iter in 0..1000 {
         let base = &seed_states[iter % seed_states.len()];
         let mutated = if iter % 3 == 0 {
-            // Field-level numeric/volatile mutation so many cases stay structurally valid
             let mut parts: Vec<String> = base.split('=').map(str::to_string).collect();
             let idx = rng.usize(parts.len());
             let sub_sep = if parts[idx].contains(',') {
@@ -1054,7 +1027,6 @@ fn test_deterministic_fuzz_state_and_action_text() {
             let _ = no_panic(&format!("fuzz action to_string iter={}", iter), || {
                 side_action_to_string(&action, &st.side_one)
             });
-            // Only resolve on doubles states (legacy singles path has documented mega/preview panics)
             if st.side_one.slot_b.is_some() {
                 let mut cloned = st.clone();
                 let branches = no_panic(

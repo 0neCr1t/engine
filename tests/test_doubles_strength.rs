@@ -94,9 +94,6 @@ fn play_game(seed: u64, mcts_is_side_one: bool, think_time: Duration) -> (Outcom
     (outcome, MAX_DECISIONS)
 }
 
-// MCTS uses its internal RNG and a wall-clock budget. Matches use branch_on_damage=false.
-// Run explicitly in release:
-// cargo test --release --no-default-features --features champions,doubles --test test_doubles_strength -- --ignored --nocapture
 #[test]
 #[ignore]
 fn test_doubles_mcts_vs_random_strength() {

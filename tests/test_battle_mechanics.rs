@@ -505,9 +505,6 @@ fn test_branch_when_a_roll_can_kill() {
         true,
     );
 
-    // This damage roll is 44-52, so it can kill
-    // Normally without considering the roll, the damage is 48 (0.925 * 52)
-    // The roll itself has a 25% chance of killing but the extra chance is accounting for a crit
     let expected_instructions = vec![
         StateInstructions {
             percentage: 71.875,
@@ -551,8 +548,6 @@ fn test_branch_when_a_roll_can_kill_on_the_low_side() {
         true,
     );
 
-    // This damage roll is 44-52, so it can kill
-    // Normally without considering the roll, the damage is 48 (0.925 * 52)
     let expected_instructions = vec![
         StateInstructions {
             percentage: 11.979169,
@@ -610,7 +605,6 @@ fn test_force_switch_after_faint_does_not_trigger_end_of_turn() {
     let mut state = State::default();
     state.side_one.get_active().hp = 0;
 
-    // Hail shouldn't do any damage
     state.weather.weather_type = Weather::HAIL;
     state.weather.turns_remaining = 2;
 
@@ -632,10 +626,7 @@ fn test_force_switch_after_faint_does_not_trigger_end_of_turn() {
 
 #[test]
 fn test_flail_scales_with_remaining_hp() {
-    // Flail and Reversal share the same HP-ratio base-power table; Flail had no
-    // entry at all, so it was doing zero damage.
     let mut state = State::default();
-    // 5/100 HP -> hp ratio 0.05 -> 150 base power (the same table Reversal uses)
     state.side_one.get_active().hp = 5;
     state.side_one.get_active().maxhp = 100;
 
@@ -774,7 +765,6 @@ fn test_move_pair_instruction_generation_where_first_move_branches() {
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
-                    // playrough lowered attack means this does less dmg than other branches
                     damage_amount: 33,
                 }),
             ],
@@ -840,7 +830,7 @@ fn test_move_pair_instruction_generation_where_second_move_branches() {
 #[test]
 fn test_basic_flinching_functionality() {
     let mut state = State::default();
-    state.side_one.get_active().speed = 150; // faster than side two
+    state.side_one.get_active().speed = 150;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -886,7 +876,7 @@ fn test_basic_flinching_functionality() {
 #[test]
 fn test_flinching_first_and_second_move() {
     let mut state = State::default();
-    state.side_one.get_active().speed = 150; // faster than side two
+    state.side_one.get_active().speed = 150;
 
     let vec_of_instructions =
         set_moves_on_pkmn_and_call_generate_instructions(&mut state, Choices::BITE, Choices::BITE);
@@ -1007,7 +997,6 @@ fn test_bellydrum_with_sitrus_berry_and_gluttony_at_odd_amount_of_max_hp() {
         Choices::SPLASH,
     );
 
-    // Berry should not activate
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -1120,7 +1109,7 @@ fn test_bellydrum_at_exactly_50_percent() {
 #[test]
 fn test_flinching_on_move_that_can_miss() {
     let mut state = State::default();
-    state.side_one.get_active().speed = 150; // faster than side two
+    state.side_one.get_active().speed = 150;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -1435,7 +1424,6 @@ fn test_cannot_knockoff_mega_stone() {
 #[cfg(feature = "champions")]
 #[test]
 fn test_cannot_knockoff_champions_mega_stone() {
-    // Champions-only stones are just as unremovable as the gen6 ones
     let mut state = State::default();
     state.side_one.get_active().item = Items::RAICHUNITEX;
 
@@ -1476,7 +1464,7 @@ fn test_knockoff_boosts_damage_but_cannot_remove_if_sub_is_hit() {
         percentage: 100.0,
         instruction_list: vec![Instruction::DamageSubstitute(DamageInstruction {
             side_ref: SideReference::SideOne,
-            damage_amount: 76, // 51 is unboosted dmg
+            damage_amount: 76,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -1506,7 +1494,7 @@ fn test_knockoff_boosts_damage_but_cannot_remove_if_stickyhold() {
         instruction_list: vec![
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
-                damage_amount: 76, // 51 is unboosted dmg
+                damage_amount: 76,
             }),
             Instruction::Heal(HealInstruction {
                 side_ref: SideReference::SideOne,
@@ -2832,7 +2820,6 @@ fn test_consecutive_protect_while_paralyzed() {
     state.side_one.get_active().status = PokemonStatus::PARALYZE;
     state.side_one.side_conditions.protect = 1;
 
-    // chance to move is chance to not be fully paralyzed (0.75) * chance to double-protect
     let chance_to_move = (1.0 - FULLY_PARALYZED_CHANCE) * CONSECUTIVE_PROTECT_CHANCE.powi(1);
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
@@ -3510,10 +3497,6 @@ fn test_schooling_when_falling_below_25_percent() {
         Choices::TACKLE,
     );
 
-    // This pokemon starts at 100 stats all over,
-    // so the change-X instructions are relative to that
-    // lv. 100 wishiwashi neutral nature with 85 evs in all stats has the final stats:
-    // 252/97/97/107/107/137, however HP does not change
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -3563,10 +3546,6 @@ fn test_schooling_when_falling_going_above_25_percent() {
         Choices::SPLASH,
     );
 
-    // This pokemon starts at 100 stats all over,
-    // so the change-X instructions are relative to that
-    // lv. 100 wishiwashi-school neutral nature with 85 evs in all stats has the final stats:
-    // 252/337/317/337/327/117, however HP does not change
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -3616,10 +3595,6 @@ fn test_minior_formechange() {
         Choices::TACKLE,
     );
 
-    // This pokemon starts at 100 stats all over,
-    // so the change-X instructions are relative to that
-    // lv. 100 minior-core neutral nature with 85 evs in all stats has the final stats:
-    // 282/257/177/257/177/297, however HP does not change
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -4062,10 +4037,6 @@ fn test_minior_meteor_formechange_when_healing() {
         Choices::SPLASH,
     );
 
-    // This pokemon starts at 100 stats all over,
-    // so the change-X instructions are relative to that
-    // lv. 100 minior-meteor neutral nature with 85 evs in all stats has the final stats:
-    // 282/257/177/257/177/297, however HP does not change
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -5106,10 +5077,6 @@ fn test_flyinggem_and_acrobatics_together() {
                 current_item: Items::FLYINGGEM,
                 new_item: Items::NONE,
             }),
-            // 44 damage normally
-            // 2x for acrobatics without item
-            // 1.3x for gem usage
-            // ~= 112
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 112,
@@ -5141,10 +5108,6 @@ fn test_flyinggem_and_acrobatics_together_gen5() {
                 current_item: Items::FLYINGGEM,
                 new_item: Items::NONE,
             }),
-            // 44 damage normally
-            // 2x for acrobatics without item
-            // 1.5x for gem usage
-            // ~= 129
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 129,
@@ -5174,7 +5137,6 @@ fn test_normalgem_boosting_tackle() {
                 current_item: Items::NORMALGEM,
                 new_item: Items::NONE,
             }),
-            // 48 damage normally. 1.3x for gem
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 61,
@@ -5206,7 +5168,7 @@ fn test_chopleberry_damage_reduction() {
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
-                damage_amount: 33, // 64 damage normally
+                damage_amount: 33,
             }),
             Instruction::Boost(BoostInstruction {
                 side_ref: SideReference::SideOne,
@@ -5503,7 +5465,7 @@ fn test_liechi_berry_activate_after_taking_damage_when_slower() {
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
-                damage_amount: 72, // boosted damage
+                damage_amount: 72,
             }),
         ],
     }];
@@ -5523,12 +5485,6 @@ fn test_healing_move_after_sitrusberry_with_gluttony() {
         Choices::TACKLE,
     );
 
-    /*
-        95 starting hp
-        -48 from tackle = 47
-        +25 from sitrus = 72
-        hp remaining for recover to heal is 28
-    */
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -6444,7 +6400,7 @@ fn test_terablast_becomes_physical() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 141, // boosted from 95 because attack increased
+            damage_amount: 141,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -6534,7 +6490,7 @@ fn test_batonpass_with_boosts() {
 #[cfg(feature = "gen4")]
 fn test_simple_in_gen4_doubles_effective_boost() {
     let mut state = State::default();
-    state.side_one.attack_boost = 1; // should behave as +2 in gen4
+    state.side_one.attack_boost = 1;
 
     let regular_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -6685,7 +6641,6 @@ fn test_switching_from_batonpass_with_leechseed() {
         &MoveChoice::None,
     );
 
-    // leechseed remains (no instructions to remove it)
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -6758,7 +6713,6 @@ fn test_switching_from_batonpass_with_sub() {
         &MoveChoice::None,
     );
 
-    // substitute remains (no instructions to remove it or change sub health)
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -6947,7 +6901,6 @@ fn test_switching_from_shedtail() {
         &MoveChoice::None,
     );
 
-    // substitute remains (no instructions to remove it or change sub health)
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -7280,7 +7233,7 @@ fn test_switching_out_while_other_side_is_partiallytrapped() {
 fn test_protosynthesis_on_switchin_with_booster_energy_and_sun_up() {
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::PROTOSYNTHESIS;
-    state.side_one.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY; // should not be consumed
+    state.side_one.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY;
     state.weather.weather_type = Weather::SUN;
     state.weather.turns_remaining = -1;
 
@@ -7312,7 +7265,7 @@ fn test_quarkdrive_on_switchin_with_booster_energy_and_terrain_up() {
     let mut state = State::default();
     state.side_one.pokemon.pkmn[0].hp = 0;
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::QUARKDRIVE;
-    state.side_one.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY; // should not be consumed
+    state.side_one.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY;
     state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
     state.terrain.turns_remaining = 5;
 
@@ -7343,7 +7296,7 @@ fn test_quarkdrive_on_switchin_with_booster_energy_and_terrain_up() {
 fn test_protosynthesis_on_switchin_with_only_booster_energy() {
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::PROTOSYNTHESIS;
-    state.side_one.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY; // should not be consumed
+    state.side_one.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY;
 
     let vec_of_instructions = generate_instructions_with_state_assertion(
         &mut state,
@@ -7377,7 +7330,7 @@ fn test_protosynthesis_on_switchin_with_only_booster_energy() {
 fn test_quarkdrive_on_switchin_with_only_booster_energy() {
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::QUARKDRIVE;
-    state.side_one.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY; // should not be consumed
+    state.side_one.pokemon[PokemonIndex::P1].item = Items::BOOSTERENERGY;
 
     let vec_of_instructions = generate_instructions_with_state_assertion(
         &mut state,
@@ -7522,7 +7475,6 @@ fn test_chillyreception() {
         Choices::SPLASH,
     );
 
-    // does not trigger end-of-turn to decrement turns remaining because it is a pivot move
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -7716,7 +7668,7 @@ fn test_partingshot_into_substitute_causes_switchout() {
 #[test]
 fn test_faster_uturn_does_not_trigger_end_of_turn() {
     let mut state = State::default();
-    state.weather.weather_type = Weather::SAND; // would normally cause damage to both sides
+    state.weather.weather_type = Weather::SAND;
     state.side_one.get_active().speed = 150;
     state.side_two.get_active().speed = 100;
 
@@ -7838,7 +7790,7 @@ fn test_slower_uturn_with_opponent_move() {
 #[test]
 fn test_switch_out_move_does_not_trigger_end_of_turn() {
     let mut state = State::default();
-    state.weather.weather_type = Weather::SAND; // would normally cause damage to both sides
+    state.weather.weather_type = Weather::SAND;
     state.weather.turns_remaining = 5;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
@@ -8435,7 +8387,6 @@ fn test_cannot_use_bloodmoon_after_using_bloodmoon() {
 
     assert_eq!(
         vec![
-            // no M0 because it cant be used twice
             MoveChoice::Move(PokemonMoveIndex::M1),
             MoveChoice::Move(PokemonMoveIndex::M2),
             MoveChoice::Move(PokemonMoveIndex::M3),
@@ -8565,13 +8516,12 @@ fn aura_guard_follows_move_contact_and_mold_breaker_in_a_full_turn() {
 #[cfg(feature = "terastallization")]
 fn test_terastallization_side_one() {
     let mut state = State::default();
-    state.side_two.pokemon[PokemonIndex::P0].terastallized = true; // s2 cannot tera
+    state.side_two.pokemon[PokemonIndex::P0].terastallized = true;
 
     let (side_one_moves, side_two_moves) = state.get_all_options();
 
     assert_eq!(
         vec![
-            // can tera
             MoveChoice::Move(PokemonMoveIndex::M0),
             MoveChoice::MoveTera(PokemonMoveIndex::M0),
             MoveChoice::Move(PokemonMoveIndex::M1),
@@ -8591,7 +8541,6 @@ fn test_terastallization_side_one() {
 
     assert_eq!(
         vec![
-            // cannot tera
             MoveChoice::Move(PokemonMoveIndex::M0),
             MoveChoice::Move(PokemonMoveIndex::M1),
             MoveChoice::Move(PokemonMoveIndex::M2),
@@ -8698,13 +8647,12 @@ fn test_mega_evolve_options_side_two() {
 #[cfg(feature = "terastallization")]
 fn test_terastallization_side_two() {
     let mut state = State::default();
-    state.side_one.pokemon[PokemonIndex::P0].terastallized = true; // s1 cannot tera
+    state.side_one.pokemon[PokemonIndex::P0].terastallized = true;
 
     let (side_one_moves, side_two_moves) = state.get_all_options();
 
     assert_eq!(
         vec![
-            // cannot tera
             MoveChoice::Move(PokemonMoveIndex::M0),
             MoveChoice::Move(PokemonMoveIndex::M1),
             MoveChoice::Move(PokemonMoveIndex::M2),
@@ -8720,7 +8668,6 @@ fn test_terastallization_side_two() {
 
     assert_eq!(
         vec![
-            // can tera
             MoveChoice::Move(PokemonMoveIndex::M0),
             MoveChoice::MoveTera(PokemonMoveIndex::M0),
             MoveChoice::Move(PokemonMoveIndex::M1),
@@ -8755,7 +8702,6 @@ fn test_cannot_use_gigatonhammer_after_using_gigatonhammer() {
 
     assert_eq!(
         vec![
-            // no M0 because it cant be used twice
             MoveChoice::Move(PokemonMoveIndex::M1),
             MoveChoice::Move(PokemonMoveIndex::M2),
             MoveChoice::Move(PokemonMoveIndex::M3),
@@ -8897,7 +8843,6 @@ fn test_arenatrap_traps_opponent() {
         side_one_moves
     );
 
-    // no switches allowed
     assert_eq!(
         vec![
             MoveChoice::Move(PokemonMoveIndex::M0),
@@ -9266,7 +9211,7 @@ fn test_rock_spdef_in_sand() {
         instruction_list: vec![
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
-                damage_amount: 44, // 66 normally
+                damage_amount: 44,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
@@ -9329,7 +9274,7 @@ fn test_low_bp_move_boost_when_terastallizing() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 72, // 48 as a 40bp move
+            damage_amount: 72,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -9351,7 +9296,7 @@ fn test_ice_def_in_snow() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideOne,
-            damage_amount: 33, // 48 normally
+            damage_amount: 33,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -9561,19 +9506,10 @@ fn test_pp_not_decremented_when_flinched() {
 
 #[test]
 fn test_rock_spdef_in_sand_versus_secretsword_doesnt_change_damageroll() {
-    /*
-    There was a bug that arose based on how I calculated the modifier for Secret Sword.
-    I initially modified the basepower by the ratio of the defender's defense/special defense.
-    This was incorrect for all use cases, specifically when the defender's spdef is modified
-    later on in the calc by something like sandstorm
-    */
-
     let mut state = State::default();
     state.side_one.get_active().hp = 300;
     state.side_one.get_active().maxhp = 300;
 
-    // make them both immune to sand damage to make comparison of
-    // instructions easier
     state.side_one.get_active().types.0 = PokemonType::ROCK;
     state.side_two.get_active().types.0 = PokemonType::ROCK;
 
@@ -9583,7 +9519,6 @@ fn test_rock_spdef_in_sand_versus_secretsword_doesnt_change_damageroll() {
         Choices::SECRETSWORD,
     );
 
-    // spdef gets boosted, but it shouldnt affect secretsword
     state.weather.weather_type = Weather::SAND;
     state.side_one.get_active().types.0 = PokemonType::ROCK;
     let second_instructions = set_moves_on_pkmn_and_call_generate_instructions(
@@ -9608,8 +9543,8 @@ fn test_foulplay() {
     let mut state = State::default();
     state.side_one.get_active().hp = 300;
     state.side_one.get_active().maxhp = 300;
-    state.side_one.get_active().attack = 200; // 200 attack boosts side_two's FoulPlay 2x
-    state.side_one.attack_boost = 1; // 1 attack boost boosts side_two's FoulPlay 1.5x
+    state.side_one.get_active().attack = 200;
+    state.side_one.attack_boost = 1;
 
     let first_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -9621,7 +9556,7 @@ fn test_foulplay() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideOne,
-            damage_amount: 222, // 74 if side_one's attack is 100 w/ no boosts (74 * 2 * 1.5 = 222)
+            damage_amount: 222,
         })],
     }];
     assert_eq!(first_instructions, expected_instructions);
@@ -9813,8 +9748,8 @@ fn test_bodypress() {
     let mut state = State::default();
     state.side_two.get_active().hp = 1000;
     state.side_two.get_active().maxhp = 1000;
-    state.side_one.get_active().defense = 200; // 200 defense boosts side_two's BodyPress 2x
-    state.side_one.defense_boost = 1; // 1 defense boost boosts side_two's BodyPress 1.5x
+    state.side_one.get_active().defense = 200;
+    state.side_one.defense_boost = 1;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -9826,7 +9761,7 @@ fn test_bodypress() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 375, // 127 with defense of 100 and no boosts
+            damage_amount: 375,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -10367,7 +10302,7 @@ fn test_using_wish_with_pre_existing_wish_amount() {
         instruction_list: vec![
             Instruction::ChangeWish(ChangeWishInstruction {
                 side_ref: SideReference::SideOne,
-                wish_amount_change: state.side_one.get_active().maxhp / 2 - 75, // -25
+                wish_amount_change: state.side_one.get_active().maxhp / 2 - 75,
             }),
             Instruction::DecrementWish(DecrementWishInstruction {
                 side_ref: SideReference::SideOne,
@@ -10431,7 +10366,7 @@ fn test_revelationdance_is_set_to_tera_type_when_terastallized() {
     let mut state = State::default();
     state.side_one.get_active().terastallized = true;
     state.side_one.get_active().tera_type = PokemonType::GROUND;
-    state.side_two.get_active().types.0 = PokemonType::FLYING; // should be immune to ground type revelationdance
+    state.side_two.get_active().types.0 = PokemonType::FLYING;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -11066,7 +11001,6 @@ fn test_triattack() {
         Choices::SPLASH,
     );
 
-    // not correct but too lazy to implement properly and its good enough
     let expected_instructions = vec![
         StateInstructions {
             percentage: 81.2949981,
@@ -12237,7 +12171,6 @@ fn test_gen6_gen7_gen8_protean_does_activate_when_already_typechanged() {
         Choices::SPLASH,
     );
 
-    // no volatile status applied because its already applied
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -13116,7 +13049,7 @@ fn test_grassyglide_in_grassyterrain_increased_priority() {
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
         Choices::GRASSYGLIDE,
-        Choices::TACKLE, // no chance to run this even though side_two is faster
+        Choices::TACKLE,
     );
 
     let expected_instructions = vec![StateInstructions {
@@ -13144,7 +13077,7 @@ fn test_grassyglide_not_in_grassyterrain_increased_priority() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::GRASSYGLIDE, // no chance to execute this because side_two kills side_one
+        Choices::GRASSYGLIDE,
         Choices::TACKLE,
     );
 
@@ -13855,7 +13788,7 @@ fn test_cannot_use_futuresight_when_it_is_already_active() {
     feature = "gen8",
     feature = "gen7",
     feature = "gen6"
-))] // just so that the damage is correct
+))]
 fn test_futuresight_activating() {
     let mut state = State::default();
     state.side_one.future_sight.0 = 1;
@@ -13889,12 +13822,12 @@ fn test_futuresight_activating() {
     feature = "gen8",
     feature = "gen7",
     feature = "gen6"
-))] // just so that the damage is correct
+))]
 fn test_futuresight_activating_on_reserve_pkmn() {
     let mut state = State::default();
     state.side_one.future_sight.0 = 1;
     state.side_one.future_sight.1 = PokemonIndex::P1;
-    state.side_one.pokemon[PokemonIndex::P1].special_attack = 10; // very weak
+    state.side_one.pokemon[PokemonIndex::P1].special_attack = 10;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -14283,7 +14216,7 @@ fn test_move_missing_does_not_double_damage_dealt() {
 fn test_toxic_count_is_reset_even_if_toxic_is_reapplied_the_same_turn() {
     let mut state = State::default();
     let mut toxic_choice = MOVES.get(&Choices::TOXIC).unwrap().to_owned();
-    toxic_choice.accuracy = 100.0; // to avoid generational differences with toxic and make test easier
+    toxic_choice.accuracy = 100.0;
     state.side_one.get_active().moves.m0.choice = toxic_choice;
     state.side_one.get_active().moves.m0.id = Choices::TOXIC;
     state.side_one.get_active().speed = 100;
@@ -15149,7 +15082,6 @@ fn test_abilities_that_are_ignored_by_moldbreaker_and_sunsteelstrike() {
             (Abilities::NONE, Choices::SUNSTEELSTRIKE),
             (Abilities::MOLDBREAKER, Choices::TACKLE),
         ] {
-            // the hit lands as if the defender had no ability: full damage, no forme change
             assert_eq!(
                 instructions_against_ability(
                     defender,
@@ -15169,7 +15101,6 @@ fn test_abilities_that_are_ignored_by_moldbreaker_and_sunsteelstrike() {
 
 #[test]
 fn test_moldbreaker_and_teravolt_do_not_ignore_the_ruin_abilities() {
-    // tablets of ruin and vessel of ruin are not `breakable` in pokemon-showdown
     for (ability, attacker_move) in [
         (Abilities::TABLETSOFRUIN, Choices::TACKLE),
         (Abilities::VESSELOFRUIN, Choices::WATERGUN),
@@ -15211,7 +15142,6 @@ fn test_moldbreaker_and_fairyaura() {
         Abilities::MOLDBREAKER,
         Choices::MOONBLAST,
     );
-    // gen8+ the target's fairy aura still boosts a mold breaker move, before gen8 it is ignored
     #[cfg(any(feature = "gen6", feature = "gen7"))]
     assert_eq!(no_aura, aura);
     #[cfg(not(any(feature = "gen6", feature = "gen7")))]
@@ -15255,7 +15185,6 @@ fn test_mimikyu_with_disguise_formechange_on_damaging_move() {
         })],
     }];
 
-    // Gen8 onwards mimikyu takes 1/8th of its health in damage when busting
     if cfg!(feature = "gen8") || cfg!(feature = "gen9") || cfg!(feature = "champions") {
         expected_instructions[0]
             .instruction_list
@@ -15289,7 +15218,6 @@ fn test_mimikyu_busting_does_not_overkill() {
         })],
     }];
 
-    // Gen8 onwards mimikyu takes up to 1/8th of its health in damage when busting
     if cfg!(feature = "gen8") || cfg!(feature = "gen9") || cfg!(feature = "champions") {
         expected_instructions[0]
             .instruction_list
@@ -15536,7 +15464,7 @@ fn test_custap_berry_activates_less_than_25_percent() {
     state.side_two.get_active().hp = 1;
     state.side_two.get_active().speed = 100;
     state.side_one.get_active().hp = 24;
-    state.side_one.get_active().speed = 50; // slower than side_two
+    state.side_one.get_active().speed = 50;
     state.side_one.get_active().maxhp = 100;
     state.side_one.get_active().item = Items::CUSTAPBERRY;
 
@@ -15568,8 +15496,8 @@ fn test_moving_second_does_not_consume_custap_berry() {
     let mut state = State::default();
     state.side_two.get_active().hp = 1;
     state.side_two.get_active().speed = 100;
-    state.side_one.get_active().hp = 50; // damage from side_two puts under 25%
-    state.side_one.get_active().speed = 50; // slower than side_two
+    state.side_one.get_active().hp = 50;
+    state.side_one.get_active().speed = 50;
     state.side_one.get_active().maxhp = 100;
     state.side_one.get_active().item = Items::CUSTAPBERRY;
 
@@ -15745,7 +15673,6 @@ fn test_heatcrash_highest_base_power() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
-// the damage side one deals to side two, from the first set of instructions
 fn damage_dealt_with_status(choice: Choices, ability: Abilities, status: PokemonStatus) -> i16 {
     let mut state = State::default();
     state.side_one.get_active().ability = ability;
@@ -15764,7 +15691,6 @@ fn damage_dealt_with_status(choice: Choices, ability: Abilities, status: Pokemon
 
 #[test]
 fn test_guts_ignores_the_burn() {
-    // both statuses activate guts, only burn would halve the damage
     for choice in [Choices::TACKLE, Choices::FACADE] {
         assert_eq!(
             damage_dealt_with_status(choice, Abilities::GUTS, PokemonStatus::POISON),
@@ -15799,7 +15725,6 @@ fn weight_move_instructions(
 fn test_heavymetal_and_lightmetal_change_weight_for_weight_based_moves() {
     let none = Abilities::NONE;
 
-    // heavy metal doubles the attacker's weight
     assert_eq!(
         weight_move_instructions(
             Choices::HEAVYSLAM,
@@ -15808,7 +15733,6 @@ fn test_heavymetal_and_lightmetal_change_weight_for_weight_based_moves() {
         ),
         weight_move_instructions(Choices::HEAVYSLAM, (500.0, none), (250.0, none)),
     );
-    // light metal halves the target's weight
     assert_eq!(
         weight_move_instructions(
             Choices::HEATCRASH,
@@ -15817,7 +15741,6 @@ fn test_heavymetal_and_lightmetal_change_weight_for_weight_based_moves() {
         ),
         weight_move_instructions(Choices::HEATCRASH, (250.0, none), (125.0, none)),
     );
-    // heavy metal doubles the target's weight
     assert_eq!(
         weight_move_instructions(
             Choices::LOWKICK,
@@ -16049,10 +15972,6 @@ fn test_cannot_toxic_steel_pokemon() {
 #[test]
 #[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8"))]
 fn test_scenario_where_choice_gets_updated_on_second_move_that_has_branched_on_first_turn() {
-    /*
-    There was a bug that caused the choice to get incorrectly updated twice when
-    the first move branched into a second move that caused the choice to update.
-    */
     let mut state = State::default();
     state.side_two.get_active().speed = 150;
     state.side_one.get_active().item = Items::LIFEORB;
@@ -16138,7 +16057,6 @@ fn test_lowered_accuracy() {
 
 #[test]
 fn test_toxic_into_shedinja() {
-    // makes sure that toxic always does at least 1 damage
     let mut state = State::default();
     state.side_one.get_active().types.0 = PokemonType::POISON;
     state.side_two.get_active().id = PokemonName::SHEDINJA;
@@ -16552,7 +16470,7 @@ fn test_skilllink_always_has_5_hits() {
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
-                    damage_amount: 16, // 21 * 4 = 84, 16hp remaining on last hit
+                    damage_amount: 16,
                 }),
             ],
         },
@@ -16598,7 +16516,7 @@ fn test_population_bomb_with_widelens() {
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
-                    damage_amount: 4, // 24 * 4 = 96, 4 remaining on last hit
+                    damage_amount: 4,
                 }),
             ],
         },
@@ -17165,7 +17083,7 @@ fn test_sharpness_boost() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 106, // 71 normally
+            damage_amount: 106,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -17188,7 +17106,7 @@ fn test_waterbubble_boost() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 63, // 32 normally
+            damage_amount: 63,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -17598,7 +17516,7 @@ fn test_magicbounce_with_side_condition() {
         percentage: 100.0,
         instruction_list: vec![Instruction::ChangeSideCondition(
             ChangeSideConditionInstruction {
-                side_ref: SideReference::SideOne, // side-one used SR, and gets it up
+                side_ref: SideReference::SideOne,
                 side_condition: PokemonSideCondition::Stealthrock,
                 amount: 1,
             },
@@ -19512,14 +19430,6 @@ fn test_basic_mega_evolving() {
     state.side_one.get_active().base_ability = Abilities::CHLOROPHYLL;
     state.side_one.get_active().types = (PokemonType::GRASS, PokemonType::POISON);
 
-    // initial stats for a lvl 100 venusaur with evenly split evs and neutral nature
-    // expected stats after mega-evolving:
-    // HP: 322 (+0)
-    // Atk: 257 (+36)
-    // Def: 303 (+80)
-    // SpA: 301 (+44)
-    // SpD: 297 (+40)
-    // Spe: 217 (+0)
     state.side_one.get_active().hp = 322;
     state.side_one.get_active().maxhp = 322;
     state.side_one.get_active().attack = 221;
@@ -19576,11 +19486,6 @@ fn test_basic_mega_evolving() {
 #[cfg(feature = "champions")]
 #[test]
 fn test_mega_evolving_into_alternate_forme_changes_types() {
-    // Absolite Z turns Absol into Absol-Mega-Z: Dark -> Dark/Ghost, ability Magic Bounce,
-    // base stats 65/130/60/75/60/75 -> 65/154/60/75/60/151.
-    // The default pokemon is level 100 with 11 stat points in every stat, so the
-    // recalculated stats are 365/177/207/177/359 (e.g. atk: 2*154 + 31 + 21 + 5)
-    // against the default 100 in each stat.
     let mut state = State::default();
     state.side_one.get_active().id = PokemonName::ABSOL;
     state.side_one.get_active().item = Items::ABSOLITEZ;
@@ -19651,14 +19556,6 @@ fn test_mega_evolving_using_pursuit_into_switch() {
     state.side_one.get_active().base_ability = Abilities::CHLOROPHYLL;
     state.side_one.get_active().types = (PokemonType::GRASS, PokemonType::POISON);
 
-    // initial stats for a lvl 100 venusaur with evenly split evs and neutral nature
-    // expected stats after mega-evolving:
-    // HP: 322 (+0)
-    // Atk: 257 (+36)
-    // Def: 303 (+80)
-    // SpA: 301 (+44)
-    // SpD: 297 (+40)
-    // Spe: 217 (+0)
     state.side_one.get_active().hp = 322;
     state.side_one.get_active().maxhp = 322;
     state.side_one.get_active().attack = 221;
@@ -19731,14 +19628,6 @@ fn test_mega_evolving_with_ability_activate() {
     state.side_one.get_active().base_ability = Abilities::LIGHTNINGROD;
     state.side_one.get_active().types = (PokemonType::ELECTRIC, PokemonType::TYPELESS);
 
-    // initial stats for a lvl 100 venusaur with evenly split evs and neutral nature
-    // expected stats after mega-evolving:
-    // HP: 322 (+0)
-    // Atk: 257 (+36)
-    // Def: 303 (+80)
-    // SpA: 301 (+44)
-    // SpD: 297 (+40)
-    // Spe: 217 (+0)
     state.side_one.get_active().hp = 302;
     state.side_one.get_active().maxhp = 302;
     state.side_one.get_active().attack = 207;
@@ -19855,8 +19744,6 @@ fn test_intimidate() {
 
 #[test]
 fn test_trace_switching_ability_on_switch_in_activating_said_ability() {
-    // test name is a mouthful, but basically make sure intimidate activates
-    // when trace switches in and copies intimidate
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
     state.side_two.get_active().ability = Abilities::INTIMIDATE;
@@ -19931,9 +19818,6 @@ fn test_adrenalineorb_against_intimidate() {
 
 #[test]
 fn test_adrenalineorb_against_intimidate_when_already_at_max_speed() {
-    /*
-    Adrenaline Orb should not activate or be consumed if the holder is already at max speed
-    */
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::INTIMIDATE;
     state.side_two.get_active().item = Items::ADRENALINEORB;
@@ -20044,7 +19928,7 @@ fn test_tera_double_stab() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 160, // 80 without any STAB. 2x for tera into existing type
+            damage_amount: 160,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -20069,7 +19953,7 @@ fn test_tera_stab_without_an_original_type_in_tera_types() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 120, // 80 without any STAB. 1.5x for tera
+            damage_amount: 120,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -20092,7 +19976,7 @@ fn test_tera_without_any_stab() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 32, // 48 is normal 1.5x STAB
+            damage_amount: 32,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -20115,7 +19999,7 @@ fn test_tera_with_original_type_stab() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 48, // 48 is normal 1.5x STAB
+            damage_amount: 48,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -20128,7 +20012,6 @@ fn test_cannot_lose_tera_flying_type_with_roost() {
     state.side_two.get_active().terastallized = true;
     state.side_two.get_active().hp = 99;
 
-    // ensure roost happens first
     state.side_two.get_active().speed = 200;
     state.side_one.get_active().speed = 100;
 
@@ -20699,7 +20582,6 @@ fn test_thermal_exchange() {
         Choices::SPLASH,
     );
 
-    // no burn change because thermalexchange
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -22825,7 +22707,7 @@ fn test_freeze_chance_to_thaw() {
 fn test_always_thaw_using_scald() {
     let mut state = State::default();
     state.side_two.get_active().status = PokemonStatus::FREEZE;
-    state.side_one.get_active().types.0 = PokemonType::FIRE; // just to ignore burn chance
+    state.side_one.get_active().types.0 = PokemonType::FIRE;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -23518,9 +23400,6 @@ fn test_mustrecharge_move_only_allows_none() {
     assert_eq!(expected_options, options);
 }
 
-// Single-status-cure berries. Each consumes itself and removes exactly the status it
-// cures. Assert on the resulting state (every branch), so the tests are robust to any
-// status branching (freeze thaw, full paralysis) rather than pinning instruction lists.
 fn assert_status_cure_berry(berry: Items, status: PokemonStatus) {
     let mut state = State::default();
     state.side_one.get_active().item = berry;

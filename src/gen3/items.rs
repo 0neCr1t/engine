@@ -198,13 +198,6 @@ pub fn get_choice_move_disable_instructions(
     moves_to_disable
 }
 
-/*
-Regarding berries:
-    most berries (lum, sitrus, etc) activate right away when applicable, but there isn't
-    logic in this engine to implement that. Attempting to activate these berries before the user's
-    move AND at the end-of-turn should be accurate enough for a simulation. The item is
-    removed after this is triggered so only one will take effect
-*/
 fn lum_berry(
     side_ref: &SideReference,
     attacking_side: &mut Side,
@@ -255,9 +248,6 @@ fn sitrus_berry(
     active_pkmn.item = Items::NONE;
 }
 
-// A single-status-cure berry (Cheri/Chesto/Aspear/Pecha/Rawst): consume the berry and
-// remove the active Pokemon's status. The caller's match guard ensures the held status is
-// the one this berry cures, so `add_remove_status_instructions` removes the right status.
 fn status_cure_berry(
     berry: Items,
     side_ref: &SideReference,

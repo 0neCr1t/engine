@@ -1,9 +1,3 @@
-"""Champions VGC Regulation M-D self-play with random legal actions.
-
-Requires poke-engine built with champions + doubles features:
-    maturin develop --no-default-features --features "champions,doubles"
-"""
-
 import random
 
 from poke_engine import (

@@ -1,5 +1,3 @@
-// Generated from Pokemon Showdown 7aa073f data/moves.ts and data/mods/{champions,championsregmb}/moves.ts.
-// Do not edit by hand: python -I gen_targets.py <showdown_dir> <engine_dir> <out_file>
 use crate::choices::Choices;
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]

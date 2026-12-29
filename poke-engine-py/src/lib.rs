@@ -55,7 +55,6 @@ fn legacy_switch_options(
         SideReference::SideOne => (s1, s1_legacy),
         SideReference::SideTwo => (s2, s2_legacy),
     };
-    // Both routes enumerate the same singles choices, even if the engine wraps SideAction.
     actions
         .into_iter()
         .zip(choices)
@@ -136,12 +135,6 @@ fn normalize_field_turns(active: bool, turns_remaining: i8) -> i8 {
     }
 }
 
-/// Battle state passed to and returned from poke-engine.
-///
-/// In doubles builds, `weather_turns_remaining`, `terrain_turns_remaining`, and
-/// `trick_room_turns_remaining` default to `-1` (unknown duration): weather
-/// keeps `-1` (indefinite), while terrain and Trick Room normalize `-1` to `5`
-/// when active and `0` when inactive.
 #[derive(Clone)]
 #[pyclass(name = "State", module = "poke_engine", get_all, from_py_object)]
 pub struct PyState {
@@ -1530,7 +1523,7 @@ impl PyPokemon {
     pub fn create_fainted() -> PyPokemon {
         let pkmn = Pokemon::default();
         let mut py_pkmn = PyPokemon::from(pkmn);
-        py_pkmn.hp = 0; // fainted
+        py_pkmn.hp = 0;
         py_pkmn
     }
 }
@@ -1981,10 +1974,6 @@ fn calculate_damage(
     Ok((s1_py_rolls, s2_py_rolls))
 }
 
-/// Python bindings for poke-engine.
-///
-/// Build the doubles API with `maturin develop --no-default-features --features "champions,doubles"`.
-/// `--features poke-engine/doubles` on its own does not activate the Python doubles API.
 #[pymodule]
 #[pyo3(name = "poke_engine")]
 fn py_poke_engine(m: &Bound<'_, PyModule>) -> PyResult<()> {

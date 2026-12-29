@@ -171,7 +171,6 @@ pub fn ability_on_switch_out(
         _ => {}
     }
 
-    // revert ability on switch-out to base_ability if they are not the same
     let active_pkmn = state.get_side(side_ref).get_active();
     if active_pkmn.ability != active_pkmn.base_ability {
         instructions
@@ -234,8 +233,6 @@ pub fn ability_end_of_turn(
                 }
             }
         }
-        // Shed skin only has a 1/3 chance of activating at the end of the turn
-        // but I'm not going to branch on that here
         Abilities::SHEDSKIN => {
             if active_pkmn.status != PokemonStatus::NONE {
                 let attacking_side = state.get_side(side_ref);
@@ -263,8 +260,6 @@ pub fn ability_on_switch_in(
     let active_pkmn = attacking_side.get_active();
     let defending_pkmn = defending_side.get_active_immutable();
 
-    // trace copying an ability needs to happen before the ability check to activate on switch-in
-    // e.g. tracing intimidate will activate intimidate
     if active_pkmn.ability == Abilities::TRACE && active_pkmn.ability != defending_pkmn.ability {
         instructions
             .instruction_list
@@ -416,7 +411,6 @@ pub fn ability_modify_attack_being_used(
             if attacking_pkmn.status != PokemonStatus::NONE {
                 attacker_choice.base_power *= 1.5;
 
-                // not the right place to put this, but good enough
                 if attacking_pkmn.status == PokemonStatus::BURN
                     && attacker_choice.category == MoveCategory::Physical
                 {

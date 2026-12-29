@@ -72,7 +72,7 @@ fn test_team_preview_with_abilities_active_in_order() {
     state.side_one.pokemon.pkmn[0].ability = Abilities::SANDSTREAM;
     state.side_one.pokemon.pkmn[0].speed = 100;
     state.side_two.pokemon.pkmn[0].ability = Abilities::INTIMIDATE;
-    state.side_two.pokemon.pkmn[0].speed = 150; // activates first
+    state.side_two.pokemon.pkmn[0].speed = 150;
     state.team_preview = true;
 
     let result = generate_team_preview_instructions_with_state_assertion(

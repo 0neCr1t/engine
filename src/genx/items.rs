@@ -186,7 +186,6 @@ macro_rules! define_items {
         RUSTEDSHIELD,
         WHITEHERB,
 
-        // mega stones
         VENUSAURITE,
         CHARIZARDITEX,
         CHARIZARDITEY,
@@ -306,7 +305,6 @@ macro_rules! define_items {
         }
         use item_ids::ItemId;
 
-        // Two unaligned bytes keep ChangeItem and Instruction compact.
         #[derive(PartialEq, Clone, Copy)]
         pub struct Items([u8; 2]);
 
@@ -494,9 +492,6 @@ mod doubles {
             && effective_ability_at(state, actor) == Abilities::MYCELIUMMIGHT)
     }
 
-    // Their `priority <= 0` check reads the fractional priority relayed from 0
-    // (sim/battle-queue.ts:249), so the caller evaluates this only in the branch without a
-    // prior fractional advance.
     pub fn quick_claw_probability(
         state: &State,
         actor: &BattlePosition,
@@ -915,7 +910,6 @@ mod doubles {
         targets
     }
 
-    // The state already includes boost_event, which starts and ends in canonical focus.
     pub fn after_boost_switch_items(
         state: &mut State,
         boost_event: &[Instruction],
@@ -954,8 +948,6 @@ mod doubles {
             .collect()
     }
 
-    // `state` has `ins` applied. Splits `ins` by the Eject Pack outcomes of the drops in
-    // ins[start..] and runs `then` on each outcome with it applied.
     pub fn eject_pack_branches(
         state: &mut State,
         ins: &StateInstructions,
@@ -1016,8 +1008,6 @@ mod doubles {
         }) & 0x1fff
     }
 
-    // Targets are actual, non-substitute recipients of a damaging hit in this branch.
-    // The turn driver supplies pending move drags and distinguishes an ordinary pivot from switchFlag=true.
     pub fn after_hit_switch_items(
         state: &mut State,
         attacker: BattlePosition,
@@ -1167,9 +1157,6 @@ fn damage_reduction_berry(
     }
 }
 
-/*
-NormalGem, FlyingGem, etc.
-*/
 fn power_up_gem(
     attacking_side_ref: &SideReference,
     attacking_pkmn: &mut Pokemon,
@@ -1198,13 +1185,6 @@ fn power_up_gem(
     }
 }
 
-/*
-Regarding berries:
-    most berries (lum, sitrus, etc) activate right away when applicable, but there isn't
-    logic in this engine to implement that. Attempting to activate these berries before the user's
-    move AND at the end-of-turn should be accurate enough for a simulation. The item is
-    removed after this is triggered so only one will take effect
-*/
 fn lum_berry(
     side_ref: &SideReference,
     attacking_side: &mut Side,
@@ -1255,9 +1235,6 @@ fn sitrus_berry(
     active_pkmn.item = Items::NONE;
 }
 
-// A single-status-cure berry (Cheri/Chesto/Aspear/Pecha/Rawst): consume the berry and
-// remove the active Pokemon's status. The caller's match guard ensures the held status is
-// the one this berry cures, so `add_remove_status_instructions` removes the right status.
 fn status_cure_berry(
     berry: Items,
     side_ref: &SideReference,
@@ -1356,7 +1333,6 @@ pub(crate) fn item_before_move_against(
             instructions,
         ),
         Items::CHILANBERRY => {
-            // no type effectiveness check for chilan
             if &choice.move_type == &PokemonType::NORMAL {
                 instructions.instruction_list.push(Instruction::ChangeItem(
                     ChangeItemInstruction {

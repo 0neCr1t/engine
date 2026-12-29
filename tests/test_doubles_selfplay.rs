@@ -267,7 +267,6 @@ fn run_selfplay_game(seed: u64) {
     );
 }
 
-// Defaults to 200 games in `--release` and 10 in debug; override with `POKE_SELFPLAY_GAMES`.
 fn selfplay_game_count() -> usize {
     if let Ok(val) = std::env::var("POKE_SELFPLAY_GAMES") {
         if let Ok(n) = val.parse::<usize>() {
@@ -304,7 +303,6 @@ fn test_vgc_team_generator_invariants() {
     }
 }
 
-// Run with `--release` for the full 200-game suite (or set `POKE_SELFPLAY_GAMES=200`).
 #[test]
 fn test_doubles_selfplay() {
     let games = selfplay_game_count();
@@ -313,7 +311,6 @@ fn test_doubles_selfplay() {
     }
 }
 
-// Golden single-active states copied from `.docs/doubles/golden/states/{gen9,champions}`.
 const ONE_ACTIVE_ORACLE_STATES: &[(&str, &str)] = &[
     (
         "gen9/auroraveil_snow",
@@ -370,20 +367,15 @@ fn move_id_of(side: &Side, choice: MoveChoice) -> Option<Choices> {
     }
 }
 
-// Skip cases where `docs/doubles.md` ("One-active oracle") documents intentional differences
-// between the singles pair engine and the doubles turn queue.
 fn is_documented_oracle_difference(state: &State, s1: MoveChoice, s2: MoveChoice) -> bool {
     if state.team_preview {
         return true;
     }
     let s1_switch = matches!(s1, MoveChoice::Switch(_));
     let s2_switch = matches!(s2, MoveChoice::Switch(_));
-    // Speed-ordered switches vs singles' fixed SideOne-then-SideTwo switch order.
     if s1_switch && s2_switch {
         return true;
     }
-    // Mega/Tera transformation ordering and Mega ties: singles runs Tera before Mega and breaks
-    // Mega ties deterministically; gen6 uses pre-Mega Speed in doubles.
     let s1_mega = matches!(s1, MoveChoice::MoveMega(_));
     let s2_mega = matches!(s2, MoveChoice::MoveMega(_));
     let s1_tera = matches!(s1, MoveChoice::MoveTera(_));
@@ -391,7 +383,6 @@ fn is_documented_oracle_difference(state: &State, s1: MoveChoice, s2: MoveChoice
     if (s1_mega && s2_mega) || ((s1_mega || s2_mega) && (s1_tera || s2_tera)) {
         return true;
     }
-    // Pursuit interception is gen4-7 in doubles; singles always intercepts regardless of gen.
     let s1_move = move_id_of(&state.side_one, s1);
     let s2_move = move_id_of(&state.side_two, s2);
     if (s1_move == Some(Choices::PURSUIT) && s2_switch)
@@ -399,7 +390,6 @@ fn is_documented_oracle_difference(state: &State, s1: MoveChoice, s2: MoveChoice
     {
         return true;
     }
-    // Pivot resume and recharge queue differences.
     if state.side_one.force_switch || state.side_two.force_switch {
         return true;
     }

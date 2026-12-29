@@ -50,7 +50,6 @@ fn pos(side: SideReference, slot: usize) -> BattlePosition {
     BattlePosition { side, slot }
 }
 
-// Showdown 7aa073f sim/pokemon.ts:741 (allies): partner is the living active occupant of slot_b.
 #[test]
 fn test_partner_helpers_alive_fainted_and_absent() {
     let alive = make_doubles_side(
@@ -72,7 +71,6 @@ fn test_partner_helpers_alive_fainted_and_absent() {
     assert!(absent.partner().is_none());
 }
 
-// Showdown 7aa073f sim/pokemon.ts:741 & sim/pokemon.ts:791: focus semantics under SwapSlots round-trip.
 #[test]
 fn test_partner_and_active_at_after_swap_slots_round_trip() {
     let mut state = make_state(
@@ -146,7 +144,6 @@ fn test_partner_and_active_at_after_swap_slots_round_trip() {
     assert_eq!(None, state.side_two.partner_index());
 }
 
-// Showdown 7aa073f sim/battle.ts:1389 (getAllActive): side_one 0, 1 then side_two 0, 1.
 #[test]
 fn test_live_active_positions_order_and_active_at() {
     let full = make_state(
@@ -223,7 +220,6 @@ fn test_live_active_positions_order_and_active_at() {
     assert!(empty.live_active_positions().is_empty());
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:617 (trySpreadMoveHit): spread_hit defaults to false.
 #[test]
 fn test_choice_default_spread_hit_is_false() {
     assert!(!Choice::default().spread_hit);

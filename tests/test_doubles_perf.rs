@@ -28,7 +28,6 @@ fn battle() -> State {
     state
 }
 
-// Showdown 7aa073f sim/battle.ts:2497–2547 and data/moves.ts:6045–6070.
 #[test]
 fn random_foe_targets_redirect_to_one_hit() {
     let mut state = battle();
@@ -63,7 +62,6 @@ fn random_foe_targets_redirect_to_one_hit() {
     assert_eq!(format!("{state:?}"), before);
 }
 
-// Showdown 7aa073f data/abilities.ts:3736–3745 and data/items.ts:5015–5028.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn quick_draw_and_quick_claw_share_the_advanced_outcome() {

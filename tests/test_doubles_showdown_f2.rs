@@ -136,7 +136,6 @@ fn test_electric_terrain_expiry_removes_quark_drive_on_slot1() {
         .volatile_statuses
         .contains(&PokemonVolatileStatus::QUARKDRIVESPE));
 
-    // Next turn: with 1.5x Speed boost gone (136 < 160), foe slot 0 outspeeds slot 1
     after.side_one.pokemon[PokemonIndex::P1].hp = 1;
     after.side_two.pokemon[PokemonIndex::P0].hp = 1;
     let s1_t2: SideAction = [
@@ -222,7 +221,6 @@ fn test_sun_expiry_removes_protosynthesis_and_consumes_booster_energy_on_slot1()
 
 #[test]
 fn test_mid_turn_field_changes_update_paradox_on_slot1() {
-    // 1) Overwriting Electric Terrain with Grassy Surge clears slot 1 Quark Drive
     let mut state = doubles_state([100, 136], [90, 80], true);
     state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
     state.terrain.turns_remaining = 4;
@@ -259,7 +257,6 @@ fn test_mid_turn_field_changes_update_paradox_on_slot1() {
         .volatile_statuses
         .contains(&PokemonVolatileStatus::QUARKDRIVESPE));
 
-    // 2) Ice Spinner clearing Electric Terrain clears slot 1 Quark Drive
     let mut spinner_state = doubles_state([100, 136], [120, 80], false);
     spinner_state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
     spinner_state.terrain.turns_remaining = 4;
@@ -294,7 +291,6 @@ fn test_mid_turn_field_changes_update_paradox_on_slot1() {
             .contains(&PokemonVolatileStatus::QUARKDRIVESPE));
     }
 
-    // 3) Drought switch-in activates Protosynthesis on an already-active slot 1 ally
     let mut sun_state = doubles_state([100, 150], [90, 80], true);
     sun_state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::PROTOSYNTHESIS;
     sun_state.side_one.pokemon[PokemonIndex::P2].ability = Abilities::DROUGHT;
@@ -321,7 +317,6 @@ fn test_mid_turn_field_changes_update_paradox_on_slot1() {
         .volatile_statuses
         .contains(&PokemonVolatileStatus::PROTOSYNTHESISSPE));
 
-    // 4) Rain Dance move overwriting Sun clears slot 1 Protosynthesis
     let mut rain_state = doubles_state([100, 150], [120, 80], false);
     rain_state.weather.weather_type = Weather::SUN;
     rain_state.weather.turns_remaining = 4;
@@ -353,7 +348,6 @@ fn test_mid_turn_field_changes_update_paradox_on_slot1() {
         .volatile_statuses
         .contains(&PokemonVolatileStatus::PROTOSYNTHESISSPE));
 
-    // 5) Electric Terrain move activates Quark Drive on an already-active slot 1 ally
     let mut et_state = doubles_state([160, 150], [90, 80], false);
     et_state.side_one.pokemon[PokemonIndex::P0]
         .replace_move(PokemonMoveIndex::M0, Choices::ELECTRICTERRAIN);
@@ -440,7 +434,6 @@ fn test_vgc_preview_drought_and_protosynthesis_no_duplicate_volatile() {
 
 #[test]
 fn test_bad_dreams_damages_sleeping_foes_in_both_slots() {
-    // Darkrai in slot 0 damages sleeping foe in slot 1 (and slot 0)
     let mut state = doubles_state([120, 100], [90, 80], false);
     state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::BADDREAMS;
     state.side_two.pokemon[PokemonIndex::P0].status = PokemonStatus::SLEEP;
@@ -459,7 +452,6 @@ fn test_bad_dreams_damages_sleeping_foes_in_both_slots() {
 
     let branches = generate_instructions_from_side_actions(&mut state, &s1, &s2, false);
     assert_round_trip(&mut state, &branches);
-    // In branches where both stay asleep (rest/sleep_turns == 0), both take 200 / 8 = 25 damage
     assert!(branches.iter().any(|b| {
         let mut after = state.clone();
         after.apply_instructions(&b.instruction_list);
@@ -467,7 +459,6 @@ fn test_bad_dreams_damages_sleeping_foes_in_both_slots() {
             && after.side_two.pokemon[PokemonIndex::P1].hp == 175
     }));
 
-    // Darkrai in slot 1 damages sleeping foe in slot 0 even when foe slot 1 is awake
     let mut state2 = doubles_state([100, 120], [90, 80], false);
     state2.side_one.pokemon[PokemonIndex::P1].ability = Abilities::BADDREAMS;
     state2.side_two.pokemon[PokemonIndex::P0].status = PokemonStatus::SLEEP;
@@ -508,7 +499,6 @@ fn test_uturn_faint_from_rough_skin_does_not_force_switch() {
         assert_eq!(after.side_one.pokemon[PokemonIndex::P0].hp, 0);
         assert!(!after.side_one.force_switch);
         assert!(!after.side_one.slot_b.as_ref().unwrap().force_switch);
-        // Queued actions continued instead of suspending for pivot
         assert_eq!(after.side_two.attack_boost, 2);
         assert_eq!(after.side_one.slot_b.as_ref().unwrap().defense_boost, 2);
         assert_eq!(after.side_two.slot_b.as_ref().unwrap().defense_boost, 2);
@@ -517,9 +507,6 @@ fn test_uturn_faint_from_rough_skin_does_not_force_switch() {
 
 #[test]
 fn test_uturn_faint_from_rocky_helmet_or_gen4_rough_skin_does_not_force_switch() {
-    // Showdown 7aa073f data/items.ts:5321–5335 introduces Rocky Helmet in gen5.
-    // Gen4 contact recoil comes from data/mods/gen4/abilities.ts:383–390.
-    // sim/battle-actions.ts:1370 requires U-turn's user to survive before it can switch.
     let mut state = doubles_state([150, 90], [100, 80], true);
     state.side_one.pokemon[PokemonIndex::P0].hp = 1;
     state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::UTURN);
@@ -651,7 +638,6 @@ fn test_uturn_surviving_rough_skin_still_forces_pivot() {
         after.apply_instructions(&branch.instruction_list);
         assert_eq!(after.side_one.pokemon[PokemonIndex::P0].hp, 75);
         assert!(after.side_one.force_switch);
-        // Turn suspended before slower actors acted
         assert_eq!(after.side_two.attack_boost, 0);
         assert_eq!(after.side_one.slot_b.as_ref().unwrap().defense_boost, 0);
     }
@@ -695,7 +681,6 @@ fn grassy_glide_moves_first(configure_attacker: impl FnOnce(&mut State), slot_id
     } else {
         PokemonIndex::P1
     };
-    // Both attacker and faster foe are at 1 HP so whoever moves first gets the KO
     state.side_one.pokemon[atk_idx].hp = 1;
     state.side_one.pokemon[atk_idx].replace_move(PokemonMoveIndex::M0, Choices::GRASSYGLIDE);
     state.side_two.pokemon[PokemonIndex::P0].hp = 1;
@@ -728,11 +713,9 @@ fn grassy_glide_moves_first(configure_attacker: impl FnOnce(&mut State), slot_id
 
 #[test]
 fn test_grassy_glide_requires_grounded_in_doubles() {
-    // Grounded user gets +1 priority and moves before faster Tackle
     assert!(grassy_glide_moves_first(|_| {}, 0));
     assert!(grassy_glide_moves_first(|_| {}, 1));
 
-    // Air Balloon: ungrounded -> no priority -> slower than Tackle
     assert!(!grassy_glide_moves_first(
         |s| s.side_one.pokemon[PokemonIndex::P0].item = Items::AIRBALLOON,
         0,
@@ -742,19 +725,16 @@ fn test_grassy_glide_requires_grounded_in_doubles() {
         1,
     ));
 
-    // Levitate: ungrounded -> no priority
     assert!(!grassy_glide_moves_first(
         |s| s.side_one.pokemon[PokemonIndex::P0].ability = Abilities::LEVITATE,
         0,
     ));
 
-    // Flying type: ungrounded -> no priority
     assert!(!grassy_glide_moves_first(
         |s| s.side_one.pokemon[PokemonIndex::P0].types = (PokemonType::GRASS, PokemonType::FLYING),
         0,
     ));
 
-    // Magnet Rise / Telekinesis: ungrounded -> no priority
     assert!(!grassy_glide_moves_first(
         |s| {
             s.side_one
@@ -775,7 +755,6 @@ fn test_grassy_glide_requires_grounded_in_doubles() {
         1,
     ));
 
-    // Iron Ball / Ingrain / Smack Down / Roost ground the user -> regains +1 priority
     assert!(grassy_glide_moves_first(
         |s| {
             s.side_one.pokemon[PokemonIndex::P0].types = (PokemonType::GRASS, PokemonType::FLYING);
@@ -828,7 +807,6 @@ fn test_grassy_glide_air_balloon_singles_unchanged() {
     );
     let mut after = state.clone();
     after.apply_instructions(&branches[0].instruction_list);
-    // Legacy singles behavior preserved: Grassy Glide still gets +1 priority despite Air Balloon
     assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 0);
     assert_eq!(after.side_one.pokemon[PokemonIndex::P0].hp, 1);
 }

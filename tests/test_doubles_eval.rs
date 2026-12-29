@@ -323,12 +323,10 @@ fn test_eval_doubles_tailwind_and_trick_room() {
         no_tr
     );
 
-    // Tailwind under Trick Room reduces advantage rather than adding to it.
     let mut tr_tw = tr.clone();
     tr_tw.side_one.side_conditions.tailwind = 3;
     assert!(evaluate(&tr_tw) < with_tr);
 
-    // Legacy singles ignores Trick Room in evaluate().
     let mut singles_tr = tr.clone();
     singles_tr.side_one.slot_b = None;
     singles_tr.side_two.slot_b = None;

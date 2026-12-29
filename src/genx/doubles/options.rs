@@ -72,20 +72,10 @@ pub(crate) fn is_joint_conflict(a: MoveChoice, b: MoveChoice) -> bool {
     }
 }
 
-/// Enumerates legal doubles actions per side in deterministic order:
-/// - Preview (`team_preview`): unordered lead pair `(l0 < l1)` × unordered reserve pair `(r0 < r1)`.
-/// - Forced switch (`force_switch`) / faint replacement: bench indices in `P0..P5` order; with
-///   two slots switching and one bench Pokémon, `[Switch(p), None]` then `[None, Switch(p)]`;
-///   with two slots and ≥ 2 bench, outer loop slot 0 × inner loop slot 1 (`p0 != p1`).
-/// - Normal turn: Cartesian product `slot0 × slot1` (outer slot 0, inner slot 1), pruning same
-///   bench switch, double Mega, and double Tera. Within each slot: moves in `M0..M3` order
-///   (base, `-tera`, `-mega` per singles `add_available_moves`), targets in `[Foe(0), Foe(1), Own(ally)]`
-///   or `[Own(0), Own(1)]` order, followed by switches in `bench_indices()` order.
 pub fn get_all_side_options(state: &State) -> (Vec<SideAction>, Vec<SideAction>) {
     get_side_options(state, false)
 }
 
-/// Like [`get_all_side_options`], applying per-slot root flags (`force_trapped`, `slow_uturn_move`).
 pub fn root_get_all_side_options(state: &State) -> (Vec<SideAction>, Vec<SideAction>) {
     get_side_options(state, true)
 }

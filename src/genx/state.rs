@@ -22,7 +22,6 @@ use crate::state::{
 use core::panic;
 
 fn common_pkmn_stat_calc(stat: u16, ev: u16, level: u16) -> u16 {
-    // 31 IV always used
     ((2 * stat + 31 + (ev / 4)) * level) / 100
 }
 
@@ -62,9 +61,9 @@ pub enum MoveChoice {
     MoveMega(PokemonMoveIndex),
     Move(PokemonMoveIndex),
     Switch(PokemonIndex),
-    TeamPreview(PokemonIndex, PokemonIndex, PokemonIndex), // lead, second, third
+    TeamPreview(PokemonIndex, PokemonIndex, PokemonIndex),
     #[cfg(feature = "doubles")]
-    TeamPreviewDoubles([PokemonIndex; 4]), // lead0, lead1, reserve0, reserve1
+    TeamPreviewDoubles([PokemonIndex; 4]),
     #[cfg(feature = "doubles")]
     Struggle,
     None,
@@ -474,7 +473,6 @@ impl Pokemon {
         side_ref: &SideReference,
         instructions: &mut StateInstructions,
     ) {
-        // recalculate stats from base-stats and push any changes made to the StateInstructions
         let stats = self.calculate_stats_from_base_stats();
         self.set_stats(
             side_ref,
@@ -483,7 +481,6 @@ impl Pokemon {
         );
     }
 
-    // set (attack, defense, special_attack, special_defense, speed), pushing the changes
     pub fn set_stats(
         &mut self,
         side_ref: &SideReference,
@@ -567,86 +564,85 @@ impl Pokemon {
 
         match self.nature {
             PokemonNature::LONELY => {
-                result.1 = result.1 * 11 / 10; // +Atk
-                result.2 = result.2 * 9 / 10; // -Def
+                result.1 = result.1 * 11 / 10;
+                result.2 = result.2 * 9 / 10;
             }
             PokemonNature::ADAMANT => {
-                result.1 = result.1 * 11 / 10; // +Atk
-                result.3 = result.3 * 9 / 10; // -SpA
+                result.1 = result.1 * 11 / 10;
+                result.3 = result.3 * 9 / 10;
             }
             PokemonNature::NAUGHTY => {
-                result.1 = result.1 * 11 / 10; // +Atk
-                result.4 = result.4 * 9 / 10; // -SpD
+                result.1 = result.1 * 11 / 10;
+                result.4 = result.4 * 9 / 10;
             }
             PokemonNature::BRAVE => {
-                result.1 = result.1 * 11 / 10; // +Atk
-                result.5 = result.5 * 9 / 10; // -Spe
+                result.1 = result.1 * 11 / 10;
+                result.5 = result.5 * 9 / 10;
             }
             PokemonNature::BOLD => {
-                result.2 = result.2 * 11 / 10; // +Def
-                result.1 = result.1 * 9 / 10; // -Atk
+                result.2 = result.2 * 11 / 10;
+                result.1 = result.1 * 9 / 10;
             }
             PokemonNature::IMPISH => {
-                result.2 = result.2 * 11 / 10; // +Def
-                result.3 = result.3 * 9 / 10; // -SpA
+                result.2 = result.2 * 11 / 10;
+                result.3 = result.3 * 9 / 10;
             }
             PokemonNature::LAX => {
-                result.2 = result.2 * 11 / 10; // +Def
-                result.4 = result.4 * 9 / 10; // -SpD
+                result.2 = result.2 * 11 / 10;
+                result.4 = result.4 * 9 / 10;
             }
             PokemonNature::RELAXED => {
-                result.2 = result.2 * 11 / 10; // +Def
-                result.5 = result.5 * 9 / 10; // -Spe
+                result.2 = result.2 * 11 / 10;
+                result.5 = result.5 * 9 / 10;
             }
             PokemonNature::MODEST => {
-                result.3 = result.3 * 11 / 10; // +SpA
-                result.1 = result.1 * 9 / 10; // -Atk
+                result.3 = result.3 * 11 / 10;
+                result.1 = result.1 * 9 / 10;
             }
             PokemonNature::MILD => {
-                result.3 = result.3 * 11 / 10; // +SpA
-                result.2 = result.2 * 9 / 10; // -Def
+                result.3 = result.3 * 11 / 10;
+                result.2 = result.2 * 9 / 10;
             }
             PokemonNature::RASH => {
-                result.3 = result.3 * 11 / 10; // +SpA
-                result.4 = result.4 * 9 / 10; // -SpD
+                result.3 = result.3 * 11 / 10;
+                result.4 = result.4 * 9 / 10;
             }
             PokemonNature::QUIET => {
-                result.3 = result.3 * 11 / 10; // +SpA
-                result.5 = result.5 * 9 / 10; // -Spe
+                result.3 = result.3 * 11 / 10;
+                result.5 = result.5 * 9 / 10;
             }
             PokemonNature::CALM => {
-                result.4 = result.4 * 11 / 10; // +SpD
-                result.1 = result.1 * 9 / 10; // -Atk
+                result.4 = result.4 * 11 / 10;
+                result.1 = result.1 * 9 / 10;
             }
             PokemonNature::GENTLE => {
-                result.4 = result.4 * 11 / 10; // +SpD
-                result.2 = result.2 * 9 / 10; // -Def
+                result.4 = result.4 * 11 / 10;
+                result.2 = result.2 * 9 / 10;
             }
             PokemonNature::CAREFUL => {
-                result.4 = result.4 * 11 / 10; // +SpD
-                result.3 = result.3 * 9 / 10; // -SpA
+                result.4 = result.4 * 11 / 10;
+                result.3 = result.3 * 9 / 10;
             }
             PokemonNature::SASSY => {
-                result.4 = result.4 * 11 / 10; // +SpD
-                result.5 = result.5 * 9 / 10; // -Spe
+                result.4 = result.4 * 11 / 10;
+                result.5 = result.5 * 9 / 10;
             }
             PokemonNature::TIMID => {
-                result.5 = result.5 * 11 / 10; // +Spe
-                result.1 = result.1 * 9 / 10; // -Atk
+                result.5 = result.5 * 11 / 10;
+                result.1 = result.1 * 9 / 10;
             }
             PokemonNature::HASTY => {
-                result.5 = result.5 * 11 / 10; // +Spe
-                result.2 = result.2 * 9 / 10; // -Def
+                result.5 = result.5 * 11 / 10;
+                result.2 = result.2 * 9 / 10;
             }
             PokemonNature::JOLLY => {
-                result.5 = result.5 * 11 / 10; // +Spe
-                result.3 = result.3 * 9 / 10; // -SpA
+                result.5 = result.5 * 11 / 10;
+                result.3 = result.3 * 9 / 10;
             }
             PokemonNature::NAIVE => {
-                result.5 = result.5 * 11 / 10; // +Spe
-                result.4 = result.4 * 9 / 10; // -SpD
+                result.5 = result.5 * 11 / 10;
+                result.4 = result.4 * 9 / 10;
             }
-            // Neutral natures: no change
             PokemonNature::HARDY
             | PokemonNature::DOCILE
             | PokemonNature::SERIOUS
@@ -986,14 +982,6 @@ const ALL_POKEMON_INDICES: [PokemonIndex; 6] = [
 ];
 
 impl Side {
-    // generates BSS team preview options
-    // BSS is a 6v6 game at team preview, but only 3v3 in battle.
-    // This should generate all 60 options for both sides using MoveChoice::TeamPreview.
-    // 60 options because: 6 choose 3 = 20, and each side must select a lead, so 20 * 3 = 60.
-    // MoveChoice::TeamPreview(lead, reserve1, reserve2) where lead is the index of the lead pokemon,
-    // and reserve1 and reserve2 are the indices of the other two pokemon.
-    // Note that the order of reserve1 and reserve2 does not matter, so we can just generate all combinations of 3 pokemon from 6,
-    // and then for each combination, generate 3 permutations of the 3 pokemon to determine the lead.
     pub fn bss_team_preview_get_all_options(&self) -> Vec<MoveChoice> {
         let mut options = Vec::with_capacity(60);
 
@@ -1164,10 +1152,6 @@ impl Side {
     }
 
     pub fn calculate_boosted_stat(&self, stat: PokemonBoostableStat) -> i16 {
-        /*
-        In Gen4, simple doubles the effective boost, without it visually being doubled
-        It will not boost beyond an effective value of 6 though.
-        */
         let active = self.get_active_immutable();
         match stat {
             PokemonBoostableStat::Attack => {
@@ -1654,7 +1638,6 @@ impl State {
             should_retain
         });
 
-        // Clean up by re-setting the volatile statuses
         side.volatile_statuses = volatile_statuses;
     }
 
@@ -1750,11 +1733,6 @@ impl State {
     }
 
     pub fn set_conditional_mechanics(&mut self) {
-        /*
-        These mechanics are not always relevant but when they are it
-        is important that they are enabled. Enabling them all the time would
-        suffer about a 20% performance hit.
-        */
         self.set_damage_dealt_flag();
         self.set_last_used_move_flag();
     }

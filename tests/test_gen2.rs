@@ -74,8 +74,6 @@ fn test_branch_when_a_roll_can_kill() {
         true,
     );
 
-    // This damage roll is 44-52, so it can kill
-    // Normally without considering the roll, the damage is 48 (0.925 * 52)
     let expected_instructions = vec![
         StateInstructions {
             percentage: 70.01953,
@@ -248,10 +246,6 @@ fn test_branch_when_a_roll_can_kill_on_the_low_side() {
         true,
     );
 
-    // This damage roll is 44-52, so it can kill
-    // Normally without considering the roll, the damage is 48 (0.925 * 52)
-    // The roll has an 87.5% chance of killing, and a 6.64% chance of landing a crit,
-    // totalling a 94.14% chance of killing
     let expected_instructions = vec![
         StateInstructions {
             percentage: 11.669922,

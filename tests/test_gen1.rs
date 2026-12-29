@@ -252,8 +252,6 @@ fn test_thunderwave_can_paralyze_electric_type() {
         Choices::SPLASH,
     );
 
-    // This test is really just to make sure there is no bug with implementing
-    // the "normal types cannot be paralyzed by bodyslam" logic
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![Instruction::ChangeStatus(ChangeStatusInstruction {
@@ -277,8 +275,6 @@ fn test_thunderwave_can_paralyze_normal_type() {
         Choices::SPLASH,
     );
 
-    // This test is really just to make sure there is no bug with implementing
-    // the "normal types cannot be paralyzed by bodyslam" logic
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![Instruction::ChangeStatus(ChangeStatusInstruction {
@@ -309,7 +305,6 @@ fn test_paralysis_nullify_ignores_paralysis() {
         .insert(PokemonVolatileStatus::GEN1PARALYSISNULLIFY);
     let moves_first_after_volatile = moves_first(&state, &s1_choice, &s2_choice);
 
-    // assert side one moves first is different, because the nullify volatile should cause paralysis to be ignored
     assert_ne!(moves_first_before, moves_first_after_volatile);
 }
 
@@ -329,8 +324,6 @@ fn test_gen1_swordsdance_while_burned_volatile_increases_damage() {
         Choices::SPLASH,
     );
 
-    // 48 damage normally
-    // 2x damage with swords dance, and burn is ignored
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -488,8 +481,6 @@ fn test_gen1_agility_while_burned_does_not_set_burn_nullify_volatile() {
         Choices::SPLASH,
     );
 
-    // 48 damage normally
-    // 2x damage with swords dance, and burn is ignored
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
@@ -801,7 +792,6 @@ fn test_special_attack_boosts_defense() {
         Choices::SPLASH,
     );
 
-    // side 2 getting a SPA boost should cause side 1 to deal less damage
     state.side_two.special_attack_boost = 1;
 
     let boosted_instructions = set_moves_on_pkmn_and_call_generate_instructions(
@@ -817,7 +807,7 @@ fn test_special_attack_boosts_defense() {
 fn test_cannot_use_move_when_waking_from_sleep() {
     let mut state = State::default();
     state.side_one.get_active().status = PokemonStatus::SLEEP;
-    state.side_one.get_active().sleep_turns = MAX_SLEEP_TURNS; // guaranteed to wake up
+    state.side_one.get_active().sleep_turns = MAX_SLEEP_TURNS;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -892,7 +882,7 @@ fn test_cannot_use_move_after_waking_when_only_a_chance_to_wake_up() {
 fn test_rest_wake_up_cannot_use_move() {
     let mut state = State::default();
     state.side_one.get_active().status = PokemonStatus::SLEEP;
-    state.side_one.get_active().rest_turns = 1; // guaranteed to wake up
+    state.side_one.get_active().rest_turns = 1;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,

@@ -156,11 +156,7 @@ fn test_basic_2v2_enumeration_exact_count_and_order() {
     let mut state = base_doubles_state();
     let (s1_opts, s2_opts) = get_all_side_options(&state);
 
-    // Slot 0: Tackle(0, 1, -2) + SwordsDance + Switch(P2) = 5
-    // Slot 1: Earthquake + Protect + Switch(P2) = 3
-    // 5 * 3 - 1 (same Switch(P2)) = 14
     assert_eq!(14, s1_opts.len());
-    // Side 2 has no bench: slot 0 Tackle(0, 1, -2) = 3, slot 1 Tackle(0, 1, -1) = 3 -> 9
     assert_eq!(9, s2_opts.len());
 
     let expected_s1 = vec![
@@ -387,10 +383,6 @@ fn test_pruning_double_mega_same_switch_and_spent_mega() {
     let (s1_opts, _) = get_all_side_options(&state);
     assert_codec_round_trip(&s1_opts, &state.side_one);
 
-    // Without Tera: each slot has 2 moves (base, -mega) + 2 switches (P2, P3) = 4
-    // Product 4*4 = 16 minus 1 double-mega minus 2 duplicate switches = 13.
-    // With Tera: each slot has 3 moves (base, -tera, -mega) + 2 switches = 5
-    // Product 5*5 = 25 minus 1 double-mega minus 1 double-tera minus 2 duplicate switches = 21.
     let expected = if cfg!(feature = "terastallization") {
         21
     } else {
@@ -421,7 +413,6 @@ fn test_pruning_double_mega_same_switch_and_spent_mega() {
         slot_choice(MoveChoice::Switch(P2), SlotTarget::None),
     ]));
 
-    // Mega already spent on a bench Pokémon -> no Mega options for either slot.
     state.side_one.pokemon[P3].mega_evolved = true;
     let (spent_opts, _) = get_all_side_options(&state);
     assert_codec_round_trip(&spent_opts, &state.side_one);
@@ -451,7 +442,6 @@ fn test_pruning_double_tera_and_spent_tera() {
 
     let (opts, _) = get_all_side_options(&state);
     assert_codec_round_trip(&opts, &state.side_one);
-    // 2 * 2 - 1 (double tera) = 3
     assert_eq!(3, opts.len());
     assert!(opts
         .iter()
@@ -482,7 +472,6 @@ fn test_choice_lock_encore_taunt_assault_vest_per_slot() {
     let mut state = base_doubles_state();
     state.side_one.pokemon[P2].hp = 0;
 
-    // Slot 0: Choice Band locked into M0 (M1 disabled); Slot 1: Encored into M1
     state.side_one.pokemon[P0] = make_pkmn(
         PokemonName::VENUSAUR,
         (PokemonType::GRASS, PokemonType::POISON),
@@ -511,7 +500,6 @@ fn test_choice_lock_encore_taunt_assault_vest_per_slot() {
             .collect::<Vec<_>>()
     );
 
-    // Slot 0: Taunted (blocks Swords Dance); Slot 1: Assault Vest (blocks Protect)
     state.side_one.pokemon[P0].item = Items::NONE;
     state.side_one.pokemon[P0].moves[&M1].disabled = false;
     state
@@ -536,7 +524,6 @@ fn test_choice_lock_encore_taunt_assault_vest_per_slot() {
             .collect::<Vec<_>>()
     );
 
-    // Slot 1: Taunted (without Assault Vest, still blocks Protect)
     state.side_one.pokemon[P1].item = Items::NONE;
     state
         .side_one
@@ -559,7 +546,6 @@ fn test_choice_lock_encore_taunt_assault_vest_per_slot() {
 #[test]
 fn test_recharge_charge_and_struggle_per_slot() {
     let mut state = base_doubles_state();
-    // Slot 0 must recharge (even with bench P2 alive, cannot switch)
     state
         .side_one
         .volatile_statuses
@@ -569,7 +555,6 @@ fn test_recharge_charge_and_struggle_per_slot() {
     assert_eq!(3, opts.len());
     assert!(opts.iter().all(|a| a[0] == SlotChoice::NONE));
 
-    // Slot 1 must recharge (even with bench P2 alive, cannot switch)
     state
         .side_one
         .volatile_statuses
@@ -593,7 +578,6 @@ fn test_recharge_charge_and_struggle_per_slot() {
         .volatile_statuses
         .remove(&PokemonVolatileStatus::MUSTRECHARGE);
 
-    // Slot 0 charging Solar Beam: forced to Solar Beam targets only, no switch
     state.side_one.pokemon[P0] = make_pkmn(
         PokemonName::VENUSAUR,
         (PokemonType::GRASS, PokemonType::POISON),
@@ -605,13 +589,11 @@ fn test_recharge_charge_and_struggle_per_slot() {
         .insert(PokemonVolatileStatus::SOLARBEAM);
     let (charge_opts, _) = get_all_side_options(&state);
     assert_codec_round_trip(&charge_opts, &state.side_one);
-    // Slot 0: solarbeam × 3 targets; Slot 1: earthquake, protect, switch blastoise (3) -> 9
     assert_eq!(9, charge_opts.len());
     assert!(charge_opts
         .iter()
         .all(|a| a[0].choice == MoveChoice::Move(M0)));
 
-    // All moves at 0 PP and no bench -> slot 0 falls back to Struggle
     state
         .side_one
         .volatile_statuses
@@ -628,7 +610,6 @@ fn test_recharge_charge_and_struggle_per_slot() {
             target: SlotTarget::None,
         }));
 
-    // Explicit Struggle in moveset: RandomNormal -> no target
     state.side_one.pokemon[P0] = make_pkmn(
         PokemonName::VENUSAUR,
         (PokemonType::GRASS, PokemonType::POISON),
@@ -648,7 +629,6 @@ fn test_recharge_charge_and_struggle_per_slot() {
 #[test]
 fn test_trapped_by_shadow_tag_and_arena_trap_in_either_foe_slot() {
     let mut state = base_doubles_state();
-    // Foe slot 1 has Shadow Tag -> both side 1 slots are trapped (no switches)
     state.side_two.pokemon[P1].ability = Abilities::SHADOWTAG;
     let (opts, _) = get_all_side_options(&state);
     assert_codec_round_trip(&opts, &state.side_one);
@@ -657,7 +637,6 @@ fn test_trapped_by_shadow_tag_and_arena_trap_in_either_foe_slot() {
         .all(|a| !matches!(a[0].choice, MoveChoice::Switch(_))
             && !matches!(a[1].choice, MoveChoice::Switch(_))));
 
-    // Fainted Shadow Tag foe does not trap
     state.side_two.pokemon[P1].hp = 0;
     let (opts_dead, _) = get_all_side_options(&state);
     assert!(opts_dead
@@ -667,7 +646,6 @@ fn test_trapped_by_shadow_tag_and_arena_trap_in_either_foe_slot() {
         .iter()
         .any(|a| matches!(a[1].choice, MoveChoice::Switch(P2))));
 
-    // Foe slot 0 has Arena Trap: grounded Venusaur (slot 0) trapped, Flying Charizard (slot 1) free
     state.side_two.pokemon[P1].hp = 150;
     state.side_two.pokemon[P1].ability = Abilities::NONE;
     state.side_two.pokemon[P0].ability = Abilities::ARENATRAP;
@@ -758,7 +736,6 @@ fn test_vgc_team_preview_counts_and_round_trip() {
             .is_err()
     );
 
-    // Fewer than 6 alive: 5 -> 30, 4 -> 6, 3 -> 3, 2 -> 1, 1 -> 1
     for (faint_idx, expected) in [(P5, 30), (P4, 6), (P3, 3), (P2, 1), (P1, 1)] {
         state.side_one.pokemon[faint_idx].hp = 0;
         let (opts, _) = get_all_side_options(&state);
@@ -774,7 +751,6 @@ fn test_faint_replacement_two_fainted_one_and_two_bench() {
     state.side_one.pokemon[P0].hp = 0;
     state.side_one.pokemon[P1].hp = 0;
 
-    // 2 fainted slots, 1 living bench (P2) -> [Switch(P2), None] and [None, Switch(P2)]
     let (s1_opts, s2_opts) = get_all_side_options(&state);
     assert_eq!(
         vec![
@@ -795,7 +771,6 @@ fn test_faint_replacement_two_fainted_one_and_two_bench() {
     assert_turn_invariants(&mut state, &s1_opts[0], &s2_opts[0]);
     assert_turn_invariants(&mut state, &s1_opts[1], &s2_opts[0]);
 
-    // 2 fainted slots, 2 living bench (P2, P3) -> 2 distinct assignments
     state.side_one.pokemon[P3].hp = 150;
     let (s1_two, _) = get_all_side_options(&state);
     assert_eq!(
@@ -883,7 +858,6 @@ fn test_root_options_force_trapped_and_slow_uturn() {
         .any(|a| matches!(a[1].choice, MoveChoice::Switch(_))));
     assert_codec_round_trip(&root, &state.side_one);
 
-    // slow_uturn_move on slot 1 removes switches for slot 1 at root
     state.side_one.force_trapped = false;
     state.side_one.slot_b.as_mut().unwrap().slow_uturn_move = true;
     let (root_uturn, _) = root_get_all_side_options(&state);
@@ -1033,7 +1007,6 @@ fn test_codec_rejects_malformed_inputs() {
         );
     }
 
-    // Joint double-Mega conflict and Choices::NONE guard with Mega/Tera available
     let mut mega_side = state.side_one.clone();
     mega_side.pokemon[P5].terastallized = false;
     mega_side.pokemon[P0].item = Items::VENUSAURITE;
@@ -1052,7 +1025,6 @@ fn test_codec_rejects_malformed_inputs() {
         assert!(side_action_from_string("none;none-tera", &mega_side).is_err());
     }
 
-    // Empty slot (slot 1 fainted, 0 bench) rejects non-none actions and ally targets
     let mut empty_side = state.side_one.clone();
     empty_side.pokemon[P1].hp = 0;
     empty_side.pokemon[P2].hp = 0;

@@ -38,7 +38,6 @@ fn load_state(serialized: &str) -> Result<State, String> {
 }
 
 fn load_legacy_state(serialized: &str) -> Result<State, String> {
-    // The legacy codec can unwind. Load files before starting any search workers.
     let hook = take_hook();
     set_hook(Box::new(|_| {}));
     let result = catch_unwind(|| State::deserialize(serialized));

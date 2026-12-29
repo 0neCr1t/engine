@@ -249,8 +249,6 @@ pub(crate) fn set_last_used_move_as_move(
         .volatile_statuses
         .contains(&PokemonVolatileStatus::FLINCH)
     {
-        // if we were flinched after just switching in we don't want our last used move to be switch
-        // this makes sure fakeout/firstimpression can't be used on the following turn
         if matches!(side.last_used_move, LastUsedMove::Switch(_)) {
             incoming_instructions
                 .instruction_list
@@ -583,8 +581,6 @@ fn switch_in_singles_hazards(
     if active.item != Items::HEAVYDUTYBOOTS {
         let switched_in_pkmn = side.get_active_immutable();
         if side.side_conditions.sticky_web == 1 && switched_in_pkmn.is_grounded() {
-            // a pkmn switching in doesn't have any other speed drops,
-            // so no need to check for going below -6
             apply_boost_instruction(
                 side,
                 &PokemonBoostableStat::Speed,
@@ -660,7 +656,6 @@ fn switch_in_singles_hazards(
 
             let switched_in_pkmn = side.get_active_immutable();
             if side.side_conditions.spikes > 0 && switched_in_pkmn.is_grounded() {
-                // 1/8, 1/6 and 1/4 of maxhp for 1, 2 and 3 layers
                 let layer_numerator = match side.side_conditions.spikes {
                     1 => 3,
                     2 => 4,
@@ -896,7 +891,6 @@ pub(crate) fn generate_doubles_switch_in(
                 ability_opportunist_on_boosts(state, &side_ref, &[(stat, amount)], &mut branch);
             }
             doubles_emergency_exit(state, &original_hp, false, &mut branch);
-            // Eject Pack after the entry abilities (data/items.ts:1733-1738)
             let start = base.instruction_list.len();
             branches.extend(eject_pack_branches(
                 state,
@@ -1266,12 +1260,6 @@ pub fn add_remove_status_instructions(
     side_reference: SideReference,
     side: &mut Side,
 ) {
-    /*
-    Single place to check for status removals, add the necessary instructions, and update the pokemon's status
-
-    This is necessary because of some side effects to removing statuses
-    i.e. a pre-mature wake-up from rest must set rest_turns to 0
-    */
     let pkmn = &mut side.pokemon[pokemon_index];
     incoming_instructions
         .instruction_list
@@ -1337,7 +1325,6 @@ pub fn immune_to_status(
     let doubles = partner_ability.is_some();
     let partner_ability = partner_ability.unwrap_or(Abilities::NONE);
 
-    // General Status Immunity
     match target_ability {
         Abilities::SHIELDSDOWN if target_pkmn.hp > target_pkmn.maxhp / 2 => return true,
         Abilities::SHIELDSDOWN if !doubles => return false,
@@ -1370,13 +1357,11 @@ pub fn immune_to_status(
         .contains(&PokemonVolatileStatus::SUBSTITUTE)
         || target_side.side_conditions.safeguard > 0)
         && status_target == &MoveTarget::Opponent
-    // substitute/safeguard don't block if the target is yourself (eg. rest)
     {
         true
     } else if flower_veil {
         true
     } else {
-        // Specific status immunity
         match status {
             PokemonStatus::BURN => {
                 target_pkmn.has_type(&PokemonType::FIRE)
@@ -1405,7 +1390,6 @@ pub fn immune_to_status(
                     || partner_ability == Abilities::SWEETVEIL
                     || (status_target == &MoveTarget::Opponent
                         && target_side.has_alive_non_rested_sleeping_pkmn())
-                // sleep clause
             }
 
             #[cfg(any(
@@ -1484,10 +1468,6 @@ pub(crate) fn get_instructions_from_status_effects(
 }
 
 pub fn get_boost_amount(side: &Side, boost: &PokemonBoostableStat, amount: i8) -> i8 {
-    /*
-    returns that amount that can actually be applied from the attempted boost amount
-        e.g. using swordsdance at +5 attack would result in a +1 boost instead of +2
-    */
     let current_boost = side.get_boost_from_boost_enum(boost);
 
     if amount > 0 {
@@ -1519,8 +1499,6 @@ pub fn apply_boost_instruction(
     )
 }
 
-// Like `apply_boost_instruction`, reading the target's abilities from the whole state
-// (global suppression and the partner's ability in doubles)
 pub fn apply_boost_focused(
     state: &mut State,
     stat: &PokemonBoostableStat,
@@ -1542,7 +1520,6 @@ pub fn apply_boost_focused(
     )
 }
 
-// `partner_ability` is `Some` only in doubles states
 fn apply_boost_with_abilities(
     target_side: &mut Side,
     stat: &PokemonBoostableStat,
@@ -1553,10 +1530,6 @@ fn apply_boost_with_abilities(
     target_ability: Abilities,
     partner_ability: Option<Abilities>,
 ) -> bool {
-    // Single point for checking whether a boost can be applied to a pokemon
-    // along with side effects that that boost
-    // applies the boost & side effects if applicable
-    // returns whether the requested boost was actually applied
     let target_pkmn = target_side.get_active_immutable();
     if boost == &0 || target_pkmn.hp == 0 {
         return false;
@@ -1799,7 +1772,7 @@ fn get_instructions_from_secondaries(
                 }
                 state.reverse_instructions(&secondary_hit_instructions.instruction_list);
                 return_instruction_list.insert(i, secondary_hit_instructions);
-                i += 1; // Increment i only if we didn't remove an element
+                i += 1;
             }
         }
     }
@@ -1855,14 +1828,6 @@ pub(crate) fn check_move_hit_or_miss(
     incoming_instructions: &mut StateInstructions,
     frozen_instructions: &mut Vec<StateInstructions>,
 ) {
-    /*
-    Checks whether a move can miss
-
-    If the move can miss - adds it to `frozen_instructions`, signifying that the rest of the
-    half-turn will not run.
-
-    Otherwise, update the incoming instructions' percent_hit to reflect the chance of the move hitting
-    */
     let attacking_side = state.get_side(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
@@ -1956,9 +1921,6 @@ fn reset_damage_dealt(
     side_reference: &SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
-    // This creates instructions but does not modify the side
-    // because this function is called before the state applies the instructions
-
     if side.damage_dealt.damage != 0 {
         incoming_instructions
             .instruction_list
@@ -2053,11 +2015,6 @@ fn generate_instructions_from_damage(
     mut incoming_instructions: &mut StateInstructions,
     defer_effects: bool,
 ) -> HitDamage {
-    /*
-    TODO:
-        - arbitrary other after_move as well from the old engine (triggers on hit OR miss)
-            - dig/dive/bounce/fly volatilestatus
-    */
     let mut result = HitDamage::default();
     let attacking_side = state.get_side(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active();
@@ -2263,7 +2220,6 @@ pub(crate) struct DoublesMoveAttempt {
     pub stopped: Vec<StateInstructions>,
 }
 
-// Champions gives Stalwart's moves bypasssub (data/mods/champions/abilities.ts:110-117)
 #[cfg(feature = "doubles")]
 fn champions_stalwart(state: &State, side_ref: &SideReference) -> bool {
     cfg!(feature = "champions")
@@ -2404,8 +2360,6 @@ pub(crate) fn prepare_doubles_move(
             item_before_move_user,
         );
     }
-    // The status check runs before committing effects of an attempted attack.
-    // Curing/HP berries can act on the user before the check.
     let mut hooks = ins.instruction_list.split_off(start);
     if !hooks
         .iter()
@@ -2705,7 +2659,6 @@ pub(crate) fn generate_doubles_hit(
     if !recipient.targeted {
         choice.flags.protect = false;
     }
-    // Preserve native self-effects only for the move closure when hitting a spread set.
     let self_boost = choice.boost.clone().filter(|boost| {
         recipient.targeted && choice.spread_hit && boost.target == MoveTarget::User
     });
@@ -2851,8 +2804,6 @@ pub(crate) fn generate_doubles_hit(
         choice.accuracy /= boosted_accuracy(defender.evasion_boost);
     }
 
-    // Gen4 checks accuracy before the Protect family. Later generations check
-    // Protect before accuracy. Gen4–6 check type immunity before Protect.
     let mut did_accuracy = false;
     if cfg!(feature = "gen4") && !immune {
         let mut misses = Vec::new();
@@ -3496,7 +3447,6 @@ fn apply_doubles_hit_effects(
     apply_hit_effects(state, side_ref, &through_substitute, ins, false);
 }
 
-// Covert Cloak drops only the secondaries aimed at its holder (data/items.ts:1213-1222)
 #[cfg(feature = "doubles")]
 fn uncloaked_secondaries<'a>(
     state: &State,
@@ -3911,7 +3861,6 @@ fn abort_blocked_move(
 fn cannot_use_move(state: &State, choice: &Choice, attacking_side_ref: &SideReference) -> bool {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
 
-    // If the opponent has 0 hp, you can't use a non-status move
     if defending_side.get_active_immutable().hp == 0 && choice.category != MoveCategory::Status {
         return true;
     }
@@ -4072,7 +4021,6 @@ fn modify_hit_choice<const STRUGGLE: bool>(
 }
 
 fn charge_move(choice: &mut Choice, attacking_side: &Side) {
-    // Update Choice for `charge` moves
     if choice.flags.charge {
         let charge_volatile_status = charge_choice_to_volatile(&choice.move_id);
         if !attacking_side
@@ -4089,7 +4037,6 @@ fn charge_move(choice: &mut Choice, attacking_side: &Side) {
 }
 
 fn apply_protect(choice: &mut Choice, defending_side: &Side) -> bool {
-    // modify choice if defender has protect active
     if (defending_side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::PROTECT)
@@ -4189,12 +4136,10 @@ fn status_before_move(
     let attacker_active = attacking_side.get_active();
     match attacker_active.status {
         PokemonStatus::PARALYZE => {
-            // Fully-Paralyzed Branch
             let mut fully_paralyzed_instruction = incoming_instructions.clone();
             fully_paralyzed_instruction.update_percentage(FULLY_PARALYZED_CHANCE);
             final_instructions.push(fully_paralyzed_instruction);
 
-            // Non-Paralyzed Branch
             incoming_instructions.update_percentage(1.0 - FULLY_PARALYZED_CHANCE);
         }
         PokemonStatus::FREEZE => {
@@ -4213,15 +4158,93 @@ fn status_before_move(
                     new_status: PokemonStatus::NONE,
                 }));
         }
-        PokemonStatus::SLEEP => {
-            match attacker_active.rest_turns {
-                // Pokemon is not asleep because of Rest.
-                0 => {
-                    let current_sleep_turns = attacker_active.sleep_turns;
-                    let chance_to_wake = chance_to_wake_up(current_sleep_turns);
-                    if chance_to_wake == 1.0 {
-                        attacker_active.status = PokemonStatus::NONE;
-                        attacker_active.sleep_turns = 0;
+        PokemonStatus::SLEEP => match attacker_active.rest_turns {
+            0 => {
+                let current_sleep_turns = attacker_active.sleep_turns;
+                let chance_to_wake = chance_to_wake_up(current_sleep_turns);
+                if chance_to_wake == 1.0 {
+                    attacker_active.status = PokemonStatus::NONE;
+                    attacker_active.sleep_turns = 0;
+                    incoming_instructions
+                        .instruction_list
+                        .push(Instruction::ChangeStatus(ChangeStatusInstruction {
+                            side_ref: *attacking_side_ref,
+                            pokemon_index: current_active_index,
+                            old_status: PokemonStatus::SLEEP,
+                            new_status: PokemonStatus::NONE,
+                        }));
+                    incoming_instructions
+                        .instruction_list
+                        .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                            pokemon_index: current_active_index,
+                            new_turns: 0,
+                            previous_turns: current_sleep_turns,
+                        }));
+                } else if chance_to_wake == 0.0 {
+                    if attacker_choice.move_id == Choices::SLEEPTALK {
+                        incoming_instructions
+                            .instruction_list
+                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                                side_ref: *attacking_side_ref,
+                                pokemon_index: current_active_index,
+                                new_turns: current_sleep_turns + 1,
+                                previous_turns: current_sleep_turns,
+                            }));
+                    } else {
+                        let mut still_asleep_instruction = incoming_instructions.clone();
+                        still_asleep_instruction.update_percentage(1.0);
+                        still_asleep_instruction
+                            .instruction_list
+                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                                side_ref: *attacking_side_ref,
+                                pokemon_index: current_active_index,
+                                new_turns: current_sleep_turns + 1,
+                                previous_turns: current_sleep_turns,
+                            }));
+                        final_instructions.push(still_asleep_instruction);
+                        incoming_instructions.update_percentage(0.0);
+                    }
+                } else {
+                    let do_nothing_percentage;
+                    let mut do_nothing_instructions = incoming_instructions.clone();
+                    if attacker_choice.move_id == Choices::SLEEPTALK {
+                        do_nothing_percentage = chance_to_wake;
+                        do_nothing_instructions
+                            .instruction_list
+                            .push(Instruction::ChangeStatus(ChangeStatusInstruction {
+                                side_ref: *attacking_side_ref,
+                                pokemon_index: current_active_index,
+                                old_status: PokemonStatus::SLEEP,
+                                new_status: PokemonStatus::NONE,
+                            }));
+                        do_nothing_instructions
+                            .instruction_list
+                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                                side_ref: *attacking_side_ref,
+                                pokemon_index: current_active_index,
+                                new_turns: 0,
+                                previous_turns: current_sleep_turns,
+                            }));
+                        incoming_instructions
+                            .instruction_list
+                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                                side_ref: *attacking_side_ref,
+                                pokemon_index: current_active_index,
+                                new_turns: current_sleep_turns + 1,
+                                previous_turns: current_sleep_turns,
+                            }));
+                        attacker_active.sleep_turns += 1;
+                    } else {
+                        do_nothing_percentage = 1.0 - chance_to_wake;
+                        do_nothing_instructions
+                            .instruction_list
+                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                                side_ref: *attacking_side_ref,
+                                pokemon_index: current_active_index,
+                                new_turns: current_sleep_turns + 1,
+                                previous_turns: current_sleep_turns,
+                            }));
                         incoming_instructions
                             .instruction_list
                             .push(Instruction::ChangeStatus(ChangeStatusInstruction {
@@ -4238,135 +4261,45 @@ fn status_before_move(
                                 new_turns: 0,
                                 previous_turns: current_sleep_turns,
                             }));
-                    } else if chance_to_wake == 0.0 {
-                        if attacker_choice.move_id == Choices::SLEEPTALK {
-                            // if we are using sleeptalk we want to continue using this move
-                            incoming_instructions.instruction_list.push(
-                                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                    side_ref: *attacking_side_ref,
-                                    pokemon_index: current_active_index,
-                                    new_turns: current_sleep_turns + 1,
-                                    previous_turns: current_sleep_turns,
-                                }),
-                            );
-                        } else {
-                            let mut still_asleep_instruction = incoming_instructions.clone();
-                            still_asleep_instruction.update_percentage(1.0);
-                            still_asleep_instruction.instruction_list.push(
-                                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                    side_ref: *attacking_side_ref,
-                                    pokemon_index: current_active_index,
-                                    new_turns: current_sleep_turns + 1,
-                                    previous_turns: current_sleep_turns,
-                                }),
-                            );
-                            final_instructions.push(still_asleep_instruction);
-                            incoming_instructions.update_percentage(0.0);
-                        }
-                    } else {
-                        // This code deals with the situation where there is a chance to wake up
-                        // as well as a chance to stay asleep.
-                        // This logic will branch the state and one branch will represent where
-                        // nothing happens and the other will represent where something happens
-                        // Normally "nothing happens" means you stay asleep and "something happens"
-                        // means you wake up. If the move is sleeptalk these are reversed.
-                        let do_nothing_percentage;
-                        let mut do_nothing_instructions = incoming_instructions.clone();
-                        if attacker_choice.move_id == Choices::SLEEPTALK {
-                            do_nothing_percentage = chance_to_wake;
-                            do_nothing_instructions.instruction_list.push(
-                                Instruction::ChangeStatus(ChangeStatusInstruction {
-                                    side_ref: *attacking_side_ref,
-                                    pokemon_index: current_active_index,
-                                    old_status: PokemonStatus::SLEEP,
-                                    new_status: PokemonStatus::NONE,
-                                }),
-                            );
-                            do_nothing_instructions.instruction_list.push(
-                                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                    side_ref: *attacking_side_ref,
-                                    pokemon_index: current_active_index,
-                                    new_turns: 0,
-                                    previous_turns: current_sleep_turns,
-                                }),
-                            );
-                            incoming_instructions.instruction_list.push(
-                                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                    side_ref: *attacking_side_ref,
-                                    pokemon_index: current_active_index,
-                                    new_turns: current_sleep_turns + 1,
-                                    previous_turns: current_sleep_turns,
-                                }),
-                            );
-                            attacker_active.sleep_turns += 1;
-                        } else {
-                            do_nothing_percentage = 1.0 - chance_to_wake;
-                            do_nothing_instructions.instruction_list.push(
-                                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                    side_ref: *attacking_side_ref,
-                                    pokemon_index: current_active_index,
-                                    new_turns: current_sleep_turns + 1,
-                                    previous_turns: current_sleep_turns,
-                                }),
-                            );
-                            incoming_instructions
-                                .instruction_list
-                                .push(Instruction::ChangeStatus(ChangeStatusInstruction {
-                                    side_ref: *attacking_side_ref,
-                                    pokemon_index: current_active_index,
-                                    old_status: PokemonStatus::SLEEP,
-                                    new_status: PokemonStatus::NONE,
-                                }));
-                            incoming_instructions.instruction_list.push(
-                                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                    side_ref: *attacking_side_ref,
-                                    pokemon_index: current_active_index,
-                                    new_turns: 0,
-                                    previous_turns: current_sleep_turns,
-                                }),
-                            );
-                            attacker_active.status = PokemonStatus::NONE;
-                            attacker_active.sleep_turns = 0;
-                        }
-                        do_nothing_instructions.update_percentage(do_nothing_percentage);
-                        incoming_instructions.update_percentage(1.0 - do_nothing_percentage);
-                        final_instructions.push(do_nothing_instructions);
+                        attacker_active.status = PokemonStatus::NONE;
+                        attacker_active.sleep_turns = 0;
                     }
+                    do_nothing_instructions.update_percentage(do_nothing_percentage);
+                    incoming_instructions.update_percentage(1.0 - do_nothing_percentage);
+                    final_instructions.push(do_nothing_instructions);
                 }
-                // Pokemon is asleep because of Rest, and will wake up this turn
-                1 => {
-                    attacker_active.status = PokemonStatus::NONE;
-                    attacker_active.rest_turns -= 1;
-                    incoming_instructions
-                        .instruction_list
-                        .push(Instruction::ChangeStatus(ChangeStatusInstruction {
-                            side_ref: *attacking_side_ref,
-                            pokemon_index: current_active_index,
-                            old_status: PokemonStatus::SLEEP,
-                            new_status: PokemonStatus::NONE,
-                        }));
-                    incoming_instructions
-                        .instruction_list
-                        .push(Instruction::DecrementRestTurns(
-                            DecrementRestTurnsInstruction {
-                                side_ref: *attacking_side_ref,
-                            },
-                        ));
-                }
-                // Pokemon is asleep because of Rest, and will stay asleep this turn
-                2 | 3 => {
-                    attacker_active.rest_turns -= 1;
-                    incoming_instructions
-                        .instruction_list
-                        .push(Instruction::DecrementRestTurns(
-                            DecrementRestTurnsInstruction {
-                                side_ref: *attacking_side_ref,
-                            },
-                        ));
-                }
-                _ => panic!("Invalid rest_turns value: {}", attacker_active.rest_turns),
             }
-        }
+            1 => {
+                attacker_active.status = PokemonStatus::NONE;
+                attacker_active.rest_turns -= 1;
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::ChangeStatus(ChangeStatusInstruction {
+                        side_ref: *attacking_side_ref,
+                        pokemon_index: current_active_index,
+                        old_status: PokemonStatus::SLEEP,
+                        new_status: PokemonStatus::NONE,
+                    }));
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::DecrementRestTurns(
+                        DecrementRestTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                        },
+                    ));
+            }
+            2 | 3 => {
+                attacker_active.rest_turns -= 1;
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::DecrementRestTurns(
+                        DecrementRestTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                        },
+                    ));
+            }
+            _ => panic!("Invalid rest_turns value: {}", attacker_active.rest_turns),
+        },
         _ => {}
     }
 }
@@ -4400,7 +4333,7 @@ fn existing_status_conditions<const CHECK_STALL: bool>(
         let mut damage_dealt = 2.0 * attacker_active.level as f32;
         damage_dealt = damage_dealt.floor() / 5.0;
         damage_dealt = damage_dealt.floor() + 2.0;
-        damage_dealt = damage_dealt.floor() * 40.0; // 40 is the base power of confusion damage
+        damage_dealt = damage_dealt.floor() * 40.0;
         damage_dealt = damage_dealt * attacking_stat as f32 / defending_stat as f32;
         damage_dealt = damage_dealt.floor() / 50.0;
         damage_dealt = damage_dealt.floor() + 2.0;
@@ -4484,8 +4417,6 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
             }
         }
 
-        // this value is incremented when an encored move has been used
-        // the value being 2 means we are currently using the 3rd move so we can remove it
         #[cfg(not(feature = "gen4"))]
         if side.volatile_status_durations.encore == 2 {
             incoming_instructions
@@ -4541,10 +4472,6 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
                 side.volatile_status_durations.taunt += 1;
             }
 
-            // Technically taunt is removed at the end of the turn but because we are already
-            // dealing with taunt here we can save a check at the end of the turn
-            // This shouldn't change anything because taunt only affects which move is selected
-            // and by this point a move has been chosen
             2 => {
                 side.volatile_statuses.remove(&PokemonVolatileStatus::TAUNT);
                 incoming_instructions
@@ -4657,7 +4584,6 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         return;
     }
 
-    // TODO: test first-turn dragontail missing - it should not trigger this early return
     if !choice.first_move && defender_choice.flags.drag {
         final_instructions.push(incoming_instructions);
         return;
@@ -4696,7 +4622,6 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         return;
     }
 
-    // If the move is a charge move, remove the volatile status if damage was done
     if choice.flags.charge {
         let side = state.get_side(&attacking_side);
         let volatile_status = charge_choice_to_volatile(&choice.move_id);
@@ -4766,9 +4691,6 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         return;
     }
 
-    // most of the time pp decrement doesn't matter and just adds another instruction
-    // so we only decrement pp if the move is at 10 or less pp since that is when it starts
-    // to matter
     if !STRUGGLE {
         let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
         let pressure = choice.target == MoveTarget::Opponent
@@ -4895,7 +4817,6 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         state.reverse_instructions(&incoming_instructions.instruction_list);
     }
 
-    // A branch representing either a roll that kills the opponent or a crit
     if let Some((branch_ins, branch_damage)) = branch_instructions {
         if branch_ins.percentage != 0.0 {
             state.apply_instructions(&branch_ins.instruction_list);
@@ -4936,22 +4857,17 @@ fn move_hit_count(state: &mut State, choice: &Choice, attacking_side: &SideRefer
                 } else if state.get_side(attacking_side).get_active().item == Items::LOADEDDICE {
                     4
                 } else {
-                    3 // too lazy to implement branching here. Average is 3.2 so this is a fine approximation
+                    3
                 };
         }
         MultiHitMove::PopulationBomb => {
-            // population bomb checks accuracy each time but lets approximate
             hit_count = if state.get_side(attacking_side).get_active().item == Items::WIDELENS {
                 9
             } else {
                 6
             };
         }
-        MultiHitMove::TripleAxel => {
-            // triple axel checks accuracy each time but until multi-accuracy is implemented this
-            // is the best we can do
-            hit_count = 3
-        }
+        MultiHitMove::TripleAxel => hit_count = 3,
     }
 
     hit_count
@@ -5731,7 +5647,6 @@ pub(crate) fn add_end_of_turn_instructions(
     }
     decrement_terrain(state, incoming_instructions, sides);
 
-    // Side Condition decrement
     for side_ref in sides {
         let side = state.get_side(side_ref);
         if side.side_conditions.reflect > 0 {
@@ -5820,7 +5735,6 @@ fn decrement_weather(
     incoming_instructions: &mut StateInstructions,
     sides: [&SideReference; 2],
 ) {
-    // Weather decrement / dissipation
     if state.weather.turns_remaining > 0 && state.weather.weather_type != Weather::NONE {
         let weather_dissipate_instruction = Instruction::DecrementWeatherTurnsRemaining;
         incoming_instructions
@@ -5844,7 +5758,6 @@ fn decrement_weather(
 }
 
 fn decrement_trick_room(state: &mut State, incoming_instructions: &mut StateInstructions) {
-    // Trick Room decrement / dissipation
     if state.trick_room.turns_remaining > 0 && state.trick_room.active {
         incoming_instructions
             .instruction_list
@@ -5868,7 +5781,6 @@ fn decrement_terrain(
     incoming_instructions: &mut StateInstructions,
     sides: [&SideReference; 2],
 ) {
-    // Terrain decrement / dissipation
     if state.terrain.turns_remaining > 0 && state.terrain.terrain_type != Terrain::NONE {
         let terrain_dissipate_instruction = Instruction::DecrementTerrainTurnsRemaining;
         incoming_instructions
@@ -5896,7 +5808,6 @@ fn add_per_active_end_of_turn_instructions(
     mut incoming_instructions: &mut StateInstructions,
     sides: &[&SideReference],
 ) {
-    // Weather Damage
     for &side_ref in sides {
         if state.weather_is_active(&Weather::HAIL) {
             let active_pkmn = state.get_side(side_ref).get_active();
@@ -5944,7 +5855,6 @@ fn add_per_active_end_of_turn_instructions(
         }
     }
 
-    // future sight
     for &side_ref in sides {
         let (attacking_side, defending_side) = state.get_both_sides(side_ref);
         if attacking_side.future_sight.0 > 0 {
@@ -5980,7 +5890,6 @@ fn add_per_active_end_of_turn_instructions(
         residual_wish(state.get_side(side_ref), side_ref, incoming_instructions);
     }
 
-    // status damage
     for &side_ref in sides {
         let (side, other_side) = state.get_both_sides(side_ref);
         let toxic_count = side.side_conditions.toxic_count as f32;
@@ -6051,7 +5960,6 @@ fn add_per_active_end_of_turn_instructions(
                         .push(toxic_damage_instruction);
                 }
 
-                // toxic counter is always incremented, even if the pokemon has poison heal
                 let toxic_counter_increment_instruction =
                     Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
                         side_ref: *side_ref,
@@ -6067,7 +5975,6 @@ fn add_per_active_end_of_turn_instructions(
         }
     }
 
-    // ability/item end-of-turn effects
     for &side_ref in sides {
         let side = state.get_side(side_ref);
         let active_pkmn = side.get_active();
@@ -6079,7 +5986,6 @@ fn add_per_active_end_of_turn_instructions(
         ability_end_of_turn(state, side_ref, &mut incoming_instructions);
     }
 
-    // leechseed sap
     for &side_ref in sides {
         let (leechseed_side, other_side) = state.get_both_sides(side_ref);
         if leechseed_side
@@ -6361,9 +6267,6 @@ fn residual_locked_move(
         .volatile_statuses
         .contains(&PokemonVolatileStatus::LOCKEDMOVE)
     {
-        // the number says 2 but this is 3 turns of using a locking move
-        // because turn 0 is the first turn the move is used
-        // branching is not implemented here so the engine assumes it always lasts 3 turns
         if side.volatile_status_durations.lockedmove == 2 {
             side.volatile_status_durations.lockedmove = 0;
             side.volatile_statuses
@@ -7512,7 +7415,6 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
     for mut branch in branches {
         state.apply_instructions(&branch.instruction_list);
         doubles_emergency_exit(state, &original_hp, false, &mut branch);
-        // Eject Pack on a residual drop (data/items.ts:1749-1754)
         finished.extend(eject_pack_branches(
             state,
             &branch,
@@ -7545,8 +7447,6 @@ fn run_residual_order(
     outcomes
 }
 
-// Speed ties only branch when their order can change the outcome: a faint, Leech Seed
-// healing another position or Healer curing the partner
 #[cfg(feature = "doubles")]
 fn residual_order_observable(
     state: &mut State,
@@ -8358,11 +8258,7 @@ fn run_move<const STRUGGLE: bool>(
             .hit_sub;
         }
         apply_hit_effects(state, &attacking_side, choice, &mut instructions, hit_sub);
-    } // end multi-hit
-      // this is wrong, but I am deciding it is good enough for this engine (for now)
-      // each multi-hit move should trigger a chance for a secondary effect,
-      // but the way this engine was structured makes it difficult to implement
-      // without some performance hits.
+    }
 
     if let Some(boost) = &choice.boost {
         get_instructions_from_boosts(state, boost, &attacking_side, &mut instructions);
@@ -8587,8 +8483,6 @@ pub(crate) fn after_move_finish(
     for state_instructions in final_instructions.iter_mut() {
         state.apply_instructions(&state_instructions.instruction_list);
 
-        // check if anybody has negative boosts and a whiteherb
-        // if so, consume the item and set the boosts to 0
         for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
             white_herb_after_move(state, side_ref, state_instructions);
         }
@@ -8645,7 +8539,7 @@ fn handle_both_moves(
         let state_instruction = state_instructions_vec.remove(0);
         generate_instructions_from_move(
             state,
-            &mut second_move_side_choice.clone(), // this clone is needed because the choice may be modified in this loop
+            &mut second_move_side_choice.clone(),
             first_move_side_choice,
             first_move_side_ref.get_other_side(),
             state_instruction,
@@ -8668,8 +8562,6 @@ fn run_mega_evolutions(
             let s1_speed = get_effective_speed(state, &SideReference::SideOne);
             let s2_speed = get_effective_speed(state, &SideReference::SideTwo);
 
-            // technically missing a branch if s1_speed == s2_speed,
-            // but practically this is rare enough for me to not care
             if s1_speed > s2_speed {
                 mega_evolve(state, SideReference::SideOne, incoming_instructions);
                 mega_evolve(state, SideReference::SideTwo, incoming_instructions);
@@ -8696,7 +8588,6 @@ pub(crate) fn mega_evolve(
     let side = state.get_side(&side_ref);
     let active_pkmn = side.get_active();
 
-    // assumes that you can mega-evolve if this function is called
     let mega_evolve_data = active_pkmn
         .id
         .mega_evolve_target(active_pkmn.item)
@@ -8707,7 +8598,6 @@ pub(crate) fn mega_evolve(
             )
         });
 
-    // change id
     instructions
         .instruction_list
         .push(Instruction::FormeChange(FormeChangeInstruction {
@@ -8716,12 +8606,8 @@ pub(crate) fn mega_evolve(
         }));
     active_pkmn.id = mega_evolve_data.id;
 
-    // change stats
     active_pkmn.recalculate_stats(&side_ref, instructions);
 
-    // change ability / base_ability
-    // base_ability is used to revert a pokemon's ability when it switches out
-    // so it also needs to be changed if the mega evolution changes the pokemon's ability
     if mega_evolve_data.ability != active_pkmn.ability {
         instructions
             .instruction_list
@@ -8741,7 +8627,6 @@ pub(crate) fn mega_evolve(
         active_pkmn.base_ability = mega_evolve_data.ability;
     }
 
-    // change type
     if mega_evolve_data.types != active_pkmn.types {
         instructions
             .instruction_list
@@ -8760,7 +8645,6 @@ pub(crate) fn mega_evolve(
         ));
     active_pkmn.mega_evolved = true;
 
-    // ability on switch in
     ability_on_switch_in(state, &side_ref, instructions);
 }
 
@@ -8771,7 +8655,6 @@ pub fn generate_instructions_for_bss_team_preview(
 ) -> Vec<StateInstructions> {
     let mut state_instructions: StateInstructions = StateInstructions::default();
 
-    // run the switches
     for (side_ref, move_choice) in [
         (SideReference::SideOne, side_one_move),
         (SideReference::SideTwo, side_two_move),
@@ -8793,10 +8676,6 @@ pub fn generate_instructions_for_bss_team_preview(
     }
     state.reverse_instructions(&state_instructions.instruction_list);
 
-    // after this point the instructions are reversed,
-    // so the state does not need to be modified to reflect the additional instructions added
-
-    // faint the pkmn that were not selected
     for (side_ref, move_choice) in [
         (SideReference::SideOne, side_one_move),
         (SideReference::SideTwo, side_two_move),
@@ -9045,14 +8924,6 @@ pub fn generate_instructions_from_move_pair(
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
 
-    // short-circuit if pursuit hitting a switching target
-    // pursuit screws up some assumptions so it's just easier to separate the logic if we detect
-    // that pursuit is being used against a switching target
-    //
-    // normally, the order of operations is:
-    //     run switches -> run megas/teras -> run moves
-    // however, if pursuit is used against a switching opponent, the order of operations becomes:
-    //    run megas/teras -> run pursuit -> run switches
     if side_one_choice.move_id == Choices::PURSUIT
         && side_two_choice.category == MoveCategory::Switch
     {
@@ -9087,7 +8958,6 @@ pub fn generate_instructions_from_move_pair(
         return state_instructions_vec;
     }
 
-    // run switches
     if let MoveChoice::Switch(switch_id) = side_one_move {
         generate_instructions_from_switch(
             state,
@@ -9130,7 +9000,6 @@ pub fn generate_instructions_from_move_pair(
     modify_choice_priority(&state, &SideReference::SideOne, &mut side_one_choice);
     modify_choice_priority(&state, &SideReference::SideTwo, &mut side_two_choice);
 
-    // reverse instructions because mega-evolving might've added some
     state.reverse_instructions(&incoming_instructions.instruction_list);
 
     match moves_first(
@@ -9189,7 +9058,6 @@ pub fn generate_instructions_from_move_pair(
             incoming_instructions.update_percentage(0.5);
             side_one_moves_first_instruction.update_percentage(0.5);
 
-            // side_one moves first
             handle_both_moves(
                 state,
                 &mut side_one_choice,
@@ -9211,7 +9079,6 @@ pub fn generate_instructions_from_move_pair(
                 state.reverse_instructions(&state_instruction.instruction_list);
             }
 
-            // side_two moves first
             let mut side_two_moves_first_si = Vec::with_capacity(4);
             handle_both_moves(
                 state,
@@ -9234,7 +9101,6 @@ pub fn generate_instructions_from_move_pair(
                 state.reverse_instructions(&state_instruction.instruction_list);
             }
 
-            // combine both vectors into the final vector
             state_instructions_vec.extend(side_two_moves_first_si);
         }
     }
@@ -9253,7 +9119,6 @@ fn get_instructions_from_pursuit_hitting_switching_target(
     pursuiting_side_tera: bool,
     branch_on_damage: bool,
 ) {
-    // pursuiting side mega / tera
     if pursuiting_side_mega {
         mega_evolve(state, pursuiting_side_ref, &mut incoming_instructions);
     }
@@ -9271,10 +9136,8 @@ fn get_instructions_from_pursuit_hitting_switching_target(
             ));
     }
 
-    // reverse instructions because mega/tera might've added some
     state.reverse_instructions(&incoming_instructions.instruction_list);
 
-    // pursuiting move
     generate_instructions_from_move(
         state,
         pursuit_choice,
@@ -9286,7 +9149,6 @@ fn get_instructions_from_pursuit_hitting_switching_target(
     );
     after_move_finish(state, state_instructions_vec);
 
-    // loop through branches from pursuiting move, and apply the switching move on each of them
     let mut i = 0;
     let vec_len = state_instructions_vec.len();
     switching_choice.first_move = false;
@@ -9499,7 +9361,7 @@ mod tests {
     #[test]
     fn test_grass_type_cannot_have_powder_move_used_against_it() {
         let mut state: State = State::default();
-        let mut choice = MOVES.get(&Choices::SPORE).unwrap().to_owned(); // Spore is a powder move
+        let mut choice = MOVES.get(&Choices::SPORE).unwrap().to_owned();
         state.side_two.get_active().types = (PokemonType::GRASS, PokemonType::TYPELESS);
         choice.first_move = false;
 
@@ -9875,7 +9737,7 @@ mod tests {
                 percentage: 10.000002,
                 instruction_list: vec![Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
-                    damage_amount: 50, // This move has recoil lol
+                    damage_amount: 50,
                 })],
             },
             StateInstructions {
@@ -10170,7 +10032,7 @@ mod tests {
         let expected_instructions = vec![
             StateInstructions {
                 percentage: 10.0000019,
-                instruction_list: vec![], // The move missed
+                instruction_list: vec![],
             },
             StateInstructions {
                 percentage: 30.0,
@@ -10241,7 +10103,7 @@ mod tests {
         let expected_instructions = vec![
             StateInstructions {
                 percentage: 10.0000019,
-                instruction_list: vec![], // The move missed
+                instruction_list: vec![],
             },
             StateInstructions {
                 percentage: 90.0,
@@ -12044,7 +11906,7 @@ mod tests {
         let mut state: State = State::default();
         let mut choice = MOVES.get(&Choices::TACKLE).unwrap().to_owned();
         state.side_one.get_active().ability = Abilities::BEASTBOOST;
-        state.side_one.get_active().attack = 500; // highest stat
+        state.side_one.get_active().attack = 500;
         state.side_two.get_active().hp = 1;
 
         let mut instructions = vec![];
@@ -12080,7 +11942,7 @@ mod tests {
         let mut state: State = State::default();
         let mut choice = MOVES.get(&Choices::TACKLE).unwrap().to_owned();
         state.side_one.get_active().ability = Abilities::BEASTBOOST;
-        state.side_one.get_active().defense = 500; // highest stat
+        state.side_one.get_active().defense = 500;
         state.side_two.get_active().hp = 1;
 
         let mut instructions = vec![];
@@ -12116,8 +11978,8 @@ mod tests {
         let mut state: State = State::default();
         let mut choice = MOVES.get(&Choices::TACKLE).unwrap().to_owned();
         state.side_one.get_active().ability = Abilities::BEASTBOOST;
-        state.side_one.get_active().attack = 500; // highest stat
-        state.side_one.attack_boost = 6; // max boosts already
+        state.side_one.get_active().attack = 500;
+        state.side_one.attack_boost = 6;
         state.side_two.get_active().hp = 1;
 
         let mut instructions = vec![];
@@ -12147,7 +12009,7 @@ mod tests {
         let mut state: State = State::default();
         let mut choice = MOVES.get(&Choices::TACKLE).unwrap().to_owned();
         state.side_one.get_active().ability = Abilities::BEASTBOOST;
-        state.side_one.get_active().attack = 150; // highest stat
+        state.side_one.get_active().attack = 150;
         state.side_two.get_active().hp = 100;
 
         let mut instructions = vec![];
@@ -14692,13 +14554,10 @@ mod tests {
 
         let expected_instructions = StateInstructions {
             percentage: 100.0,
-            instruction_list: vec![
-                // no damage to side_two
-                Instruction::Damage(DamageInstruction {
-                    side_ref: SideReference::SideOne,
-                    damage_amount: 6,
-                }),
-            ],
+            instruction_list: vec![Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 6,
+            })],
         };
 
         assert_eq!(expected_instructions, incoming_instructions)
@@ -14749,7 +14608,6 @@ mod tests {
         let expected_instructions = StateInstructions {
             percentage: 100.0,
 
-            // no damage to side_two
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 damage_amount: 6,

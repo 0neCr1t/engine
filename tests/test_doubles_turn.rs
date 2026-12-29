@@ -21,7 +21,6 @@ use poke_engine::state::{
 const S1: SideReference = SideReference::SideOne;
 const S2: SideReference = SideReference::SideTwo;
 
-// Slot 0 uses Swords Dance and slot 1 Iron Defense, so boosts identify the actor
 fn doubles_state(speeds: [i16; 4]) -> State {
     let mut state = State::default();
     for (side, speeds) in [
@@ -97,7 +96,6 @@ fn after(state: &State, branch: &StateInstructions) -> State {
     next
 }
 
-// (side, slot) of each boost, in instruction order
 fn boost_order(branch: &StateInstructions) -> Vec<(SideReference, usize)> {
     branch
         .instruction_list
@@ -396,7 +394,6 @@ fn test_end_of_turn_runs_once_per_slot() {
         .volatile_statuses
         .insert(PokemonVolatileStatus::FLINCH);
     let none = SlotChoice::NONE;
-    // Protect needs a later action (data/moves.ts:13978, sim/battle-queue.ts:315-322)
     let branches = run(&mut state, [none, third(SlotTarget::None)], [boost(), none]);
     assert_eq!(1, branches.len());
     let next = after(&state, &branches[0]);
@@ -474,8 +471,6 @@ fn decrements_pp(branches: &[StateInstructions]) -> bool {
 
 #[test]
 fn test_choice_without_move_ignores_ally_target() {
-    // Showdown 7aa073f sim/battle.ts:2830 returns immediately for a pass.
-    // Each queued move still pays its own PP (sim/battle-actions.ts:334–348).
     let mut state = doubles_state([120, 110, 105, 95]);
     state.side_one.pokemon[PokemonIndex::P0].moves[&PokemonMoveIndex::M0].pp = 5;
     let branches = run(

@@ -230,8 +230,6 @@ fn disabled_or_locked_moves_allow_struggle() {
 
 #[test]
 fn deals_typeless_damage_to_either_foe_and_recoils_from_max_hp() {
-    // Showdown 7aa073f data/moves.ts:18218–18238 and sim/battle.ts:2497,2554.
-    // Recoil rounding: sim/battle-actions.ts:1441 and data/mods/gen4/scripts.ts:181.
     let mut state = battle();
     let slot = state.side_one.slot_b.as_mut().unwrap();
     slot.last_used_move = LastUsedMove::Move(M1);
@@ -279,8 +277,6 @@ fn retargets_and_caps_recoil_at_remaining_hp() {
 
 #[test]
 fn protect_and_full_paralysis_prevent_recoil() {
-    // Showdown 7aa073f data/moves.ts:13966–13999,18218–18238 and sim/battle-actions.ts:1044.
-    // Full paralysis: data/conditions.ts:41 and data/mods/champions/conditions.ts:5.
     let mut state = battle();
     state.side_two.pokemon[P0].replace_move(M0, Choices::PROTECT);
     state.side_two.pokemon[P0].moves[&M0].pp = 5;
@@ -354,8 +350,6 @@ fn protect_and_full_paralysis_prevent_recoil() {
 
 #[test]
 fn resumes_struggle_after_a_pivot() {
-    // Showdown 7aa073f sim/battle.ts:2954 and 2497–2554.
-    // Restarting the queue after U-turn leaves Struggle's random target to resolve.
     let mut state = battle();
     state.side_one.pokemon[P2].id = PokemonName::BLASTOISE;
     state.side_one.pokemon[P2].hp = 100;
