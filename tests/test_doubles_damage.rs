@@ -137,21 +137,8 @@ fn assert_round_trip(state: &State, branches: &[StateInstructions]) {
     }
 }
 
-// =========================================================================
-// 1. Spread 3072/4096 (Showdown sim/battle-actions.ts:1791, gen4/scripts.ts:47)
-// =========================================================================
-
 #[test]
 fn test_spread_modifier_gen_order_and_singles_absence() {
-    // Level 50, BP 100, Atk 100, Def 100, Typeless:
-    // baseDamage = (((22 * 100 * 100) / 100) / 50) = 44.
-    // Gen 5-9/C (sim/battle-actions.ts:1789-1795):
-    //   d = 44 + 2 = 46; spread = poke_round(46, 3072) = 34 (max roll 100).
-    //   crit (gen6+): tr(34 * 1.5) = 51; crit (gen5): 34 * 2 = 68.
-    // Gen 4 (data/mods/gen4/scripts.ts:47-61):
-    //   spread BEFORE +2: poke_round(44, 3072) = 33; + 2 = 35 (max roll 100).
-    //   crit (gen4): poke_round(35, 8192) = 70.
-    // Notice 35 (gen4) != 34 (gen5+) distinguishes the exact stage order!
     let state = make_doubles_state(
         neutral_pkmn(),
         neutral_pkmn(),
@@ -183,7 +170,6 @@ fn test_spread_modifier_gen_order_and_singles_absence() {
         assert_eq!(crit_spread, 51);
     }
 
-    // Singles state (no slot_b, spread_hit = false) keeps legacy singles formula.
     let mut singles = State::default();
     singles.side_one.get_active().level = 50;
     let (s_max, _) =
@@ -191,8 +177,6 @@ fn test_spread_modifier_gen_order_and_singles_absence() {
     assert_eq!(s_max, 46);
 }
 
-// Showdown 7aa073f data/moves.ts:4396 and sim/battle-actions.ts:617,1791.
-// Gen4 applies 3072/4096 before the +2 (data/mods/gen4/scripts.ts:47).
 #[test]
 fn test_earthquake_turn_applies_spread_only_with_multiple_recipients() {
     let mut spread = make_doubles_state(
@@ -215,8 +199,6 @@ fn test_earthquake_turn_applies_spread_only_with_multiple_recipients() {
         target: SlotTarget::None,
     };
 
-    // Max damage before the turn driver's 0.925 average is 46 with one
-    // recipient, 35 in gen4 spread and 34 in later generations.
     let spread_damage = if cfg!(feature = "gen4") { 32 } else { 31 };
     for (state, expected, other_damage) in [
         (&mut spread, spread_damage, spread_damage),
@@ -254,7 +236,6 @@ fn test_earthquake_turn_applies_spread_only_with_multiple_recipients() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:4831–4842 applies 3072/4096 to the ally's Defense.
 #[cfg(any(feature = "gen9", feature = "champions"))]
 #[test]
 fn test_earthquake_on_ally_observes_foe_sword_of_ruin() {
@@ -285,13 +266,10 @@ fn test_earthquake_on_ally_observes_foe_sword_of_ruin() {
         let ally_hp = state.side_one.pokemon[PokemonIndex::P1].hp;
         state.reverse_instructions(&branch.instruction_list);
         assert_eq!(before, format!("{state:?}"));
-        // 75 Defense gives 45 max spread damage, averaged to 41 by the turn driver.
         assert_eq!(ally_hp, 159);
     }
 }
 
-// Runs one move of side one's slot 0 at `target` and returns the ally's HP loss per branch,
-// checking that every branch restores the original state.
 fn ally_hp_losses(state: &mut State, move_id: Choices, target: SlotTarget) -> Vec<i16> {
     state
         .side_one
@@ -335,8 +313,6 @@ fn with_abilities(abilities: [Abilities; 4]) -> State {
     make_doubles_state(a0, a1, b0, b1)
 }
 
-// Showdown 7aa073f data/abilities.ts:2906 (Neutralizing Gas, sim/pokemon.ts:879 ignoringAbility)
-// and data/abilities.ts:2312 (Levitate): a foe's gas lets Earthquake hit a Levitate ally.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn test_earthquake_on_levitate_ally_observes_foe_neutralizing_gas() {
@@ -361,8 +337,6 @@ fn test_earthquake_on_levitate_ally_observes_foe_neutralizing_gas() {
     assert_eq!(gassed, plain);
 }
 
-// Showdown 7aa073f data/abilities.ts:836-851 (Dark Aura), 297-303 (Aura Break): a foe's aura
-// boosts a Dark move at the ally like the user's own aura, and a foe's Aura Break reverses it.
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]
 #[test]
 fn test_dark_move_on_ally_observes_foe_dark_aura_and_aura_break() {
@@ -378,8 +352,6 @@ fn test_dark_move_on_ally_observes_foe_dark_aura_and_aura_break() {
     assert_eq!(broken, losses([DARKAURA, AURABREAK, NONE, NONE]));
 }
 
-// Showdown 7aa073f data/abilities.ts:90 (Air Lock), sim/field.ts:102 suppressingWeather: a foe's Air Lock removes the rain boost
-// from Surf on the ally.
 #[test]
 fn test_surf_on_ally_observes_foe_air_lock() {
     use Abilities::{AIRLOCK, NONE};
@@ -398,17 +370,8 @@ fn test_surf_on_ally_observes_foe_air_lock() {
     assert_eq!(rain([NONE, NONE, AIRLOCK, NONE]), clear);
 }
 
-// =========================================================================
-// 2. Doubles screens (data/moves.ts:851,10340,14865; gen5/moves.ts:502,703; gen4/moves.ts:745,1126)
-// =========================================================================
-
 #[test]
 fn test_doubles_screens_by_generation_no_stack_crit_infiltrator_and_singles() {
-    // Level 50, BP 100, Atk 200, Def 100, Typeless -> baseDamage = 88.
-    // Gen 6-9/C: d = 90 -> screen 2732/4096 -> poke_round(90, 2732) = 60 (even with 1 alive).
-    // Gen 5:     d = 90 -> screen 2703/4096 -> poke_round(90, 2703) = 59 (even with 1 alive).
-    // Gen 4:     2 alive -> Phase1 poke_round(88, 2730) = 59, +2 = 61.
-    //            1 alive -> Phase1 poke_round(88, 2048) = 44, +2 = 46.
     let mut attacker = neutral_pkmn();
     attacker.attack = 200;
     attacker.special_attack = 200;
@@ -428,7 +391,7 @@ fn test_doubles_screens_by_generation_no_stack_crit_infiltrator_and_singles() {
     {
         assert_eq!(p_two, 61);
         assert_eq!(s_two, 61);
-        assert_eq!(p_crit, 180); // (88 + 2) * 2 = 180, crit ignores screen
+        assert_eq!(p_crit, 180);
     }
     #[cfg(feature = "gen5")]
     {
@@ -440,10 +403,9 @@ fn test_doubles_screens_by_generation_no_stack_crit_infiltrator_and_singles() {
     {
         assert_eq!(p_two, 60);
         assert_eq!(s_two, 60);
-        assert_eq!(p_crit, 135); // tr(90 * 1.5) = 135, crit ignores screen
+        assert_eq!(p_crit, 135);
     }
 
-    // Aurora Veil does NOT stack with Reflect or Light Screen.
     state.side_two.side_conditions.aurora_veil = 5;
     let (p_both, _) =
         calculate_damage(&state, &SideReference::SideOne, &phys, DamageRolls::Max).unwrap();
@@ -452,32 +414,28 @@ fn test_doubles_screens_by_generation_no_stack_crit_infiltrator_and_singles() {
     assert_eq!(p_both, p_two);
     assert_eq!(s_both, s_two);
 
-    // Aurora Veil alone applies the same doubles screen factor.
     state.side_two.side_conditions.reflect = 0;
     state.side_two.side_conditions.light_screen = 0;
     let (p_veil, _) =
         calculate_damage(&state, &SideReference::SideOne, &phys, DamageRolls::Max).unwrap();
     assert_eq!(p_veil, p_two);
 
-    // Restore Reflect and KO defender's partner -> only 1 alive on defending side.
     state.side_two.side_conditions.aurora_veil = 0;
     state.side_two.side_conditions.reflect = 5;
     state.side_two.pokemon[PokemonIndex::P1].hp = 0;
     let (p_one_alive, _) =
         calculate_damage(&state, &SideReference::SideOne, &phys, DamageRolls::Max).unwrap();
     #[cfg(feature = "gen4")]
-    assert_eq!(p_one_alive, 46); // Gen 4 drops to 0.5x when only 1 active alive
+    assert_eq!(p_one_alive, 46);
     #[cfg(not(feature = "gen4"))]
-    assert_eq!(p_one_alive, p_two); // Gen 5+ keeps doubles screen ratio while activePerHalf > 1
+    assert_eq!(p_one_alive, p_two);
 
-    // Infiltrator ignores screens.
     state.side_two.pokemon[PokemonIndex::P1].hp = 200;
     state.side_one.get_active().ability = Abilities::INFILTRATOR;
     let (p_infiltrator, _) =
         calculate_damage(&state, &SideReference::SideOne, &phys, DamageRolls::Max).unwrap();
     assert_eq!(p_infiltrator, 90);
 
-    // Singles state (no slot_b) uses 0.5x -> 45.
     let mut singles = State::default();
     singles.side_one.get_active().level = 50;
     singles.side_one.get_active().attack = 200;
@@ -489,7 +447,6 @@ fn test_doubles_screens_by_generation_no_stack_crit_infiltrator_and_singles() {
 
 #[test]
 fn test_doubles_screens_apply_to_ally_hit_with_round_trip() {
-    // Showdown data/moves.ts:14866: Reflect applies to ally hits too (target !== source).
     let mut attacker = neutral_pkmn();
     attacker.attack = 200;
     let mut state = make_doubles_state(attacker, neutral_pkmn(), neutral_pkmn(), neutral_pkmn());
@@ -513,7 +470,6 @@ fn test_doubles_screens_apply_to_ally_hit_with_round_trip() {
     let mut after = state.clone();
     after.apply_instructions(&branches[0].instruction_list);
     let dealt = 200 - after.side_one.pokemon[PokemonIndex::P1].hp;
-    // damage_outcomes uses average(max_damage) = (max_damage as f32 * 0.925) as i16
     #[cfg(feature = "gen4")]
     assert_eq!(dealt, (61.0 * 0.925) as i16);
     #[cfg(feature = "gen5")]
@@ -522,14 +478,8 @@ fn test_doubles_screens_apply_to_ally_hit_with_round_trip() {
     assert_eq!(dealt, (60.0 * 0.925) as i16);
 }
 
-// =========================================================================
-// 3. Ally and field providers
-// =========================================================================
-
 #[test]
 fn test_helping_hand_boosts_bp_by_1_5x_in_doubles() {
-    // Showdown data/moves.ts:8602-8606: Helping Hand is 6144/4096 in BasePower (prio 10).
-    // Level 50, BP 100 -> 150, Atk 100, Def 100 -> base = ((22 * 150 * 100) / 100) / 50 = 66, +2 = 68.
     let mut state = make_doubles_state(
         neutral_pkmn(),
         neutral_pkmn(),
@@ -552,9 +502,6 @@ fn test_helping_hand_boosts_bp_by_1_5x_in_doubles() {
 
 #[test]
 fn test_friend_guard_protects_partner_only_and_respects_mold_breaker_and_ngas() {
-    // Showdown data/abilities.ts:1534-1545: Friend Guard is 3072/4096 in ModifyDamage (Gen 5+, breakable).
-    // Level 50, BP 100, Atk 200, Def 100 -> base = 88, +2 = 90.
-    // With Friend Guard on defender's partner: poke_round(90, 3072) = 67 (gen5+), 90 (gen4).
     let mut attacker = neutral_pkmn();
     attacker.attack = 200;
     let mut def_partner = neutral_pkmn();
@@ -573,28 +520,25 @@ fn test_friend_guard_protects_partner_only_and_respects_mold_breaker_and_ngas() 
     #[cfg(feature = "gen5")]
     {
         assert_eq!(dmg, 67);
-        assert_eq!(crit, 135); // 180 * 0.75 = 135 (Friend Guard applies on crits too)
+        assert_eq!(crit, 135);
     }
     #[cfg(not(any(feature = "gen4", feature = "gen5")))]
     {
         assert_eq!(dmg, 67);
-        assert_eq!(crit, 101); // tr(90 * 1.5) = 135 -> poke_round(135, 3072) = 101
+        assert_eq!(crit, 101);
     }
 
-    // Mold Breaker ignores Friend Guard (breakable: 1).
     state.side_one.get_active().ability = Abilities::MOLDBREAKER;
     let (mb_dmg, _) =
         calculate_damage(&state, &SideReference::SideOne, &choice, DamageRolls::Max).unwrap();
     assert_eq!(mb_dmg, 90);
 
-    // Neutralizing Gas on attacker's partner suppresses Friend Guard.
     state.side_one.get_active().ability = Abilities::NONE;
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
     let (ngas_dmg, _) =
         calculate_damage(&state, &SideReference::SideOne, &choice, DamageRolls::Max).unwrap();
     assert_eq!(ngas_dmg, 90);
 
-    // Friend Guard does NOT protect the holder itself (swap defender slots).
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NONE;
     state.side_two.swap_slots();
     let (self_dmg, _) =
@@ -604,9 +548,6 @@ fn test_friend_guard_protects_partner_only_and_respects_mold_breaker_and_ngas() 
 
 #[test]
 fn test_battery_boosts_partner_special_only_not_self() {
-    // Showdown data/abilities.ts:342-354: Battery boosts partner's Special moves by 5325/4096 (Gen 7+).
-    // Fixes legacy bug where Battery boosted self in doubles!
-    // BP 100 -> poke_round(100, 5325) = 130 -> base = ((22 * 130 * 100) / 100) / 50 = 57, +2 = 59.
     let mut partner = neutral_pkmn();
     partner.ability = Abilities::BATTERY;
     let mut state = make_doubles_state(neutral_pkmn(), partner, neutral_pkmn(), neutral_pkmn());
@@ -623,7 +564,6 @@ fn test_battery_boosts_partner_special_only_not_self() {
     #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
     assert_eq!(ally_spec, 59);
 
-    // Battery holder attacking itself: NO boost (even through before_move / calculate_damage_rolls!).
     state.side_one.swap_slots();
     let self_rolls =
         calculate_damage_rolls(state.clone(), &SideReference::SideOne, spec.clone(), &phys)
@@ -633,7 +573,6 @@ fn test_battery_boosts_partner_special_only_not_self() {
 
 #[test]
 fn test_power_spot_boosts_partner_physical_and_special_not_self() {
-    // Showdown data/abilities.ts:3413-3425: Power Spot boosts partner moves by 5325/4096 (Gen 8+).
     let mut partner = neutral_pkmn();
     partner.ability = Abilities::POWERSPOT;
     let mut state = make_doubles_state(neutral_pkmn(), partner, neutral_pkmn(), neutral_pkmn());
@@ -655,7 +594,6 @@ fn test_power_spot_boosts_partner_physical_and_special_not_self() {
         assert_eq!(s_dmg, 46);
     }
 
-    // Power Spot holder itself gets NO boost.
     state.side_one.swap_slots();
     let (self_dmg, _) =
         calculate_damage(&state, &SideReference::SideOne, &phys, DamageRolls::Max).unwrap();
@@ -664,9 +602,6 @@ fn test_power_spot_boosts_partner_physical_and_special_not_self() {
 
 #[test]
 fn test_steely_spirit_self_partner_and_double_stacking() {
-    // Showdown data/abilities.ts:4600-4612: Steely Spirit 6144/4096 on Steel for self & ally (Gen 8+);
-    // stacks to 9216/4096 (2.25x) with 2 holders.
-    // BP 100: 1x -> 46, 1.5x (150 BP) -> 68, 2.25x (225 BP) -> ((22*225*100)/100)/50 + 2 = 101.
     let mut a0 = neutral_pkmn();
     a0.ability = Abilities::STEELYSPIRIT;
     let mut a1 = neutral_pkmn();
@@ -680,12 +615,10 @@ fn test_steely_spirit_self_partner_and_double_stacking() {
         calculate_damage(&state, &SideReference::SideOne, &normal, DamageRolls::Max).unwrap();
     assert_eq!(non_steel, 46);
 
-    // Partner only:
     state.side_one.swap_slots();
     let (partner_only, _) =
         calculate_damage(&state, &SideReference::SideOne, &steel, DamageRolls::Max).unwrap();
 
-    // Both self and partner:
     a1.ability = Abilities::STEELYSPIRIT;
     state.side_one.pokemon[PokemonIndex::P1] = a1;
     let (double_stack, _) =
@@ -707,8 +640,6 @@ fn test_steely_spirit_self_partner_and_double_stacking() {
 
 #[test]
 fn test_plus_minus_gen4_opposite_only_vs_gen5_plus_any() {
-    // Showdown data/abilities.ts:2644,3318; data/mods/gen4/abilities.ts:294,355.
-    // SpA 100 -> 150 -> ((22 * 100 * 150) / 100) / 50 + 2 = 68.
     let mut a0 = neutral_pkmn();
     a0.ability = Abilities::PLUS;
     let mut a1 = neutral_pkmn();
@@ -717,7 +648,6 @@ fn test_plus_minus_gen4_opposite_only_vs_gen5_plus_any() {
     let spec = custom_choice(PokemonType::TYPELESS, MoveCategory::Special, 100.0, false);
     let phys = custom_choice(PokemonType::TYPELESS, MoveCategory::Physical, 100.0, false);
 
-    // Plus + Minus works in ALL gens (gen4-9/C) for Special only.
     assert_eq!(
         calculate_damage(&state, &SideReference::SideOne, &spec, DamageRolls::Max)
             .unwrap()
@@ -731,7 +661,6 @@ fn test_plus_minus_gen4_opposite_only_vs_gen5_plus_any() {
         46
     );
 
-    // Plus + Plus: 1.5x in Gen 5+/C, 1.0x in Gen 4!
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::PLUS;
     let (same_pair, _) =
         calculate_damage(&state, &SideReference::SideOne, &spec, DamageRolls::Max).unwrap();
@@ -743,8 +672,6 @@ fn test_plus_minus_gen4_opposite_only_vs_gen5_plus_any() {
 
 #[test]
 fn test_flower_gift_in_sun_species_rule_cloud_nine_and_mold_breaker() {
-    // Showdown data/abilities.ts:1383-1419; data/mods/gen4/abilities.ts:155-169.
-    // Atk 100 -> 150 -> dmg 68. SpD 100 -> 150 -> ((22 * 100 * 100) / 150) / 50 + 2 = 31.
     let mut cherrim = neutral_pkmn();
     cherrim.id = PokemonName::CHERRIM;
     cherrim.ability = Abilities::FLOWERGIFT;
@@ -774,7 +701,6 @@ fn test_flower_gift_in_sun_species_rule_cloud_nine_and_mold_breaker() {
         31
     );
 
-    // Mold Breaker ignores defender side's Flower Gift SpD boost (breakable: 1).
     state.side_one.get_active().ability = Abilities::MOLDBREAKER;
     assert_eq!(
         calculate_damage(&state, &SideReference::SideOne, &spec, DamageRolls::Max)
@@ -784,7 +710,6 @@ fn test_flower_gift_in_sun_species_rule_cloud_nine_and_mold_breaker() {
     );
     state.side_one.get_active().ability = Abilities::NONE;
 
-    // Cloud Nine on foe slot 0 suppresses Sun -> Flower Gift inactive!
     state.side_two.get_active().ability = Abilities::CLOUDNINE;
     assert_eq!(
         calculate_damage(&state, &SideReference::SideOne, &phys, DamageRolls::Max)
@@ -800,7 +725,6 @@ fn test_flower_gift_in_sun_species_rule_cloud_nine_and_mold_breaker() {
     );
     state.side_two.get_active().ability = Abilities::NONE;
 
-    // Non-Cherrim with Flower Gift: active in Gen 4, inactive in Gen 5+/C.
     state.side_one.pokemon[PokemonIndex::P1].id = PokemonName::PIKACHU;
     let (non_cherrim, _) =
         calculate_damage(&state, &SideReference::SideOne, &phys, DamageRolls::Max).unwrap();
@@ -812,9 +736,6 @@ fn test_flower_gift_in_sun_species_rule_cloud_nine_and_mold_breaker() {
 
 #[test]
 fn test_fairy_dark_aura_and_aura_break_field_wide_and_mold_breaker() {
-    // Showdown data/abilities.ts:297,836,1267; data/mods/gen7/abilities.ts:26-33.
-    // BP 100 -> Fairy Aura 5448/4096 -> poke_round(100, 5448) = 133 -> ((22*133*100)/100)/50 + 2 = 60.
-    // Aura Break -> 3072/4096 -> poke_round(100, 3072) = 75 -> ((22*75*100)/100)/50 + 2 = 35.
     let mut ally = neutral_pkmn();
     ally.ability = Abilities::FAIRYAURA;
     let mut state = make_doubles_state(neutral_pkmn(), ally, neutral_pkmn(), neutral_pkmn());
@@ -827,7 +748,6 @@ fn test_fairy_dark_aura_and_aura_break_field_wide_and_mold_breaker() {
         60
     );
 
-    // Second Fairy Aura on foe slot 1 does NOT stack.
     state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::FAIRYAURA;
     assert_eq!(
         calculate_damage(&state, &SideReference::SideOne, &fairy, DamageRolls::Max)
@@ -836,7 +756,6 @@ fn test_fairy_dark_aura_and_aura_break_field_wide_and_mold_breaker() {
         60
     );
 
-    // Aura Break on foe slot 1 inverts Fairy Aura to 3072/4096.
     state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::AURABREAK;
     assert_eq!(
         calculate_damage(&state, &SideReference::SideOne, &fairy, DamageRolls::Max)
@@ -845,8 +764,6 @@ fn test_fairy_dark_aura_and_aura_break_field_wide_and_mold_breaker() {
         35
     );
 
-    // Mold Breaker on attacker: ignores Aura Break in all gens;
-    // ignores Fairy Aura on partner ONLY in gen6-7 (breakable in gen6-7, not in gen8+/C).
     state.side_one.get_active().ability = Abilities::MOLDBREAKER;
     let (mb_dmg, _) =
         calculate_damage(&state, &SideReference::SideOne, &fairy, DamageRolls::Max).unwrap();
@@ -855,7 +772,6 @@ fn test_fairy_dark_aura_and_aura_break_field_wide_and_mold_breaker() {
     #[cfg(not(any(feature = "gen6", feature = "gen7")))]
     assert_eq!(mb_dmg, 60);
 
-    // Dark Aura from foe slot 1 works symmetrically.
     state.side_one.get_active().ability = Abilities::NONE;
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NONE;
     state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::DARKAURA;
@@ -870,13 +786,9 @@ fn test_fairy_dark_aura_and_aura_break_field_wide_and_mold_breaker() {
 
 #[test]
 fn test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock() {
-    // Showdown data/abilities.ts:384,4831,4884,5297.
-    // Atk/SpA 100 -> 75 -> ((22*100*75)/100)/50 + 2 = 35.
-    // Def/SpD 100 -> 75 -> ((22*100*100)/75)/50 + 2 = 60.
     let phys = custom_choice(PokemonType::TYPELESS, MoveCategory::Physical, 100.0, false);
     let spec = custom_choice(PokemonType::TYPELESS, MoveCategory::Special, 100.0, false);
 
-    // Beads of Ruin on attacker's partner lowers foe SpD -> 60.
     let mut ally = neutral_pkmn();
     ally.ability = Abilities::BEADSOFRUIN;
     let mut state = make_doubles_state(neutral_pkmn(), ally, neutral_pkmn(), neutral_pkmn());
@@ -886,7 +798,6 @@ fn test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock() {
             .0,
         60
     );
-    // Does NOT stack with second Beads of Ruin on foe slot 1.
     state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::BEADSOFRUIN;
     assert_eq!(
         calculate_damage(&state, &SideReference::SideOne, &spec, DamageRolls::Max)
@@ -894,7 +805,6 @@ fn test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock() {
             .0,
         60
     );
-    // Defender with Beads of Ruin is immune to Beads of Ruin.
     state.side_two.get_active().ability = Abilities::BEADSOFRUIN;
     assert_eq!(
         calculate_damage(&state, &SideReference::SideOne, &spec, DamageRolls::Max)
@@ -902,7 +812,6 @@ fn test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock() {
             .0,
         46
     );
-    // Mold Breaker does NOT ignore Ruin (flags: {}).
     state.side_two.get_active().ability = Abilities::NONE;
     state.side_one.get_active().ability = Abilities::MOLDBREAKER;
     assert_eq!(
@@ -912,7 +821,6 @@ fn test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock() {
         60
     );
 
-    // Tablets / Vessel / Sword of Ruin from non-focused slots:
     let mut s_tab = make_doubles_state(
         neutral_pkmn(),
         neutral_pkmn(),
@@ -926,7 +834,6 @@ fn test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock() {
             .0,
         35
     );
-    // Attacker with Tablets of Ruin is immune to Tablets of Ruin.
     s_tab.side_one.get_active().ability = Abilities::TABLETSOFRUIN;
     assert_eq!(
         calculate_damage(&s_tab, &SideReference::SideOne, &phys, DamageRolls::Max)
@@ -944,7 +851,6 @@ fn test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock() {
         35
     );
 
-    // Psyshock targets Defense -> boosted by Sword of Ruin, NOT Beads of Ruin!
     let mut psyshock = move_choice(Choices::PSYSHOCK, false);
     psyshock.move_type = PokemonType::TYPELESS;
     psyshock.base_power = 100.0;
@@ -966,7 +872,6 @@ fn test_ruin_abilities_field_wide_self_immunity_no_stack_and_psyshock() {
 
 #[test]
 fn test_cloud_nine_and_air_lock_in_slot_1_suppress_weather_damage() {
-    // Showdown sim/field.ts:106-116: Air Lock / Cloud Nine from any active slot suppresses weather.
     let mut state = make_doubles_state(
         neutral_pkmn(),
         neutral_pkmn(),
@@ -977,24 +882,20 @@ fn test_cloud_nine_and_air_lock_in_slot_1_suppress_weather_damage() {
     state.weather.turns_remaining = 5;
     let fire = custom_choice(PokemonType::FIRE, MoveCategory::Special, 100.0, false);
 
-    // Sun boosts Fire: poke_round(46, 6144) = 69 (gen5+), or poke_round(44, 6144)+2 = 68 (gen4).
     let (in_sun, _) =
         calculate_damage(&state, &SideReference::SideOne, &fire, DamageRolls::Max).unwrap();
     assert!(in_sun >= 68);
 
-    // Cloud Nine on foe slot 1 suppresses Sun!
     state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::CLOUDNINE;
     let (suppressed, _) =
         calculate_damage(&state, &SideReference::SideOne, &fire, DamageRolls::Max).unwrap();
     assert_eq!(suppressed, 46);
 
-    // Neutralizing Gas on attacker slot 1 suppresses Cloud Nine -> Sun returns!
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
     let (restored, _) =
         calculate_damage(&state, &SideReference::SideOne, &fire, DamageRolls::Max).unwrap();
     assert_eq!(restored, in_sun);
 
-    // A transformed or Gastro Acid-suppressed Gas holder does not suppress Cloud Nine.
     for volatile in [
         PokemonVolatileStatus::TRANSFORMED,
         PokemonVolatileStatus::GASTROACID,
@@ -1017,13 +918,8 @@ fn test_cloud_nine_and_air_lock_in_slot_1_suppress_weather_damage() {
     }
 }
 
-// =========================================================================
-// 4. Telepathy, Dazzling/Queenly Majesty/Armor Tail, Magic Bounce, Victory Star
-// =========================================================================
-
 #[test]
 fn test_telepathy_blocks_ally_damaging_moves_only() {
-    // Showdown data/abilities.ts:4943-4954: Telepathy blocks ally non-Status (Gen 5+, breakable).
     let mut ally = neutral_pkmn();
     ally.ability = Abilities::TELEPATHY;
     let mut state = make_doubles_state(neutral_pkmn(), ally, neutral_pkmn(), neutral_pkmn());
@@ -1048,13 +944,11 @@ fn test_telepathy_blocks_ally_damaging_moves_only() {
         &state, &attacker, &partner, &hh
     ));
 
-    // Mold Breaker bypasses Telepathy.
     state.side_one.get_active().ability = Abilities::MOLDBREAKER;
     assert!(!telepathy_blocks_ally_move(
         &state, &attacker, &partner, &eq
     ));
 
-    // Gastro Acid suppresses Telepathy in the ally slot.
     state.side_one.get_active().ability = Abilities::NONE;
     let ally_volatiles = &mut state.side_one.slot_b.as_mut().unwrap().volatile_statuses;
     ally_volatiles.insert(PokemonVolatileStatus::GASTROACID);
@@ -1069,7 +963,6 @@ fn test_telepathy_blocks_ally_damaging_moves_only() {
         .volatile_statuses
         .remove(&PokemonVolatileStatus::GASTROACID);
 
-    // Neutralizing Gas on foe slot 1 also suppresses Telepathy.
     state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
     assert!(!telepathy_blocks_ally_move(
         &state, &attacker, &partner, &eq
@@ -1078,7 +971,6 @@ fn test_telepathy_blocks_ally_damaging_moves_only() {
 
 #[test]
 fn test_priority_blockers_protect_ally_and_exempt_foeside_and_weather() {
-    // Showdown data/abilities.ts:215-233,864-882,3717-3735.
     for blocker in [
         Abilities::ARMORTAIL,
         Abilities::DAZZLING,
@@ -1089,7 +981,6 @@ fn test_priority_blockers_protect_ally_and_exempt_foeside_and_weather() {
         let mut state =
             make_doubles_state(neutral_pkmn(), neutral_pkmn(), neutral_pkmn(), foe_partner);
 
-        // 1) Priority damaging move (Quick Attack) aimed at slot 0 is blocked by slot 1's ability!
         let mut qa = move_choice(Choices::QUICKATTACK, false);
         let def_splash = move_choice(Choices::SPLASH, false);
         let mut out = vec![];
@@ -1106,19 +997,16 @@ fn test_priority_blockers_protect_ally_and_exempt_foeside_and_weather() {
         assert!(out[0].instruction_list.is_empty());
         assert_round_trip(&state, &out);
 
-        // 2) Priority Status move (e.g. Prankster Thunder Wave with priority +1) is ALSO blocked!
         let mut twave = move_choice(Choices::THUNDERWAVE, false);
         twave.priority = 1;
         ability_modify_attack_against(&state, &mut twave, &def_splash, &SideReference::SideOne);
         assert!(twave.status.is_none());
 
-        // 3) Prankster foeSide move (Stealth Rock with priority +1) is NOT blocked!
         let mut sr = move_choice(Choices::STEALTHROCK, false);
         sr.priority = 1;
         ability_modify_attack_against(&state, &mut sr, &def_splash, &SideReference::SideOne);
         assert!(sr.side_condition.is_some());
 
-        // 4) Prankster `all` move (Rain Dance) is NOT blocked, but Perish Song IS blocked!
         let mut rain = move_choice(Choices::RAINDANCE, false);
         rain.priority = 1;
         ability_modify_attack_against(&state, &mut rain, &def_splash, &SideReference::SideOne);
@@ -1142,7 +1030,6 @@ fn test_priority_blockers_protect_ally_and_exempt_foeside_and_weather() {
         assert_eq!(perish.move_id, Choices::NONE);
         assert_round_trip(&state, &out_perish);
 
-        // 5) Mold Breaker bypasses the partner's priority blocker.
         state.side_one.get_active().ability = Abilities::MOLDBREAKER;
         let mut qa_mb = move_choice(Choices::QUICKATTACK, false);
         let mut out_mb = vec![];
@@ -1162,13 +1049,11 @@ fn test_priority_blockers_protect_ally_and_exempt_foeside_and_weather() {
 
 #[test]
 fn test_magic_bounce_in_slot_1_reflects_foe_side_hazards_only() {
-    // Showdown data/abilities.ts:2438-2465: onAllyTryHitSide bounces foeSide from slot 1.
     let mut foe_partner = neutral_pkmn();
     foe_partner.ability = Abilities::MAGICBOUNCE;
     let mut state = make_doubles_state(neutral_pkmn(), neutral_pkmn(), neutral_pkmn(), foe_partner);
     let def_splash = move_choice(Choices::SPLASH, false);
 
-    // Stealth Rock aimed at foe side bounces back to SideOne!
     let mut sr = move_choice(Choices::STEALTHROCK, false);
     let mut out = vec![];
     generate_instructions_from_move(
@@ -1187,13 +1072,11 @@ fn test_magic_bounce_in_slot_1_reflects_foe_side_hazards_only() {
     assert_eq!(after.side_one.side_conditions.stealth_rock, 1);
     assert_eq!(after.side_two.side_conditions.stealth_rock, 0);
 
-    // Single-target Will-O-Wisp aimed at slot 0 (NOT Magic Bounce) does NOT bounce from slot 1!
     let mut wow = move_choice(Choices::WILLOWISP, false);
     ability_modify_attack_against(&state, &mut wow, &def_splash, &SideReference::SideOne);
     assert_eq!(wow.target, MoveTarget::Opponent);
     assert_eq!(wow.status.as_ref().unwrap().target, MoveTarget::Opponent);
 
-    // Semi-invulnerable partner (Fly) does NOT bounce in Gen 6+ (does in Gen 5).
     state
         .side_two
         .slot_b
@@ -1234,7 +1117,6 @@ fn test_def_zero_and_extreme_attack_no_panic() {
     defender.defense = 0;
     defender.special_defense = 0;
 
-    // 42 * 15000 * 48000 = 30.24e9 (> i32::MAX) with def = 0 must saturate without panic.
     let mut huge_rock = custom_choice(PokemonType::ROCK, MoveCategory::Physical, 10_000.0, false);
     huge_rock.move_id = Choices::ROCKSLIDE;
 
@@ -1243,7 +1125,6 @@ fn test_def_zero_and_extreme_attack_no_panic() {
     assert!(rolls.iter().all(|&v| v > 0));
     assert!(crit_rolls.iter().all(|&v| v > 0));
 
-    // Also test i16::MAX attack at +0 boost with def = 0.
     state.side_one.attack_boost = 0;
     state.side_one.get_active().attack = i16::MAX;
     let (rolls_max, crit_max) =
@@ -1254,12 +1135,6 @@ fn test_def_zero_and_extreme_attack_no_panic() {
 
 #[test]
 fn test_gen4_life_orb_truncates_13_over_10() {
-    // Showdown data/mods/gen4/items.ts:253 & data/mods/gen4/scripts.ts:64:
-    // Gen 4 Life Orb is Math.floor(d * 1.3) == (d * 13) / 10, NOT poke_round(d, 5324).
-    // Level 50, BP 50, Atk 100, Def 200, Typeless:
-    //   base = (((22 * 50 * 100) / 200) / 50) = 11; +2 = 13.
-    //   Gen 4: 13 * 13 / 10 = 16 (poke_round(13, 5324) would give 17).
-    //   Gen 5+: poke_round(13, 5324) = 17.
     let mut attacker = neutral_pkmn();
     attacker.item = Items::LIFEORB;
     let mut defender = neutral_pkmn();
@@ -1276,13 +1151,8 @@ fn test_gen4_life_orb_truncates_13_over_10() {
 
 #[test]
 fn test_ate_and_sheer_force_in_4096_chain_and_no_double_application() {
-    // Showdown data/abilities.ts:69,1049,1610,3309,3825 (prio 23) & :4214 (prio 21):
-    // -ate/Dragonize and Sheer Force chain inside BasePower rather than pre-multiplying f32 BP.
     let splash = move_choice(Choices::SPLASH, false);
 
-    // 1) Pixilate Hyper Voice + Helping Hand:
-    // BP 90 -> chain_mod(4915, 6144)=7373 -> poke_round(90, 7373)=162 (gen7+/C)
-    // (f32 pre-multiply 90*(4915/4096)=107.98828 then poke_round_f32(..., 6144) would give 161!).
     let mut sylveon = make_pokemon(
         PokemonName::SYLVEON,
         50,
@@ -1324,7 +1194,6 @@ fn test_ate_and_sheer_force_in_4096_chain_and_no_double_application() {
     #[cfg(feature = "gen4")]
     assert_eq!(hv_rolls[15], 111);
 
-    // Non-Normal move (Moonblast) with Pixilate is NOT boosted.
     let mut mb = move_choice(Choices::MOONBLAST, false);
     ability_modify_attack_being_used(&state, &mut mb, &splash, &SideReference::SideOne);
     sylveon.ability = Abilities::NONE;
@@ -1339,8 +1208,6 @@ fn test_ate_and_sheer_force_in_4096_chain_and_no_double_application() {
         calculate_damage_16_rolls(&state_no_pix, &SideReference::SideOne, &mb)
     );
 
-    // 2) Sheer Force Earth Power + Life Orb: pipeline matches direct, and Sheer Force Earthquake + Life Orb
-    // is NOT falsely boosted by Life Orb's added recoil secondary.
     let landorus = make_pokemon(
         PokemonName::LANDORUS,
         50,
@@ -1387,8 +1254,6 @@ fn test_ate_and_sheer_force_in_4096_chain_and_no_double_application() {
 
 #[test]
 fn test_before_move_and_calculate_damage_no_double_application() {
-    // Ensure calling ability_modify_attack_* + item_modify_attack_* + calculate_damage
-    // gives the EXACT same damage as direct calculate_damage (zero double-application).
     let mut a0 = make_pokemon(
         PokemonName::GARCHOMP,
         50,
@@ -1436,8 +1301,6 @@ fn test_before_move_and_calculate_damage_no_double_application() {
     let via_pipeline = calculate_damage_16_rolls(&state, &SideReference::SideOne, &pipeline_choice);
     assert_eq!(direct, via_pipeline);
 
-    // The source is still active while a self-KO move resolves its hits
-    // (Showdown 7aa073f sim/battle-actions.ts:568–586 and sim/pokemon.ts:880–893).
     let mut state = state;
     state.side_one.get_active().hp = 0;
     assert_eq!(
@@ -1446,15 +1309,9 @@ fn test_before_move_and_calculate_damage_no_double_application() {
     );
 }
 
-// =========================================================================
-// 5. Champions: Unseen Fist / Piercing Drill & Toxic Boost
-// =========================================================================
-
 #[cfg(feature = "champions")]
 #[test]
 fn test_champions_unseen_fist_and_piercing_drill_bypass_protect_only() {
-    // Showdown data/mods/champions/abilities.ts:86,126 & scripts.ts:471-478:
-    // 0.25x ONLY when bypassing Protect/guards; full 1.0x when target is NOT protected!
     for ability in [Abilities::UNSEENFIST, Abilities::PIERCINGDRILL] {
         let machamp = make_pokemon(
             PokemonName::MACHAMP,
@@ -1476,14 +1333,12 @@ fn test_champions_unseen_fist_and_piercing_drill_bypass_protect_only() {
         let cc = move_choice(Choices::CLOSECOMBAT, false);
         let splash = move_choice(Choices::SPLASH, false);
 
-        // Without Protect -> full 1.0x damage (max roll 290, crit 434).
         let unprot =
             calculate_damage_rolls(state.clone(), &SideReference::SideOne, cc.clone(), &splash)
                 .unwrap();
         assert_eq!(unprot[0], 290);
         assert_eq!(unprot[1], 434);
 
-        // With Protect -> bypasses Protect AND deals 0.25x (max roll 72, crit 108).
         state
             .side_two
             .volatile_statuses
@@ -1494,7 +1349,6 @@ fn test_champions_unseen_fist_and_piercing_drill_bypass_protect_only() {
         assert_eq!(prot[0], 72);
         assert_eq!(prot[1], 108);
 
-        // Verify full move execution + apply/reverse round-trip!
         let mut cc_exec = cc.clone();
         let mut out = vec![];
         generate_instructions_from_move(
@@ -1515,7 +1369,6 @@ fn test_champions_unseen_fist_and_piercing_drill_bypass_protect_only() {
             (72.0 * 0.925) as i16
         );
 
-        // With Quick Guard + priority contact move (Mach Punch): bypasses at 0.25x.
         state
             .side_two
             .volatile_statuses
@@ -1533,9 +1386,6 @@ fn test_champions_unseen_fist_and_piercing_drill_bypass_protect_only() {
 
 #[test]
 fn test_toxic_boost_champions_2x_vs_standard_1_5x() {
-    // Showdown data/mods/champions/abilities.ts:118-125 (2.0x) vs data/abilities.ts:5090 (1.5x).
-    // Level 50, BP 100, Atk 100, Def 100 -> 2.0x BP (200): ((22*200*100)/100)/50 + 2 = 90.
-    // 1.5x BP (150): ((22*150*100)/100)/50 + 2 = 68.
     let mut attacker = neutral_pkmn();
     attacker.ability = Abilities::TOXICBOOST;
     attacker.status = PokemonStatus::POISON;
@@ -1548,10 +1398,6 @@ fn test_toxic_boost_champions_2x_vs_standard_1_5x() {
     #[cfg(not(feature = "champions"))]
     assert_eq!(dmg, 68);
 }
-
-// =========================================================================
-// 6. 54 Smogon Calc Comparison Scenarios (24 Champions + 26 Gen 9 + 4 Gen 4-7)
-// =========================================================================
 
 #[cfg(feature = "champions")]
 #[test]
@@ -1617,7 +1463,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
         count += 1;
     };
 
-    // C01: Spread Earthquake
     check(
         "C01",
         "Spread Earthquake (2 foes)",
@@ -1637,7 +1482,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
         true,
         "exact",
     );
-    // C02: Non-spread Earthquake (1 foe / commanding excluded)
     check(
         "C02",
         "Non-spread Earthquake (1 foe / commanding excluded)",
@@ -1657,7 +1501,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
         true,
         "exact",
     );
-    // C03: Spread EQ + Helping Hand
     {
         let mut s = make_doubles_state(
             garchomp(PokemonStatus::NONE, Items::NONE),
@@ -1683,7 +1526,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C04: Spread EQ + Reflect
     {
         let mut s = make_doubles_state(
             garchomp(PokemonStatus::NONE, Items::NONE),
@@ -1707,7 +1549,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C05: Spread EQ + Aurora Veil
     {
         let mut s = make_doubles_state(
             garchomp(PokemonStatus::NONE, Items::NONE),
@@ -1731,7 +1572,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C06: Spread EQ + Reflect + Aurora Veil (no stack)
     {
         let mut s = make_doubles_state(
             garchomp(PokemonStatus::NONE, Items::NONE),
@@ -1756,7 +1596,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C07: Spread EQ + Friend Guard
     {
         let mut fg = neutral_pkmn();
         fg.ability = Abilities::FRIENDGUARD;
@@ -1781,7 +1620,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C08: Spread EQ + HH + Reflect + Friend Guard
     {
         let mut fg = neutral_pkmn();
         fg.ability = Abilities::FRIENDGUARD;
@@ -1810,7 +1648,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C09: Spread EQ + Reflect + Crit
     {
         let mut s = make_doubles_state(
             garchomp(PokemonStatus::NONE, Items::NONE),
@@ -1834,7 +1671,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact (crit verified)",
         );
     }
-    // C10: Spread EQ + Reflect + Friend Guard + Crit
     {
         let mut fg = neutral_pkmn();
         fg.ability = Abilities::FRIENDGUARD;
@@ -1860,7 +1696,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact (crit verified)",
         );
     }
-    // C11: Infiltrator ignores Reflect
     {
         let dragapult = make_pokemon(
             PokemonName::DRAGAPULT,
@@ -1887,7 +1722,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C12: Spread Dazzling Gleam + Light Screen
     {
         let mut s = make_doubles_state(
             gardevoir(143, 177, 135),
@@ -1911,7 +1745,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C13: Spread Heat Wave + Sun + Helping Hand
     {
         let venusaur = make_pokemon(
             PokemonName::VENUSAUR,
@@ -1947,7 +1780,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C14: Spread Heat Wave + Mega Sol under Rain
     {
         let mut s = make_doubles_state(
             charizard(153, 161, Abilities::MEGASOL),
@@ -1972,7 +1804,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C15: Fairy Aura (slot 1) + Moonblast
     {
         let mut fa = neutral_pkmn();
         fa.ability = Abilities::FAIRYAURA;
@@ -1997,7 +1828,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C16: Dark Aura (slot 1) + Dark Pulse
     {
         let hydreigon = make_pokemon(
             PokemonName::HYDREIGON,
@@ -2025,7 +1855,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C17: Spread Surf + Rain + Light Screen + Friend Guard
     {
         let pelipper = make_pokemon(
             PokemonName::PELIPPER,
@@ -2056,7 +1885,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C18: Spread Rock Slide + Burn (4x SE)
     check(
         "C18",
         "Spread Rock Slide + Burn (4x SE)",
@@ -2076,7 +1904,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
         true,
         "exact",
     );
-    // C19: Spread EQ + Life Orb + Helping Hand + Friend Guard
     {
         let mut fg = neutral_pkmn();
         fg.ability = Abilities::FRIENDGUARD;
@@ -2104,7 +1931,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C20: Spread Blizzard + Snow + Light Screen + Aurora Veil
     {
         let aboma = make_pokemon(
             PokemonName::ABOMASNOW,
@@ -2142,7 +1968,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C21: Champions Unseen Fist bypassing Protect (0.25x)
     let machamp = make_pokemon(
         PokemonName::MACHAMP,
         50,
@@ -2184,7 +2009,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "exact",
         );
     }
-    // C22: Champions Unseen Fist without Protect (1.0x)
     check(
         "C22",
         "Champions Unseen Fist without Protect (1.0x)",
@@ -2204,10 +2028,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
         true,
         "exact",
     );
-    // C23: Champions Unseen Fist + Protect + Reflect + Friend Guard
-    // Showdown data/mods/champions/scripts.ts:469-478 runs ModifyDamage (Reflect+FG) BEFORE
-    // bypassProtect (0.25x), whereas Smogon calc util.ts:556-557 applies protect BEFORE finalMod.
-    // Result is at most 1 HP rounding diff on some rolls!
     {
         let mut fg = neutral_pkmn();
         fg.ability = Abilities::FRIENDGUARD;
@@ -2251,7 +2071,6 @@ fn test_smogon_calc_comparison_24_champions_scenarios() {
             "Showdown scripts.ts:469-478 applies bypassProtect AFTER ModifyDamage; calc util.ts:556 applies before (<=1 HP rounding diff)",
         );
     }
-    // C24: Spread Blizzard vs Multiscale Dragonite + Light Screen + Friend Guard
     {
         let aboma = make_pokemon(
             PokemonName::ABOMASNOW,
@@ -2342,7 +2161,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
         count += 1;
     };
 
-    // G9_01: Battery (ally) + Thunderbolt
     {
         let mut bat = neutral_pkmn();
         bat.ability = Abilities::BATTERY;
@@ -2361,7 +2179,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_02: Battery (ally) does NOT boost Physical EQ
     {
         let mut bat = neutral_pkmn();
         bat.ability = Abilities::BATTERY;
@@ -2380,7 +2197,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_03: Power Spot (ally) + Physical spread EQ
     {
         let mut ps = neutral_pkmn();
         ps.ability = Abilities::POWERSPOT;
@@ -2399,7 +2215,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_04: Power Spot (ally) + Special spread Dazzling Gleam
     {
         let mut ps = neutral_pkmn();
         ps.ability = Abilities::POWERSPOT;
@@ -2418,7 +2233,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_05: Steely Spirit (self) + Iron Head
     let perrserker = make_pokemon(
         PokemonName::PERRSERKER,
         50,
@@ -2446,9 +2260,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
         true,
         "exact",
     );
-    // G9_06: Steely Spirit (ally) + Iron Head
-    // Note: Showdown data/abilities.ts:4600 puts Steely Spirit in BasePower (80->120),
-    // whereas Smogon calc gen789.ts:1434 puts ally Steely Spirit in atMods (205->307).
     {
         let kingambit = make_pokemon(
             PokemonName::KINGAMBIT,
@@ -2479,7 +2290,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_07: Double Steely Spirit (self + ally, 2.25x)
     check(
         "G9_07",
         "Double Steely Spirit (self + ally, 2.25x)",
@@ -2499,7 +2309,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
         true,
         "exact",
     );
-    // G9_08: Beads of Ruin (partner) + Dazzling Gleam spread
     {
         let mut bor = neutral_pkmn();
         bor.ability = Abilities::BEADSOFRUIN;
@@ -2518,7 +2327,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_09: Beads of Ruin + Light Screen + Helping Hand
     {
         let mut bor = neutral_pkmn();
         bor.ability = Abilities::BEADSOFRUIN;
@@ -2542,7 +2350,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_10: Sword of Ruin (partner) + Earthquake spread
     {
         let dnite = make_pokemon(
             PokemonName::DRAGONITE,
@@ -2569,7 +2376,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_11: Tablets of Ruin (foe slot 1) + Close Combat
     {
         let urshifu = make_pokemon(
             PokemonName::URSHIFU,
@@ -2596,7 +2402,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_12: Vessel of Ruin (foe slot 1) + Dazzling Gleam spread
     {
         let mut vor = neutral_pkmn();
         vor.ability = Abilities::VESSELOFRUIN;
@@ -2615,7 +2420,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_13: Fairy Aura + Aura Break + Dazzling Gleam spread
     {
         let mut fa = neutral_pkmn();
         fa.ability = Abilities::FAIRYAURA;
@@ -2636,7 +2440,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_14: Dark Aura + Aura Break + Snarl spread
     {
         let chiyu = make_pokemon(
             PokemonName::CHIYU,
@@ -2673,7 +2476,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_15: Plus + Minus ally + Thunderbolt
     {
         let plusle = make_pokemon(
             PokemonName::PLUSLE,
@@ -2700,7 +2502,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_16: Minus + Minus ally (Gen 5+ allows same) + Thunderbolt
     {
         let minun = make_pokemon(
             PokemonName::MINUN,
@@ -2727,7 +2528,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_17: Flower Gift (ally Cherrim in Sun) + Physical spread EQ
     {
         let mut cherrim = neutral_pkmn();
         cherrim.id = PokemonName::CHERRIM;
@@ -2750,7 +2550,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_18: Flower Gift (defender ally Cherrim in Sun) + Moonblast
     {
         let mut cherrim = neutral_pkmn();
         cherrim.id = PokemonName::CHERRIM;
@@ -2773,10 +2572,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_19: Mega stack (Beads + Fairy Aura + Power Spot + HH + Light Screen + Friend Guard)
-    // Showdown BasePower prio: Power Spot (22, abilities.ts:3414) -> Fairy Aura (20, abilities.ts:1272)
-    // -> Helping Hand (10, moves.ts:8602): chain(5325,5448)=7083, chain(7083,6144)=10625 -> BP=208.
-    // Smogon calc gen789.ts:1136,1193,1220 pushes HH -> Fairy Aura -> Power Spot: chain=10624 -> BP=207.
     {
         let mut fm = flutter(187);
         fm.ability = Abilities::BEADSOFRUIN;
@@ -2826,7 +2621,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "Showdown BasePower prio PowerSpot(22)->FairyAura(20)->HH(10) gives mod 10625 (BP 208); calc gen789.ts:1136,1193,1220 pushes HH->FairyAura->PowerSpot giving 10624 (BP 207, <=1/2 HP diff)",
         );
     }
-    // G9_20: Beads of Ruin self-immunity (defender is Chi-Yu)
     {
         let chiyu = make_pokemon(
             PokemonName::CHIYU,
@@ -2853,8 +2647,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_21: Mold Breaker ignores Friend Guard (Showdown data/abilities.ts:1541 breakable: 1;
-    // Smogon calc gen789.ts:1777 does NOT ignore field.defenderSide.isFriendGuard!)
     {
         let excadrill = make_pokemon(
             PokemonName::EXCADRILL,
@@ -2873,7 +2665,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             &move_choice(Choices::EARTHQUAKE, true),
         )
         .unwrap();
-        // Without Friend Guard (ignored by Mold Breaker): 110..132 (exact Showdown).
         assert_eq!(
             eng_r,
             [110, 110, 114, 114, 116, 116, 120, 120, 120, 122, 122, 126, 126, 128, 128, 132]
@@ -2893,8 +2684,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "Showdown abilities.ts:1541 marks Friend Guard breakable: 1 (Mold Breaker ignores -> 110-132); calc gen789.ts:1777 omits Mold Breaker check on isFriendGuard (82-99)",
         );
     }
-    // G9_22: Mold Breaker keeps Fairy Aura (Gen 9) & ignores Aura Break (Showdown data/abilities.ts:305,1279;
-    // Smogon calc gen789.ts:1187 does NOT ignore field.isAuraBreak!)
     {
         let excadrill = make_pokemon(
             PokemonName::EXCADRILL,
@@ -2915,7 +2704,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             &move_choice(Choices::PLAYROUGH, false),
         )
         .unwrap();
-        // Fairy Aura active (5448/4096) & Aura Break ignored by Mold Breaker -> 60..71 (exact Showdown).
         assert_eq!(
             eng_r,
             [60, 61, 61, 62, 63, 63, 64, 65, 66, 66, 67, 68, 68, 69, 70, 71]
@@ -2935,7 +2723,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "Showdown abilities.ts:305 marks Aura Break breakable: 1 & Fairy Aura non-breakable in Gen 8+ (60-71); calc gen789.ts:1187 omits Mold Breaker check on isAuraBreak (34-40)",
         );
     }
-    // G9_23: Choice Specs + Psychic Terrain + Expanding Force spread
     {
         let armarouge = make_pokemon(
             PokemonName::ARMAROUGE,
@@ -2978,7 +2765,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_24: Assault Vest + Sandstorm Rock SpD + Beads of Ruin + Protosynthesis SpA
     {
         let ttar = make_pokemon(
             PokemonName::TYRANITAR,
@@ -3012,7 +2798,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
         );
     }
 
-    // G9_25: Pixilate Hyper Voice (spread) + Helping Hand (4096-chain prio 23)
     {
         let sylveon = make_pokemon(
             PokemonName::SYLVEON,
@@ -3048,7 +2833,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
             "exact",
         );
     }
-    // G9_26: Sheer Force Earth Power + Helping Hand + Life Orb (4096-chain prio 21)
     {
         let landorus = make_pokemon(
             PokemonName::LANDORUS,
@@ -3092,8 +2876,6 @@ fn test_smogon_calc_comparison_26_gen9_scenarios() {
 #[cfg(feature = "gen4")]
 #[test]
 fn test_smogon_calc_comparison_gen4_scenarios() {
-    // G4_01: Gen 4 Reflect (2/3 with 2 live) + Spread EQ + Life Orb (d*13/10)
-    // Showdown data/mods/gen4/scripts.ts:44-64 & data/mods/gen4/items.ts:253.
     let metagross = make_pokemon(
         PokemonName::METAGROSS,
         50,
@@ -3127,7 +2909,6 @@ fn test_smogon_calc_comparison_gen4_scenarios() {
         [184, 186, 188, 190, 194, 196, 198, 200, 202, 204, 206, 208, 210, 212, 214, 218]
     );
 
-    // G4_02: Gen 4 Light Screen (2/3) + Life Orb truncated (d*13/10 distinguishes crit max 39 vs 40)
     let latios = make_pokemon(
         PokemonName::LATIOS,
         50,
@@ -3165,8 +2946,6 @@ fn test_smogon_calc_comparison_gen4_scenarios() {
 #[cfg(feature = "gen5")]
 #[test]
 fn test_smogon_calc_comparison_gen5_scenarios() {
-    // G5_01: Gen 5 Light Screen (2703/4096) + Spread Surf + Rain + Friend Guard
-    // Showdown data/mods/gen5/moves.ts:502,703.
     let politoed = make_pokemon(
         PokemonName::POLITOED,
         50,
@@ -3208,8 +2987,6 @@ fn test_smogon_calc_comparison_gen5_scenarios() {
 #[cfg(feature = "gen7")]
 #[test]
 fn test_smogon_calc_comparison_gen7_scenarios() {
-    // G7_01: Gen 7 Mold Breaker breaks Fairy Aura (Showdown data/mods/gen7/abilities.ts:30-33
-    // marks fairyaura breakable: 1 -> 45..53; Smogon calc gen789.ts:1187 omits Mold Breaker -> 60..71).
     let excadrill = make_pokemon(
         PokemonName::EXCADRILL,
         50,

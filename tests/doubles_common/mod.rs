@@ -25,13 +25,10 @@ pub struct SpeciesTemplate {
     item: Items,
     mega_item: Option<Items>,
     nature: PokemonNature,
-    // Base stats from Showdown data/pokedex.ts (7aa073f).
     pub base_stats: [u16; 6],
-    // Champions Stat Points: 0..=32 per stat, sum <= 66 (Showdown sim/team-validator.ts:1316).
     stat_points: [u8; 6],
     weight_kg: f32,
     tera_type: PokemonType,
-    // (move_id, base_pp in Champions: Showdown data/moves.ts + data/mods/champions/moves.ts)
     pub moves: [(Choices, i8); 4],
 }
 
@@ -63,7 +60,6 @@ pub fn calc_stats(
     let mut stats = [0i16; 6];
     for i in 0..6 {
         let mut val = if cfg!(feature = "champions") {
-            // Showdown data/mods/champions/scripts.ts:24-39
             if i == 0 {
                 base_stats[0] + ev_arr[0] + 75
             } else {
@@ -90,7 +86,6 @@ pub fn calc_stats(
 }
 
 pub fn champions_pp(base_pp: i8) -> i8 {
-    // Showdown data/mods/champions/scripts.ts:4-8,41-43
     let capped = base_pp.min(20);
     (capped / 5 + 1) * 4
 }
@@ -130,8 +125,6 @@ fn format_evs(stat_points: [u8; 6]) -> (u8, u8, u8, u8, u8, u8) {
     }
 }
 
-// Legal Champions VGC 2026 Reg M-D pool verified against Showdown 7aa073f
-// (data/mods/champions/{formats-data,items,learnsets,moves,scripts}.ts and data/pokedex.ts).
 pub const MEGA_POOL: &[SpeciesTemplate] = &[
     SpeciesTemplate {
         id: PokemonName::CHARIZARD,

@@ -225,11 +225,7 @@ impl Pokemon {
                             continue;
                         }
                     }
-                    _ => {
-                        // there are some situations where you switched out and got encored into
-                        // a move from a different pokemon because you also have that move.
-                        // just assume nothing is locked in this case
-                    }
+                    _ => {}
                 }
                 if taunted
                     && self.moves[&iter.pokemon_move_index].choice.category == MoveCategory::Status
@@ -688,8 +684,6 @@ impl State {
     ) {
         let side = self.get_side(side_ref);
 
-        // Take ownership of the current set to avoid borrow conflicts
-        // since we may need to modify the side in the loop
         let mut volatile_statuses = std::mem::take(&mut side.volatile_statuses);
 
         volatile_statuses.retain(&mut |pkmn_volatile_status| {
@@ -708,7 +702,6 @@ impl State {
                     }
                     false
                 }
-                // While you can't switch out of a locked move you can be forced out in other ways
                 PokemonVolatileStatus::LOCKEDMOVE => {
                     instructions.push(Instruction::ChangeVolatileStatusDuration(
                         ChangeVolatileStatusDurationInstruction {
@@ -753,7 +746,6 @@ impl State {
             should_retain
         });
 
-        // Clean up by re-setting the volatile statuses
         side.volatile_statuses = volatile_statuses;
     }
 
@@ -798,11 +790,6 @@ impl State {
     }
 
     pub fn set_conditional_mechanics(&mut self) {
-        /*
-        These mechanics are not always relevant but when they are it
-        is important that they are enabled. Enabling them all the time would
-        suffer about a 20% performance hit.
-        */
         self.set_damage_dealt_flag();
         self.set_last_used_move_flag();
     }

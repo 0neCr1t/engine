@@ -152,8 +152,6 @@ mod doubles {
             .collect()
     }
 
-    // Showdown 7aa073f sim/battle.ts:2677-2681: search and MCTS stop on battle_is_over() != 0,
-    // which is set whenever battle_has_ended(), including the gen4 double KO draw.
     #[test]
     fn double_ko_is_terminal_for_search_in_every_generation() {
         let mut state = battle();
@@ -178,7 +176,6 @@ mod doubles {
         );
     }
 
-    // Showdown 7aa073f data/moves.ts:4959-4967
     #[cfg(any(
         feature = "gen8",
         feature = "gen9",
@@ -203,7 +200,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:8589-8590
     #[test]
     fn helping_hand_succeeds_on_an_ally_that_just_switched_in() {
         let mut state = battle();
@@ -221,7 +217,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:17710-17760: the swapped Intimidate starts in a full turn
     #[test]
     fn skill_swap_on_an_ally_starts_the_new_abilities_in_a_full_turn() {
         let mut state = battle();
@@ -236,7 +231,6 @@ mod doubles {
         assert_eq!(after.side_two.slot_b.as_ref().unwrap().attack_boost, -1);
     }
 
-    // Showdown 7aa073f data/moves.ts:13247-13262, data/abilities.ts:4437-4443
     #[test]
     fn perish_song_reads_effective_soundproof_and_misses_semi_invulnerable_targets() {
         let mut state = battle();
@@ -267,7 +261,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:15506-15524, sim/battle-queue.ts:282
     #[test]
     fn round_promotes_the_queued_round_and_doubles_its_power() {
         let mut state = battle();
@@ -297,7 +290,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/mods/gen4/moves.ts:446-449
     #[test]
     fn fake_out_priority_is_plus_one_only_in_gen4() {
         let mut state = battle();
@@ -321,7 +313,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:5015-5024, sim/battle-queue.ts:249
     #[test]
     fn quick_claw_moves_its_holder_first_a_fifth_of_the_time() {
         let mut state = battle();
@@ -346,7 +337,6 @@ mod doubles {
         assert!((first_mass - 20.0).abs() < 1e-3, "{}", first_mass);
     }
 
-    // Showdown 7aa073f data/moves.ts:15211 (Rage Powder), data/items.ts:5484-5498
     #[cfg(not(any(feature = "gen4", feature = "gen5")))]
     #[test]
     fn safety_goggles_ignore_rage_powder_and_block_powder_moves() {
@@ -379,7 +369,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:1692-1716 (Eject Button), 5172-5200 (Red Card)
     #[cfg(not(feature = "gen4"))]
     #[test]
     fn eject_button_and_red_card_act_after_the_hit() {
@@ -424,8 +413,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:1717-1762 (Eject Pack, AfterMove), data/moves.ts:2574
-    // (Close Combat), 1975 (Bulldoze), 13170 (Parting Shot)
     #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
     #[test]
     fn eject_pack_switches_after_own_and_spread_drops_but_not_parting_shot() {
@@ -458,7 +445,6 @@ mod doubles {
             );
         }
 
-        // Bulldoze lowers three actives; only the fastest holder ejects.
         let mut state = battle();
         state.side_one.pokemon[P1].item = Items::EJECTPACK;
         state.side_two.pokemon[P1].item = Items::EJECTPACK;
@@ -480,8 +466,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:1733-1738 (onAnySwitchIn), data/abilities.ts:2194
-    // (Intimidate): a switch-in or a faint replacement with Intimidate ejects the holder.
     #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
     #[test]
     fn eject_pack_reacts_to_intimidate_on_switch_and_replacement() {
@@ -509,8 +493,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:1749-1754 (Eject Pack, residual order 29),
-    // data/moves.ts:18768-18798 (Syrup Bomb lowers Speed at the residual)
     #[cfg(any(feature = "gen9", feature = "champions"))]
     #[test]
     fn eject_pack_switches_after_a_residual_syrup_bomb_drop() {
@@ -541,9 +523,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:18981 (Taunt), 302 (Ally Switch): the Taunt counter lives
-    // with the Pokemon, so it follows it through Ally Switch, expires after its third move and
-    // never reaches a replacement.
     #[cfg(not(feature = "gen4"))]
     #[test]
     fn taunt_counter_follows_its_pokemon_through_ally_switch_and_switches() {
@@ -603,8 +582,6 @@ mod doubles {
         ins.instruction_list.iter().position(f).unwrap()
     }
 
-    // Showdown 7aa073f data/items.ts:1213-1222 keeps self secondaries (data/moves.ts:5593,
-    // Flame Charge) and drops the ones aimed at the holder.
     #[cfg(any(feature = "gen9", feature = "champions"))]
     #[test]
     fn covert_cloak_keeps_the_users_secondaries() {
@@ -625,8 +602,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f sim/battle-actions.ts:1066 runs Update after the hit:
-    // Sitrus Berry (data/items.ts:5770) heals before the next action.
     #[test]
     fn sitrus_berry_heals_right_after_the_hit() {
         let mut state = battle();
@@ -653,7 +628,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:7622 (Weakness Policy), data/abilities.ts:4849 (Symbiosis)
     #[cfg(not(any(feature = "gen4", feature = "gen5")))]
     #[test]
     fn weakness_policy_consumption_triggers_symbiosis() {
@@ -669,7 +643,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:5484-5492 (Safety Goggles blocks weather damage)
     #[cfg(not(any(feature = "gen4", feature = "gen5")))]
     #[test]
     fn safety_goggles_block_sandstorm_damage() {
@@ -684,8 +657,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:5336-5353 (Room Service on entry and on Trick Room start),
-    // data/moves.ts:19947 (Trick Room)
     #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
     #[test]
     fn room_service_reacts_to_trick_room_and_to_entry_under_it() {
@@ -713,7 +684,6 @@ mod doubles {
         }
     }
 
-    // data/items.ts:4941-4945 (Psychic Seed onTerrainChange), data/moves.ts (psychicterrain)
     #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
     #[test]
     fn terrain_seed_reacts_to_a_terrain_move_mid_turn() {
@@ -739,9 +709,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/items.ts:634-661 (Booster Energy at switch-in priority -2) runs after
-    // Drought (priority 0): a faster Protosynthesis entrant keeps its Booster Energy when a
-    // slower partner sets sun in the same batch.
     #[cfg(any(feature = "gen9", feature = "champions"))]
     #[test]
     fn booster_energy_waits_for_a_slower_partners_sun_in_a_batched_entry() {
@@ -773,8 +740,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:15328 (Role Play) and 16594 (Skill Swap) carry bypasssub,
-    // so the Substitute check (data/moves.ts substitute onTryPrimaryHit) lets them through.
     #[cfg(not(feature = "gen4"))]
     #[test]
     fn role_play_and_skill_swap_bypass_substitute() {
@@ -804,7 +769,6 @@ mod doubles {
             .unwrap()
     }
 
-    // Showdown 7aa073f data/mods/gen4/moves.ts:442-445
     #[test]
     fn extreme_speed_priority_is_plus_one_only_in_gen4() {
         let mut state = battle();
@@ -823,7 +787,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:8593 (Helping Hand lasts one turn)
     #[test]
     fn unused_helping_hand_ends_with_the_turn() {
         let mut state = battle();
@@ -836,8 +799,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f sim/battle-actions.ts:274 counts a flinched action, so Fake Out
-    // (data/moves.ts:5103) fails on the next turn.
     #[test]
     fn a_flinched_fake_out_user_cannot_fake_out_next_turn() {
         use poke_engine::state::LastUsedMove;
@@ -866,7 +827,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/mods/champions/moves.ts:329-336,361-368
     #[cfg(feature = "champions")]
     #[test]
     fn champions_disables_fake_out_after_the_first_action() {
@@ -887,8 +847,6 @@ mod doubles {
         assert!(!offers_fake_out(&state));
     }
 
-    // Showdown 7aa073f data/abilities.ts:1252 reads the HP after the Update heals
-    // (sim/battle-actions.ts:1066-1077), test/sim/abilities/emergencyexit.js:63
     #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
     #[test]
     fn emergency_exit_only_triggers_if_the_holder_stays_below_half() {
@@ -906,7 +864,6 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/mods/champions/abilities.ts:110-117, test/sim/champions.js:336-356
     #[cfg(feature = "champions")]
     #[test]
     fn champions_stalwart_hits_through_substitute() {

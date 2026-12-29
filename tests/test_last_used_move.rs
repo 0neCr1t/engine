@@ -104,7 +104,6 @@ fn test_last_used_move_overwritten_when_dragged_out() {
     let mut state = State::default();
     state.use_last_used_move = true;
 
-    // Only one drag option available to keep test simple
     state.side_one.pokemon.pkmn[2].hp = 0;
     state.side_one.pokemon.pkmn[3].hp = 0;
     state.side_one.pokemon.pkmn[4].hp = 0;
@@ -263,8 +262,6 @@ fn test_encore_slow() {
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 
-    // now, apply those instructions and look for the options for next turn
-    // ensure that M1 watergun is not an option
     state.apply_instructions(&vec_of_instructions[0].instruction_list);
     let (_side_one_moves, side_two_moves) = state.get_all_options();
     assert_eq!(
@@ -339,8 +336,6 @@ fn test_encore_slow_into_substitute() {
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 
-    // now, apply those instructions and look for the options for next turn
-    // ensure that M1 watergun is not an option
     state.apply_instructions(&vec_of_instructions[0].instruction_list);
     let (_side_one_moves, side_two_moves) = state.get_all_options();
     assert_eq!(
@@ -517,7 +512,6 @@ fn test_fast_encore_into_using_a_different_move_from_lum() {
         .replace_move(PokemonMoveIndex::M1, Choices::SWORDSDANCE);
     state.side_two.last_used_move = LastUsedMove::Move(PokemonMoveIndex::M1);
 
-    // side_two will try to use tackle, but will encored into watergun from last turn
     let vec_of_instructions = generate_instructions_from_move_pair(
         &mut state,
         &MoveChoice::Move(PokemonMoveIndex::M0),
@@ -542,7 +536,6 @@ fn test_fast_encore_into_using_a_different_move_from_lum() {
                 volatile_status: PokemonVolatileStatus::ENCORE,
                 amount: 1,
             }),
-            // no setting last used move for s2 because it didn't change
             Instruction::Boost(BoostInstruction {
                 side_ref: SideReference::SideTwo,
                 stat: PokemonBoostableStat::Attack,
@@ -579,7 +572,6 @@ fn test_encore_expires_at_2_turns() {
         .replace_move(PokemonMoveIndex::M1, Choices::SWORDSDANCE);
     state.side_two.last_used_move = LastUsedMove::Move(PokemonMoveIndex::M1);
 
-    // side_two will try to use tackle, but will encored into watergun from last turn
     let vec_of_instructions = generate_instructions_from_move_pair(
         &mut state,
         &MoveChoice::Move(PokemonMoveIndex::M0),
@@ -599,7 +591,6 @@ fn test_encore_expires_at_2_turns() {
                 volatile_status: PokemonVolatileStatus::ENCORE,
                 amount: -2,
             }),
-            // no setting last used move for s2 because it didn't change
             Instruction::Boost(BoostInstruction {
                 side_ref: SideReference::SideTwo,
                 stat: PokemonBoostableStat::Attack,
@@ -636,7 +627,6 @@ fn test_encore_counter_increment() {
         .replace_move(PokemonMoveIndex::M1, Choices::SWORDSDANCE);
     state.side_two.last_used_move = LastUsedMove::Move(PokemonMoveIndex::M1);
 
-    // side_two will try to use tackle, but will encored into watergun from last turn
     let vec_of_instructions = generate_instructions_from_move_pair(
         &mut state,
         &MoveChoice::Move(PokemonMoveIndex::M0),
@@ -652,7 +642,6 @@ fn test_encore_counter_increment() {
                 volatile_status: PokemonVolatileStatus::ENCORE,
                 amount: 1,
             }),
-            // no setting last used move for s2 because it didn't change
             Instruction::Boost(BoostInstruction {
                 side_ref: SideReference::SideTwo,
                 stat: PokemonBoostableStat::Attack,
@@ -703,7 +692,6 @@ fn test_fakeout_first_turn_switched_in() {
                 side_ref: SideReference::SideTwo,
                 volatile_status: PokemonVolatileStatus::FLINCH,
             }),
-            // no setting last used move for s2 because it flinched and didnt get to use a move
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 volatile_status: PokemonVolatileStatus::FLINCH,

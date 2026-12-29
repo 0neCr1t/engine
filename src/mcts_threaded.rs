@@ -19,13 +19,9 @@ const MCTS_DAMAGE_BRANCH_DEPTH: u8 = 2;
 const SCORE_SCALE: f32 = 400.0;
 const VIRTUAL_LOSS_VISITS: u32 = 3;
 
-// Node map type alias for clarity.
-// key: (parent node address, s1_move_index, s2_move_index)
-// value: the branch (weighted list of outcome nodes for that move pair)
 type ChildMap = DashMap<(usize, usize, usize), SharedBranch>;
 
 fn sigmoid(x: f32) -> f32 {
-    // Tuned so that ~200 points is very close to 1.0
     1.0 / (1.0 + (-0.0125 * x).exp())
 }
 
@@ -182,12 +178,12 @@ impl Node {
         children: &ChildMap,
         path: &mut Vec<PathStep>,
     ) -> (*const Node, usize, usize) {
-        // raw pointers walk both the root (a standalone Arc<Node>) and children
-        // (Nodes living inside a branch's Arc<[Node]>) uniformly. every node is
-        // owned by children/root for the whole search, so the pointers stay
-        // valid
         let mut current: *const Node = Arc::as_ptr(root);
         loop {
+            // SAFETY: `current` is the root, kept alive by the borrowed `Arc`, or a node
+            // sampled from a branch in `children`. No branch is removed or replaced during
+            // a search, so its `Arc<[Node]>` keeps the node alive and at the same address.
+            // Nodes are only accessed through shared references.
             let node = unsafe { &*current };
             let (s1_index, s2_index) = node.select_move_pair(state);
             let options = node.options.get().expect("options set during selection");
@@ -197,12 +193,12 @@ impl Node {
                 Some(branch) => {
                     let child = branch.sample(rng);
 
-                    // drop the DashMap ref before mutating state to avoid
-                    // holding the lock any longer than necessary. the sampled
-                    // node stays alive via the branch's Arc<[Node]> in the
-                    // ChildMap
                     drop(branch);
 
+                    // SAFETY: `child` points into the `Arc<[Node]>` of a branch in `children`.
+                    // The branch stays in the map after its guard is dropped, because no
+                    // branch is removed or replaced during a search. Nodes are only accessed
+                    // through shared references.
                     let child_ref = unsafe { &*child };
                     options.s1[s1_index].add_virtual_loss();
                     options.s2[s2_index].add_virtual_loss();
@@ -217,7 +213,6 @@ impl Node {
                     current = child;
                 }
                 None => {
-                    // this is the leaf, stop selection
                     return (current, s1_index, s2_index);
                 }
             }
@@ -237,9 +232,6 @@ impl Node {
             .unwrap_or(0)
     }
 
-    /// looks up or creates the child branch for `(s1_index, s2_index)` and
-    /// returns one sampled child, applying virtual loss bookkeeping.  Returns
-    /// `None` when the node should not be expanded (battle over, both-None).
     fn expand<R: Rng + ?Sized>(
         &self,
         state: &mut State,
@@ -283,8 +275,6 @@ impl Node {
         };
 
         let key = (self.as_key(), s1_index, s2_index);
-        // entry() on DashMap is atomic per-shard: only one thread will
-        // construct the branch; all others get the winner's branch.
         let branch_ref = children.entry(key).or_insert(branch);
 
         Some(branch_ref.sample(rng))
@@ -301,13 +291,14 @@ impl Node {
         }
     }
 
-    // walk `path` in reverse, updating visit counts and scores,
-    // removes virtual losses, and reverse-applying instructions to restore `state` to how it
-    // was in the root
     fn backpropagate(path: &[PathStep], leaf: &Node, score: f32, state: &mut State) {
         leaf.times_visited.fetch_add(1, Ordering::AcqRel);
 
         for step in path.iter().rev() {
+            // SAFETY: every step was pushed during this iteration with nodes owned by the
+            // root `Arc` or by a branch in the child map. Both outlive the iteration and no
+            // branch is removed or replaced. Nodes are only accessed through shared
+            // references.
             let (parent, child) = unsafe { (&*step.parent, &*step.child) };
             let options = parent.options.get().expect("path parent has options");
             options.s1[step.s1_index].add_result(score);
@@ -332,6 +323,9 @@ fn mcts_iteration<R: Rng + ?Sized>(
     path.clear();
 
     let (leaf, s1_index, s2_index) = Node::selection(root, state, rng, children, path);
+    // SAFETY: `selection` returns the root or a node of a branch in `children`. The root
+    // and the map are borrowed for the whole iteration, and no branch is removed or
+    // replaced during a search. Nodes are only accessed through shared references.
     let leaf = unsafe { &*leaf };
 
     let options = leaf.options.get().expect("options set during selection");
@@ -340,6 +334,9 @@ fn mcts_iteration<R: Rng + ?Sized>(
     let expanded = leaf.expand(state, s1_index, s2_index, rng, children);
     match expanded {
         Some(child) => {
+            // SAFETY: `expand` returns a node of the branch stored in `children`, also when
+            // another thread stored it first. No branch is removed or replaced during a
+            // search. Nodes are only accessed through shared references.
             let child = unsafe { &*child };
             child.virtual_losses.fetch_add(1, Ordering::AcqRel);
             state.apply_instructions(&child.instructions.instruction_list);
@@ -355,12 +352,7 @@ fn mcts_iteration<R: Rng + ?Sized>(
             Node::backpropagate(path, child, score, state);
         }
 
-        // if expansion returns None,
-        // the battle is either over or both sides have no valid moves
-        // so no child is added to the tree
-        // we do a rollout on the leaf and backpropagate without adding a child to the tree
         None => {
-            // remove the virtual loss we added before expansion, since we're not actually expanding
             options.s1[s1_index].remove_virtual_loss();
             options.s2[s2_index].remove_virtual_loss();
 

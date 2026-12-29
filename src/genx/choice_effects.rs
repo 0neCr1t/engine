@@ -56,14 +56,12 @@ pub(crate) const CHOICE_THAWS_USER: [Choices; 10] = [
     Choices::MATCHAGOTCHA,
 ];
 
-// heavy metal doubles a pokemon's weight and light metal halves it
 fn weight_kg(pkmn: &Pokemon, ignore_ability: bool) -> f32 {
     if ignore_ability {
         return pkmn.weight_kg;
     }
     match pkmn.ability {
         Abilities::HEAVYMETAL => pkmn.weight_kg * 2.0,
-        // PS works in hectograms and truncates
         Abilities::LIGHTMETAL => ((pkmn.weight_kg * 10.0 / 2.0).trunc() / 10.0).max(0.1),
         _ => pkmn.weight_kg,
     }
@@ -90,8 +88,6 @@ pub fn modify_choice(
         }
         #[cfg(not(feature = "champions"))]
         Choices::DIRECLAW => {
-            // percentages are a hack and are incorrect in situations
-            // where one or more status effects are not possible
             attacker_choice.add_or_create_secondaries(Secondary {
                 chance: 16.67,
                 target: MoveTarget::Opponent,
@@ -110,8 +106,6 @@ pub fn modify_choice(
         }
         #[cfg(feature = "champions")]
         Choices::DIRECLAW => {
-            // percentages are a hack and are incorrect in situations
-            // where one or more status effects are not possible
             attacker_choice.add_or_create_secondaries(Secondary {
                 chance: 10.00,
                 target: MoveTarget::Opponent,
@@ -148,7 +142,6 @@ pub fn modify_choice(
                 attacker_choice.remove_all_effects();
             }
         }
-        // Flail and Reversal are the same move with different types
         Choices::FLAIL | Choices::REVERSAL => {
             let attacker = attacking_side.get_active_immutable();
             let hp_ratio = attacker.hp as f32 / attacker.maxhp as f32;
@@ -187,9 +180,6 @@ pub fn modify_choice(
             }
         }
         Choices::RAGINGBULL => {
-            // this gives the correct result even though it's not the "correct" way to implement it
-            // reflect is only removed if the move hits, but I don't have a way to check that
-            // doubling the power ensures the same damage calculation
             if defending_side.side_conditions.reflect > 0
                 || defending_side.side_conditions.aurora_veil > 0
             {
@@ -218,7 +208,6 @@ pub fn modify_choice(
             attacker_choice.base_power = 100.0 * (defender.hp as f32 / defender.maxhp as f32);
         }
         Choices::LASTRESPECTS => {
-            // Technically not correct because of reviving moves but good enough
             let mut bp_boost = 1.0;
             bp_boost += 1.0 * attacking_side.num_fainted_pkmn() as f32;
             attacker_choice.base_power *= bp_boost
@@ -291,11 +280,6 @@ pub fn modify_choice(
             }
         }
         Choices::GROWTH => {
-            // as of writing this, growth should fail in champions if mega-sol is active
-            // not that the 2x boost fails to activate, it literally fails to do anything
-            // a) that's probably a bug?
-            // b) can only have this happen with some skill swap shenanigans
-            // so I won't bother implementing
             if state.weather_is_active(&Weather::SUN) {
                 attacker_choice.boost = Some(Boost {
                     target: MoveTarget::User,
@@ -317,7 +301,7 @@ pub fn modify_choice(
         }
         Choices::HYDROSTEAM => {
             if state.weather_is_active(&Weather::SUN) {
-                attacker_choice.base_power *= 3.0; // 1.5x for being in sun, 2x for cancelling out rain debuff
+                attacker_choice.base_power *= 3.0;
             }
         }
         Choices::JUDGMENT => {
@@ -563,7 +547,6 @@ pub fn modify_choice(
             feature = "champions"
         ))]
         Choices::KNOCKOFF => {
-            // Bonus damage still applies if substitute is hit
             let defender = defending_side.get_active_immutable();
             if !defender.item_is_permanent() && defender.item != Items::NONE {
                 attacker_choice.base_power *= 1.5;
@@ -664,7 +647,7 @@ pub fn modify_choice(
                 .get_active_immutable()
                 .has_type(&PokemonType::WATER)
             {
-                attacker_choice.base_power *= 4.0; // 2x for being super effective, 2x for nullifying water resistance
+                attacker_choice.base_power *= 4.0;
             }
         }
         Choices::ERUPTION | Choices::WATERSPOUT | Choices::DRAGONENERGY => {
@@ -755,8 +738,6 @@ pub fn choice_after_damage_hit(
         attacking_side
             .volatile_statuses
             .insert(PokemonVolatileStatus::MUSTRECHARGE);
-
-    // Recharging and truant are mutually exclusive, with recharge taking priority
     } else if attacker_active.ability == Abilities::TRUANT {
         let instruction = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: attacking_side_ref.clone(),
@@ -974,8 +955,6 @@ fn destinybond_before_move(
     choice: &Choice,
     instructions: &mut StateInstructions,
 ) {
-    // gens 2-6 destinybond is only removed if you are not using destinybond
-    // destinybond is preserved, even if used twice in a row
     if choice.move_id != Choices::DESTINYBOND
         && attacking_side
             .volatile_statuses
@@ -1007,7 +986,6 @@ fn destinybond_before_move(
     choice: &mut Choice,
     instructions: &mut StateInstructions,
 ) {
-    // gens 7+ destinybond cannot be used if destinybond is active
     if attacking_side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::DESTINYBOND)
@@ -1552,7 +1530,6 @@ pub fn choice_special_effect(
                 let doubles = attacking_side.slot_b.is_some() || defending_side.slot_b.is_some();
                 #[cfg(not(feature = "doubles"))]
                 let doubles = false;
-                // sethp caps at maxhp in doubles (data/moves.ts:13142-13149)
                 let new_hp = |side: &Side| {
                     if doubles {
                         target_hp.min(side.get_active_immutable().maxhp)
@@ -1794,7 +1771,6 @@ pub(crate) fn doubles_move_priority(move_id: Choices) -> Option<i8> {
             Some(3)
         }
         Choices::ALLYSWITCH if cfg!(any(feature = "gen5", feature = "gen6")) => Some(1),
-        // data/mods/gen4/moves.ts:442-449
         Choices::EXTREMESPEED | Choices::FAKEOUT if cfg!(feature = "gen4") => Some(1),
         _ => None,
     }
@@ -2758,7 +2734,6 @@ pub fn cure_team_doubles(
         }
         let side = state.get_side(&actor.side);
         if side.pokemon[idx].status == PokemonStatus::TOXIC {
-            // A reserve has no Toxic counter: only its status changes
             push_and_apply(
                 state,
                 ins,

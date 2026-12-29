@@ -121,7 +121,6 @@ fn apply(state: &State, branch: &StateInstructions) -> State {
     result
 }
 
-// Showdown 7aa073f data/moves.ts:8579-8612, sim/battle-actions.ts:688
 #[test]
 fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_ally() {
     let mut base = battle();
@@ -151,7 +150,6 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
     );
     let after = apply(&base, &with_hh[0]);
     let dmg_boosted = 200 - after.side_two.pokemon[P0].hp;
-    // The mark lasts until the end of the turn (data/moves.ts:8593).
     let marks = |ins: &StateInstructions| {
         ins.instruction_list
             .iter()
@@ -180,7 +178,6 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
         dmg_normal
     );
 
-    // Reverse slot order: slot 1 helps slot 0
     let mut rev = battle();
     set_move(&mut rev, A, P0, Choices::TACKLE);
     set_move(&mut rev, A, P1, Choices::HELPINGHAND);
@@ -194,7 +191,6 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
     assert_eq!(marks(&rev_out[0]), 1);
     assert_eq!(200 - rev_after.side_two.pokemon[P0].hp, dmg_boosted);
 
-    // Fails when partner already acted earlier in the turn (faster partner used Helping Hand first)
     let mut already_acted = battle();
     already_acted.side_one.pokemon[P0].speed = 100;
     already_acted.side_one.pokemon[P1].speed = 200;
@@ -207,7 +203,6 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
         false,
     );
     let aa_after = apply(&already_acted, &aa_out[0]);
-    // Fast slot 1 succeeded on pending slot 0, then slow slot 0 failed on already-acted slot 1
     assert_eq!(marks(&aa_out[0]), 1);
     assert!(!aa_after
         .side_one
@@ -217,7 +212,6 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
         .volatile_statuses
         .contains(&PokemonVolatileStatus::HELPINGHAND));
 
-    // Fails when partner fainted
     let mut no_ally = battle();
     no_ally.side_one.pokemon[P1].hp = 0;
     set_move(&mut no_ally, A, P0, Choices::HELPINGHAND);
@@ -237,10 +231,8 @@ fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_a
         .contains(&PokemonVolatileStatus::HELPINGHAND));
 }
 
-// Showdown 7aa073f data/moves.ts:591,2593,3394
 #[test]
 fn coaching_aromatic_mist_and_decorate_target_rules_and_slot_orders() {
-    // Coaching +1 Atk/+1 Def to ally behind Substitute and Protect (both slot orders)
     for (actor_slot, ally_slot) in [(0usize, 1usize), (1, 0)] {
         let mut state = battle();
         let actor_idx = if actor_slot == 0 { P0 } else { P1 };
@@ -282,7 +274,6 @@ fn coaching_aromatic_mist_and_decorate_target_rules_and_slot_orders() {
         }
     }
 
-    // Aromatic Mist +1 SpD to ally behind Substitute (slot 1 -> slot 0)
     let mut am = battle();
     set_move(&mut am, A, P1, Choices::AROMATICMIST);
     am.side_one.substitute_health = 50;
@@ -307,7 +298,6 @@ fn coaching_aromatic_mist_and_decorate_target_rules_and_slot_orders() {
         0
     );
 
-    // Decorate +2 Atk/+2 SpA bypasses Protect on ally and foe, blocked by Substitute without Infiltrator
     let mut dec = battle();
     set_move(&mut dec, A, P0, Choices::DECORATE);
     dec.side_one
@@ -358,7 +348,6 @@ fn coaching_aromatic_mist_and_decorate_target_rules_and_slot_orders() {
     assert_eq!(after_inf.side_two.special_attack_boost, 2);
 }
 
-// Showdown 7aa073f data/moves.ts:13567-13599, data/mods/gen7/moves.ts:691
 #[test]
 fn pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_block() {
     let mut state = battle();
@@ -387,7 +376,6 @@ fn pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_
         assert_eq!(healed.side_one.pokemon[P1].hp, 90);
     }
 
-    // Damages foe
     let dmg_out = simulate(
         &mut state,
         [action(SlotTarget::Foe(0)), PASS],
@@ -396,7 +384,6 @@ fn pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_
     );
     assert!(apply(&state, &dmg_out[0]).side_two.pokemon[P0].hp < 200);
 
-    // Blocked by Protect on ally
     let mut prot = battle();
     set_move(&mut prot, A, P0, Choices::POLLENPUFF);
     set_move(&mut prot, A, P1, Choices::PROTECT);
@@ -410,7 +397,6 @@ fn pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_
     );
     assert_eq!(apply(&prot, &prot_out[0]).side_one.pokemon[P1].hp, 40);
 
-    // Blocked by Bulletproof on ally
     let mut bp = battle();
     set_move(&mut bp, A, P0, Choices::POLLENPUFF);
     bp.side_one.pokemon[P1].maxhp = 101;
@@ -424,7 +410,6 @@ fn pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_
     );
     assert_eq!(apply(&bp, &bp_out[0]).side_one.pokemon[P1].hp, 40);
 
-    // Blocked by actor Heal Block
     let mut hb_actor = battle();
     set_move(&mut hb_actor, A, P0, Choices::POLLENPUFF);
     hb_actor.side_one.pokemon[P1].maxhp = 101;
@@ -441,7 +426,6 @@ fn pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_
     );
     assert_eq!(apply(&hb_actor, &hba_out[0]).side_one.pokemon[P1].hp, 40);
 
-    // Blocked by target Heal Block
     let mut hb_target = battle();
     set_move(&mut hb_target, A, P0, Choices::POLLENPUFF);
     hb_target.side_one.pokemon[P1].maxhp = 101;
@@ -462,10 +446,8 @@ fn pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_
     assert_eq!(apply(&hb_target, &hbt_out[0]).side_one.pokemon[P1].hp, 40);
 }
 
-// Showdown 7aa073f data/moves.ts:5824,8405, data/mods/gen5/moves.ts:360, data/mods/gen7/moves.ts:214,341
 #[test]
 fn floral_healing_and_heal_pulse_exact_amounts_terrain_mega_launcher_and_heal_block() {
-    // Heal Pulse on 101 maxhp ally: 51 normal, 76 with Mega Launcher (gen6+)
     let mut hp = battle();
     set_move(&mut hp, A, P0, Choices::HEALPULSE);
     hp.side_one.pokemon[P1].maxhp = 101;
@@ -488,7 +470,6 @@ fn floral_healing_and_heal_pulse_exact_amounts_terrain_mega_launcher_and_heal_bl
     let expected_ml = if cfg!(feature = "gen5") { 61 } else { 86 };
     assert_eq!(apply(&hp, &ml_out[0]).side_one.pokemon[P1].hp, expected_ml);
 
-    // Target Heal Block blocks Heal Pulse
     hp.side_one
         .slot_b
         .as_mut()
@@ -503,7 +484,6 @@ fn floral_healing_and_heal_pulse_exact_amounts_terrain_mega_launcher_and_heal_bl
     );
     assert_eq!(apply(&hp, &hb_out[0]).side_one.pokemon[P1].hp, 10);
 
-    // Floral Healing on 120 maxhp ally: 60 normal, 80 in Grassy Terrain (Flying avoids EoT Grassy heal)
     let mut fh = battle();
     set_move(&mut fh, A, P0, Choices::FLORALHEALING);
     fh.side_one.pokemon[P1].types = (PokemonType::FLYING, PokemonType::TYPELESS);
@@ -528,10 +508,8 @@ fn floral_healing_and_heal_pulse_exact_amounts_terrain_mega_launcher_and_heal_bl
     assert_eq!(apply(&fh, &fh_gt[0]).side_one.pokemon[P1].hp, 100);
 }
 
-// Showdown 7aa073f data/moves.ts:9015,9863,10293, data/mods/gen7/moves.ts:444
 #[test]
 fn life_dew_jungle_healing_and_howl_group_scopes_and_generations() {
-    // Life Dew heals both user and ally by round(maxhp/4)
     let mut ld = battle();
     set_move(&mut ld, A, P0, Choices::LIFEDEW);
     ld.side_one.pokemon[P0].maxhp = 100;
@@ -543,7 +521,6 @@ fn life_dew_jungle_healing_and_howl_group_scopes_and_generations() {
     assert_eq!(after.side_one.pokemon[P0].hp, 65);
     assert_eq!(after.side_one.pokemon[P1].hp, 66);
 
-    // Jungle Healing heals user and cures status on full-HP ally
     let mut jh = battle();
     set_move(&mut jh, A, P0, Choices::JUNGLEHEALING);
     jh.side_one.pokemon[P0].maxhp = 103;
@@ -556,7 +533,6 @@ fn life_dew_jungle_healing_and_howl_group_scopes_and_generations() {
     assert_eq!(jh_after.side_one.pokemon[P0].hp, 76);
     assert_eq!(jh_after.side_one.pokemon[P1].status, PokemonStatus::NONE);
 
-    // Howl boosts both in gen8+/Champions (unless ally Soundproof), user-only in gen4-7
     let mut howl = battle();
     set_move(&mut howl, A, P0, Choices::HOWL);
     let h_out = simulate(&mut howl, [SPREAD, PASS], [PASS, PASS], false);
@@ -580,7 +556,6 @@ fn life_dew_jungle_healing_and_howl_group_scopes_and_generations() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:6484,10833
 #[test]
 fn gear_up_and_magnetic_flux_boost_only_plus_minus_actives_not_bench() {
     let mut state = battle();
@@ -604,7 +579,6 @@ fn gear_up_and_magnetic_flux_boost_only_plus_minus_actives_not_bench() {
     assert_eq!(sb.defense_boost, 1);
     assert_eq!(sb.special_defense_boost, 1);
 
-    // Non-Plus/Minus partner is untouched; Neutralizing Gas suppresses both
     let mut mixed = battle();
     mixed.side_one.pokemon[P0].ability = Abilities::NONE;
     mixed.side_one.pokemon[P1].ability = Abilities::PLUS;
@@ -629,7 +603,6 @@ fn gear_up_and_magnetic_flux_boost_only_plus_minus_actives_not_bench() {
     assert_eq!(gas_after.side_one.slot_b.as_ref().unwrap().attack_boost, 0);
 }
 
-// Showdown 7aa073f data/moves.ts:556,8246, data/mods/gen4/moves.ts:26,622, data/mods/gen5/moves.ts:18,349, data/mods/gen7/moves.ts:303
 #[test]
 fn aromatherapy_and_heal_bell_team_cure_toxic_reset_and_gen_immunities() {
     let mut state = battle();
@@ -648,7 +621,6 @@ fn aromatherapy_and_heal_bell_team_cure_toxic_reset_and_gen_immunities() {
     assert_eq!(after.side_one.slot_b.as_ref().unwrap().toxic_count, 0);
     assert_eq!(after.side_one.pokemon[P2].status, PokemonStatus::NONE);
 
-    // Direct verification of gen-accurate cure_team_doubles (Soundproof / Sap Sipper / Substitute / Neutralizing Gas)
     let mut hb = battle();
     hb.side_one.pokemon[P0].ability = Abilities::SOUNDPROOF;
     hb.side_one.pokemon[P0].status = PokemonStatus::BURN;
@@ -675,7 +647,6 @@ fn aromatherapy_and_heal_bell_team_cure_toxic_reset_and_gen_immunities() {
     hb.reverse_instructions(&ins.instruction_list);
     assert_eq!(before, format!("{hb:?}"));
 
-    // Aromatherapy vs Sap Sipper ally (gen6+ blocked, gen4-5 cured)
     let mut aroma = battle();
     aroma.side_one.pokemon[P1].ability = Abilities::SAPSIPPER;
     aroma.side_one.pokemon[P1].status = PokemonStatus::BURN;
@@ -696,12 +667,10 @@ fn aromatherapy_and_heal_bell_team_cure_toxic_reset_and_gen_immunities() {
     assert_eq!(before_a, format!("{aroma:?}"));
 }
 
-// Showdown 7aa073f data/moves.ts:1150, data/mods/gen4/moves.ts:72
 #[test]
 fn beat_up_hits_per_healthy_teammate_including_ally_and_triggers_justified() {
     let mut state = battle();
     set_move(&mut state, A, P0, Choices::BEATUP);
-    // User has status (paralyze), ally P1 is healthy + Justified, bench P2 is healthy, bench P3 is burned
     state.side_one.pokemon[P0].status = PokemonStatus::PARALYZE;
     state.side_one.pokemon[P1].ability = Abilities::JUSTIFIED;
     state.side_one.pokemon[P2].hp = 200;
@@ -733,11 +702,9 @@ fn beat_up_hits_per_healthy_teammate_including_ally_and_triggers_justified() {
         .filter(|i| matches!(i, Instruction::Damage(_)))
         .count();
     if cfg!(feature = "gen4") {
-        // Gen4 excludes statused user -> 2 hits (P1 + P2), TYPELESS so no Justified
         assert_eq!(dmg_events, 2);
         assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 0);
     } else {
-        // Gen5+ always includes user + healthy ally P1 + healthy bench P2 -> 3 hits & +3 Atk from Justified
         assert_eq!(dmg_events, 3);
         assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 3);
     }
@@ -1124,16 +1091,13 @@ fn beat_up_gen4_typeless_bypasses_wonder_guard() {
         .any(|i| matches!(i, Instruction::Damage(d) if d.side_ref == B))));
 }
 
-// Showdown 7aa073f data/moves.ts:1150-1168
 #[test]
 fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
-    // Base Atk 115 (Incineroar), Adamant, max Atk investment, level 50 -> 183 Atk -> 5 + 11
     let mut state = battle();
     let incineroar = &mut state.side_one.pokemon[P0];
     incineroar.nature = PokemonNature::ADAMANT;
     incineroar.evs.1 = if cfg!(feature = "champions") { 32 } else { 252 };
     incineroar.attack = 183;
-    // Neutral nature, no investment, 120 Atk -> base 100 -> 5 + 10
     state.side_one.pokemon[P1].evs.1 = 0;
     state.side_one.pokemon[P1].attack = 120;
     let powers = beat_up_hit_powers(&state.side_one);
@@ -1143,8 +1107,6 @@ fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
         assert_eq!(powers, vec![16.0, 15.0]);
     }
 
-    // Three hits (user, ally, bench) into a 3 HP foe: Focus Sash survives the first one and
-    // is consumed, the second one knocks it out
     let mut sash = battle();
     set_move(&mut sash, A, P0, Choices::BEATUP);
     sash.side_one.pokemon[P2].hp = 200;
@@ -1170,7 +1132,6 @@ fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
     assert_eq!(after.side_two.pokemon[P0].hp, 0);
     assert_eq!(foe_damage(&out[0]), 2);
 
-    // Sturdy holds once; suppressed by Neutralizing Gas it does not
     let mut sturdy = sash.clone();
     sturdy.side_two.pokemon[P0].item = Items::NONE;
     sturdy.side_two.pokemon[P0].ability = Abilities::STURDY;
@@ -1193,11 +1154,8 @@ fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
     assert_eq!(foe_damage(&out[0]), 1);
 }
 
-// Showdown 7aa073f data/moves.ts:5739 (Fling eats berries via singleEvent('Eat')),
-// data/moves.ts:15328,4865, data/abilities.ts:842,1922,2934-2967
 #[test]
 fn fling_berry_ignores_unnerve_and_ability_changes_start_costar_hospitality_and_end_gas() {
-    // An Unnerve ally does not stop the flung Sitrus Berry
     let mut fling = battle();
     fling.side_one.pokemon[P0].item = Items::SITRUSBERRY;
     fling.side_one.pokemon[P1].ability = Abilities::UNNERVE;
@@ -1221,7 +1179,6 @@ fn fling_berry_ignores_unnerve_and_ability_changes_start_costar_hospitality_and_
         .unwrap();
     assert_eq!(after.side_two.pokemon[P0].hp, 100 - fling_damage + 50);
 
-    // Role Play copying Hospitality heals the user's ally on start
     let mut rp = battle();
     rp.side_two.pokemon[P0].ability = Abilities::HOSPITALITY;
     rp.side_one.pokemon[P1].hp = 100;
@@ -1236,7 +1193,6 @@ fn fling_berry_ignores_unnerve_and_ability_changes_start_costar_hospitality_and_
     assert_eq!(after.side_one.pokemon[P0].ability, Abilities::HOSPITALITY);
     assert_eq!(after.side_one.pokemon[P1].hp, 150);
 
-    // Entrainment passing Costar copies the target ally's boosts on start
     let mut costar = battle();
     costar.side_one.pokemon[P0].ability = Abilities::COSTAR;
     costar.side_two.slot_b.as_mut().unwrap().attack_boost = 2;
@@ -1251,7 +1207,6 @@ fn fling_berry_ignores_unnerve_and_ability_changes_start_costar_hospitality_and_
     assert_eq!(after.side_two.pokemon[P0].ability, Abilities::COSTAR);
     assert_eq!(after.side_two.attack_boost, 2);
 
-    // Entrainment over an ally's Neutralizing Gas ends it: the foe's Intimidate starts
     let mut gas = battle();
     gas.side_one.pokemon[P0].ability = Abilities::LEVITATE;
     gas.side_one.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
@@ -1272,10 +1227,8 @@ fn fling_berry_ignores_unnerve_and_ability_changes_start_costar_hospitality_and_
     assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, -1);
 }
 
-// Showdown 7aa073f data/moves.ts:3819,4865,15328,16594, sim/battle.ts:1335-1369
 #[test]
 fn skill_swap_role_play_entrainment_and_doodle_flags_and_on_start() {
-    // 1. Skill Swap Intimidate to ally via ally helper -> triggers Intimidate on BOTH foes
     let mut ss_ally = battle();
     ss_ally.side_one.pokemon[P0].ability = Abilities::INTIMIDATE;
     ss_ally.side_one.pokemon[P1].ability = Abilities::LEVITATE;
@@ -1298,7 +1251,6 @@ fn skill_swap_role_play_entrainment_and_doodle_flags_and_on_start() {
     rt.reverse_instructions(&out[0].instruction_list);
     assert_eq!(before, format!("{rt:?}"));
 
-    // 2. Skill Swap vs foe Intimidate: swaps & triggers Intimidate on both foes; Wonder Guard fails (`failskillswap`)
     let mut ss_foe = battle();
     ss_foe.side_one.pokemon[P0].ability = Abilities::LEVITATE;
     ss_foe.side_two.pokemon[P0].ability = Abilities::INTIMIDATE;
@@ -1332,7 +1284,6 @@ fn skill_swap_role_play_entrainment_and_doodle_flags_and_on_start() {
         Abilities::WONDERGUARD
     );
 
-    // 3. Skill Swap same ability: fails in gen4-5, restarts Intimidate in gen6+
     let mut ss_same = battle();
     ss_same.side_one.pokemon[P0].ability = Abilities::INTIMIDATE;
     ss_same.side_two.pokemon[P0].ability = Abilities::INTIMIDATE;
@@ -1351,7 +1302,6 @@ fn skill_swap_role_play_entrainment_and_doodle_flags_and_on_start() {
         assert_eq!(same_after.side_one.attack_boost, -1);
     }
 
-    // 4. Role Play copies foe ability (respects failroleplay & cantsuppress)
     let mut rp = battle();
     rp.side_one.pokemon[P0].ability = Abilities::LEVITATE;
     rp.side_two.pokemon[P0].ability = Abilities::INTIMIDATE;
@@ -1366,7 +1316,6 @@ fn skill_swap_role_play_entrainment_and_doodle_flags_and_on_start() {
     assert_eq!(rp_after.side_one.pokemon[P0].ability, Abilities::INTIMIDATE);
     assert_eq!(rp_after.side_two.attack_boost, -1);
 
-    // 5. Entrainment overwrites target ability (fails vs Truant / cantsuppress / noentrain)
     let mut ent = battle();
     ent.side_one.pokemon[P0].ability = Abilities::LEVITATE;
     ent.side_two.pokemon[P0].ability = Abilities::INTIMIDATE;
@@ -1394,7 +1343,6 @@ fn skill_swap_role_play_entrainment_and_doodle_flags_and_on_start() {
         Abilities::TRUANT
     );
 
-    // 6. Doodle copies foe ability onto BOTH user and partner (skipping cantsuppress)
     let mut doodle = battle();
     doodle.side_one.pokemon[P0].ability = Abilities::LEVITATE;
     doodle.side_one.pokemon[P1].ability = Abilities::STATIC;
@@ -1424,7 +1372,6 @@ fn skill_swap_role_play_entrainment_and_doodle_flags_and_on_start() {
     assert_eq!(d2_after.side_one.pokemon[P1].ability, Abilities::MULTITYPE);
 }
 
-// Showdown 7aa073f data/moves.ts:18882, data/mods/gen4/moves.ts:1382, data/abilities.ts:5522-5565
 #[test]
 fn tailwind_duration_by_gen_wind_rider_wind_power_and_same_turn_speed() {
     let mut state = battle();
@@ -1433,7 +1380,6 @@ fn tailwind_duration_by_gen_wind_rider_wind_power_and_same_turn_speed() {
     set_move(&mut state, A, P0, Choices::TAILWIND);
     let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
     let after = apply(&state, &out[0]);
-    // End of turn decrements Tailwind by 1: gen4 starts at 3 -> 2, gen5+ starts at 4 -> 3
     let expected_tw = if cfg!(feature = "gen4") { 2 } else { 3 };
     assert_eq!(after.side_one.side_conditions.tailwind, expected_tw);
     assert_eq!(after.side_one.attack_boost, 1);
@@ -1445,14 +1391,12 @@ fn tailwind_duration_by_gen_wind_rider_wind_power_and_same_turn_speed() {
         .volatile_statuses
         .contains(&PokemonVolatileStatus::CHARGE));
 
-    // Reusing Tailwind while already active does NOT re-trigger Wind Rider
     let mut again = after.clone();
     let out2 = simulate(&mut again, [SPREAD, PASS], [PASS, PASS], false);
     let after2 = apply(&again, &out2[0]);
     assert_eq!(after2.side_one.attack_boost, 1);
 }
 
-// Showdown 7aa073f data/moves.ts:19947
 #[test]
 fn trick_room_toggles_activates_for_five_turns_and_inverts_order() {
     let mut state = battle();
@@ -1460,10 +1404,8 @@ fn trick_room_toggles_activates_for_five_turns_and_inverts_order() {
     let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
     let after = apply(&state, &out[0]);
     assert!(after.trick_room.active);
-    // 5 turns decremented by 1 at end of turn -> 4
     assert_eq!(after.trick_room.turns_remaining, 4);
 
-    // Second Trick Room cancels it
     let mut cancel = after.clone();
     let out2 = simulate(&mut cancel, [SPREAD, PASS], [PASS, PASS], false);
     let after2 = apply(&cancel, &out2[0]);
@@ -1471,7 +1413,6 @@ fn trick_room_toggles_activates_for_five_turns_and_inverts_order() {
     assert_eq!(after2.trick_room.turns_remaining, 0);
 }
 
-// Showdown 7aa073f data/moves.ts:3035-3101
 #[test]
 fn court_change_swaps_all_modeled_side_conditions_and_leaves_guards() {
     let mut state = battle();
@@ -1490,10 +1431,8 @@ fn court_change_swaps_all_modeled_side_conditions_and_leaves_guards() {
     let after = apply(&state, &out[0]);
     assert_eq!(after.side_one.side_conditions.spikes, 1);
     assert_eq!(after.side_one.side_conditions.stealth_rock, 1);
-    // Safeguard, Lucky Chant, Mist and Tailwind tick down at end of turn
     assert_eq!(after.side_one.side_conditions.safeguard, 1);
     assert_eq!(after.side_one.side_conditions.lucky_chant, 2);
-    // Guards are not swapped (data/moves.ts:3045) and last one turn (data/moves.ts:20832)
     assert!(!out[0].instruction_list.iter().any(|ins| matches!(
         ins,
         Instruction::ChangeSideCondition(c)
@@ -1509,7 +1448,6 @@ fn court_change_swaps_all_modeled_side_conditions_and_leaves_guards() {
     assert_eq!(after.side_two.side_conditions.mist, 3);
 }
 
-// Showdown 7aa073f data/moves.ts:13238
 #[test]
 fn perish_song_hits_all_actives_respects_soundproof_and_does_not_reset() {
     let mut state = battle();
@@ -1525,7 +1463,6 @@ fn perish_song_hits_all_actives_respects_soundproof_and_does_not_reset() {
 
     let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
     let after = apply(&state, &out[0]);
-    // EoT ticks PERISH4 -> PERISH3, PERISH3 -> PERISH2
     assert!(after
         .side_one
         .volatile_statuses
@@ -1557,7 +1494,6 @@ fn perish_song_hits_all_actives_respects_soundproof_and_does_not_reset() {
         .contains(&PokemonVolatileStatus::PERISH4));
 }
 
-// Showdown 7aa073f data/moves.ts:8162,2557
 #[test]
 fn haze_resets_all_actives_and_clear_smog_resets_only_hit_recipient() {
     let mut state = battle();
@@ -1573,7 +1509,6 @@ fn haze_resets_all_actives_and_clear_smog_resets_only_hit_recipient() {
     assert_eq!(after.side_two.special_attack_boost, 0);
     assert_eq!(after.side_two.slot_b.as_ref().unwrap().speed_boost, 0);
 
-    // Clear Smog resets ONLY the targeted recipient (even with -6 accuracy), blocked by Substitute
     let mut cs = battle();
     cs.side_one.accuracy_boost = -6;
     cs.side_two.attack_boost = 2;
@@ -1603,7 +1538,6 @@ fn haze_resets_all_actives_and_clear_smog_resets_only_hit_recipient() {
     assert_eq!(apply(&cs, &cs_sub[0]).side_two.attack_boost, 2);
 }
 
-// Showdown 7aa073f data/moves.ts:17504,17912,17965,19687, data/abilities.ts:2438,3438
 #[test]
 fn foe_side_hazards_pressure_and_magic_bounce_from_slot_1() {
     let mut state = battle();
@@ -1615,11 +1549,9 @@ fn foe_side_hazards_pressure_and_magic_bounce_from_slot_1() {
     let after = apply(&state, &out[0]);
     assert_eq!(after.side_two.side_conditions.stealth_rock, 1);
     assert_eq!(after.side_two.side_conditions.sticky_web, 1);
-    // Stealth Rock is mustpressure -> 1 + 2 = 3 PP; Sticky Web is not -> 1 PP
     assert_eq!(after.side_one.pokemon[P0].moves[&M0].pp, 9);
     assert_eq!(after.side_one.pokemon[P1].moves[&M0].pp, 11);
 
-    // Spikes & Toxic Spikes set on foeSide and Magic Bounce in slot 1 reflects back
     let mut mb = battle();
     mb.side_two.pokemon[P1].ability = Abilities::MAGICBOUNCE;
     set_move(&mut mb, A, P0, Choices::SPIKES);
@@ -1632,13 +1564,11 @@ fn foe_side_hazards_pressure_and_magic_bounce_from_slot_1() {
     assert_eq!(mb_after.side_two.side_conditions.toxic_spikes, 0);
 }
 
-// Showdown 7aa073f data/moves.ts:5093
 #[test]
 fn fake_out_per_slot_first_turn_and_switch_reset() {
     let mut state = battle();
     state.use_last_used_move = true;
     state.side_one.last_used_move = LastUsedMove::Move(M0);
-    // Slot 0 already acted, slot 1 is still on its first turn
     set_move(&mut state, A, P0, Choices::FAKEOUT);
     set_move(&mut state, A, P1, Choices::FAKEOUT);
     set_move(&mut state, B, P0, Choices::TACKLE);
@@ -1651,14 +1581,11 @@ fn fake_out_per_slot_first_turn_and_switch_reset() {
         false,
     );
     let after = apply(&state, &out[0]);
-    // Slot 0's Fake Out failed -> foe 0 untouched & acted against slot 0
     assert_eq!(after.side_two.pokemon[P0].hp, 200);
     assert!(after.side_one.pokemon[P0].hp < 200);
-    // Slot 1's Fake Out succeeded -> foe 1 damaged & flinched (did NOT hit slot 1)
     assert!(after.side_two.pokemon[P1].hp < 200);
     assert_eq!(after.side_one.pokemon[P1].hp, 200);
 
-    // Next turn, slot 1's Fake Out fails
     let mut turn2 = after.clone();
     let out2 = simulate(
         &mut turn2,
@@ -1671,7 +1598,6 @@ fn fake_out_per_slot_first_turn_and_switch_reset() {
         turn2.side_two.pokemon[P1].hp
     );
 
-    // A new occupant of slot 0 gets its own first turn: switch in P2, then its Fake Out works
     let mut turn3 = after.clone();
     turn3.side_one.pokemon[P2].hp = 200;
     turn3.side_one.pokemon[P2].maxhp = 200;
@@ -1693,7 +1619,6 @@ fn fake_out_per_slot_first_turn_and_switch_reset() {
     assert!(apply(&turn4, &out4[0]).side_two.pokemon[P0].hp < foe_hp);
 }
 
-// Showdown 7aa073f data/abilities.ts:234-248, data/moves.ts:3693,4760,7320,17152,17872
 #[test]
 fn aroma_veil_blocks_mental_volatiles_and_psychic_noise_unless_mold_breaker() {
     for (mv, vs) in [
@@ -1704,7 +1629,6 @@ fn aroma_veil_blocks_mental_volatiles_and_psychic_noise_unless_mold_breaker() {
         (Choices::HEALBLOCK, PokemonVolatileStatus::HEALBLOCK),
     ] {
         let mut state = battle();
-        // Partner in slot 1 has Aroma Veil -> protects slot 0 too
         state.side_two.pokemon[P1].ability = Abilities::AROMAVEIL;
         state.side_two.last_used_move = LastUsedMove::Move(M0);
         set_move(&mut state, B, P0, Choices::TACKLE);
@@ -1724,7 +1648,6 @@ fn aroma_veil_blocks_mental_volatiles_and_psychic_noise_unless_mold_breaker() {
             );
         }
 
-        // Mold Breaker bypasses Aroma Veil
         state.side_one.pokemon[P0].ability = Abilities::MOLDBREAKER;
         let mb_out = simulate(&mut state, [slot_choice, PASS], [PASS, PASS], false);
         let applied = mb_out
@@ -1737,7 +1660,6 @@ fn aroma_veil_blocks_mental_volatiles_and_psychic_noise_unless_mold_breaker() {
         );
     }
 
-    // Psychic Noise secondary Heal Block blocked by Aroma Veil
     let mut pn = battle();
     pn.side_two.pokemon[P1].ability = Abilities::AROMAVEIL;
     set_move(&mut pn, A, P0, Choices::PSYCHICNOISE);
@@ -1755,10 +1677,8 @@ fn aroma_veil_blocks_mental_volatiles_and_psychic_noise_unless_mold_breaker() {
         .contains(&PokemonVolatileStatus::HEALBLOCK));
 }
 
-// Showdown 7aa073f data/moves.ts:1839,4653,9442,17135,18236
 #[test]
 fn spread_stat_drop_moves_apply_per_recipient_with_immunities() {
-    // Snarl: hits both foes, -1 SpA; Soundproof foe immune
     let mut snarl = battle();
     snarl.side_two.pokemon[P1].ability = Abilities::SOUNDPROOF;
     set_move(&mut snarl, A, P0, Choices::SNARL);
@@ -1780,7 +1700,6 @@ fn spread_stat_drop_moves_apply_per_recipient_with_immunities() {
         0
     );
 
-    // Icy Wind: -1 Spe to foe 0, Wind Rider foe 1 immune +1 Atk
     let mut iw = battle();
     iw.side_two.pokemon[P1].ability = Abilities::WINDRIDER;
     set_move(&mut iw, A, P0, Choices::ICYWIND);
@@ -1793,7 +1712,6 @@ fn spread_stat_drop_moves_apply_per_recipient_with_immunities() {
     assert_eq!(iw_after.side_two.pokemon[P1].hp, 200);
     assert_eq!(iw_after.side_two.slot_b.as_ref().unwrap().attack_boost, 1);
 
-    // Electroweb: -1 Spe to foe 0, Ground foe 1 immune
     let mut ew = battle();
     ew.side_two.pokemon[P1].types = (PokemonType::GROUND, PokemonType::TYPELESS);
     set_move(&mut ew, A, P0, Choices::ELECTROWEB);
@@ -1804,7 +1722,6 @@ fn spread_stat_drop_moves_apply_per_recipient_with_immunities() {
         .expect("Electroweb hit branch");
     assert_eq!(apply(&ew, ew_hit).side_two.pokemon[P1].hp, 200);
 
-    // Struggle Bug: -1 SpA to both foes, Clear Body blocks drop while taking damage
     let mut sb = battle();
     sb.side_two.pokemon[P1].ability = Abilities::CLEARBODY;
     set_move(&mut sb, A, P0, Choices::STRUGGLEBUG);
@@ -1823,7 +1740,6 @@ fn spread_stat_drop_moves_apply_per_recipient_with_immunities() {
         0
     );
 
-    // Breaking Swipe: -1 Atk to foe 0, Fairy foe 1 immune
     let mut bs = battle();
     bs.side_two.pokemon[P1].types = (PokemonType::FAIRY, PokemonType::TYPELESS);
     set_move(&mut bs, A, P0, Choices::BREAKINGSWIPE);
@@ -1835,7 +1751,6 @@ fn spread_stat_drop_moves_apply_per_recipient_with_immunities() {
     assert_eq!(bs_after.side_two.slot_b.as_ref().unwrap().attack_boost, 0);
 }
 
-// Showdown 7aa073f data/moves.ts:4949,15142
 #[test]
 fn expanding_force_and_rising_voltage_terrain_and_grounded_rules() {
     let mut ef = battle();
@@ -1849,7 +1764,6 @@ fn expanding_force_and_rising_voltage_terrain_and_grounded_rules() {
         &BattlePosition { side: A, slot: 0 }
     ));
 
-    // Levitate user is NOT grounded -> stays 80 BP and single-target
     ef.side_one.pokemon[P0].ability = Abilities::LEVITATE;
     let mut floating_choice = MOVES[&Choices::EXPANDINGFORCE].clone();
     modify_choice(&ef, &mut floating_choice, &MOVES[&Choices::NONE], &A);
@@ -1859,7 +1773,6 @@ fn expanding_force_and_rising_voltage_terrain_and_grounded_rules() {
         &BattlePosition { side: A, slot: 0 }
     ));
 
-    // Roost only removes the Flying type: Levitate keeps the user airborne
     ef.side_one
         .volatile_statuses
         .insert(PokemonVolatileStatus::ROOST);
@@ -1872,7 +1785,6 @@ fn expanding_force_and_rising_voltage_terrain_and_grounded_rules() {
     modify_choice(&ef, &mut roost_flying_choice, &MOVES[&Choices::NONE], &A);
     assert_eq!(roost_flying_choice.base_power, 120.0);
 
-    // Rising Voltage: 2x (140 BP) iff target is grounded in Electric Terrain
     let mut rv = battle();
     rv.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
     rv.terrain.turns_remaining = 5;
@@ -1886,10 +1798,8 @@ fn expanding_force_and_rising_voltage_terrain_and_grounded_rules() {
     assert_eq!(rv_flying.base_power, 70.0);
 }
 
-// Showdown 7aa073f data/moves.ts:9422,17900
 #[test]
 fn steel_roller_and_ice_spinner_terrain_clearing_and_failure_without_terrain() {
-    // Steel Roller fails without terrain
     let mut sr_none = battle();
     set_move(&mut sr_none, A, P0, Choices::STEELROLLER);
     let out_none = simulate(
@@ -1900,7 +1810,6 @@ fn steel_roller_and_ice_spinner_terrain_clearing_and_failure_without_terrain() {
     );
     assert_eq!(apply(&sr_none, &out_none[0]).side_two.pokemon[P0].hp, 200);
 
-    // Steel Roller hits and clears terrain when terrain is active
     let mut sr = battle();
     sr.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
     sr.terrain.turns_remaining = 5;
@@ -1915,7 +1824,6 @@ fn steel_roller_and_ice_spinner_terrain_clearing_and_failure_without_terrain() {
     assert!(after_sr.side_two.pokemon[P0].hp < 200);
     assert_eq!(after_sr.terrain.terrain_type, Terrain::NONE);
 
-    // Ice Spinner hits and clears terrain
     let mut is = battle();
     is.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
     is.terrain.turns_remaining = 5;
@@ -1931,7 +1839,6 @@ fn steel_roller_and_ice_spinner_terrain_clearing_and_failure_without_terrain() {
     assert_eq!(after_is.terrain.terrain_type, Terrain::NONE);
 }
 
-// Showdown 7aa073f data/moves.ts:10890, data/mods/champions/moves.ts:599
 #[test]
 fn make_it_rain_drops_spa_once_across_two_targets() {
     let mut state = battle();
@@ -1949,7 +1856,6 @@ fn make_it_rain_drops_spa_once_across_two_targets() {
     assert_eq!(after.side_one.special_attack_boost, expected_drop);
 }
 
-// Showdown 7aa073f data/moves.ts:4409,15502
 #[test]
 fn round_and_echoed_voice_sound_mechanics_in_doubles() {
     for mv in [Choices::ROUND, Choices::ECHOEDVOICE] {
@@ -1969,17 +1875,14 @@ fn round_and_echoed_voice_sound_mechanics_in_doubles() {
             false,
         );
         let after = apply(&state, &out[0]);
-        // Bypasses foe 0's Substitute, blocked by foe 1's Soundproof
         assert!(after.side_two.pokemon[P0].hp < 200);
         assert_eq!(after.side_two.substitute_health, 50);
         assert_eq!(after.side_two.pokemon[P1].hp, 200);
     }
 }
 
-// Showdown 7aa073f data/moves.ts:1237,5739,19872
 #[test]
 fn fling_bestow_and_trick_on_ally_and_foe() {
-    // Fling Sitrus Berry onto injured ally: consumes berry, deals 10 BP Dark, heals 25%
     let mut fl_ally = battle();
     fl_ally.side_one.pokemon[P0].item = Items::SITRUSBERRY;
     fl_ally.side_one.pokemon[P1].hp = 100;
@@ -1994,7 +1897,6 @@ fn fling_bestow_and_trick_on_ally_and_foe() {
     assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
     assert!(after.side_one.pokemon[P1].hp > 100);
 
-    // Fling Sitrus Berry into ally Protect: item IS consumed, ally takes 0 dmg and 0 heal
     let mut fl_prot = battle();
     fl_prot.side_one.pokemon[P0].item = Items::SITRUSBERRY;
     fl_prot.side_one.pokemon[P1].hp = 100;
@@ -2010,7 +1912,6 @@ fn fling_bestow_and_trick_on_ally_and_foe() {
     assert_eq!(after_p.side_one.pokemon[P0].item, Items::NONE);
     assert_eq!(after_p.side_one.pokemon[P1].hp, 100);
 
-    // Fling Flame Orb onto foe burns foe and consumes Flame Orb
     let mut fl_orb = battle();
     fl_orb.side_one.pokemon[P0].item = Items::FLAMEORB;
     set_move(&mut fl_orb, A, P0, Choices::FLING);
@@ -2024,7 +1925,6 @@ fn fling_bestow_and_trick_on_ally_and_foe() {
     assert_eq!(orb_after.side_one.pokemon[P0].item, Items::NONE);
     assert_eq!(orb_after.side_two.pokemon[P0].status, PokemonStatus::BURN);
 
-    // Fling Lum Berry onto burned ally cures Burn
     let mut fl_lum = battle();
     fl_lum.side_one.pokemon[P0].item = Items::LUMBERRY;
     fl_lum.side_one.pokemon[P1].status = PokemonStatus::BURN;
@@ -2039,7 +1939,6 @@ fn fling_bestow_and_trick_on_ally_and_foe() {
     assert_eq!(lum_after.side_one.pokemon[P0].item, Items::NONE);
     assert_eq!(lum_after.side_one.pokemon[P1].status, PokemonStatus::NONE);
 
-    // Fling with Klutz fails without consuming item
     let mut fl_klutz = battle();
     fl_klutz.side_one.pokemon[P0].ability = Abilities::KLUTZ;
     fl_klutz.side_one.pokemon[P0].item = Items::IRONBALL;
@@ -2054,7 +1953,6 @@ fn fling_bestow_and_trick_on_ally_and_foe() {
     assert_eq!(k_after.side_one.pokemon[P0].item, Items::IRONBALL);
     assert_eq!(k_after.side_two.pokemon[P0].hp, 200);
 
-    // Bestow transfers item to empty-handed ally, fails if ally already holds an item
     let mut bes = battle();
     bes.side_one.pokemon[P0].item = Items::LEFTOVERS;
     set_move(&mut bes, A, P0, Choices::BESTOW);
@@ -2079,7 +1977,6 @@ fn fling_bestow_and_trick_on_ally_and_foe() {
     assert_eq!(b_fail_after.side_one.pokemon[P0].item, Items::LEFTOVERS);
     assert_eq!(b_fail_after.side_one.pokemon[P1].item, Items::CHOICEBAND);
 
-    // Trick swaps items with ally, rejects permanent item (Mega Stone)
     let mut tr = battle();
     tr.side_one.pokemon[P0].item = Items::CHOICESCARF;
     tr.side_one.pokemon[P1].item = Items::LEFTOVERS;
@@ -2110,7 +2007,6 @@ fn fling_bestow_and_trick_on_ally_and_foe() {
     );
 }
 
-// Showdown 7aa073f data/mods/champions/moves.ts:599,836
 #[cfg(feature = "champions")]
 #[test]
 fn champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries() {
@@ -2141,7 +2037,6 @@ fn champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries() {
     assert!((both_hit_pct - 90.25).abs() < 0.05, "{}", both_hit_pct);
     assert!((both_miss_pct - 0.25).abs() < 0.05, "{}", both_miss_pct);
 
-    // Rock Slide in Champions: 95% accuracy and 20% flinch per foe
     let mut rs = battle();
     set_move(&mut rs, A, P0, Choices::ROCKSLIDE);
     set_move(&mut rs, B, P0, Choices::SPLASH);
@@ -2158,11 +2053,9 @@ fn champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries() {
     assert!((rs_both_hit - 90.25).abs() < 0.05, "{}", rs_both_hit);
 }
 
-// Showdown 7aa073f data/mods/champions/moves.ts:252,642,708
 #[cfg(feature = "champions")]
 #[test]
 fn champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri() {
-    // Milk Drink heals ally 50% in Champions
     let mut md = battle();
     md.side_one.pokemon[P1].hp = 60;
     set_move(&mut md, A, P0, Choices::MILKDRINK);
@@ -2205,7 +2098,6 @@ fn champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri() {
         .volatile_statuses
         .contains(&PokemonVolatileStatus::DRAGONCHEER1));
 
-    // Order Up boosts +1 Def with live Tatsugiri-Droopy, omits boost if Tatsugiri fainted
     let mut ou = battle();
     ou.side_one.pokemon[P0].id = PokemonName::DONDOZO;
     ou.side_one.pokemon[P1].id = PokemonName::TATSUGIRIDROOPY;
@@ -2231,7 +2123,6 @@ fn champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri() {
     assert_eq!(apply(&ou, &ou_dead[0]).side_one.defense_boost, 0);
 }
 
-// Showdown 7aa073f data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035
 #[cfg(feature = "champions")]
 #[test]
 fn champions_move_data_overrides_bp_accuracy_flags_and_secondaries() {
@@ -2266,7 +2157,6 @@ fn champions_move_data_overrides_bp_accuracy_flags_and_secondaries() {
     assert_eq!(check(Choices::SLASH).base_power, 80.0);
     assert_eq!(check(Choices::STEELWING).accuracy, 100.0);
 
-    // Verify Freeze-Dry produces 0 freeze branches in a real Champions doubles turn
     let mut fd = battle();
     set_move(&mut fd, A, P0, Choices::FREEZEDRY);
     set_move_slot(&mut fd, A, P0, M1, Choices::SPLASH);

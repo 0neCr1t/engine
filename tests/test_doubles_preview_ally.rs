@@ -30,7 +30,6 @@ fn doubles_state() -> State {
     state
 }
 
-// Sums to 100, leaves the input untouched, and every branch ends canonical and reverses cleanly.
 fn assert_branches(state: &mut State, branches: &[StateInstructions]) {
     let total: f32 = branches.iter().map(|b| b.percentage).sum();
     assert!((total - 100.0).abs() < 1e-3, "branches sum to {}", total);
@@ -105,7 +104,6 @@ fn test_vgc_preview_installs_leads_and_faints_unselected() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:2194–2207 applies Intimidate to every adjacent foe.
 #[test]
 fn test_vgc_preview_entry_abilities_run_by_speed() {
     let mut state = doubles_state();
@@ -125,8 +123,6 @@ fn test_vgc_preview_entry_abilities_run_by_speed() {
         .filter(|i| matches!(i, Instruction::ChangeWeather(_) | Instruction::Boost(_)))
         .collect();
     assert_eq!(4, effects.len());
-    // Showdown 7aa073f data/mods/gen4/abilities.ts:103-110,234-236: in gen4 Drought and
-    // Drizzle (priority 11) run before Intimidate (priority 10) regardless of Speed.
     let (sun, intimidate, rain) = if cfg!(feature = "gen4") {
         (0, 2..4, 1)
     } else {
@@ -214,7 +210,6 @@ fn spend_ally_attack_pp() -> Instruction {
 
 #[test]
 fn test_tackle_damages_only_the_ally() {
-    // Showdown 7aa073f sim/battle-actions.ts:334–348 spends the attacker's PP before hitting.
     let mut state = doubles_state();
     state.side_one.pokemon[PokemonIndex::P1].defense = 80;
     let damage = expected_tackle_damage(&state);
@@ -279,7 +274,6 @@ fn test_branch_on_damage_against_ally_splits_crits() {
 
 #[test]
 fn test_ground_move_has_no_effect_on_flying_ally() {
-    // Showdown 7aa073f sim/battle-actions.ts:339,720–730 spends PP before type immunity.
     let mut state = doubles_state();
     state.side_one.pokemon[PokemonIndex::P1].types = (PokemonType::FLYING, PokemonType::TYPELESS);
     let branches = use_on_ally(&mut state, 0, Choices::DRILLRUN, true);
@@ -319,8 +313,6 @@ fn test_thunder_wave_paralyzes_the_ally() {
 
 #[test]
 fn test_thunder_wave_fails_on_ground_ally() {
-    // Showdown 7aa073f data/moves.ts:19598–19611 sets ignoreImmunity to false.
-    // sim/battle-actions.ts:339,720–730 spends PP before checking immunity.
     let mut state = doubles_state();
     state.side_one.pokemon[PokemonIndex::P1].types = (PokemonType::GROUND, PokemonType::TYPELESS);
     let branches = use_on_ally(&mut state, 0, Choices::THUNDERWAVE, false);

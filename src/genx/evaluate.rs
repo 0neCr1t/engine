@@ -71,9 +71,6 @@ fn evaluate_poison(pokemon: &Pokemon, base_score: f32) -> f32 {
 }
 
 fn evaluate_burned(pokemon: &Pokemon) -> f32 {
-    // burn is not as punishing in certain situations
-
-    // guts, marvel scale, quick feet will result in a positive evaluation
     match pokemon.ability {
         Abilities::GUTS | Abilities::MARVELSCALE | Abilities::QUICKFEET => {
             return -2.0 * POKEMON_BURNED
@@ -88,7 +85,6 @@ fn evaluate_burned(pokemon: &Pokemon) -> f32 {
         }
     }
 
-    // don't make burn as punishing for special attackers
     if pokemon.special_attack > pokemon.attack {
         multiplier /= 2.0;
     }
@@ -154,8 +150,6 @@ fn evaluate_pokemon(pokemon: &Pokemon) -> f32 {
         score += 10.0;
     }
 
-    // without this a low hp pokemon could get a negative score and incentivize the other side
-    // to keep it alive
     if score < 0.0 {
         score = 0.0;
     }

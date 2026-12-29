@@ -35,20 +35,6 @@ class PokemonIndex(StrEnum):
 
 @dataclass
 class IterativeDeepeningResult:
-    """
-    Result of an Iterative Deepening Expectiminimax Search
-
-    :param side_one: The moves for side_one
-    :type side_one: list[str]
-    :param side_two: The moves for side_two
-    :type side_two: list[str]
-    :param matrix: A vector representing the payoff matrix of the search.
-        Pruned branches are represented by None
-    :type matrix: int
-    :param depth_searched: The depth that was searched to
-    :type depth_searched: int
-    """
-
     side_one: list[str]
     side_two: list[str]
     matrix: list[float]
@@ -65,13 +51,6 @@ class IterativeDeepeningResult:
         )
 
     def get_safest_move(self) -> str:
-        """
-        Get the safest move for side_one
-        The safest move is the move that minimizes the loss for the turn
-
-        :return: The safest move
-        :rtype: str
-        """
         safest_value = float("-inf")
         safest_s1_index = 0
         vec_index = 0
@@ -93,17 +72,6 @@ class IterativeDeepeningResult:
 
 @dataclass
 class MctsSideResult:
-    """
-    Result of a Monte Carlo Tree Search for a single side
-
-    :param move_choice: The move that was chosen
-    :type move_choice: str
-    :param total_score: The total score of the chosen move
-    :type total_score: float
-    :param visits: The number of times the move was chosen
-    :type visits: int
-    """
-
     move_choice: str
     total_score: float
     visits: int
@@ -111,17 +79,6 @@ class MctsSideResult:
 
 @dataclass
 class MctsResult:
-    """
-    Result of a Monte Carlo Tree Search
-
-    :param side_one: Result for side one
-    :type side_one: list[MctsSideResult]
-    :param side_two: Result for side two
-    :type side_two: list[MctsSideResult]
-    :param total_visits: Total number of monte carlo iterations
-    :type total_visits: int
-    """
-
     side_one: list[MctsSideResult]
     side_two: list[MctsSideResult]
     total_visits: int
@@ -152,40 +109,12 @@ class MctsResult:
 def monte_carlo_tree_search(
     state: State, duration_ms: int = 1000, iterations: int = 0, threads: int = 1
 ) -> MctsResult:
-    """
-    Perform monte-carlo-tree-search on the given state and for the given duration
-
-    A very small duration_ms can return total_visits == 0. If side one has at most one
-    option, the search stops after about 1,000 iterations even if time remains.
-
-    :param state: the state to search through
-    :type state: State
-    :param duration_ms: time in milliseconds to run the search. ignored if iterations > 0
-    :type duration_ms: int
-    :param iterations: Number of monte-carlo iterations to run, in batches of 1,000 per
-        thread. If side one has at most one option, only one batch per thread runs.
-    :type iterations: int
-    :param threads: number of threads. Doubles builds accept values from 1 through the lower of 64 and the available parallelism.
-    :type threads: int
-    :return: the result of the search
-    :rtype: MctsResult
-    """
     return MctsResult._from_rust(mcts(state, duration_ms, iterations, threads))
 
 
 def iterative_deepening_expectiminimax(
     state: State, duration_ms: int = 1000
 ) -> IterativeDeepeningResult:
-    """
-    Perform an iterative-deepening expectiminimax search on the given state and for the given duration
-
-    :param state: the state to search through
-    :type state: State
-    :param duration_ms: time in milliseconds to run the search
-    :type duration_ms: int
-    :return: the result of the search
-    :rtype: IterativeDeepeningResult
-    """
     result = IterativeDeepeningResult._from_rust(id(state, duration_ms))
     if DOUBLES_ENABLED:
         result._is_doubles = (

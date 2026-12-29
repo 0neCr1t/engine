@@ -104,7 +104,6 @@ pub fn choice_special_effect(
             state.reset_boosts(&SideReference::SideOne, &mut instructions.instruction_list);
             state.reset_boosts(&SideReference::SideTwo, &mut instructions.instruction_list);
         }
-        // Gen1 Rest lasts 1 turn less (2 turns versus 3) because you cannot attack on the turn you wake up
         Choices::REST => {
             let active_index = attacking_side.active_index;
             let active_pkmn = attacking_side.get_active();
@@ -201,7 +200,6 @@ pub fn choice_after_damage_hit(
 ) {
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
 
-    // gen1 recharge does not apply if the defending pokemon has fainted
     if choice.flags.recharge && defending_side.get_active().hp != 0 {
         let instruction = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: attacking_side_ref.clone(),
@@ -215,7 +213,6 @@ pub fn choice_after_damage_hit(
 }
 
 pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
-    // Panics if you pass a choice that does not have a corresponding volatile status
     match choice {
         Choices::DIG => PokemonVolatileStatus::DIG,
         Choices::FLY => PokemonVolatileStatus::FLY,

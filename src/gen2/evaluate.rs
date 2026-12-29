@@ -44,8 +44,6 @@ const SAFE_GUARD: f32 = 5.0;
 const SPIKES: f32 = -7.0;
 
 fn evaluate_burned(pokemon: &Pokemon) -> f32 {
-    // burn is not as punishing in certain situations
-
     let mut multiplier = 0.0;
     for mv in pokemon.moves.into_iter() {
         if mv.choice.category == MoveCategory::Physical {
@@ -53,7 +51,6 @@ fn evaluate_burned(pokemon: &Pokemon) -> f32 {
         }
     }
 
-    // don't make burn as punishing for special attackers
     if pokemon.special_attack > pokemon.attack {
         multiplier /= 2.0;
     }

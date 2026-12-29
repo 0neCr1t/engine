@@ -233,11 +233,7 @@ impl Pokemon {
                             continue;
                         }
                     }
-                    _ => {
-                        // there are some situations where you switched out and got encored into
-                        // a move from a different pokemon because you also have that move.
-                        // just assume nothing is locked in this case
-                    }
+                    _ => {}
                 }
                 vec.push(MoveChoice::Move(iter.pokemon_move_index));
             }
@@ -282,7 +278,6 @@ impl Pokemon {
             return false;
         }
         match volatile_status {
-            // grass immunity to leechseed covered by `powder`
             PokemonVolatileStatus::LEECHSEED | PokemonVolatileStatus::CONFUSION => {
                 if active_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
                     return false;
@@ -676,11 +671,6 @@ impl State {
     }
 
     pub fn set_conditional_mechanics(&mut self) {
-        /*
-        These mechanics are not always relevant but when they are it
-        is important that they are enabled. Enabling them all the time would
-        suffer about a 20% performance hit.
-        */
         self.set_damage_dealt_flag();
         self.set_last_used_move_flag();
     }

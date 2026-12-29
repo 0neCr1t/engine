@@ -100,7 +100,6 @@ fn simulate(state: &State, a: SideAction, b: SideAction) -> Vec<(StateInstructio
         .collect()
 }
 
-// Showdown 7aa073f data/moves.ts:6045,17770 and sim/battle.ts:428.
 #[test]
 fn follow_me_deflects_an_enemy_move_and_spotlight_has_precedence() {
     let mut state = battle();
@@ -126,7 +125,6 @@ fn follow_me_deflects_an_enemy_move_and_spotlight_has_precedence() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:14603 and data/mods/gen5/moves.ts:685.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn rage_powder_respects_grass_and_overcoat_since_gen6() {
@@ -152,7 +150,6 @@ fn rage_powder_respects_grass_and_overcoat_since_gen6() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:2344,4647 and data/mods/gen4/abilities.ts:269,488.
 #[test]
 fn typed_redirection_includes_allies_and_gen4_only_redirects() {
     for (move_id, ability) in [
@@ -176,8 +173,6 @@ fn typed_redirection_includes_allies_and_gen4_only_redirects() {
     }
 }
 
-// Showdown 7aa073f sim/battle.ts:428–433. When priority and Speed tie,
-// the engine branches uniformly because it does not store ability effect order.
 #[test]
 fn equal_speed_redirectors_share_probability() {
     let mut state = battle();
@@ -209,8 +204,6 @@ fn equal_speed_redirectors_share_probability() {
     assert_eq!(receivers, [true; 2]);
 }
 
-// Showdown 7aa073f sim/battle.ts:2470–2487, data/moves.ts:17142,
-// and data/abilities.ts:3487,4514.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn stalwart_propeller_tail_and_snipe_shot_bypass_follow_me() {
@@ -233,7 +226,6 @@ fn stalwart_propeller_tail_and_snipe_shot_bypass_follow_me() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:20815 and data/mods/gen5/moves.ts:990.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn wide_guard_blocks_ally_spread_and_rolls_only_in_gen5() {
@@ -258,7 +250,6 @@ fn wide_guard_blocks_ally_spread_and_rolls_only_in_gen5() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:14494 and data/mods/gen5/moves.ts:655.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn quick_guard_sees_prankster_after_gen5_and_blocks_quick_attack() {
@@ -282,7 +273,6 @@ fn quick_guard_sees_prankster_after_gen5_and_blocks_quick_attack() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:3146,10990.
 #[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8"))]
 #[test]
 fn crafty_shield_blocks_status_and_mat_block_requires_the_first_action() {
@@ -322,8 +312,6 @@ fn crafty_shield_blocks_status_and_mat_block_requires_the_first_action() {
     }
 }
 
-// Showdown 7aa073f data/conditions.ts:443, data/mods/gen4/conditions.ts:138,
-// and data/mods/gen5/conditions.ts:24.
 #[test]
 fn protect_family_shares_per_slot_stall_and_a_failed_roll_spends_pp() {
     let mut state = battle();
@@ -352,7 +340,6 @@ fn protect_family_shares_per_slot_stall_and_a_failed_roll_spends_pp() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:985,2023,9912,12878,16409,17539 and data/mods/gen7/moves.ts:496.
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]
 #[test]
 fn slot_shields_use_the_correct_status_filter_and_contact_effect() {
@@ -411,7 +398,6 @@ fn slot_shields_use_the_correct_status_filter_and_contact_effect() {
     }
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:821–845 and data/mods/gen4/moves.ts:450.
 #[test]
 fn feint_breaks_a_slot_shield_and_the_enemy_side_guard() {
     let mut state = battle();
@@ -450,7 +436,6 @@ fn duration_codec_reads_optional_ally_switch_streak_and_move_target() {
     }
 }
 
-// Showdown 7aa073f data/mods/champions/abilities.ts:86,126 and scripts.ts:468.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn guard_bypass_does_not_remove_protect_for_the_next_attacker() {
@@ -484,7 +469,6 @@ fn guard_bypass_does_not_remove_protect_for_the_next_attacker() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:302 and sim/battle.ts:1621.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place() {
@@ -521,7 +505,6 @@ fn ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:330–346.
 #[cfg(any(feature = "gen9", feature = "champions"))]
 #[test]
 fn ally_switch_streak_follows_the_user_and_resets_after_a_failed_roll() {
@@ -560,7 +543,6 @@ fn ally_switch_streak_follows_the_user_and_resets_after_a_failed_roll() {
     assert!((chance - 100.0 / 9.0).abs() < 0.001);
 }
 
-// Showdown 7aa073f data/moves.ts:195,14459.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn after_you_and_quash_change_the_order_of_pending_actions() {
@@ -584,7 +566,6 @@ fn after_you_and_quash_change_the_order_of_pending_actions() {
     }
 }
 
-// Showdown 7aa073f data/mods/gen7/moves.ts:750–766 and data/moves.ts:14459–14477.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn multiple_quashed_actions_follow_the_generation_queue_order() {
@@ -843,7 +824,6 @@ fn quash_marker_reloads_when_only_one_side_has_two_slots() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:9646 and sim/battle-queue.ts:282.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -868,7 +848,6 @@ fn instruct_repeats_the_last_target_and_spends_pp_without_using_the_queued_actio
     }
 }
 
-// Showdown 7aa073f data/moves.ts:9653–9676 and sim/pokemon.ts:925–935.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -896,7 +875,6 @@ fn instruct_reuses_the_saved_position_after_serialization_between_turns() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:3736 and data/items.ts:1247.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn quick_draw_branches_at_thirty_percent_and_preempts_custap_on_activation() {
@@ -930,7 +908,6 @@ fn quick_draw_branches_at_thirty_percent_and_preempts_custap_on_activation() {
     }
 }
 
-// Showdown 7aa073f sim/battle-queue.ts:249 and data/items.ts:1247–1268.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn custap_uses_fractional_priority_and_respects_unnerve_in_the_other_slot() {
@@ -959,7 +936,6 @@ fn custap_uses_fractional_priority_and_respects_unnerve_in_the_other_slot() {
     }
 }
 
-// Showdown 7aa073f data/items.ts:1256–1268 and data/abilities.ts:4849–4870.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -984,7 +960,6 @@ fn custap_consumption_transfers_an_item_from_the_partner_via_symbiosis() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:14113–14157 and data/items.ts:1247.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -1025,8 +1000,6 @@ fn psychic_terrain_blocks_only_positive_priority_against_grounded_foes() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:604, data/conditions.ts:813,
-// and data/mods/champions/scripts.ts:44–132 and moves.ts:708.
 #[cfg(any(feature = "gen9", feature = "champions"))]
 #[test]
 fn commander_removes_tatsugiri_from_actions_and_champions_spread_scaling() {
@@ -1055,7 +1028,6 @@ fn commander_removes_tatsugiri_from_actions_and_champions_spread_scaling() {
     assert!(b
         .iter()
         .all(|side| side[1] == PASS && !matches!(side[0].choice, MoveChoice::Switch(_))));
-    // Dazzling Gleam hits only the foes, so Champions can use the single-target modifier.
     moves(
         &mut state,
         [Choices::DAZZLINGGLEAM, Choices::NONE],
@@ -1080,7 +1052,6 @@ fn commander_removes_tatsugiri_from_actions_and_champions_spread_scaling() {
     }
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:376–402 and data/abilities.ts:829.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -1104,7 +1075,6 @@ fn dancer_repeats_successful_dance_before_the_next_action_without_pp() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:4943 and sim/pokemon.ts:867–874.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn telepathy_uses_real_foe_gas_and_pressure_counts_redirected_recipients() {
@@ -1136,7 +1106,6 @@ fn telepathy_uses_real_foe_gas_and_pressure_counts_redirected_recipients() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:6045, data/abilities.ts:2344, and sim/pokemon.ts:812–874.
 #[test]
 fn spread_bypasses_position_redirection_and_finishes_canonical() {
     let mut state = battle();
@@ -1161,7 +1130,6 @@ fn spread_bypasses_position_redirection_and_finishes_canonical() {
     }
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:505–535 and data/abilities.ts:4647–4667.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -1189,7 +1157,6 @@ fn typed_redirection_uses_the_modified_type_before_picking_a_recipient() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:20815 and data/mods/gen6/moves.ts:168.
 #[cfg(any(
     feature = "gen6",
     feature = "gen7",
@@ -1225,7 +1192,6 @@ fn wide_guard_applies_to_protectable_status_spread_starting_in_gen7() {
     }
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:821–845.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn feint_clears_an_ally_shield_in_gen5_and_its_side_guard_from_gen6() {
@@ -1245,7 +1211,6 @@ fn feint_clears_an_ally_shield_in_gen5_and_its_side_guard_from_gen6() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:14494 and data/abilities.ts:3736.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn quick_guard_does_not_block_quick_draw_or_custap_on_a_zero_priority_move() {
@@ -1263,7 +1228,6 @@ fn quick_guard_does_not_block_quick_draw_or_custap_on_a_zero_priority_move() {
     }
 }
 
-// Showdown 7aa073f sim/battle.ts:2470–2487 and data/moves.ts:17142.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn snipe_shot_tracks_its_original_occupant_through_ally_switch() {
@@ -1280,7 +1244,6 @@ fn snipe_shot_tracks_its_original_occupant_through_ally_switch() {
     }
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:376–402 and data/moves.ts:15882.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",

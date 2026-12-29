@@ -37,9 +37,6 @@ fn reset_damage_dealt(
     side_reference: &SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
-    // This creates instructions but does not modify the side
-    // because this function is called before the state applies the instructions
-
     if side.damage_dealt.damage != 0 {
         incoming_instructions
             .instruction_list
@@ -222,12 +219,6 @@ pub fn add_remove_status_instructions(
     side_reference: SideReference,
     side: &mut Side,
 ) {
-    /*
-    Single place to check for status removals, add the necessary instructions, and update the pokemon's status
-
-    This is necessary because of some side effects to removing statuses
-    i.e. a pre-mature wake-up from rest must set rest_turns to 0
-    */
     let pkmn = &mut side.pokemon[pokemon_index];
     incoming_instructions
         .instruction_list
@@ -284,24 +275,19 @@ pub fn immune_to_status(
         .contains(&PokemonVolatileStatus::SUBSTITUTE)
         || target_side.side_conditions.safeguard > 0)
         && status_target == &MoveTarget::Opponent
-    // substitute/safeguard don't block if the target is yourself (eg. rest)
     {
         true
     } else {
-        // Specific status immunity
         match status {
             PokemonStatus::BURN => target_pkmn.has_type(&PokemonType::FIRE),
             PokemonStatus::FREEZE => {
                 target_pkmn.has_type(&PokemonType::ICE) || target_side.has_alive_frozen_pokemon()
             }
             PokemonStatus::SLEEP => {
-                // sleep clause
                 status_target == &MoveTarget::Opponent
                     && target_side.has_alive_non_rested_sleeping_pkmn()
             }
             PokemonStatus::PARALYZE => {
-                // gen1 paralysis cannot be applied from a secondary effect if one of
-                // the defender's types is the same as the move's type
                 from_secondary && target_pkmn.has_type(&attacker_choice.move_type)
             }
             PokemonStatus::POISON | PokemonStatus::TOXIC => {
@@ -358,10 +344,6 @@ fn get_instructions_from_status_effects(
 }
 
 pub fn get_boost_amount(side: &Side, boost: &PokemonBoostableStat, amount: i8) -> i8 {
-    /*
-    returns that amount that can actually be applied from the attempted boost amount
-        e.g. using swordsdance at +5 attack would result in a +1 boost instead of +2
-    */
     let current_boost = side.get_boost_from_boost_enum(boost);
 
     if amount > 0 {
@@ -440,7 +422,6 @@ fn get_instructions_from_boosts(
             &target_side_ref,
             incoming_instructions,
         ) {
-            // gen1 burn & paralysis nullify if self boosting attack or speed respectively
             if pkmn_boostable_stat == &PokemonBoostableStat::Attack
                 && side.get_active_immutable().status == PokemonStatus::BURN
                 && attacking_side_reference == &target_side_ref
@@ -563,7 +544,7 @@ fn get_instructions_from_secondaries(
                 }
                 state.reverse_instructions(&secondary_hit_instructions.instruction_list);
                 return_instruction_list.insert(i, secondary_hit_instructions);
-                i += 1; // Increment i only if we didn't remove an element
+                i += 1;
             }
         }
     }
@@ -611,14 +592,6 @@ fn check_move_hit_or_miss(
     incoming_instructions: &mut StateInstructions,
     frozen_instructions: &mut Vec<StateInstructions>,
 ) {
-    /*
-    Checks whether a move can miss
-
-    If the move can miss - adds it to `frozen_instructions`, signifying that the rest of the
-    half-turn will not run.
-
-    Otherwise, update the incoming instructions' percent_hit to reflect the chance of the move hitting
-    */
     let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
@@ -804,7 +777,6 @@ fn move_has_no_effect(state: &State, choice: &Choice, attacking_side_ref: &SideR
 
 fn cannot_use_move(state: &State, choice: &Choice, attacking_side_ref: &SideReference) -> bool {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
-    // If the opponent has 0 hp, you can't use a non-status move
     if defending_side.get_active_immutable().hp == 0 && choice.category != MoveCategory::Status {
         return true;
     } else if attacking_side
@@ -827,7 +799,6 @@ pub fn before_move(
     modify_choice(state, choice, defender_choice, attacking_side);
 
     let (attacking_side, _defending_side) = state.get_both_sides_immutable(attacking_side);
-    // Update Choice for `charge` moves
     if choice.flags.charge {
         let charge_volatile_status = charge_choice_to_volatile(&choice.move_id);
         if !attacking_side
@@ -854,101 +825,23 @@ fn generate_instructions_from_existing_status_conditions(
     let attacker_active = attacking_side.get_active();
     match attacker_active.status {
         PokemonStatus::PARALYZE => {
-            // Fully-Paralyzed Branch
             let mut fully_paralyzed_instruction = incoming_instructions.clone();
             fully_paralyzed_instruction.update_percentage(0.25);
             final_instructions.push(fully_paralyzed_instruction);
 
-            // Non-Paralyzed Branch
             incoming_instructions.update_percentage(0.75);
         }
         PokemonStatus::FREEZE => {
-            // Gen1 cannot thaw on your own
             final_instructions.push(incoming_instructions.clone());
             incoming_instructions.update_percentage(0.0);
         }
-        PokemonStatus::SLEEP => {
-            match attacker_active.rest_turns {
-                // Pokemon is not asleep because of Rest.
-                0 => {
-                    let current_sleep_turns = attacker_active.sleep_turns;
-                    let chance_to_wake = chance_to_wake_up(current_sleep_turns);
-                    if chance_to_wake == 1.0 {
-                        attacker_active.status = PokemonStatus::NONE;
-                        attacker_active.sleep_turns = 0;
-                        incoming_instructions
-                            .instruction_list
-                            .push(Instruction::ChangeStatus(ChangeStatusInstruction {
-                                side_ref: *attacking_side_ref,
-                                pokemon_index: current_active_index,
-                                old_status: PokemonStatus::SLEEP,
-                                new_status: PokemonStatus::NONE,
-                            }));
-                        incoming_instructions
-                            .instruction_list
-                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                side_ref: *attacking_side_ref,
-                                pokemon_index: current_active_index,
-                                new_turns: 0,
-                                previous_turns: current_sleep_turns,
-                            }));
-                        final_instructions.push(incoming_instructions.clone());
-                        incoming_instructions.update_percentage(0.0);
-                    } else if chance_to_wake == 0.0 {
-                        let mut still_asleep_instruction = incoming_instructions.clone();
-                        still_asleep_instruction.update_percentage(1.0);
-                        still_asleep_instruction
-                            .instruction_list
-                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                side_ref: *attacking_side_ref,
-                                pokemon_index: current_active_index,
-                                new_turns: current_sleep_turns + 1,
-                                previous_turns: current_sleep_turns,
-                            }));
-                        final_instructions.push(still_asleep_instruction);
-                        incoming_instructions.update_percentage(0.0);
-                    } else {
-                        // still asleep
-                        let mut still_asleep_instruction = incoming_instructions.clone();
-                        still_asleep_instruction.update_percentage(1.0 - chance_to_wake);
-                        still_asleep_instruction
-                            .instruction_list
-                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                side_ref: *attacking_side_ref,
-                                pokemon_index: current_active_index,
-                                new_turns: current_sleep_turns + 1,
-                                previous_turns: current_sleep_turns,
-                            }));
-                        final_instructions.push(still_asleep_instruction);
-
-                        // wakes up
-                        incoming_instructions.update_percentage(chance_to_wake);
-                        attacker_active.status = PokemonStatus::NONE;
-                        attacker_active.sleep_turns = 0;
-                        incoming_instructions
-                            .instruction_list
-                            .push(Instruction::ChangeStatus(ChangeStatusInstruction {
-                                side_ref: *attacking_side_ref,
-                                pokemon_index: current_active_index,
-                                old_status: PokemonStatus::SLEEP,
-                                new_status: PokemonStatus::NONE,
-                            }));
-                        incoming_instructions
-                            .instruction_list
-                            .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                                side_ref: *attacking_side_ref,
-                                pokemon_index: current_active_index,
-                                new_turns: 0,
-                                previous_turns: current_sleep_turns,
-                            }));
-                        final_instructions.push(incoming_instructions.clone());
-                        incoming_instructions.update_percentage(0.0);
-                    }
-                }
-                // Pokemon is asleep because of Rest, and will wake up this turn
-                1 => {
+        PokemonStatus::SLEEP => match attacker_active.rest_turns {
+            0 => {
+                let current_sleep_turns = attacker_active.sleep_turns;
+                let chance_to_wake = chance_to_wake_up(current_sleep_turns);
+                if chance_to_wake == 1.0 {
                     attacker_active.status = PokemonStatus::NONE;
-                    attacker_active.rest_turns -= 1;
+                    attacker_active.sleep_turns = 0;
                     incoming_instructions
                         .instruction_list
                         .push(Instruction::ChangeStatus(ChangeStatusInstruction {
@@ -959,28 +852,96 @@ fn generate_instructions_from_existing_status_conditions(
                         }));
                     incoming_instructions
                         .instruction_list
-                        .push(Instruction::DecrementRestTurns(
-                            DecrementRestTurnsInstruction {
-                                side_ref: *attacking_side_ref,
-                            },
-                        ));
+                        .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                            pokemon_index: current_active_index,
+                            new_turns: 0,
+                            previous_turns: current_sleep_turns,
+                        }));
+                    final_instructions.push(incoming_instructions.clone());
+                    incoming_instructions.update_percentage(0.0);
+                } else if chance_to_wake == 0.0 {
+                    let mut still_asleep_instruction = incoming_instructions.clone();
+                    still_asleep_instruction.update_percentage(1.0);
+                    still_asleep_instruction
+                        .instruction_list
+                        .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                            pokemon_index: current_active_index,
+                            new_turns: current_sleep_turns + 1,
+                            previous_turns: current_sleep_turns,
+                        }));
+                    final_instructions.push(still_asleep_instruction);
+                    incoming_instructions.update_percentage(0.0);
+                } else {
+                    let mut still_asleep_instruction = incoming_instructions.clone();
+                    still_asleep_instruction.update_percentage(1.0 - chance_to_wake);
+                    still_asleep_instruction
+                        .instruction_list
+                        .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                            pokemon_index: current_active_index,
+                            new_turns: current_sleep_turns + 1,
+                            previous_turns: current_sleep_turns,
+                        }));
+                    final_instructions.push(still_asleep_instruction);
+
+                    incoming_instructions.update_percentage(chance_to_wake);
+                    attacker_active.status = PokemonStatus::NONE;
+                    attacker_active.sleep_turns = 0;
+                    incoming_instructions
+                        .instruction_list
+                        .push(Instruction::ChangeStatus(ChangeStatusInstruction {
+                            side_ref: *attacking_side_ref,
+                            pokemon_index: current_active_index,
+                            old_status: PokemonStatus::SLEEP,
+                            new_status: PokemonStatus::NONE,
+                        }));
+                    incoming_instructions
+                        .instruction_list
+                        .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                            pokemon_index: current_active_index,
+                            new_turns: 0,
+                            previous_turns: current_sleep_turns,
+                        }));
                     final_instructions.push(incoming_instructions.clone());
                     incoming_instructions.update_percentage(0.0);
                 }
-                // Pokemon is asleep because of Rest, and will stay asleep this turn
-                2 | 3 => {
-                    attacker_active.rest_turns -= 1;
-                    incoming_instructions
-                        .instruction_list
-                        .push(Instruction::DecrementRestTurns(
-                            DecrementRestTurnsInstruction {
-                                side_ref: *attacking_side_ref,
-                            },
-                        ));
-                }
-                _ => panic!("Invalid rest_turns value: {}", attacker_active.rest_turns),
             }
-        }
+            1 => {
+                attacker_active.status = PokemonStatus::NONE;
+                attacker_active.rest_turns -= 1;
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::ChangeStatus(ChangeStatusInstruction {
+                        side_ref: *attacking_side_ref,
+                        pokemon_index: current_active_index,
+                        old_status: PokemonStatus::SLEEP,
+                        new_status: PokemonStatus::NONE,
+                    }));
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::DecrementRestTurns(
+                        DecrementRestTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                        },
+                    ));
+                final_instructions.push(incoming_instructions.clone());
+                incoming_instructions.update_percentage(0.0);
+            }
+            2 | 3 => {
+                attacker_active.rest_turns -= 1;
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::DecrementRestTurns(
+                        DecrementRestTurnsInstruction {
+                            side_ref: *attacking_side_ref,
+                        },
+                    ));
+            }
+            _ => panic!("Invalid rest_turns value: {}", attacker_active.rest_turns),
+        },
         _ => {}
     }
 
@@ -998,7 +959,7 @@ fn generate_instructions_from_existing_status_conditions(
         let mut damage_dealt = 2.0 * attacker_active.level as f32;
         damage_dealt = damage_dealt.floor() / 5.0;
         damage_dealt = damage_dealt.floor() + 2.0;
-        damage_dealt = damage_dealt.floor() * 40.0; // 40 is the base power of confusion damage
+        damage_dealt = damage_dealt.floor() * 40.0;
         damage_dealt = damage_dealt * attacking_stat as f32 / defending_stat as f32;
         damage_dealt = damage_dealt.floor() / 50.0;
         damage_dealt = damage_dealt.floor() + 2.0;
@@ -1080,7 +1041,6 @@ pub fn generate_instructions_from_move(
         return;
     }
 
-    // If the move is a charge move, remove the volatile status if damage was done
     if choice.flags.charge {
         let side = state.get_side(&attacking_side);
         let volatile_status = charge_choice_to_volatile(&choice.move_id);
@@ -1113,9 +1073,6 @@ pub fn generate_instructions_from_move(
         return;
     }
 
-    // most of the time pp decrement doesn't matter and just adds another instruction
-    // so we only decrement pp if the move is at 10 or less pp since that is when it starts
-    // to matter
     let attacker_side = state.get_side(&attacking_side);
     let active = attacker_side.get_active();
     if active.moves[&choice.move_index].pp < 10 {
@@ -1174,7 +1131,6 @@ pub fn generate_instructions_from_move(
         return;
     }
 
-    // start multi-hit
     let hit_count;
     match choice.multi_hit() {
         MultiHitMove::None => {
@@ -1210,7 +1166,6 @@ pub fn generate_instructions_from_move(
     let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
     let crit_instructions: Option<StateInstructions>;
 
-    // Only calculate crit if regular damage doesn't KO
     if average_damage < defender_side.get_active().hp {
         let crit_rate = attacker_side.get_active().crit_rate(&choice.move_id);
         let mut crit = incoming_instructions.clone();
@@ -1221,7 +1176,6 @@ pub fn generate_instructions_from_move(
         crit_instructions = None
     }
 
-    // Non-Crit
     if incoming_instructions.percentage != 0.0 {
         for _ in 0..hit_count {
             if does_damage {
@@ -1286,7 +1240,6 @@ pub fn generate_instructions_from_move(
         state.reverse_instructions(&incoming_instructions.instruction_list);
     }
 
-    // Crit
     if let Some(mut crit_instructions) = crit_instructions {
         if crit_instructions.percentage != 0.0 {
             state.apply_instructions(&crit_instructions.instruction_list);
@@ -1442,7 +1395,6 @@ pub fn add_end_of_turn_instructions(
 
     let sides = [first_move_side, &first_move_side.get_other_side()];
 
-    // status damage
     for side_ref in sides {
         let side = state.get_side(side_ref);
         let toxic_count = side.side_conditions.toxic_count as f32;
@@ -1513,7 +1465,6 @@ pub fn add_end_of_turn_instructions(
         }
     }
 
-    // leechseed sap
     for side_ref in sides {
         let (leechseed_side, other_side) = state.get_both_sides(side_ref);
         if leechseed_side
@@ -1550,7 +1501,6 @@ pub fn add_end_of_turn_instructions(
         }
     }
 
-    // volatile status damage
     for side_ref in sides {
         let side = state.get_side(side_ref);
         let active_pkmn = side.get_active();
@@ -1609,7 +1559,7 @@ fn handle_both_moves(
         let state_instruction = state_instructions_vec.remove(0);
         generate_instructions_from_move(
             state,
-            &mut second_move_side_choice.clone(), // this clone is needed because the choice may be modified in this loop
+            &mut second_move_side_choice.clone(),
             first_move_side_choice,
             first_move_side_ref.get_other_side(),
             state_instruction,
@@ -1699,7 +1649,6 @@ pub fn generate_instructions_from_move_pair(
             incoming_instructions.update_percentage(0.5);
             side_one_moves_first_instruction.update_percentage(0.5);
 
-            // side_one moves first
             handle_both_moves(
                 state,
                 &mut side_one_choice,
@@ -1715,7 +1664,6 @@ pub fn generate_instructions_from_move_pair(
                 }
             }
 
-            // side_two moves first
             let mut side_two_moves_first_si = Vec::with_capacity(4);
             handle_both_moves(
                 state,
@@ -1732,7 +1680,6 @@ pub fn generate_instructions_from_move_pair(
                 }
             }
 
-            // combine both vectors into the final vector
             state_instructions_vec.extend(side_two_moves_first_si);
         }
     }
@@ -1759,11 +1706,9 @@ pub fn calculate_damage_rolls(
         .get_active_immutable();
     match choice.move_id {
         Choices::SEISMICTOSS | Choices::NIGHTSHADE => {
-            // Gen1 Seismic Toss / Night Shade do not check type effectiveness
             return Some(vec![attacker_active.level as i16]);
         }
         Choices::SUPERFANG => {
-            // Gen1 Super Fang does not check type effectiveness
             return Some(vec![defender_active.hp / 2]);
         }
 

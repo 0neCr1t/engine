@@ -190,8 +190,6 @@ pub fn choice_after_damage_hit(
         attacking_side
             .volatile_statuses
             .insert(PokemonVolatileStatus::MUSTRECHARGE);
-
-    // Recharging and truant are mutually exclusive, with recharge taking priority
     } else if attacker_active.ability == Abilities::TRUANT {
         let instruction = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: attacking_side_ref.clone(),
@@ -255,8 +253,6 @@ fn destinybond_before_move(
     choice: &Choice,
     instructions: &mut StateInstructions,
 ) {
-    // gens 2-6 destinybond is only removed if you are not using destinybond
-    // destinybond is preserved, even if used twice in a row
     if choice.move_id != Choices::DESTINYBOND
         && attacking_side
             .volatile_statuses

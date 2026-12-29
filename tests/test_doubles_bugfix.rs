@@ -39,7 +39,6 @@ fn speed_stages(state: &State) -> [i8; 4] {
     ]
 }
 
-// Showdown 7aa073f data/abilities.ts:725 and sim/battle.ts:2054.
 #[test]
 fn cotton_down_audit_turn_and_mcts_respect_the_speed_floor() {
     let mut state = audit_fixture();
@@ -70,7 +69,6 @@ fn cotton_down_audit_turn_and_mcts_respect_the_speed_floor() {
     assert_eq!(format!("{state:?}"), before);
 }
 
-// Showdown 7aa073f data/abilities.ts:725 and sim/battle.ts:2054.
 #[test]
 fn cotton_down_on_ally_hits_lowers_each_other_slot_once_per_hit() {
     for (move_id, foe_stage) in [
@@ -102,7 +100,6 @@ fn cotton_down_on_ally_hits_lowers_each_other_slot_once_per_hit() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:3450-3475.
 #[test]
 fn defog_against_ally_clears_reflect_once() {
     let mut state = audit_fixture();
@@ -140,7 +137,6 @@ fn defog_against_ally_clears_reflect_once() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:13238-13271 models a single countdown.
 #[test]
 fn validation_rejects_multiple_perish_stages_in_either_slot() {
     let malformed = include_str!("fixtures/doubles_bugfix_perish.txt").trim_end();

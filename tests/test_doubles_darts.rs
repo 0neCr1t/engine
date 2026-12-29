@@ -75,7 +75,6 @@ fn simulate(state: &mut State, a: SideAction, b: SideAction) -> Vec<StateInstruc
     out
 }
 
-// Damage per (side, slot) in instruction order, following the focus swaps.
 fn hits(branch: &StateInstructions) -> Vec<(SideReference, usize, i16)> {
     let mut focus = [0; 2];
     let mut out = Vec::new();
@@ -128,7 +127,6 @@ mod dragon_darts {
         simulate(state, [aim(target), PASS], foes)
     }
 
-    // Showdown 7aa073f sim/pokemon.ts:778-788, sim/battle-actions.ts:617,959-1013, data/moves.ts:4124.
     #[test]
     fn dragon_darts_hits_each_foe_once_without_the_spread_modifier() {
         let mut state = battle(&[]);
@@ -147,8 +145,6 @@ mod dragon_darts {
         }
     }
 
-    // Showdown 7aa073f sim/battle-actions.ts:959-1013: the first dart faints its target, the
-    // second still goes to the partner.
     #[test]
     fn dragon_darts_second_hit_reaches_the_partner_after_a_ko() {
         let mut state = battle(&[]);
@@ -162,8 +158,6 @@ mod dragon_darts {
         }
     }
 
-    // Showdown 7aa073f sim/battle-actions.ts:673,721-729 (type immunity) and
-    // sim/battle-actions.ts:687-707 (semi-invulnerability): both darts go to the other foe.
     #[test]
     fn dragon_darts_skips_an_immune_or_semi_invulnerable_target() {
         for fly in [false, true] {
@@ -183,7 +177,6 @@ mod dragon_darts {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:13988-13995 and sim/battle-actions.ts:673.
     #[test]
     fn dragon_darts_against_protect_hits_the_unprotected_foe_twice() {
         let mut state = battle(&[]);
@@ -203,8 +196,6 @@ mod dragon_darts {
         assert!((mass_where(&out, |slots| slots == [1, 1]) - 100.0).abs() < 0.001);
     }
 
-    // Showdown 7aa073f sim/battle-actions.ts:756-818: a dart that misses its target leaves both
-    // hits to the other foe.
     #[test]
     fn dragon_darts_miss_on_one_foe_sends_both_hits_to_the_other() {
         let mut state = battle(&[]);
@@ -214,7 +205,6 @@ mod dragon_darts {
         assert!((mass_where(&out, |slots| slots == [1, 1]) - 25.0).abs() < 0.001);
     }
 
-    // Showdown 7aa073f sim/pokemon.ts:778-783: one live foe, or the user's ally as the target.
     #[test]
     fn dragon_darts_hits_a_lone_target_twice() {
         let mut state = battle(&[]);
@@ -233,8 +223,6 @@ mod dragon_darts {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:6068-6072 (Follow Me cancels the split) and
-    // data/moves.ts:17791-17795 (Spotlight keeps it).
     #[test]
     fn dragon_darts_follows_follow_me_but_splits_from_a_spotlight() {
         let mut state = battle(&[]);
@@ -256,8 +244,6 @@ mod dragon_darts {
     }
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:1413-1428, sim/battle.ts:2884-2887 and
-// sim/battle-actions.ts:216-217 (dragIn picks a random switchable reserve).
 #[test]
 fn dragon_tail_replaces_the_hit_slot_with_either_reserve() {
     let mut state = battle(&[P2, P3]);
@@ -278,8 +264,6 @@ fn dragon_tail_replaces_the_hit_slot_with_either_reserve() {
     assert!((replaced[P3 as usize] - accuracy / 2.0).abs() < 0.001);
 }
 
-// Showdown 7aa073f data/abilities.ts:4704-4708 (Suction Cups) and data/moves.ts:9636-9639
-// (Ingrain) block the drag; the hit itself still lands.
 #[test]
 fn dragon_tail_does_not_drag_suction_cups_or_ingrain() {
     for ingrain in [false, true] {
@@ -304,8 +288,6 @@ fn dragon_tail_does_not_drag_suction_cups_or_ingrain() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:15162-15176 and sim/battle-actions.ts:1413-1428: Roar
-// drags only the chosen slot.
 #[test]
 fn roar_drags_the_chosen_foe_slot() {
     for slot in [0, 1] {

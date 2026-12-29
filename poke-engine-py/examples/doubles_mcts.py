@@ -1,9 +1,3 @@
-"""Run MCTS on a Champions VGC Regulation M-D doubles battle state.
-
-Requires poke-engine built with champions + doubles features:
-    maturin develop --no-default-features --features "champions,doubles"
-"""
-
 from poke_engine import Move, Pokemon, Side, State, monte_carlo_tree_search
 
 

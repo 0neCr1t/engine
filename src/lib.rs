@@ -10,7 +10,6 @@ pub mod engine;
 #[path = "gen3/mod.rs"]
 pub mod engine;
 
-// All other generations
 #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
 #[path = "genx/mod.rs"]
 pub mod engine;
@@ -61,7 +60,6 @@ macro_rules! impl_try_from_str {
 
 #[macro_export]
 macro_rules! define_enum_with_from_str {
-    // Case when a default variant is provided
     (
         #[repr($repr:ident)]
         $(#[$meta:meta])*
@@ -113,7 +111,6 @@ macro_rules! define_enum_with_from_str {
         $crate::impl_try_from_str!($name { $($variant),+ });
     };
 
-    // Case when no default variant is provided
     (
         #[repr($repr:ident)]
         $(#[$meta:meta])*

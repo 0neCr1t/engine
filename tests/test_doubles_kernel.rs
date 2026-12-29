@@ -130,7 +130,6 @@ fn damage_positions(branch: &StateInstructions) -> Vec<(SideReference, usize, i1
     hits
 }
 
-// Showdown 7aa073f sim/pokemon.ts:812–874 and sim/battle-actions.ts:535–552,617.
 #[test]
 fn surf_visits_ally_then_foes_spends_pp_once_and_keeps_protected_targets_in_spread() {
     let mut state = battle();
@@ -166,7 +165,6 @@ fn surf_visits_ally_then_foes_spends_pp_once_and_keeps_protected_targets_in_spre
     assert_eq!(apply(&state, &out[0]).side_one.pokemon[P0].moves[&M0].pp, 0);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:616–652, data/moves.ts:4972.
 #[test]
 fn earthquake_hits_the_ally_and_both_foes_in_order() {
     let mut state = battle();
@@ -181,8 +179,6 @@ fn earthquake_hits_the_ally_and_both_foes_in_order() {
     assert_eq!(spend(branch, A), vec![1]);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:756–818,1396–1411, data/moves.ts:15244,
-// data/mods/champions/moves.ts:836.
 #[test]
 fn rock_slide_rolls_accuracy_and_flinch_independently_per_foe() {
     let mut state = battle();
@@ -216,7 +212,6 @@ fn rock_slide_rolls_accuracy_and_flinch_independently_per_foe() {
     assert!((both_hit_and_flinch - 100.0 * p.powi(2) * flinch.powi(2)).abs() < 0.001);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:1681–1705,1806–1813.
 #[test]
 fn spread_branches_combine_each_foes_average_and_critical_damage() {
     let mut state = battle();
@@ -247,7 +242,6 @@ fn spread_branches_combine_each_foes_average_and_critical_damage() {
     assert!((crit_mass[1] - 200.0 * crit * (1.0 - crit)).abs() < 0.001);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:616–652,1681–1705 and data/moves.ts:15244.
 #[test]
 fn earthquake_and_rock_slide_bound_damage_branches() {
     let mut state = battle();
@@ -257,8 +251,6 @@ fn earthquake_and_rock_slide_bound_damage_branches() {
     let out = simulate(&mut state, [SPREAD, PASS], [SPREAD, PASS], true);
     let elapsed = start.elapsed();
 
-    // Three Earthquake recipients at two outcomes each. Each of the two Rock Slide
-    // recipients has one miss and up to four hit outcomes (damage × flinch).
     assert!(
         out.len() <= 2usize.pow(3) * 5usize.pow(2),
         "{} branches",
@@ -272,8 +264,6 @@ fn earthquake_and_rock_slide_bound_damage_branches() {
     );
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:1120–1193, data/abilities.ts:2225,3939,4203,
-// data/items.ts:5321 and data/mods/champions/scripts.ts:486–595.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn contact_events_follow_recipient_damage_and_life_orb_is_paid_once() {
@@ -305,7 +295,6 @@ fn contact_events_follow_recipient_damage_and_life_orb_is_paid_once() {
     )));
 }
 
-// Showdown 7aa073f data/moves.ts:4396 and sim/battle-actions.ts:1396–1411.
 #[test]
 fn discharge_can_paralyze_any_subset_of_three_recipients() {
     let mut state = battle();
@@ -325,7 +314,6 @@ fn discharge_can_paralyze_any_subset_of_three_recipients() {
     assert!((sets[7] - 100.0 * p.powi(3)).abs() < 0.001);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:554–586 and data/abilities.ts:811.
 #[test]
 fn explosion_without_recipients_checks_the_generation_and_damp() {
     let mut state = battle();
@@ -336,7 +324,6 @@ fn explosion_without_recipients_checks_the_generation_and_damp() {
     assert_eq!(apply(&state, &branches[0]).side_one.pokemon[P1].hp, 300);
     assert_eq!(spend(&branches[0], A), vec![1]);
 
-    // A faster opposing Explosion leaves a Ghost and two vacant foe slots.
     let mut state = battle();
     set_move(&mut state, B, P0, Choices::EXPLOSION);
     set_move(&mut state, A, P1, Choices::EXPLOSION);
@@ -357,7 +344,6 @@ fn explosion_without_recipients_checks_the_generation_and_damp() {
     );
 }
 
-// Showdown 7aa073f data/abilities.ts:811 and sim/pokemon.ts:880–893.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn explosion_checks_effective_damp_once_before_the_hits() {
@@ -395,7 +381,6 @@ fn explosion_checks_effective_damp_once_before_the_hits() {
     }
 }
 
-// Showdown 7aa073f sim/battle.ts:2497–2554 and data/moves.ts:137,18347.
 #[test]
 fn fainted_foe_retargets_and_acupressure_has_generation_specific_fallback() {
     let mut state = battle();
@@ -433,7 +418,6 @@ fn fainted_foe_retargets_and_acupressure_has_generation_specific_fallback() {
     );
 }
 
-// Showdown 7aa073f data/moves.ts:13087,18218 and sim/battle.ts:2523–2554.
 #[test]
 fn struggle_samples_both_live_foes_and_recoils_once() {
     let mut state = battle();
@@ -455,7 +439,6 @@ fn struggle_samples_both_live_foes_and_recoils_once() {
     assert_eq!(targets, vec![(B, 0), (B, 1)]);
 }
 
-// Showdown 7aa073f data/moves.ts:2990 and sim/pokemon.ts:938–962.
 #[test]
 fn counter_uses_last_physical_foe_that_hit_the_actor() {
     let mut state = battle();
@@ -479,7 +462,6 @@ fn counter_uses_last_physical_foe_that_hit_the_actor() {
     assert_eq!(hits[2], (B, 1, 2 * hits[1].2));
 }
 
-// Showdown 7aa073f data/moves.ts:11665 and sim/pokemon.ts:938–962.
 #[test]
 fn metal_burst_ignores_a_more_recent_allied_hit() {
     let mut state = battle();
@@ -502,8 +484,6 @@ fn metal_burst_ignores_a_more_recent_allied_hit() {
     assert_eq!(hits[2], (B, 1, 3 * hits[0].2 / 2));
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:478–482, sim/pokemon.ts:842–850,
-// data/moves.ts:2684,3018–3022,11665,11993.
 #[test]
 fn retaliation_distinguishes_moves_when_the_source_faints_before_replying() {
     for (reply, attack, retargets) in [
@@ -540,7 +520,6 @@ fn retaliation_distinguishes_moves_when_the_source_faints_before_replying() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:2684,3003–3008,11665,12006–12011,16870.
 #[test]
 fn sleep_talk_only_executes_replies_that_do_not_require_a_before_turn_callback() {
     for (reply, attack, replies) in [
@@ -581,7 +560,6 @@ fn sleep_talk_only_executes_replies_that_do_not_require_a_before_turn_callback()
     }
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:960–1079 and data/items.ts:7622.
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]
 #[test]
 fn ally_substitute_and_weakness_policy_share_the_damage_path() {
@@ -610,7 +588,6 @@ fn ally_substitute_and_weakness_policy_share_the_damage_path() {
     assert!(result.side_one.damage_dealt.hit_substitute);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:312–348, data/moves.ts:16870.
 #[test]
 fn sleep_talk_calls_a_spread_move_and_spends_only_the_callers_pp() {
     let mut state = battle();
@@ -631,7 +608,6 @@ fn sleep_talk_calls_a_spread_move_and_spends_only_the_callers_pp() {
     );
 }
 
-// Showdown 7aa073f sim/pokemon.ts:812–874, data/moves.ts:9015,10293,17510,6916.
 #[test]
 fn field_side_and_group_moves_apply_to_their_own_scope() {
     let mut state = battle();
@@ -659,7 +635,6 @@ fn field_side_and_group_moves_apply_to_their_own_scope() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:3936 and sim/battle-actions.ts:950–1045,1179–1193.
 #[test]
 fn both_hits_on_an_ally_can_trigger_contact_reactions() {
     let mut state = battle();
@@ -689,7 +664,6 @@ fn both_hits_on_an_ally_can_trigger_contact_reactions() {
     assert_eq!(apply(&state, &branches[0]).side_one.pokemon[P0].hp, 0);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:1044–1045,1443 and sim/battle.ts:2198–2206.
 #[test]
 fn ally_hits_use_actual_hp_for_drain_and_recoil() {
     let mut state = battle();
@@ -720,7 +694,6 @@ fn ally_hits_use_actual_hp_for_drain_and_recoil() {
     assert_eq!(actual.side_one.pokemon[P0].hp, 100 - recoil);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:339–351 and data/moves.ts:17228,13966.
 #[test]
 fn an_ally_targeted_charge_pays_once_and_checks_protect_on_release() {
     let mut state = battle();
@@ -746,7 +719,6 @@ fn an_ally_targeted_charge_pays_once_and_checks_protect_on_release() {
     assert_eq!(state.side_one.pokemon[P1].moves[&M0].pp, 11);
 }
 
-// Showdown 7aa073f data/moves.ts:4636,17228,17260 and data/mods/champions/abilities.ts:69.
 #[test]
 fn charge_moves_resolve_immediately_in_their_matching_weather() {
     for (attack, weather, ability, spa) in [
@@ -784,7 +756,6 @@ fn charge_moves_resolve_immediately_in_their_matching_weather() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:5498,20194 and sim/battle.ts:2497–2522.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn move_order_reads_the_new_occupant_and_upper_hand_requires_a_priority_attack() {
@@ -815,7 +786,6 @@ fn move_order_reads_the_new_occupant_and_upper_hand_requires_a_priority_attack()
     assert_eq!((hits[0].0, hits[0].1), (B, 0));
 }
 
-// Showdown 7aa073f data/moves.ts:556,8246 and sim/pokemon.ts:812–874.
 #[test]
 fn ally_team_moves_cure_active_slots_and_reserves_with_one_pp_cost() {
     let mut state = battle();
@@ -838,7 +808,6 @@ fn ally_team_moves_cure_active_slots_and_reserves_with_one_pp_cost() {
     assert_eq!(next.side_two.pokemon[P0].status, PokemonStatus::BURN);
 }
 
-// Showdown 7aa073f data/moves.ts:11665–11679 and sim/pokemon.ts:938–962.
 #[test]
 fn metal_burst_returns_at_least_one_when_an_hp_hit_is_reduced_to_zero() {
     let mut state = battle();
@@ -863,7 +832,6 @@ fn metal_burst_returns_at_least_one_when_an_hp_hit_is_reduced_to_zero() {
     assert_eq!(damage_positions(branch), vec![(A, 0, 0), (B, 1, 1)]);
 }
 
-// Showdown 7aa073f data/moves.ts:13087,13296,19380 and sim/battle.ts:2497–2554.
 #[test]
 fn rampaging_moves_sample_a_new_foe_during_a_lock() {
     for move_id in [Choices::OUTRAGE, Choices::THRASH, Choices::PETALDANCE] {
@@ -899,7 +867,6 @@ fn rampaging_moves_sample_a_new_foe_during_a_lock() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:2990,11993 and sim/pokemon.ts:938–962.
 #[test]
 fn mirror_coat_uses_the_last_special_hit_even_after_a_physical_hit() {
     let mut state = battle();
@@ -920,7 +887,6 @@ fn mirror_coat_uses_the_last_special_hit_even_after_a_physical_hit() {
     assert_eq!(hits[2], (B, 0, hits[0].2 * 2));
 }
 
-// Showdown 7aa073f data/moves.ts:2684,11665 and sim/pokemon.ts:938–962.
 #[cfg(any(feature = "gen9", feature = "champions"))]
 #[test]
 fn comeuppance_uses_the_last_received_damage_even_from_the_second_foe() {
@@ -943,7 +909,6 @@ fn comeuppance_uses_the_last_received_damage_even_from_the_second_foe() {
     assert_eq!(hits[2], (B, 1, hits[1].2 * 3 / 2));
 }
 
-// Showdown 7aa073f data/abilities.ts:5193 and sim/battle-actions.ts:312–348.
 #[test]
 fn truant_checks_the_user_once_even_when_a_spread_move_hits_three_targets() {
     let mut state = battle();
@@ -965,7 +930,6 @@ fn truant_checks_the_user_once_even_when_a_spread_move_hits_three_targets() {
         .contains(&PokemonVolatileStatus::TRUANT));
 }
 
-// Showdown 7aa073f data/moves.ts:137–159 and sim/battle.ts:2497–2522.
 #[test]
 fn acupressure_boosts_the_selected_living_ally() {
     let mut state = battle();

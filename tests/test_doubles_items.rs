@@ -89,7 +89,6 @@ fn simulate(state: &mut State, target: SlotTarget) -> Vec<StateInstructions> {
     branches
 }
 
-// Showdown 7aa073f data/items.ts:1692–1715,5172–5193 and data/mods/champions/items.ts:246–261.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn eject_button_precedes_red_card_and_preserves_a_champions_pivot() {
@@ -125,7 +124,6 @@ fn eject_button_precedes_red_card_and_preserves_a_champions_pivot() {
     replay(&mut state, &before, &branch.instructions);
 }
 
-// Showdown 7aa073f sim/battle.ts:805–812,967–1030 and data/items.ts:1692–1715.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn two_eject_buttons_use_event_speed_and_branch_on_ties() {
@@ -167,7 +165,6 @@ fn two_eject_buttons_use_event_speed_and_branch_on_ties() {
     }
 }
 
-// Showdown 7aa073f data/items.ts:5172–5193 and data/abilities.ts:4705–4711.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn red_card_consumes_against_suction_cups_but_not_without_a_bench() {
@@ -194,7 +191,6 @@ fn red_card_consumes_against_suction_cups_but_not_without_a_bench() {
     }
 }
 
-// Showdown 7aa073f data/items.ts:1717–1770, data/abilities.ts:2194–2213, test/sim/items/ejectpack.js:113–141.
 #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
 #[test]
 fn eject_pack_observes_both_intimidate_drops_and_respects_parting_shot() {
@@ -225,7 +221,6 @@ fn eject_pack_observes_both_intimidate_drops_and_respects_parting_shot() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f test/sim/items/ejectpack.js:71–81.
 #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
 #[test]
 fn eject_pack_ignores_drops_before_the_holder_acquired_it() {
@@ -249,7 +244,6 @@ fn eject_pack_ignores_drops_before_the_holder_acquired_it() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f data/items.ts:7705–7720 (onAnySwitchIn -2),111–134 and data/abilities.ts:2194–2213.
 #[test]
 fn white_herb_restores_its_slot_and_intimidate_uses_one_orb() {
     let mut state = battle();
@@ -282,7 +276,6 @@ fn white_herb_restores_its_slot_and_intimidate_uses_one_orb() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f data/items.ts:1074–1096 and data/abilities.ts:2194–2213.
 #[cfg(not(any(
     feature = "gen4",
     feature = "gen5",
@@ -305,7 +298,6 @@ fn clear_amulet_blocks_intimidate_for_its_slot_only() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f data/items.ts:3909–3945 and data/mods/gen4/items.ts:303–319.
 #[test]
 fn mental_herb_clears_supported_volatiles_and_durations() {
     let mut state = battle();
@@ -344,7 +336,6 @@ fn mental_herb_clears_supported_volatiles_and_durations() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f data/items.ts:7622–7639 and sim/battle.ts:805–807.
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]
 #[test]
 fn spread_weakness_policy_applies_to_the_ally_and_both_foes() {
@@ -374,7 +365,6 @@ fn spread_weakness_policy_applies_to_the_ally_and_both_foes() {
     }
 }
 
-// Showdown 7aa073f data/items.ts:7684–7738 and sim/battle-actions.ts:1068–1076.
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]
 #[test]
 fn white_herb_checks_the_second_foe_after_a_spread_move() {
@@ -400,7 +390,6 @@ fn white_herb_checks_the_second_foe_after_a_spread_move() {
     assert!(saw_hit && saw_miss);
 }
 
-// Showdown 7aa073f data/items.ts:5336–5359 and data/moves.ts:19947–19980.
 #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6", feature = "gen7")))]
 #[test]
 fn room_service_on_active_trick_room_affects_both_sides() {
@@ -423,7 +412,6 @@ fn room_service_on_active_trick_room_affects_both_sides() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f data/items.ts:4170–4219 and sim/battle.ts:982–999.
 #[cfg(not(any(
     feature = "gen4",
     feature = "gen5",
@@ -452,7 +440,6 @@ fn mirror_herb_copies_only_positive_foe_boosts_after_opportunist() {
         apply_boost_focused(&mut state, stat, amount, &A, &A, &mut ins);
     }
     let before_opportunist = ins.instruction_list.len();
-    // The hook copies with Opportunist first, then Mirror Herb.
     ability_opportunist_on_boosts(&mut state, &A, &boosts, &mut ins);
     assert_eq!(state.side_two.special_attack_boost, 2);
     let slot = state.side_two.slot_b.as_ref().unwrap();
@@ -466,7 +453,6 @@ fn mirror_herb_copies_only_positive_foe_boosts_after_opportunist() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f data/items.ts:634–661 and data/abilities.ts:3514–3566,3651–3707.
 #[cfg(not(any(
     feature = "gen4",
     feature = "gen5",
@@ -503,7 +489,6 @@ fn booster_energy_waits_for_weather_and_activates_quark_drive_without_terrain() 
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f data/items.ts:5484–5501,1213–1225 and data/moves.ts:14603–14626.
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]
 #[test]
 fn goggles_protect_the_holder_and_cloak_filters_only_target_secondaries() {
@@ -548,7 +533,6 @@ fn goggles_protect_the_holder_and_cloak_filters_only_target_secondaries() {
     replay(&mut state, &before, &StateInstructions::default());
 }
 
-// Showdown 7aa073f data/items.ts:2–21, sim/pokemon.ts:880–906, sim/battle.ts:1335–1350.
 #[cfg(not(any(
     feature = "gen4",
     feature = "gen5",
@@ -627,7 +611,6 @@ fn ability_shield_bypasses_gas_and_blocks_skill_swap_gastro_acid_and_trace() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f sim/battle.ts:1313–1325 and data/items.ts:4880–4889,4964–4980.
 #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
 #[test]
 fn pads_and_glove_prevent_contact_recoil_for_eligible_attacks() {
@@ -650,7 +633,6 @@ fn pads_and_glove_prevent_contact_recoil_for_eligible_attacks() {
     }
 }
 
-// Showdown 7aa073f data/items.ts:3557–3574,5770–5791 and data/abilities.ts:4849–4867.
 #[test]
 fn partner_unnerve_blocks_both_berries_and_symbiosis_transfers_after_lum() {
     let mut state = battle();
@@ -681,8 +663,6 @@ fn partner_unnerve_blocks_both_berries_and_symbiosis_transfers_after_lum() {
     replay(&mut state, &before, &ins);
 }
 
-// Showdown 7aa073f sim/battle-queue.ts:249, data/items.ts:1247–1272,5015–5032,
-// and data/mods/gen4/items.ts:73–101,364–391.
 #[test]
 fn quick_claw_and_custap_respect_fractional_priority_and_gen4_queue_rules() {
     let mut state = battle();
@@ -702,8 +682,6 @@ fn quick_claw_and_custap_respect_fractional_priority_and_gen4_queue_rules() {
         quick_claw_probability(&state, &A0, tackle, false),
         if cfg!(feature = "gen4") { 0.0 } else { 0.2 }
     );
-    // data/items.ts:1259,5019 compare the fractional priority (sim/battle-queue.ts:249),
-    // not the move's priority.
     assert_eq!(quick_claw_probability(&state, &A0, quick_attack, true), 0.2);
     assert!(custap_can_activate(&state, &A1, tackle, true));
     assert!(custap_can_activate(&state, &A1, quick_attack, true));

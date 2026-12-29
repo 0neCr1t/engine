@@ -281,7 +281,6 @@ impl Pokemon {
             return false;
         }
         match volatile_status {
-            // grass immunity to leechseed covered by `powder`
             PokemonVolatileStatus::LEECHSEED | PokemonVolatileStatus::CONFUSION => {
                 if active_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
                     return false;
@@ -632,8 +631,6 @@ impl State {
         false
     }
 
-    // TODO: Change this so that only the turn in consideration sets these flags
-    // TODO: Check opponent's move is counter
     pub fn set_conditional_mechanics(&mut self) {
         if self._state_contains_any_move(&[Choices::COUNTER]) {
             self.use_damage_dealt = true;

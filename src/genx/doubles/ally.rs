@@ -81,10 +81,6 @@ pub fn generate_instructions_against_ally(
     execute_ally_move(state, *attacker, ally, choice, branch_on_damage)
 }
 
-// The pair kernel addresses the recipient as the opposite side. Run it on a
-// temporary view of the same roster, then translate its instructions to the
-// actual slots. Team-wide effects run outside this view; the real foes'
-// field abilities stay visible through `ally_view_foes`.
 pub(super) fn with_ally_pair<T>(
     state: &mut State,
     attacker: BattlePosition,
@@ -194,7 +190,6 @@ pub(super) fn remap_ally_pair(
                 continue;
             }
             SetSideOneMoveSecondSwitchOutMove(_) | SetSideTwoMoveSecondSwitchOutMove(_) => continue,
-            // Damage provenance is recorded after remapping, in canonical focus.
             ChangeSideOneDamageReceived(_) | ChangeSideTwoDamageReceived(_) => continue,
             ChangeWeather(_)
             | DecrementWeatherTurnsRemaining

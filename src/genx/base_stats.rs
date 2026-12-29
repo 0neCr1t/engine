@@ -11,10 +11,6 @@ pub struct MegaEvolveData {
 }
 
 impl PokemonName {
-    /*
-    Base Stats are only required to re-calculate stats when a pokemon changes forme
-    so not every pokemon will be here
-    */
     pub fn base_stats(&self) -> (i16, i16, i16, i16, i16, i16) {
         match self {
             PokemonName::MINIOR => (60, 100, 60, 100, 60, 120),
@@ -27,7 +23,6 @@ impl PokemonName {
             PokemonName::EISCUENOICE => (75, 80, 70, 65, 50, 130),
             PokemonName::DITTO => (48, 48, 48, 48, 48, 48),
 
-            // megas
             PokemonName::VENUSAURMEGA => (80, 100, 123, 122, 120, 80),
             PokemonName::CHARIZARDMEGAX => (78, 130, 111, 130, 85, 100),
             PokemonName::CHARIZARDMEGAY => (78, 104, 78, 159, 115, 100),

@@ -62,8 +62,6 @@ pub fn modify_choice(
         }
         Choices::PROTECT => {
             if attacking_side.side_conditions.protect > 0 {
-                // for now, the engine doesn't support consecutive protects
-                // 2nd protect will always fail
                 attacker_choice.volatile_status = None;
             }
         }
@@ -153,8 +151,6 @@ fn destinybond_before_move(
     choice: &Choice,
     instructions: &mut StateInstructions,
 ) {
-    // gens 2-6 destinybond is only removed if you are not using destinybond
-    // destinybond is preserved, even if used twice in a row
     if choice.move_id != Choices::DESTINYBOND
         && attacking_side
             .volatile_statuses
@@ -567,7 +563,6 @@ pub fn choice_special_effect(
 }
 
 pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
-    // Panics if you pass a choice that does not have a corresponding volatile status
     match choice {
         Choices::DIG => PokemonVolatileStatus::DIG,
         Choices::FLY => PokemonVolatileStatus::FLY,

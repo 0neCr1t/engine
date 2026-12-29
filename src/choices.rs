@@ -13473,14 +13473,14 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::REST,
         Choice {
             move_id: Choices::REST,
-            status: None, // Rest implemented in choice_special_effect()
+            status: None,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 heal: true,
                 ..Default::default()
             },
-            heal: None, // Rest implemented in choice_special_effect()
+            heal: None,
             ..Default::default()
         },
     );
@@ -14720,10 +14720,10 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
-                pivot: false, // Shed Tail implemented in choice_special_effect()
+                pivot: false,
                 ..Default::default()
             },
-            volatile_status: None, // Shed Tail implemented in choice_special_effect()
+            volatile_status: None,
             ..Default::default()
         },
     );
@@ -18038,8 +18038,6 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     protect: true,
                     ..Default::default()
                 },
-                // not technically correct but idgaf
-                // this should roll 20% chance to inflict, and then roll for the status
                 secondaries: Some(vec![
                     Secondary {
                         chance: 6.67,
@@ -20531,8 +20529,7 @@ pub enum FlingEffect {
 
 #[derive(Clone)]
 pub struct Choice {
-    // Basic move information
-    pub move_id: Choices, // in the case of category::Switch, this is not used
+    pub move_id: Choices,
     pub move_index: PokemonMoveIndex,
     pub switch_id: PokemonIndex,
     pub move_type: PokemonType,
@@ -20613,8 +20610,6 @@ impl Choice {
             Choices::TWINEEDLE => MultiHitMove::DoubleHit,
             Choices::WATERSHURIKEN => MultiHitMove::TwoToFiveHits,
 
-            // These are multi-accuracy
-            // but until that is implemented we approximate them as multi-hit
             Choices::POPULATIONBOMB => MultiHitMove::PopulationBomb,
             Choices::TRIPLEAXEL => MultiHitMove::TripleAxel,
             _ => MultiHitMove::None,
@@ -20634,8 +20629,6 @@ impl Choice {
         }
     }
     pub fn remove_effects_for_protect(&mut self) {
-        // Crash is not removed
-
         self.base_power = 0.0;
         self.category = MoveCategory::Status;
         self.accuracy = 100.0;

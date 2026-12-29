@@ -333,7 +333,6 @@ fn new_actor(state: &State, position: &BattlePosition, slot_choice: &SlotChoice)
     })
 }
 
-// `state` must have `ins` applied
 fn set_saved_action(
     state: &mut State,
     ins: &mut StateInstructions,
@@ -375,7 +374,6 @@ fn set_saved_action(
     });
 }
 
-// Clears the action saved by a pivot and rebuilds it. `state` must have `ins` applied
 fn resume(
     state: &mut State,
     ins: &mut StateInstructions,
@@ -431,7 +429,6 @@ fn key(state: &mut State, position: BattlePosition, actor: &Actor) -> Key {
     })
 }
 
-// Speed used to order actions and residuals, with Trick Room applied
 pub(crate) fn focused_action_speed(state: &State, side_ref: &SideReference) -> i16 {
     let speed = get_effective_speed(state, side_ref);
     if cfg!(any(feature = "gen4", feature = "champions")) {
@@ -467,7 +464,6 @@ fn compute_applied_keys(turn: &Turn, state: &mut State, branch: &mut Branch) {
     }
 }
 
-// Branches uniformly over the candidates tied for the best key
 fn split(
     branch: Branch,
     candidates: u8,
@@ -513,7 +509,6 @@ fn split(
     })
 }
 
-// Pending move actors that can still act; the others leave the queue
 fn ready(turn: &Turn, state: &mut State, branch: &mut Branch) -> u8 {
     let mut candidates = 0;
     state.apply_instructions(&branch.ins.instruction_list);
@@ -738,7 +733,6 @@ fn redirectors(
     best
 }
 
-// Dragon Darts aims one hit at the target and one at its live partner (sim/pokemon.ts:778)
 fn smart_targets(state: &State, actor: BattlePosition, choice: &Choice, targets: &mut MoveTargets) {
     if let [target] = targets.apparent[..] {
         let partner = BattlePosition {
@@ -950,7 +944,6 @@ fn resolve_one_active_move(
         }
         None => Choice::default(),
     };
-    // a drag that displaced the actor cancels its action through `occupant`
     defender_choice.flags.drag = false;
     let mut choice = match &turn.actors[index] {
         Some(actor) => actor.choice.clone(),
@@ -1127,7 +1120,6 @@ fn finalize_move_branch(
         ins.instruction_list.extend(effects.instruction_list);
     }
 
-    // Sitrus, Lum and Mental Herb right after the hits (sim/battle-actions.ts:1066)
     for recipient in (0..4).map(position) {
         update_doubles_item(state, &recipient, &mut ins);
     }
@@ -1166,7 +1158,6 @@ fn finalize_move_branch(
         .filter(|(_, hit)| hit.damage > 0 && !hit.hit_sub)
         .map(|(target, _)| *target)
         .collect();
-    // Eject Button and Red Card (data/items.ts:1692,5172), skipped by Sheer Force outside Champions
     let sheer_force = !cfg!(feature = "champions")
         && effective_ability_at(state, &actor) == Abilities::SHEERFORCE
         && sheer_force_eligible(choice);
@@ -1214,7 +1205,6 @@ fn finalize_move_branch(
     results
 }
 
-// Perish Song: data/moves.ts:13247-13262 and Soundproof data/abilities.ts:4437-4443
 fn apply_field_move(
     state: &mut State,
     actor: BattlePosition,
@@ -1698,8 +1688,6 @@ fn run_target_set(
     let retry_start = smart.then(|| start.clone());
     let mut branches = hit_recipients(state, vec![start], recipients, &choice, smart);
     if let Some(start) = retry_start {
-        // A Dragon Darts target that fails its pre-hit checks leaves both hits to the other
-        // (sim/battle-actions.ts:673, sim/battle-actions.ts:959)
         let mut survivors: Vec<(BattlePosition, f32)> = Vec::new();
         branches.retain(|branch| {
             let [(target, _)] = &branch.impacts[..] else {
@@ -1912,7 +1900,6 @@ fn execute_move(
             attempt.stopped.push(stopped);
             continue;
         }
-        // The resolver varies only the recipients between alternatives for this move.
         let category = targets[0].category;
         let fixed_damage = targets[0].fixed_damage;
         let redirected =
@@ -1935,8 +1922,6 @@ fn execute_move(
                     category,
                     fixed_damage,
                 };
-                // Spotlight keeps the Dragon Darts split, Follow Me and Rage Powder cancel it
-                // (data/moves.ts:6070, data/moves.ts:14627, data/moves.ts:17791)
                 if slot_volatiles(state.get_side_immutable(&position.side), position.slot)
                     .is_some_and(|volatiles| volatiles.contains(&PokemonVolatileStatus::SPOTLIGHT))
                 {
@@ -2277,8 +2262,6 @@ fn apply_move_effect(
                 }
             }
         }
-        // Round promotes every queued Round, which then doubles its power
-        // (data/moves.ts:15506-15524, sim/battle-queue.ts:282)
         MoveEffect::Round => {
             for target in state.live_active_positions() {
                 let queued = queued_target(turn, &branch, state, target);
@@ -2437,7 +2420,6 @@ fn move_step(
     for mut next in branches {
         doubles_after_action(state, &mut next.ins, action_start, position, &actor.choice);
         state.apply_instructions(&next.ins.instruction_list);
-        // Room Service reacts to Trick Room starting (data/items.ts:5348-5353)
         if next.ins.instruction_list[action_start..]
             .iter()
             .any(|i| matches!(i, Instruction::ToggleTrickRoom(t) if !t.currently_active))
@@ -2446,7 +2428,6 @@ fn move_step(
                 activate_room_service(state, &holder, &mut next.ins);
             }
         }
-        // Terrain seeds react to a terrain set by the action (data/items.ts:4941-4945)
         if next.ins.instruction_list[action_start..]
             .iter()
             .any(|i| matches!(i, Instruction::ChangeTerrain(_)))
@@ -2455,7 +2436,6 @@ fn move_step(
                 activate_terrain_seed(state, &holder, &mut next.ins);
             }
         }
-        // Eject Pack at the end of the action (data/items.ts:1744-1748)
         let ejects = if is_doubles_state(state)
             && next.ins.instruction_list[action_start..].iter().any(
                 |instruction| matches!(instruction, Instruction::Boost(boost) if boost.amount < 0),
@@ -2806,7 +2786,6 @@ fn fractional_priorities(turn: &Turn, state: &mut State, branch: Branch) -> Vec<
             let quick_claw = quick_claw_probability(state, &position, choice, move_count > 1);
             let custap = custap_can_activate(state, &position, choice, move_count > 1);
             state.reverse_instructions(&branch.ins.instruction_list);
-            // A fractional advance stops later handlers (data/items.ts:1247-1262)
             let draw = if quick_draw { 0.3 } else { 0.0 };
             let advance = draw + (1.0 - draw) * quick_claw;
             if advance > 0.0 {
@@ -2948,7 +2927,6 @@ pub fn generate_instructions_from_side_actions(
         _ => None,
     };
     if state.team_preview || selection(s1).is_some() || selection(s2).is_some() {
-        // an incomplete or repeated selection, or one outside the preview, changes nothing
         let distinct =
             |selection: &[PokemonIndex; 4]| (0..4).all(|i| !selection[..i].contains(&selection[i]));
         return match (selection(s1), selection(s2)) {
@@ -3127,7 +3105,6 @@ mod tests {
         state
     }
 
-    // Showdown 7aa073f data/abilities.ts:3736–3745 and data/items.ts:5015–5028.
     #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
     #[test]
     fn quick_draw_and_claw_emit_at_most_two_paths_before_turn_deduplication() {
@@ -3166,7 +3143,6 @@ mod tests {
         let sc = |choice, target| SlotChoice { choice, target };
         let m0 = PokemonMoveIndex::M0;
 
-        // Two speed-tied illegal MoveMega (no stones) must not split in Phase::Transformations.
         let mut state = make_state();
         state.side_one.pokemon[PokemonIndex::P0].replace_move(m0, Choices::QUICKATTACK);
         state.side_one.pokemon[PokemonIndex::P1].replace_move(m0, Choices::PROTECT);
@@ -3180,8 +3156,6 @@ mod tests {
         let raw = resolve_side_actions(&mut state, &s1, &s2, false, false);
         assert_eq!(1, raw.len());
 
-        // Duplicate MoveMega on side_one: P0 (faster) megas first, leaving P1 ineligible
-        // so P1 must not tie with side_two P0 at speed 100.
         let mut state = make_state();
         state.side_one.pokemon[PokemonIndex::P0].item = Items::VENUSAURITE;
         state.side_one.pokemon[PokemonIndex::P0].speed = 120;

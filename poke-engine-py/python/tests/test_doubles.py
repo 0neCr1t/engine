@@ -31,7 +31,6 @@ def _pad_team(pokemon: list[Pokemon]) -> list[Pokemon]:
 
 
 def _integration_api_style_state() -> State:
-    # Output of state_mapper.py for test_api.py::test_decide, including its type placeholders.
     types = ("normal", "typeless")
     ally_pokemon = _pad_team(
         [
@@ -840,7 +839,6 @@ def test_trap_source_survives_serialization():
 
 
 def test_doubles_effects_and_ally_switch_streak_round_trip():
-    # Showdown 7aa073f data/moves.ts:330-346 (Ally Switch) and 8354 (Healing Wish slot).
     def mon(species, move):
         return Pokemon(
             id=species, level=50, hp=100, maxhp=100, speed=100, moves=[Move(id=move)]
@@ -869,7 +867,6 @@ def test_doubles_effects_and_ally_switch_streak_round_trip():
 
 
 def test_double_ko_is_terminal():
-    # Showdown 7aa073f sim/battle.ts:2677-2681.
     fainted = Side(
         pokemon=[Pokemon(id="snorlax", hp=0, maxhp=100)] * 2, active_indices=["0", "1"]
     )

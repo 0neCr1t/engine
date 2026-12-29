@@ -377,7 +377,6 @@ define_enum_with_from_str! {
     default = NONE
 }
 
-// whether the attacker's ability or move ignores the target's ability, e.g. mold breaker or sunsteel strike
 pub fn ignores_target_ability(
     attacking_pkmn: &Pokemon,
     choice: &Choice,
@@ -402,7 +401,6 @@ pub(crate) fn ignores_target_ability_with(
         && mold_breaker_ignores(target_ability)
 }
 
-// https://bulbapedia.bulbagarden.net/wiki/Ignoring_Abilities#Ignorable_Abilities
 fn mold_breaker_ignores(ability: &Abilities) -> bool {
     match ability {
         Abilities::BATTLEARMOR
@@ -488,7 +486,6 @@ fn mold_breaker_ignores(ability: &Abilities) -> bool {
         | Abilities::PASTELVEIL
         | Abilities::PUNKROCK
         | Abilities::GRASSPELT => true,
-        // the auras could only be ignored before gen8
         #[cfg(any(feature = "gen6", feature = "gen7"))]
         Abilities::DARKAURA | Abilities::FAIRYAURA => true,
         _ => false,
@@ -584,7 +581,6 @@ pub fn focused_abilities(
     )
 }
 
-// (own, foe) abilities for a hook, or None when the singles Neutralizing Gas check skips it
 fn hook_abilities(
     state: &State,
     side_ref: &SideReference,
@@ -818,7 +814,6 @@ pub fn effective_ability_focused(state: &State, side_ref: &SideReference) -> Abi
 #[cfg(feature = "doubles")]
 pub(crate) fn effective_move_user_ability(state: &State, side_ref: &SideReference) -> Abilities {
     let side = state.get_side_immutable(side_ref);
-    // A move like Explosion can reduce the user's HP to zero before its hits resolve.
     effective_ability(
         state,
         side.get_active_immutable(),
@@ -872,7 +867,6 @@ const ACTIVE_POSITIONS: [BattlePosition; 4] = [
     },
 ];
 
-// Air Lock / Cloud Nine on any active (State::get_weather and weather_is_active, hot path)
 #[cfg(feature = "doubles")]
 pub fn weather_suppressed(state: &State) -> bool {
     ACTIVE_POSITIONS.iter().any(|pos| {
@@ -1182,7 +1176,6 @@ pub fn collect_dancer_activations(
             dancers.push((pkmn.speed, pos));
         }
     }
-    // Lowest raw speed first (Showdown sim/battle-actions.ts:388-390)
     dancers.sort_by_key(|(spe, _)| *spe);
     dancers
         .into_iter()
@@ -1392,7 +1385,6 @@ fn ability_opportunist_on_boosts_excluding(
             }
         });
     }
-    // Mirror Herb copies after Opportunist (data/items.ts:4170-4199)
     for slot in 0..2 {
         let pos = BattlePosition {
             side: opp_side_ref,
@@ -1804,7 +1796,6 @@ fn strong_weather_of(ability: Abilities) -> Option<Weather> {
     }
 }
 
-// A strong weather ends when its source leaves, unless another active still carries it (doubles)
 fn end_strong_weather(
     state: &mut State,
     side_ref: &SideReference,
@@ -2041,8 +2032,6 @@ fn apply_intimidate_to_focused_foe(
         }
         true
     } else if item_active && foe_item == Items::CLEARAMULET {
-        // Clear Amulet (onTryBoostPriority: 1) blocks before Mirror Armor (0);
-        // deleting boost.atk still allows Adrenaline Orb to activate.
         true
     } else if def_ability == Abilities::MIRRORARMOR {
         if foe_pre_atk != -6 && state.get_side_immutable(side_ref).get_active_immutable().hp > 0 {
@@ -2406,7 +2395,6 @@ fn imposter_transform_focused(
     }
 }
 
-// Runs an entry effect on each live foe, then lets Opportunist copy what they gained
 #[cfg(feature = "doubles")]
 fn apply_to_both_foes(
     state: &mut State,
@@ -2446,7 +2434,6 @@ fn apply_to_both_foes(
     }
 }
 
-// Imposter targets the foe directly across (Showdown `foe.active.length - 1 - pos`)
 #[cfg(feature = "doubles")]
 fn opposite_foe_slot(state: &State, side_ref: &SideReference, slot: usize) -> usize {
     if state
@@ -2460,7 +2447,6 @@ fn opposite_foe_slot(state: &State, side_ref: &SideReference, slot: usize) -> us
     }
 }
 
-// Pastel Veil cures the focused active's poison (onStart and onAnySwitchIn)
 #[cfg(feature = "doubles")]
 fn pastel_veil_cure_focused(
     state: &mut State,
@@ -2477,7 +2463,6 @@ fn pastel_veil_cure_focused(
     }
 }
 
-// Trace only resolves through ability_on_switch_in_branches, which passes the copied ability
 #[cfg(feature = "doubles")]
 fn ability_on_switch_in_doubles(
     state: &mut State,
@@ -2602,7 +2587,6 @@ fn ability_on_switch_in_doubles_dispatch(
                 if slot == 1 {
                     foe_side.swap_slots();
                 }
-                // Gen 4 Download ignores foes behind a Substitute
                 #[cfg(feature = "gen4")]
                 let skip = foe_side
                     .volatile_statuses
@@ -2840,8 +2824,6 @@ fn ability_on_switch_in_branches_inner(
                 Some(foe_side.pokemon[foe_side.active_index_of(slot)?].ability)
             })
             .collect();
-        // Gen 4 draws a random foe before checking notrace; later gens skip ineligible foes
-        // and fail against No Ability
         #[cfg(feature = "gen4")]
         let traced: Vec<Option<Abilities>> = living_foes
             .into_iter()
@@ -2928,7 +2910,6 @@ pub fn ability_end_of_turn_branches(
     vec![branch]
 }
 
-// Switch-in effects shared by singles and doubles
 fn ability_on_switch_in_common(
     state: &mut State,
     side_ref: &SideReference,
@@ -3344,16 +3325,11 @@ fn ability_before_move_against(
 
     match def_ability {
         Abilities::NEUTRALIZINGGAS => {}
-        // Incomplete: IceFace should not stop secondaries, but setting base_power to 0 makes
-        // secondaries not apply in this engine
         Abilities::ICEFACE => {
             if defending_pkmn.id == PokemonName::EISCUE
                 && choice.category == MoveCategory::Physical
                 && !ignores_target_ability_with(atk_ability, choice, &def_ability)
             {
-                // hacky - changing the move to a status move makes it do no
-                // damage but preserve secondary effects
-                // due to some bad choices I made I cannot just set base_power to 0
                 choice.category = MoveCategory::Status;
                 instructions.instruction_list.push(Instruction::FormeChange(
                     FormeChangeInstruction {
@@ -3365,8 +3341,6 @@ fn ability_before_move_against(
                 defending_pkmn.recalculate_stats(&side_ref.get_other_side(), instructions);
             }
         }
-        // Technically incorrect
-        // A move missing should not trigger this formechange
         #[cfg(not(any(feature = "gen8", feature = "gen9", feature = "champions")))]
         Abilities::DISGUISE
             if (choice.category == MoveCategory::Physical
@@ -3665,7 +3639,6 @@ pub fn ability_after_damage_hit(
                 #[cfg(feature = "doubles")]
                 if doubles_mode {
                     if choice.ally_target {
-                        // The pair only contains the two allies. The turn driver handles the real foes.
                         cotton_down_on_ally(
                             state,
                             BattlePosition {
@@ -3711,7 +3684,6 @@ pub fn ability_after_damage_hit(
             }
         }
         Abilities::TOXICDEBRIS => {
-            // Not complete: Toxic Spikes are not applied if a substitute is hit
             if damage_dealt > 0
                 && choice.category == MoveCategory::Physical
                 && attacking_side.side_conditions.toxic_spikes < 2
@@ -4053,7 +4025,6 @@ pub fn ability_on_switch_out(
         }
     }
 
-    // revert ability on switch-out to base_ability if they are not the same
     let active_pkmn = state.get_side(side_ref).get_active();
     if active_pkmn.ability != active_pkmn.base_ability {
         instructions
@@ -4289,8 +4260,6 @@ pub fn ability_end_of_turn(
                 );
             }
         }
-        // Shed skin only has a 1/3 chance of activating at the end of the turn
-        // but I'm not going to branch on that here
         Abilities::SHEDSKIN => {
             if active_pkmn.status != PokemonStatus::NONE {
                 let attacking_side = state.get_side(side_ref);
@@ -4685,7 +4654,6 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::ORICHALCUMPULSE if !is_doubles => {
-            // the boost needs the sun to be active, so cloud nine and air lock suppress it
             if attacker_choice.category == MoveCategory::Physical
                 && (state.weather_is_active(&Weather::SUN)
                     || state.weather_is_active(&Weather::HARSHSUN))
@@ -5068,7 +5036,6 @@ pub fn ability_modify_attack_being_used(
                 })
             }
         }
-        // guts ignoring the burn's damage reduction is in damage_calc's burn_modifier
         Abilities::GUTS if !is_doubles => {
             if attacking_pkmn.status != PokemonStatus::NONE {
                 attacker_choice.base_power *= 1.5;
@@ -5692,8 +5659,6 @@ pub fn ability_modify_attack_against(
             }
         }
         Abilities::GOODASGOLD => {
-            // This engine doesn't distinguish "targetting other pkmn" versus "targetting the side"
-            // Thankfully it is a short list of moves that target the opponent side
             if attacker_choice.category == MoveCategory::Status
                 && attacker_choice.target == MoveTarget::Opponent
                 && ![

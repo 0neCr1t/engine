@@ -2,7 +2,6 @@ use crate::engine::generate_instructions::push_and_apply;
 use crate::instruction::{Instruction, StateInstructions};
 use crate::state::{BattlePosition, State};
 
-// Runs `f` with `position` in focus, then restores the previous focus
 pub(crate) fn with_focus<T>(
     state: &mut State,
     position: &BattlePosition,
@@ -17,8 +16,6 @@ pub(crate) fn with_focus<T>(
     value
 }
 
-// `state` must have `ins` applied. Records what `f` pushes with `position` in focus,
-// wrapped in the focus swaps unless `f` pushes nothing
 pub(crate) fn focused(
     state: &mut State,
     ins: &mut StateInstructions,

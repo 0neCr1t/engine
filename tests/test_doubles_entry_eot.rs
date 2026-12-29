@@ -83,7 +83,6 @@ fn reload(state: &State) -> State {
     decoded
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:230-244, sim/battle.ts:2758-2771.
 #[test]
 fn preview_trace_branches_over_both_leads() {
     let mut state = battle();
@@ -114,7 +113,6 @@ fn preview_trace_branches_over_both_leads() {
     assert_eq!(copied, [Abilities::LEVITATE, Abilities::PRESSURE]);
 }
 
-// Showdown 7aa073f sim/battle-actions.ts:230-244, data/abilities.ts:1070,1255.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn simultaneous_replacements_install_both_before_weather() {
@@ -170,7 +168,6 @@ fn simultaneous_replacements_install_both_before_weather() {
     );
 }
 
-// Showdown 7aa073f data/mods/gen4/abilities.ts:103,234.
 #[cfg(feature = "gen4")]
 #[test]
 fn gen4_weather_priority_overrides_intimidate_speed() {
@@ -199,7 +196,6 @@ fn gen4_weather_priority_overrides_intimidate_speed() {
     ));
 }
 
-// Showdown 7aa073f data/abilities.ts:1708-1718 and data/items.ts:2607-2627.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -223,7 +219,6 @@ fn terrain_set_on_entry_activates_the_existing_partners_seed() {
     assert_eq!(after.side_one.slot_b.unwrap().defense_boost, 1);
 }
 
-// Showdown 7aa073f data/items.ts:634-659 and data/abilities.ts:3514-3558.
 #[cfg(feature = "gen9")]
 #[test]
 fn booster_energy_boost_survives_sun_expiration_after_reload() {
@@ -251,7 +246,6 @@ fn booster_energy_boost_survives_sun_expiration_after_reload() {
     assert_eq!(after.side_one.slot_b.unwrap().volatile_statuses, volatiles);
 }
 
-// Showdown 7aa073f sim/side.ts:1345, data/moves.ts:17476,17942,18118.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn two_replacements_use_distinct_reserves_and_both_take_hazards() {
@@ -285,7 +279,6 @@ fn two_replacements_use_distinct_reserves_and_both_take_hazards() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:1818-1828, data/mods/champions/abilities.ts:58-68.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn healer_in_slot_one_cures_before_poison_damage() {
@@ -312,7 +305,6 @@ fn healer_in_slot_one_cures_before_poison_damage() {
     }
 }
 
-// Showdown 7aa073f data/moves.ts:20946-20964 (Wish), :7717-7726 (Grassy Terrain).
 #[test]
 fn wish_and_last_turn_grassy_terrain_heal_both_positions() {
     let mut state = battle();
@@ -336,7 +328,6 @@ fn wish_and_last_turn_grassy_terrain_heal_both_positions() {
     assert_eq!(after.terrain.terrain_type, Terrain::NONE);
 }
 
-// Showdown 7aa073f data/moves.ts:10216-10248 uses the source slot after a switch.
 #[test]
 fn leech_seed_follows_the_original_sources_slot() {
     let mut state = battle();
@@ -372,7 +363,6 @@ fn leech_seed_follows_the_original_sources_slot() {
     assert_eq!(after.side_one.pokemon[PokemonIndex::P2].hp, 100);
 }
 
-// Showdown 7aa073f data/moves.ts:13266-13277, sim/battle.ts:2677-2688.
 #[test]
 fn last_perish_faint_wins_using_the_expiring_trick_room() {
     let mut state = battle();
@@ -403,7 +393,6 @@ fn last_perish_faint_wins_using_the_expiring_trick_room() {
     );
 }
 
-// Showdown 7aa073f sim/battle.ts:576-585 stops subsequent residual handlers after a win.
 #[test]
 fn terminal_poison_damage_skips_later_burn_damage() {
     let mut state = battle();
@@ -423,7 +412,6 @@ fn terminal_poison_damage_skips_later_burn_damage() {
     assert_eq!(after.battle_is_over(), -1.0);
 }
 
-// Showdown 7aa073f data/abilities.ts:1250-1266, sim/battle.ts:2945-2952.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -465,7 +453,6 @@ fn emergency_exit_at_residual_does_not_run_residual_twice() {
     assert_eq!(after.side_one.active_index_of(1), Some(PokemonIndex::P1));
 }
 
-// Showdown 7aa073f data/abilities.ts:321-334 (Bad Dreams), :3788-3797 (Receiver).
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn bad_dreams_damages_both_and_faint_runs_receiver() {
@@ -486,7 +473,6 @@ fn bad_dreams_damages_both_and_faint_runs_receiver() {
     );
 }
 
-// Showdown 7aa073f data/conditions.ts:395-451 and data/moves.ts:6397-6432.
 #[test]
 fn future_sight_hits_the_replacement_in_the_targeted_slot() {
     let mut state = battle();
@@ -519,7 +505,6 @@ fn future_sight_hits_the_replacement_in_the_targeted_slot() {
     assert!(after.side_two.pokemon[PokemonIndex::P2].hp < 160);
 }
 
-// Showdown 7aa073f data/moves.ts:8354-8385, sim/battle.ts:2923-2941.
 #[test]
 fn healing_wish_only_heals_the_replacement_in_its_slot() {
     let mut state = battle();
@@ -551,7 +536,6 @@ fn healing_wish_only_heals_the_replacement_in_its_slot() {
     assert!(!after.side_one.doubles_effects.healing_wish[1]);
 }
 
-// Showdown 7aa073f data/moves.ts:8363-8369 requires a switchable reserve.
 #[test]
 fn healing_wish_keeps_the_user_alive_without_reserves() {
     let mut state = battle();
@@ -567,7 +551,6 @@ fn healing_wish_keeps_the_user_alive_without_reserves() {
     assert!(!after.side_one.doubles_effects.healing_wish[1]);
 }
 
-// Showdown 7aa073f data/abilities.ts:2702-2730, data/mods/gen7/abilities.ts:39-68.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn moody_raises_and_lowers_different_stats_and_opportunist_only_copies_raise() {
@@ -609,7 +592,6 @@ fn moody_raises_and_lowers_different_stats_and_opportunist_only_copies_raise() {
     }
 }
 
-// Showdown 7aa073f sim/battle.ts:2677-2688, sim/battle-actions.ts:568-585.
 #[test]
 fn explosion_users_lose_the_last_double_ko_in_modern_generations() {
     let mut state = battle();
@@ -629,7 +611,6 @@ fn explosion_users_lose_the_last_double_ko_in_modern_generations() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:1801-1813 uses the last consumed berry.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn harvest_recovers_consumed_berry_between_turns() {
@@ -656,7 +637,6 @@ fn harvest_recovers_consumed_berry_between_turns() {
     );
 }
 
-// Showdown 7aa073f sim/battle.ts:2578-2688, data/moves.ts:13272.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn tied_last_perish_faints_have_equal_win_probabilities() {
@@ -677,7 +657,6 @@ fn tied_last_perish_faints_have_equal_win_probabilities() {
     assert!(winners.contains(&1.0));
 }
 
-// Showdown 7aa073f data/items.ts:2161,3358,6375 and data/abilities.ts:4454-4464.
 #[test]
 fn residual_items_status_and_speed_boost_are_ordered_per_position() {
     let mut state = battle();
@@ -697,7 +676,6 @@ fn residual_items_status_and_speed_boost_are_ordered_per_position() {
     );
 }
 
-// Showdown 7aa073f data/moves.ts:15646-15662,18768-18798.
 #[cfg(any(feature = "gen9", feature = "champions"))]
 #[test]
 fn salt_cure_and_syrup_bomb_tick_in_the_target_slots() {
@@ -740,7 +718,6 @@ fn salt_cure_and_syrup_bomb_tick_in_the_target_slots() {
         .contains(&Volatile::SYRUPBOMB));
 }
 
-// Showdown 7aa073f data/moves.ts:12979-12995 and :18777-18794.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn leaving_source_clears_octolock_and_syrup_bomb() {
@@ -791,7 +768,6 @@ fn leaving_source_clears_octolock_and_syrup_bomb() {
     }
 }
 
-// Showdown 7aa073f data/abilities.ts:1250-1266, data/mods/champions/abilities.ts:26-34.
 #[cfg(any(
     feature = "gen7",
     feature = "gen8",
@@ -822,9 +798,6 @@ fn emergency_exit_at_half_health_interrupts_u_turn_by_generation() {
     }
 }
 
-// Showdown 7aa073f sim/battle.ts:1621-1638 swaps the occupants only: slot conditions
-// (data/moves.ts:6397-6432 Future Sight, :8354-8385 Healing Wish) stay in their position and
-// data/abilities.ts:1801-1813 Harvest follows the Pokemon.
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn ally_switch_leaves_position_effects_in_place() {
@@ -888,8 +861,6 @@ fn ally_switch_leaves_position_effects_in_place() {
     assert_eq!(healed.side_one.doubles_effects.healing_wish, [false, false]);
 }
 
-// Showdown 7aa073f data/moves.ts:19777-19782: a grounded Poison type absorbs Toxic Spikes
-// even with Heavy-Duty Boots, which only prevent the poisoning and the other hazards.
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 #[test]
 fn heavy_duty_boots_still_absorb_toxic_spikes() {
@@ -920,7 +891,6 @@ fn heavy_duty_boots_still_absorb_toxic_spikes() {
     }
 }
 
-// Showdown 7aa073f sim/battle.ts:2677-2681: a double KO ends the battle (a tie in gen4).
 #[test]
 fn double_ko_is_terminal_in_every_generation() {
     let mut state = battle();
@@ -939,8 +909,6 @@ fn double_ko_is_terminal_in_every_generation() {
     assert_eq!(state.battle_is_over(), 0.0);
 }
 
-// Showdown 7aa073f sim/battle.ts:499-585 sorts residual handlers by Speed with random ties;
-// the order is only enumerated when it can change the result.
 #[test]
 fn residual_speed_ties_branch_only_when_observable() {
     let mut state = battle();
@@ -974,7 +942,6 @@ fn residual_speed_ties_branch_only_when_observable() {
         .all(|branch| apply(&state, branch).side_one.pokemon[PokemonIndex::P0].hp == 0));
 }
 
-// Showdown 7aa073f sim/side.ts:1042 (chooseTeam) and sim/battle.ts:2741-2743 keep only the chosen Pokemon.
 #[test]
 fn preview_drop_of_a_damaged_reserve_is_reversible() {
     use poke_engine::state::SideReference;

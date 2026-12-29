@@ -39,7 +39,6 @@ impl StateInstructions {
     }
 }
 
-// https://stackoverflow.com/questions/50686411/whats-the-usual-way-to-create-a-vector-of-different-structs
 #[derive(PartialEq, Clone)]
 pub enum Instruction {
     Switch(SwitchInstruction),
@@ -103,7 +102,6 @@ pub enum Instruction {
     SwapSlots(SideReference),
     #[cfg(feature = "doubles")]
     SetSavedMoveTarget(SetSavedMoveTargetInstruction),
-    // Faints a benched Pokemon at team preview; reversing restores its previous HP
     #[cfg(feature = "doubles")]
     TeamPreviewFaintHp(SideReference, PokemonIndex, i16),
 }
@@ -469,7 +467,6 @@ pub struct SetSecondMoveSwitchOutMoveInstruction {
     pub previous_choice: Choices,
 }
 
-// Targets use `SlotTarget::code`
 #[cfg(feature = "doubles")]
 #[derive(Debug, PartialEq, Clone)]
 pub struct SetSavedMoveTargetInstruction {
@@ -549,8 +546,6 @@ pub struct ChangeSubsituteHealthInstruction {
 pub struct FormeChangeInstruction {
     pub side_ref: SideReference,
 
-    // PokemonName is represented as i16
-    // This is the amount the name has changed by
     pub name_change: i16,
 }
 
@@ -561,8 +556,6 @@ pub struct SwitchInstruction {
     pub next_index: PokemonIndex,
 }
 
-// pokemon_index is present because even reserve pokemon can have their status
-// changed (i.e. healbell)
 #[derive(Debug, PartialEq, Clone)]
 pub struct ChangeStatusInstruction {
     pub side_ref: SideReference,
@@ -648,8 +641,6 @@ pub struct ChangeType {
 pub struct ChangeAbilityInstruction {
     pub side_ref: SideReference,
 
-    // Abilities enum is an i16
-    // This is the amount the ability has changed by
     pub ability_change: i16,
 }
 

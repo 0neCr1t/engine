@@ -388,8 +388,6 @@ fn test_branch_when_a_roll_can_kill() {
         true,
     );
 
-    // This damage roll is 44-52, so it can kill
-    // Normally without considering the roll, the damage is 48 (0.925 * 52)
     let expected_instructions = vec![
         StateInstructions {
             percentage: 70.3125,
@@ -559,9 +557,6 @@ fn test_gen3_branch_when_a_roll_can_kill() {
         true,
     );
 
-    // This damage roll is 44-52, so it can kill
-    // Normally without considering the roll, the damage is 48 (0.925 * 52)
-    // The roll itself has a 25% chance of killing but the extra chance is accounting for a crit
     let expected_instructions = vec![
         StateInstructions {
             percentage: 70.3125,
@@ -581,11 +576,6 @@ fn test_gen3_branch_when_a_roll_can_kill() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
-// Status-cure berries in gen 3 fire at END OF TURN (not before-move, unlike gens 4+). For
-// statuses that cannot self-resolve mid-turn (burn/poison/toxic/paralysis) every branch
-// therefore ends with the status cured and the berry consumed. (Freeze/sleep can resolve
-// on their own before end of turn, in which case the berry is correctly NOT consumed, so
-// they are not covered by this simple assertion.)
 fn assert_gen3_status_cure_berry(berry: Items, status: PokemonStatus) {
     let mut state = State::default();
     state.side_one.get_active().item = berry;
