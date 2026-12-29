@@ -66,16 +66,34 @@ def test_timed_search_releases_gil(search):
 
 
 @pytest.mark.parametrize("threads", THREADS)
-@pytest.mark.parametrize("iterations", [0, 1_000_000])
-def test_single_option_search_stops_after_a_short_batch(iterations, threads):
+def test_single_option_timed_search_stops_early(threads):
     single_option = State(side_one=_splash_side(), side_two=_splash_side("tackle"))
     start = time.monotonic()
-    result = monte_carlo_tree_search(
-        single_option, duration_ms=60_000, iterations=iterations, threads=threads
-    )
+    result = monte_carlo_tree_search(single_option, duration_ms=60_000, threads=threads)
     assert time.monotonic() - start < 30
     assert len(result.side_one) == 1
     assert 1000 <= result.total_visits <= 1000 * threads
+
+
+@pytest.mark.parametrize("threads", THREADS)
+@pytest.mark.parametrize("iterations", [1, 128, 1001])
+def test_fixed_iteration_search_respects_the_shared_budget(iterations, threads):
+    battle = State(side_one=_splash_side("tackle"), side_two=_splash_side("tackle"))
+    result = monte_carlo_tree_search(
+        battle, duration_ms=0, iterations=iterations, threads=threads
+    )
+    assert result.total_visits == iterations
+    assert sum(option.visits for option in result.side_one) == iterations
+    assert sum(option.visits for option in result.side_two) == iterations
+
+
+@pytest.mark.parametrize("threads", THREADS)
+@pytest.mark.parametrize(("iterations", "expected"), [(1, 1), (1_000_000, 100)])
+def test_fixed_iteration_search_with_one_option(iterations, expected, threads):
+    battle = State(side_one=_splash_side(), side_two=_splash_side("tackle"))
+    result = monte_carlo_tree_search(battle, iterations=iterations, threads=threads)
+    assert len(result.side_one) == 1
+    assert result.total_visits == expected
 
 
 @pytest.mark.parametrize("threads", THREADS)

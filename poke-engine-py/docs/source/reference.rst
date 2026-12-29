@@ -32,8 +32,8 @@ Search
    :type state: State
    :param duration_ms: time in milliseconds to run the search. ignored if iterations > 0
    :type duration_ms: int
-   :param iterations: Number of monte-carlo iterations to run, in batches of 1,000 per
-       thread. If side one has at most one option, only one batch per thread runs.
+   :param iterations: Number of Monte Carlo iterations shared across all threads,
+       capped at 10,000,000 per tree or 100 when side one has at most one option.
    :type iterations: int
    :param threads: number of threads. Doubles builds accept values from 1 through the
        lower of 64 and the available parallelism.
