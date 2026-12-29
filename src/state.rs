@@ -101,6 +101,8 @@ pub enum PokemonSideCondition {
     #[cfg(feature = "doubles")]
     SlotHealingWish(u8),
     #[cfg(feature = "doubles")]
+    SlotLunarDance(u8),
+    #[cfg(feature = "doubles")]
     BoosterActivated,
     #[cfg(feature = "doubles")]
     HarvestBerry(PokemonIndex),
@@ -748,7 +750,6 @@ pub struct DoublesOccupantEffects {
     pub booster_activated: bool,
 }
 
-// Effects of the side, its positions and the battle; `SwapSlots` does not move them
 #[cfg(feature = "doubles")]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DoublesSideEffects {
@@ -756,6 +757,7 @@ pub struct DoublesSideEffects {
     pub residual_switch: bool,
     pub harvest_berries: [i8; 6],
     pub healing_wish: [bool; 2],
+    pub lunar_dance: [bool; 2],
     pub future_strike_turns: [i8; 2],
     pub future_strike_source: [i8; 2],
 }
@@ -1563,6 +1565,10 @@ impl Side {
                 i8::from(self.doubles_effects.healing_wish[slot as usize])
             }
             #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotLunarDance(slot) => {
+                i8::from(self.doubles_effects.lunar_dance[slot as usize])
+            }
+            #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
                 i8::from(self.damage_dealt.occupant_effects.booster_activated)
             }
@@ -1630,6 +1636,10 @@ impl Side {
             #[cfg(feature = "doubles")]
             PokemonSideCondition::SlotHealingWish(slot) => {
                 self.doubles_effects.healing_wish[slot as usize] = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotLunarDance(slot) => {
+                self.doubles_effects.lunar_dance[slot as usize] = amount > 0
             }
             #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
@@ -2960,9 +2970,6 @@ mod doubles {
     }
 
     impl DoublesSideEffects {
-        const FIELDS: usize = 13;
-
-        // `last_faint` only matters in terminal states and is not serialized
         fn encode(&self) -> Vec<i8> {
             let mut values = vec![
                 i8::from(self.residual_switch),
@@ -2974,6 +2981,9 @@ mod doubles {
                 self.future_strike_source[1],
             ];
             values.extend(self.harvest_berries);
+            if self.lunar_dance.iter().any(|flag| *flag) {
+                values.extend(self.lunar_dance.map(i8::from));
+            }
             values
         }
 
@@ -2990,7 +3000,15 @@ mod doubles {
                 future_strike_source: [values[4], values[6]],
                 ..Self::default()
             };
-            effects.harvest_berries.copy_from_slice(&values[7..]);
+            effects.harvest_berries.copy_from_slice(&values[7..13]);
+            if values.len() == 15 {
+                check(
+                    values[13..].iter().all(is_flag),
+                    "lunar dance flags",
+                    || format!("{:?}", values),
+                )?;
+                effects.lunar_dance = [values[13] == 1, values[14] == 1];
+            }
             effects.validate()?;
             Ok(effects)
         }
@@ -3005,7 +3023,7 @@ mod doubles {
                         self.future_strike_source[slot],
                     );
                     (0..=3).contains(&turns)
-                        && (0..=12).contains(&source)
+                        && (0..=24).contains(&source)
                         && (turns == 0) == (source == 0)
                 }) && self
                     .harvest_berries
@@ -3438,12 +3456,13 @@ mod doubles {
                     if has_slot_b { 3 } else { 2 },
                     "doubles effect blocks",
                 )?;
-                let side_values = parse_all(
-                    blocks[0],
-                    ',',
-                    DoublesSideEffects::FIELDS,
-                    "doubles side effects",
+                let side_fields = blocks[0].split(',').count();
+                check(
+                    matches!(side_fields, 13 | 15),
+                    "doubles side effects width",
+                    || side_fields.to_string(),
                 )?;
+                let side_values = parse_all(blocks[0], ',', side_fields, "doubles side effects")?;
                 doubles_effects = DoublesSideEffects::decode(&side_values)?;
                 for (slot, block) in once(&mut slot_a).chain(slot_b.as_mut()).zip(&blocks[1..]) {
                     let values = parse_all(

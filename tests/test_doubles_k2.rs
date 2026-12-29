@@ -20,8 +20,8 @@ use poke_engine::engine::state::Terrain;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
 use poke_engine::instruction::{Instruction, StateInstructions};
 use poke_engine::state::{
-    pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonType, SideReference,
-    State, VolatileStatusDurations,
+    pokemon_index_iter, ActiveSlot, LastUsedMove, PokemonIndex, PokemonMoveIndex, PokemonType,
+    SideReference, State, VolatileStatusDurations,
 };
 #[cfg(any(feature = "gen9", feature = "champions"))]
 use poke_engine::{decision::get_all_side_options, pokemon::PokemonName, state::PokemonIndex::P2};
@@ -1299,5 +1299,98 @@ fn dancer_does_not_copy_a_dance_with_no_effect() {
     state.side_one.pokemon[P1].ability = Abilities::DANCER;
     for (_, after) in simulate(&state, [SELF, PASS], [PASS; 2]) {
         assert_eq!(after.side_one.slot_b.unwrap().attack_boost, 0);
+    }
+}
+
+#[test]
+fn first_action_moves_fail_after_an_aborted_first_attempt() {
+    for user in [A, B] {
+        for slot in 0..2 {
+            for previous in [LastUsedMove::None, LastUsedMove::Switch(P0)] {
+                for retried in [
+                    Choices::MATBLOCK,
+                    Choices::FAKEOUT,
+                    Choices::FIRSTIMPRESSION,
+                ] {
+                    if cfg!(feature = "gen4") && retried == Choices::FIRSTIMPRESSION {
+                        continue;
+                    }
+                    let mut state = battle();
+                    state.use_last_used_move = true;
+                    let foe = user.get_other_side();
+                    let actor = [P0, P1][slot];
+                    let own = state.get_side(&user);
+                    own.pokemon[actor].replace_move(M0, retried);
+                    own.pokemon[actor].speed = 200;
+                    if slot == 0 {
+                        own.last_used_move = previous;
+                    } else {
+                        own.slot_b.as_mut().unwrap().last_used_move = previous;
+                    }
+                    let target = if retried == Choices::MATBLOCK {
+                        SELF
+                    } else {
+                        action(Foe(0))
+                    };
+                    let foes = state.get_side(&foe);
+                    foes.pokemon[P0].replace_move(M0, Choices::FAKEOUT);
+                    foes.pokemon[P0].speed = 300;
+                    let mut own_action = [PASS; 2];
+                    own_action[slot] = target;
+                    let run = |state: &State, foe_action: SideAction| match user {
+                        A => simulate(state, own_action, foe_action),
+                        B => simulate(state, foe_action, own_action),
+                    };
+                    let foe_action = [action(Foe(slot)), PASS];
+                    for (_, after) in run(&state, foe_action) {
+                        let mut after = State::try_deserialize(&after.serialize()).unwrap();
+                        after.get_side(&foe).pokemon[P0].replace_move(M0, Choices::AERIALACE);
+                        after.get_side(&foe).pokemon[P0].speed = 1;
+                        let hp = after.get_side(&foe).pokemon[P0].hp;
+                        let own_hp = after.get_side(&user).pokemon[actor].hp;
+                        for (_, mut next) in run(&after, foe_action) {
+                            assert_eq!(next.get_side(&foe).pokemon[P0].hp, hp);
+                            assert!(next.get_side(&user).pokemon[actor].hp < own_hp);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn an_aborted_move_that_cannot_repeat_stays_available() {
+    for previous in [LastUsedMove::None, LastUsedMove::Switch(P0)] {
+        for aborted in [Choices::GIGATONHAMMER, Choices::BLOODMOON] {
+            for first_action in [Choices::FAKEOUT, Choices::FIRSTIMPRESSION] {
+                let mut state = battle();
+                state.use_last_used_move = true;
+                moves(
+                    &mut state,
+                    [aborted, Choices::NONE],
+                    [Choices::FAKEOUT, Choices::NONE],
+                );
+                state.side_one.last_used_move = previous;
+                state.side_one.pokemon[P0].replace_move(PokemonMoveIndex::M1, first_action);
+                state.side_two.pokemon[P0].speed = 300;
+                for (_, after) in simulate(&state, [action(Foe(0)), PASS], [action(Foe(0)), PASS]) {
+                    let after = State::try_deserialize(&after.serialize()).unwrap();
+                    let options = get_all_side_options(&after).0;
+                    assert!(options
+                        .iter()
+                        .any(|[slot, _]| slot.choice == MoveChoice::Move(M0)));
+                    let hp = after.side_two.pokemon[P0].hp;
+                    let retry = SlotChoice {
+                        choice: MoveChoice::Move(PokemonMoveIndex::M1),
+                        target: Foe(0),
+                    };
+                    for (_, next) in simulate(&after, [retry, PASS], [PASS; 2]) {
+                        assert_eq!(next.side_two.pokemon[P0].hp, hp);
+                    }
+                }
+            }
+        }
     }
 }

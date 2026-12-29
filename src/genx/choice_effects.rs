@@ -1853,11 +1853,9 @@ fn modify_choice_doubles(
                 })
             };
         }
-        // Healing Wish's slot condition without the PP restore (data/moves.ts:10579-10605)
-        Choices::LUNARDANCE => {
-            let healing_wish = &MOVES[&Choices::HEALINGWISH];
-            attacker_choice.side_condition = healing_wish.side_condition.clone();
-            attacker_choice.heal = healing_wish.heal.clone();
+        Choices::HEALINGWISH | Choices::LUNARDANCE => {
+            attacker_choice.side_condition = None;
+            attacker_choice.heal = MOVES[&Choices::HEALINGWISH].heal.clone();
         }
         Choices::HELPINGHAND => {
             attacker_choice.accuracy = f32::INFINITY;

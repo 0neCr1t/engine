@@ -28,9 +28,9 @@ use crate::engine::generate_instructions::{
     generate_doubles_switch_in, generate_instructions_from_move,
     generate_instructions_from_move_impl, generate_instructions_from_switch, get_effective_speed,
     has_stalling_shield, install_switch, mark_post_turn_switch, mega_evolve,
-    modify_choice_priority, move_priority, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, set_doubles_side_condition, spend_doubles_pp,
-    white_herb_after_move, DoublesImpact, DoublesRecipient,
+    modify_choice_priority, move_priority, place_position_effect, prepare_doubles_move,
+    protection_volatile, push_and_apply, remove_doubles_guards, set_doubles_side_condition,
+    spend_doubles_pp, white_herb_after_move, DoublesImpact, DoublesRecipient,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
@@ -1566,13 +1566,18 @@ fn run_target_set(
                     }
                     hit_choice.target = MoveTarget::Opponent;
                 }
-                if hit_choice.move_id == Choices::UPPERHAND
-                    && (!pending
-                        || !matches!(
-                            target_choice.category,
-                            MoveCategory::Physical | MoveCategory::Special
-                        )
-                        || target_choice.priority <= 0)
+                let heals_replacement = matches!(
+                    hit_choice.move_id,
+                    Choices::HEALINGWISH | Choices::LUNARDANCE
+                );
+                if (heals_replacement && !state.get_side_immutable(&actor.side).has_alive_reserve())
+                    || (hit_choice.move_id == Choices::UPPERHAND
+                        && (!pending
+                            || !matches!(
+                                target_choice.category,
+                                MoveCategory::Physical | MoveCategory::Special
+                            )
+                            || target_choice.priority <= 0))
                 {
                     state.reverse_instructions(&branch.ins.instruction_list);
                     next.push(branch);
@@ -1646,6 +1651,19 @@ fn run_target_set(
                         );
                     }
                     if let Some(impact) = result.impact {
+                        if heals_replacement
+                            || matches!(choice.move_id, Choices::FUTURESIGHT | Choices::DOOMDESIRE)
+                        {
+                            state.apply_instructions(&next_branch.ins.instruction_list);
+                            place_position_effect(
+                                state,
+                                actor,
+                                target,
+                                choice.move_id,
+                                &mut next_branch.ins,
+                            );
+                            state.reverse_instructions(&next_branch.ins.instruction_list);
+                        }
                         next_branch.impacts.push((pair_target, impact));
                     }
                     next.push(next_branch);
@@ -2393,14 +2411,7 @@ fn move_step(
         extend_move_outcomes(turn, state, branch, position, results)
     };
     for mut next in branches {
-        doubles_after_action(
-            state,
-            &mut next.ins,
-            action_start,
-            position,
-            actor.target,
-            &actor.choice,
-        );
+        doubles_after_action(state, &mut next.ins, action_start, position, &actor.choice);
         state.apply_instructions(&next.ins.instruction_list);
         // Room Service reacts to Trick Room starting (data/items.ts:5348-5353)
         if next.ins.instruction_list[action_start..]
