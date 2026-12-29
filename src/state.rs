@@ -13,6 +13,31 @@ use crate::engine::state::SlotTarget;
 #[cfg(feature = "doubles")]
 pub use doubles::{ActiveSlot, BattlePosition, DOUBLES_SIDE_FIELDS, SINGLES_SIDE_FIELDS};
 
+#[cfg(not(any(feature = "gen1", feature = "gen2")))]
+pub(crate) fn reset_yawn_duration(
+    duration: &mut i8,
+    side_ref: SideReference,
+    instructions: &mut Vec<Instruction>,
+) {
+    use crate::instruction::ChangeVolatileStatusDurationInstruction;
+    let mut remaining = -i16::from(*duration);
+    loop {
+        let amount = remaining.clamp(-127, 127) as i8;
+        instructions.push(Instruction::ChangeVolatileStatusDuration(
+            ChangeVolatileStatusDurationInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::YAWN,
+                amount,
+            },
+        ));
+        *duration += amount;
+        remaining -= i16::from(amount);
+        if remaining == 0 {
+            break;
+        }
+    }
+}
+
 #[cfg(not(feature = "champions"))]
 const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
 
@@ -75,6 +100,8 @@ pub enum PokemonSideCondition {
     FutureStrikeSource(u8),
     #[cfg(feature = "doubles")]
     SlotHealingWish(u8),
+    #[cfg(feature = "doubles")]
+    SlotLunarDance(u8),
     #[cfg(feature = "doubles")]
     BoosterActivated,
     #[cfg(feature = "doubles")]
@@ -723,7 +750,6 @@ pub struct DoublesOccupantEffects {
     pub booster_activated: bool,
 }
 
-// Effects of the side, its positions and the battle; `SwapSlots` does not move them
 #[cfg(feature = "doubles")]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DoublesSideEffects {
@@ -731,6 +757,7 @@ pub struct DoublesSideEffects {
     pub residual_switch: bool,
     pub harvest_berries: [i8; 6],
     pub healing_wish: [bool; 2],
+    pub lunar_dance: [bool; 2],
     pub future_strike_turns: [i8; 2],
     pub future_strike_source: [i8; 2],
 }
@@ -1538,6 +1565,10 @@ impl Side {
                 i8::from(self.doubles_effects.healing_wish[slot as usize])
             }
             #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotLunarDance(slot) => {
+                i8::from(self.doubles_effects.lunar_dance[slot as usize])
+            }
+            #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
                 i8::from(self.damage_dealt.occupant_effects.booster_activated)
             }
@@ -1605,6 +1636,10 @@ impl Side {
             #[cfg(feature = "doubles")]
             PokemonSideCondition::SlotHealingWish(slot) => {
                 self.doubles_effects.healing_wish[slot as usize] = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotLunarDance(slot) => {
+                self.doubles_effects.lunar_dance[slot as usize] = amount > 0
             }
             #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
@@ -2819,6 +2854,7 @@ impl State {
 #[cfg(feature = "doubles")]
 mod doubles {
     use super::*;
+    use crate::engine::doubles::turn::force_switch_pending;
     use crate::engine::generate_instructions::MAX_SLEEP_TURNS;
     use std::fmt::Display;
     use std::iter::once;
@@ -2934,9 +2970,6 @@ mod doubles {
     }
 
     impl DoublesSideEffects {
-        const FIELDS: usize = 13;
-
-        // `last_faint` only matters in terminal states and is not serialized
         fn encode(&self) -> Vec<i8> {
             let mut values = vec![
                 i8::from(self.residual_switch),
@@ -2948,6 +2981,9 @@ mod doubles {
                 self.future_strike_source[1],
             ];
             values.extend(self.harvest_berries);
+            if self.lunar_dance.iter().any(|flag| *flag) {
+                values.extend(self.lunar_dance.map(i8::from));
+            }
             values
         }
 
@@ -2964,7 +3000,15 @@ mod doubles {
                 future_strike_source: [values[4], values[6]],
                 ..Self::default()
             };
-            effects.harvest_berries.copy_from_slice(&values[7..]);
+            effects.harvest_berries.copy_from_slice(&values[7..13]);
+            if values.len() == 15 {
+                check(
+                    values[13..].iter().all(is_flag),
+                    "lunar dance flags",
+                    || format!("{:?}", values),
+                )?;
+                effects.lunar_dance = [values[13] == 1, values[14] == 1];
+            }
             effects.validate()?;
             Ok(effects)
         }
@@ -2979,7 +3023,7 @@ mod doubles {
                         self.future_strike_source[slot],
                     );
                     (0..=3).contains(&turns)
-                        && (0..=12).contains(&source)
+                        && (0..=24).contains(&source)
                         && (turns == 0) == (source == 0)
                 }) && self
                     .harvest_berries
@@ -3232,6 +3276,20 @@ mod doubles {
                 "Perish Song counter",
                 || self.volatile_statuses.serialize(),
             )?;
+            let crit_volatiles = [
+                PokemonVolatileStatus::FOCUSENERGY,
+                PokemonVolatileStatus::DRAGONCHEER1,
+                PokemonVolatileStatus::DRAGONCHEER2,
+            ];
+            check(
+                crit_volatiles
+                    .iter()
+                    .filter(|status| self.volatile_statuses.contains(status))
+                    .count()
+                    <= 1,
+                "Focus Energy and Dragon Cheer",
+                || self.volatile_statuses.serialize(),
+            )?;
             check(
                 (0..=MAX_HP).contains(&self.substitute_health),
                 "substitute_health",
@@ -3398,12 +3456,13 @@ mod doubles {
                     if has_slot_b { 3 } else { 2 },
                     "doubles effect blocks",
                 )?;
-                let side_values = parse_all(
-                    blocks[0],
-                    ',',
-                    DoublesSideEffects::FIELDS,
-                    "doubles side effects",
+                let side_fields = blocks[0].split(',').count();
+                check(
+                    matches!(side_fields, 13 | 15),
+                    "doubles side effects width",
+                    || side_fields.to_string(),
                 )?;
+                let side_values = parse_all(blocks[0], ',', side_fields, "doubles side effects")?;
                 doubles_effects = DoublesSideEffects::decode(&side_values)?;
                 for (slot, block) in once(&mut slot_a).chain(slot_b.as_mut()).zip(&blocks[1..]) {
                     let values = parse_all(
@@ -3493,7 +3552,34 @@ mod doubles {
             self.side_two.validate()?;
             self.weather.validate()?;
             self.terrain.validate()?;
-            self.trick_room.validate()
+            self.trick_room.validate()?;
+            self.validate_saved_quash()
+        }
+
+        fn validate_saved_quash(&self) -> Result<(), String> {
+            let marked = [&self.side_one, &self.side_two]
+                .iter()
+                .flat_map(|side| {
+                    once((side.slot_alive(0), ActiveSlot::from_side(side)))
+                        .chain(side.slot_b.clone().map(|slot| (side.slot_alive(1), slot)))
+                })
+                .filter(|(_, slot)| {
+                    slot.volatile_statuses
+                        .contains(&PokemonVolatileStatus::SAVEDQUASH)
+                })
+                .collect::<Vec<_>>();
+            let valid = match marked.as_slice() {
+                [] => true,
+                [(alive, slot)] => {
+                    is_doubles_state(self)
+                        && *alive
+                        && slot.switch_out_move_second_saved_move != Choices::NONE
+                        && force_switch_pending(self)
+                        && !self.side_one.doubles_effects.residual_switch
+                }
+                _ => false,
+            };
+            check(valid, "Quash marker", || marked.len())
         }
 
         pub fn try_deserialize(serialized: &str) -> Result<State, String> {
@@ -3509,6 +3595,7 @@ mod doubles {
                 use_last_used_move: false,
                 ally_view_foes: [Abilities::NONE; 2],
             };
+            state.validate_saved_quash()?;
             state.set_conditional_mechanics();
             Ok(state)
         }

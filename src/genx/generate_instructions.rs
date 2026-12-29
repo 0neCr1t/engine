@@ -184,6 +184,14 @@ const PROTECT_VOLATILES: [PokemonVolatileStatus; 6] = [
     PokemonVolatileStatus::ENDURE,
 ];
 
+#[cfg(feature = "doubles")]
+const MOVE_INDICES: [PokemonMoveIndex; 4] = [
+    PokemonMoveIndex::M0,
+    PokemonMoveIndex::M1,
+    PokemonMoveIndex::M2,
+    PokemonMoveIndex::M3,
+];
+
 #[cfg(not(feature = "champions"))]
 fn chance_to_wake_up(turns_asleep: i8) -> f32 {
     if turns_asleep == 0 {
@@ -993,30 +1001,65 @@ fn doubles_entry_healing_wish(
     ins: &mut StateInstructions,
 ) {
     let side_ref = position.side;
-    let condition = PokemonSideCondition::SlotHealingWish(position.slot as u8);
+    let slot = position.slot as u8;
+    let conditions = [
+        PokemonSideCondition::SlotHealingWish(slot),
+        PokemonSideCondition::SlotLunarDance(slot),
+    ];
     let side = state.get_side_immutable(&side_ref);
-    if side.get_side_condition(condition) == 0 {
+    if conditions
+        .iter()
+        .all(|condition| side.get_side_condition(*condition) == 0)
+    {
         switch_in_healing_wish(state, side_ref, ins);
         return;
     }
-    let active = side.get_active_immutable();
-    let index = side.active_index;
-    let missing_hp = active.maxhp - active.hp;
-    let status = active.status;
-    if cfg!(any(
-        feature = "gen8",
-        feature = "gen9",
-        feature = "champions"
-    )) && missing_hp <= 0
-        && status == PokemonStatus::NONE
-    {
-        return;
+    for condition in conditions {
+        let side = state.get_side_immutable(&side_ref);
+        if side.get_side_condition(condition) == 0 {
+            continue;
+        }
+        let active = side.get_active_immutable();
+        let index = side.active_index;
+        let missing_hp = active.maxhp - active.hp;
+        let status = active.status;
+        let mut missing_pp = Vec::new();
+        if matches!(condition, PokemonSideCondition::SlotLunarDance(_)) {
+            for move_index in MOVE_INDICES {
+                let mv = &active.moves[&move_index];
+                let amount = crate::engine::doubles::max_pp(mv.id) - mv.pp;
+                if amount > 0 && !matches!(mv.id, Choices::NONE | Choices::STRUGGLE) {
+                    missing_pp.push((move_index, amount));
+                }
+            }
+        }
+        if cfg!(any(
+            feature = "gen8",
+            feature = "gen9",
+            feature = "champions"
+        )) && missing_hp <= 0
+            && status == PokemonStatus::NONE
+            && missing_pp.is_empty()
+        {
+            continue;
+        }
+        doubles_residual_heal(state, side_ref, missing_hp, ins);
+        if status != PokemonStatus::NONE {
+            add_remove_status_instructions(ins, index, side_ref, state.get_side(&side_ref));
+        }
+        for (move_index, amount) in missing_pp {
+            push_and_apply(
+                state,
+                ins,
+                Instruction::DecrementPP(DecrementPPInstruction {
+                    side_ref,
+                    move_index,
+                    amount: -amount,
+                }),
+            );
+        }
+        set_doubles_condition(state, side_ref, condition, 0, ins);
     }
-    doubles_residual_heal(state, side_ref, missing_hp, ins);
-    if status != PokemonStatus::NONE {
-        add_remove_status_instructions(ins, index, side_ref, state.get_side(&side_ref));
-    }
-    set_doubles_condition(state, side_ref, condition, 0, ins);
 }
 
 fn generate_instructions_from_increment_side_condition(
@@ -2168,8 +2211,6 @@ fn champions_stalwart(state: &State, side_ref: &SideReference) -> bool {
         && effective_move_user_ability(state, side_ref) == Abilities::STALWART
 }
 
-// A move stopped before it runs still counts as the occupant's action
-// (sim/battle-actions.ts:274, activeMoveActions), so Fake Out fails afterwards.
 #[cfg(feature = "doubles")]
 fn mark_attempted_action(
     state: &State,
@@ -2177,12 +2218,29 @@ fn mark_attempted_action(
     side_ref: SideReference,
     ins: &mut StateInstructions,
 ) {
-    let previous_last_used_move = state.get_side_immutable(&side_ref).last_used_move;
-    if state.use_last_used_move && matches!(previous_last_used_move, LastUsedMove::Switch(_)) {
+    let side = state.get_side_immutable(&side_ref);
+    let previous_last_used_move = side.last_used_move;
+    let moves = &side.get_active_immutable().moves;
+    let first_action_move = IntoIterator::into_iter(MOVE_INDICES).find(|index| {
+        matches!(
+            moves[index].id,
+            Choices::FAKEOUT | Choices::FIRSTIMPRESSION | Choices::MATBLOCK
+        )
+    });
+    let recorded = match (previous_last_used_move, first_action_move) {
+        (LastUsedMove::Move(_), _) | (LastUsedMove::None, None) => return,
+        (_, Some(index))
+            if matches!(choice.move_id, Choices::BLOODMOON | Choices::GIGATONHAMMER) =>
+        {
+            index
+        }
+        _ => choice.move_index,
+    };
+    if state.use_last_used_move {
         ins.instruction_list
             .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
                 side_ref,
-                last_used_move: LastUsedMove::Move(choice.move_index),
+                last_used_move: LastUsedMove::Move(recorded),
                 previous_last_used_move,
             }));
     }
@@ -2533,6 +2591,8 @@ pub(crate) fn doubles_move_type(
 
 #[cfg(feature = "doubles")]
 fn dice_for_doubles_hit(
+    state: &State,
+    attacker: SideReference,
     choice: &Choice,
     defender: &Pokemon,
     damage: Option<(i16, i16)>,
@@ -2542,7 +2602,10 @@ fn dice_for_doubles_hit(
     let Some((normal, critical)) = damage else {
         return vec![(1.0, 0)];
     };
-    let (ordinary, extra) = damage_outcomes(choice, defender, normal, critical, fixed, branch);
+    let rate = doubles_dragon_cheer_crit_rate(state, attacker, choice)
+        .unwrap_or_else(|| crit_rate(choice, defender));
+    let (ordinary, extra) =
+        damage_outcomes_with_rate(defender, normal, critical, fixed, branch, rate);
     std::iter::once(ordinary)
         .chain(extra)
         .filter(|(p, _)| *p > 0.0)
@@ -2672,12 +2735,12 @@ pub(crate) fn generate_doubles_hit(
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
         && !champions_stalwart(state, &side_ref)
-        // Status moves with the bypasssub flag (data/moves.ts)
         && !matches!(
             choice.move_id,
             Choices::HELPINGHAND
                 | Choices::AROMATICMIST
                 | Choices::COACHING
+                | Choices::DRAGONCHEER
                 | Choices::INSTRUCT
                 | Choices::AFTERYOU
                 | Choices::LIFEDEW
@@ -2836,8 +2899,8 @@ pub(crate) fn generate_doubles_hit(
         before_doubles_recipient(state, &mut choice, side_ref, &mut ins);
     }
     let mut ally_cotton_down_triggers = 0;
-    if choice.move_id == Choices::FUTURESIGHT {
-        choice_before_move(state, &mut choice, &side_ref, &mut ins);
+    if matches!(choice.move_id, Choices::FUTURESIGHT | Choices::DOOMDESIRE) {
+        choice.remove_all_effects();
     } else if recipient.fixed_damage.is_none() {
         if choice.ally_target && choice.move_id == Choices::BEATUP {
             ally_cotton_down_triggers =
@@ -2867,6 +2930,8 @@ pub(crate) fn generate_doubles_hit(
         return out;
     }
     let rolls = dice_for_doubles_hit(
+        state,
+        side_ref,
         &choice,
         target,
         damage,
@@ -3845,15 +3910,14 @@ fn modify_hit_choice<const STRUGGLE: bool>(
         item_modify_attack_against(state, choice, attacking_side);
     }
 
-    /*
-        TODO: this needs to be here because from_drag is called after the substitute volatilestatus
-            has already been removed
-    */
     let defending_side = state.get_side_immutable(&attacking_side.get_other_side());
     if defending_side
         .volatile_statuses
-        .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && choice.category != MoveCategory::Status
+        .contains(&PokemonVolatileStatus::INGRAIN)
+        || (defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+            && choice.category != MoveCategory::Status)
     {
         choice.flags.drag = false;
     }
@@ -4701,6 +4765,55 @@ fn move_hit_count(state: &mut State, choice: &Choice, attacking_side: &SideRefer
     hit_count
 }
 
+#[cfg(feature = "doubles")]
+fn doubles_dragon_cheer_crit_rate(
+    state: &State,
+    attacker: SideReference,
+    choice: &Choice,
+) -> Option<f32> {
+    use super::abilities::ignores_target_ability_with;
+    let statuses = &state.get_side_immutable(&attacker).volatile_statuses;
+    let mut stage = if statuses.contains(&PokemonVolatileStatus::DRAGONCHEER2) {
+        2
+    } else if statuses.contains(&PokemonVolatileStatus::DRAGONCHEER1) {
+        1
+    } else {
+        return None;
+    };
+    let attacker_ability = effective_move_user_ability(state, &attacker);
+    let defender_ability = effective_ability_focused(state, &attacker.get_other_side());
+    if matches!(
+        defender_ability,
+        Abilities::BATTLEARMOR | Abilities::SHELLARMOR
+    ) && !ignores_target_ability_with(attacker_ability, choice, &defender_ability)
+    {
+        return Some(0.0);
+    }
+    if choice.move_id.guaranteed_crit()
+        || (attacker_ability == Abilities::MERCILESS
+            && matches!(
+                state
+                    .get_side_immutable(&attacker.get_other_side())
+                    .get_active_immutable()
+                    .status,
+                PokemonStatus::POISON | PokemonStatus::TOXIC
+            ))
+    {
+        return Some(1.0);
+    }
+    if choice.move_id.increased_crit_ratio() {
+        stage += 1;
+    }
+    if attacker_ability == Abilities::SUPERLUCK {
+        stage += 1;
+    }
+    Some(match stage {
+        1 => 1.0 / 8.0,
+        2 => 1.0 / 2.0,
+        _ => 1.0,
+    })
+}
+
 pub(crate) fn crit_rate(choice: &Choice, defender: &Pokemon) -> f32 {
     if defender.ability == Abilities::BATTLEARMOR || defender.ability == Abilities::SHELLARMOR {
         0.0
@@ -4713,8 +4826,6 @@ pub(crate) fn crit_rate(choice: &Choice, defender: &Pokemon) -> f32 {
     }
 }
 
-// (chance, damage) of the regular outcome and of the kill-roll or crit branch, if any.
-// Without a branch the regular chance is 1
 pub(crate) fn damage_outcomes(
     choice: &Choice,
     defender: &Pokemon,
@@ -4722,6 +4833,24 @@ pub(crate) fn damage_outcomes(
     max_crit_damage: i16,
     fixed_damage: bool,
     branch_on_damage: bool,
+) -> ((f32, i16), Option<(f32, i16)>) {
+    damage_outcomes_with_rate(
+        defender,
+        max_damage_dealt,
+        max_crit_damage,
+        fixed_damage,
+        branch_on_damage,
+        crit_rate(choice, defender),
+    )
+}
+
+fn damage_outcomes_with_rate(
+    defender: &Pokemon,
+    max_damage_dealt: i16,
+    max_crit_damage: i16,
+    fixed_damage: bool,
+    branch_on_damage: bool,
+    crit_rate: f32,
 ) -> ((f32, i16), Option<(f32, i16)>) {
     let average = |damage: i16| (damage as f32 * 0.925) as i16;
     let min_damage_dealt = (max_damage_dealt as f32 * 0.85) as i16;
@@ -4731,21 +4860,18 @@ pub(crate) fn damage_outcomes(
     {
         let (average_non_kill_damage, num_kill_rolls) =
             compare_health_with_damage_multiples(max_damage_dealt, defender.hp);
-        let crit_rate = crit_rate(choice, defender);
 
-        // the chance of a branch is the chance of the roll killing + the chance of a crit
         let branch_chance = ((1.0 - crit_rate) * (num_kill_rolls as f32 / 16.0)) + crit_rate;
         (
             (1.0 - branch_chance, average_non_kill_damage),
             Some((branch_chance, defender.hp)),
         )
     } else if branch_on_damage && max_damage_dealt < defender.hp {
-        let crit_rate = crit_rate(choice, defender);
         (
             (1.0 - crit_rate, average(max_damage_dealt)),
             Some((crit_rate, average(max_crit_damage))),
         )
-    } else if crit_rate(choice, defender) == 1.0 {
+    } else if crit_rate == 1.0 {
         ((1.0, average(max_crit_damage)), None)
     } else {
         ((1.0, average(max_damage_dealt)), None)
@@ -6069,10 +6195,22 @@ fn residual_yawn(
                         }));
                 }
             }
-            _ => panic!(
-                "Yawn duration cannot be {} when yawn volatile is active",
-                side.volatile_status_durations.yawn
-            ),
+            _ => {
+                side.volatile_statuses.remove(&PokemonVolatileStatus::YAWN);
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::YAWN,
+                        },
+                    ));
+                crate::state::reset_yawn_duration(
+                    &mut side.volatile_status_durations.yawn,
+                    *side_ref,
+                    &mut incoming_instructions.instruction_list,
+                );
+            }
         }
     }
 }
@@ -6315,15 +6453,61 @@ pub(crate) fn doubles_on_faint(
     }
 }
 
-// Invariant: `ins[start..]` is the kernel output for one action, in canonical focus with its
-// own `SwapSlots`; Healing Wish and Future Sight are moved here to their physical position
+#[cfg(feature = "doubles")]
+pub(crate) fn place_position_effect(
+    state: &mut State,
+    actor: BattlePosition,
+    target: BattlePosition,
+    move_id: Choices,
+    ins: &mut StateInstructions,
+) {
+    let condition = match move_id {
+        Choices::HEALINGWISH => PokemonSideCondition::SlotHealingWish(actor.slot as u8),
+        Choices::LUNARDANCE => PokemonSideCondition::SlotLunarDance(actor.slot as u8),
+        Choices::FUTURESIGHT | Choices::DOOMDESIRE => {
+            let striker = BattlePosition {
+                side: target.side.get_other_side(),
+                slot: target.slot,
+            };
+            let turns = PokemonSideCondition::FutureStrikeTurns(target.slot as u8);
+            let Some(caster) = state
+                .get_side_immutable(&actor.side)
+                .active_index_of(actor.slot)
+            else {
+                return;
+            };
+            if state
+                .get_side_immutable(&target.side)
+                .get_side_condition(turns)
+                > 0
+                || with_focus(state, &striker, |state| {
+                    state.get_side_immutable(&striker.side).future_sight.0 > 0
+                })
+            {
+                return;
+            }
+            let doom_desire = 12 * i8::from(move_id == Choices::DOOMDESIRE);
+            set_doubles_condition(state, target.side, turns, 3, ins);
+            set_doubles_condition(
+                state,
+                target.side,
+                PokemonSideCondition::FutureStrikeSource(target.slot as u8),
+                roster_source_code(actor.side, caster) + doom_desire,
+                ins,
+            );
+            return;
+        }
+        _ => return,
+    };
+    set_doubles_condition(state, actor.side, condition, 1, ins);
+}
+
 #[cfg(feature = "doubles")]
 pub(crate) fn doubles_after_action(
     state: &mut State,
     ins: &mut StateInstructions,
     start: usize,
     actor: BattlePosition,
-    selected_target: crate::engine::state::SlotTarget,
     choice: &Choice,
 ) {
     let move_id = choice.move_id;
@@ -6333,12 +6517,7 @@ pub(crate) fn doubles_after_action(
                 instruction,
                 Instruction::Damage(_)
                     | Instruction::Heal(_)
-                    | Instruction::SetFutureSight(_)
                     | Instruction::ChangeItem(_)
-                    | Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
-                        side_condition: PokemonSideCondition::HealingWish,
-                        ..
-                    })
                     | Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
                         volatile_status: PokemonVolatileStatus::LEECHSEED
                             | PokemonVolatileStatus::SYRUPBOMB
@@ -6359,8 +6538,6 @@ pub(crate) fn doubles_after_action(
     let original_actor = state
         .get_side_immutable(&actor.side)
         .active_index_of(actor.slot);
-    let healing_wish_fails = matches!(move_id, Choices::HEALINGWISH | Choices::LUNARDANCE)
-        && !state.get_side_immutable(&actor.side).has_alive_reserve();
     let mut focused_slots = [0; 2];
     let mut fainted = Vec::new();
     let mut position_effects = Vec::new();
@@ -6375,58 +6552,8 @@ pub(crate) fn doubles_after_action(
             | Choices::SWITCHEROO
     );
 
-    let mut end = start;
-    for read in start..ins.instruction_list.len() {
-        let instruction = &mut ins.instruction_list[read];
-        if let Instruction::ChangeSideCondition(change) = instruction {
-            if change.side_condition == PokemonSideCondition::HealingWish {
-                let condition = PokemonSideCondition::SlotHealingWish(actor.slot as u8);
-                if healing_wish_fails
-                    || state
-                        .get_side_immutable(&change.side_ref)
-                        .get_side_condition(condition)
-                        > 0
-                {
-                    continue;
-                }
-                change.side_condition = condition;
-            }
-        }
-        if healing_wish_fails
-            && matches!(instruction, Instruction::Heal(hit) if hit.side_ref == actor.side && hit.heal_amount < 0)
-        {
-            continue;
-        }
-        // Ally Switch also emits SetFutureSight to keep the slot's legacy counter in place
-        if let (Instruction::SetFutureSight(future), Choices::FUTURESIGHT | Choices::DOOMDESIRE) =
-            (&*instruction, move_id)
-        {
-            use crate::engine::state::SlotTarget;
-            let source = roster_source_code(actor.side, future.pokemon_index);
-            let target = match selected_target {
-                SlotTarget::Own(slot) if slot < 2 => BattlePosition {
-                    side: actor.side,
-                    slot,
-                },
-                _ => BattlePosition {
-                    side: actor.side.get_other_side(),
-                    slot: focused_slots[usize::from(actor.side == SideReference::SideOne)],
-                },
-            };
-            let index = state.get_side_immutable(&target.side).active_index_of(
-                target.slot ^ focused_slots[usize::from(target.side == SideReference::SideTwo)],
-            );
-            if let Some(index) = index {
-                position_effects.push((
-                    target,
-                    index,
-                    PokemonSideCondition::FutureStrikeSource(target.slot as u8),
-                    source,
-                ));
-            }
-            continue;
-        }
-        let damage_side = match &*instruction {
+    for instruction in &ins.instruction_list[start..] {
+        let damage_side = match instruction {
             Instruction::Damage(hit) if hit.damage_amount > 0 => Some(hit.side_ref),
             Instruction::Heal(hit) if hit.heal_amount < 0 => Some(hit.side_ref),
             Instruction::ChangeItem(change) if can_consume && change.new_item == Items::NONE => {
@@ -6495,10 +6622,6 @@ pub(crate) fn doubles_after_action(
         let was_alive = damage_side
             .is_some_and(|side| state.get_side_immutable(&side).get_active_immutable().hp > 0);
         state.apply_one_instruction(instruction);
-        if end != read {
-            ins.instruction_list.swap(end, read);
-        }
-        end += 1;
         if let Some(side) = damage_side {
             let active = state.get_side_immutable(&side);
             let position = BattlePosition {
@@ -6510,7 +6633,6 @@ pub(crate) fn doubles_after_action(
             }
         }
     }
-    ins.instruction_list.truncate(end);
     for (side_ref, index, berry) in consumed_berries {
         set_doubles_condition(
             state,
@@ -6527,17 +6649,6 @@ pub(crate) fn doubles_after_action(
             == Some(index)
         {
             focused(state, ins, &pos, |state, ins| {
-                if let PokemonSideCondition::FutureStrikeSource(slot) = condition {
-                    let turns = PokemonSideCondition::FutureStrikeTurns(slot);
-                    if state
-                        .get_side_immutable(&pos.side)
-                        .get_side_condition(turns)
-                        > 0
-                    {
-                        return;
-                    }
-                    set_doubles_condition(state, pos.side, turns, 3, ins);
-                }
                 set_doubles_condition(state, pos.side, condition, value, ins)
             });
         }
@@ -7707,7 +7818,9 @@ fn doubles_future_sight(state: &mut State, pos: &BattlePosition, ins: &mut State
     );
     if turns > 0 {
         focused(state, ins, pos, |state, ins| {
-            if turns == 1 && (1..=12).contains(&source) {
+            if turns == 1 && (1..=24).contains(&source) {
+                let doom_desire = source > 12;
+                let source = if doom_desire { source - 12 } else { source };
                 let source_side = if source <= 6 {
                     SideReference::SideOne
                 } else {
@@ -7723,8 +7836,13 @@ fn doubles_future_sight(state: &mut State, pos: &BattlePosition, ins: &mut State
                 attacker.active_index = source_index;
                 let defending = state.get_side_immutable(&pos.side);
                 let hp = defending.get_active_immutable().hp;
-                let damage_amount =
-                    calculate_futuresight_damage(&attacker, defending, &source_index).min(hp);
+                let damage_amount = super::damage_calc::calculate_future_strike_damage(
+                    &attacker,
+                    defending,
+                    &source_index,
+                    doom_desire,
+                )
+                .min(hp);
                 if damage_amount > 0 {
                     push_and_apply(
                         state,
