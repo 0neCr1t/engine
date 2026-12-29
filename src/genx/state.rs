@@ -347,7 +347,8 @@ define_volatiles!(
     COMMANDED,
     TRANSFORMED,
     DRAGONCHEER1,
-    DRAGONCHEER2
+    DRAGONCHEER2,
+    SAVEDQUASH
 );
 
 define_enum_with_from_str! {

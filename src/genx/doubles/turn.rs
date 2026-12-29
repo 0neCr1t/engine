@@ -205,7 +205,7 @@ fn present(state: &State, position: &BattlePosition) -> bool {
         .slot_present(position.slot)
 }
 
-fn force_switch_pending(state: &State) -> bool {
+pub(crate) fn force_switch_pending(state: &State) -> bool {
     [&state.side_one, &state.side_two]
         .iter()
         .any(|side| side.force_switch || side.slot_b.as_ref().is_some_and(|slot| slot.force_switch))
@@ -1992,6 +1992,18 @@ fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool 
                 continue;
             };
             set_saved_action(state, &mut branch.ins, &position, saved, actor.target);
+            if is_doubles_state(state) && branch.quashed & bit(index) != 0 {
+                focused(state, &mut branch.ins, &position, |state, ins| {
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                            side_ref: position.side,
+                            volatile_status: PokemonVolatileStatus::SAVEDQUASH,
+                        }),
+                    );
+                });
+            }
         }
     }
     state.reverse_instructions(&branch.ins.instruction_list);
@@ -2976,6 +2988,7 @@ fn resolve_side_actions(
         );
     }
     let mut actors = [None, None, None, None];
+    let mut quashed = 0;
     for position in positions {
         let index = actor_index(&position);
         let slot_choice = [s1, s2][index / 2][position.slot];
@@ -2985,7 +2998,24 @@ fn resolve_side_actions(
                 acts(state, &position, actor) && (!switching || !is_commanded(state, &position))
             }),
             _ if switching => new_actor(state, &position, &slot_choice),
-            Kind::Pivot if present(state, &position) => resume(state, &mut ins, &position),
+            Kind::Pivot if present(state, &position) => {
+                if slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+                    .is_some_and(|volatiles| volatiles.contains(&PokemonVolatileStatus::SAVEDQUASH))
+                {
+                    quashed |= bit(index);
+                    focused(state, &mut ins, &position, |state, ins| {
+                        push_and_apply(
+                            state,
+                            ins,
+                            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                                side_ref: position.side,
+                                volatile_status: PokemonVolatileStatus::SAVEDQUASH,
+                            }),
+                        );
+                    });
+                }
+                resume(state, &mut ins, &position)
+            }
             Kind::Pivot => None,
             Kind::Replacement | Kind::ResidualSwitch => None,
         };
@@ -3010,7 +3040,7 @@ fn resolve_side_actions(
         swapped: 0,
         immediate: 0,
         round: 0,
-        quashed: 0,
+        quashed,
         quash_order: [0; 4],
         quash_count: 0,
         refreshed_stall: 0,
