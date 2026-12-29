@@ -27,6 +27,11 @@ class VolatileStatusDurations:
     :type taunt: int
     :param yawn: Yawn turns remaining
     :type yawn: int
+    :param timed: Seven values: Disable, Throat Chop, Heal Block, Magnet Rise, Embargo and
+        partial trap turns, then the doubles trap source. Disable packs the move slot (0-3)
+        in the high nibble and the turns (1-8) in the low one. The other turns are 0-8 and
+        the source is 0-12.
+    :type timed: List[int]
     """
 
     confusion: int
@@ -35,6 +40,7 @@ class VolatileStatusDurations:
     slowstart: int
     taunt: int
     yawn: int
+    timed: List[int]
 
     def __init__(
         self,
@@ -44,6 +50,7 @@ class VolatileStatusDurations:
         slowstart: int = 0,
         taunt: int = 0,
         yawn: int = 0,
+        timed: Optional[List[int]] = None,
     ) -> None: ...
 
 class SideConditions:

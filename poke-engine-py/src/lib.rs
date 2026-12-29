@@ -336,6 +336,9 @@ impl PyState {
                 let snapshot = text.split('=').next().unwrap_or_default();
                 TransformData::try_from_text(snapshot).map_err(PyValueError::new_err)?;
             }
+            for field in state_str.split('=') {
+                VolatileStatusDurations::split_timed(field).map_err(PyValueError::new_err)?;
+            }
             State::deserialize(&state_str)
         };
         Ok(PyState::from(state))
@@ -619,7 +622,7 @@ impl PySide {
         active_index="0".to_string(),
         baton_passing=false,
         shed_tailing=false,
-        volatile_status_durations=PyVolatileStatusDurations::new(0, 0, 0, 0, 0, 0),
+        volatile_status_durations=VolatileStatusDurations::default().into(),
         wish=(0, 0),
         future_sight=(0, "0".to_string()),
         force_switch=false,
@@ -709,7 +712,7 @@ impl PySide {
         active_index="0".to_string(),
         baton_passing=false,
         shed_tailing=false,
-        volatile_status_durations=PyVolatileStatusDurations::new(0, 0, 0, 0, 0, 0),
+        volatile_status_durations=VolatileStatusDurations::default().into(),
         wish=(0, 0),
         future_sight=(0, "0".to_string()),
         force_switch=false,
@@ -867,16 +870,23 @@ impl PySide {
 #[pyclass(
     name = "VolatileStatusDurations",
     module = "poke_engine",
-    get_all,
     from_py_object
 )]
 pub struct PyVolatileStatusDurations {
+    #[pyo3(get)]
     pub confusion: i8,
+    #[pyo3(get)]
     pub encore: i8,
+    #[pyo3(get)]
     pub lockedmove: i8,
+    #[pyo3(get)]
     pub slowstart: i8,
+    #[pyo3(get)]
     pub taunt: i8,
+    #[pyo3(get)]
     pub yawn: i8,
+    #[pyo3(get)]
+    pub timed: [i8; 7],
 }
 
 impl From<VolatileStatusDurations> for PyVolatileStatusDurations {
@@ -888,6 +898,7 @@ impl From<VolatileStatusDurations> for PyVolatileStatusDurations {
             slowstart: other.slowstart,
             taunt: other.taunt,
             yawn: other.yawn,
+            timed: other.timed,
         }
     }
 }
@@ -901,6 +912,7 @@ impl Into<VolatileStatusDurations> for PyVolatileStatusDurations {
             slowstart: self.slowstart,
             taunt: self.taunt,
             yawn: self.yawn,
+            timed: self.timed,
             #[cfg(feature = "doubles")]
             ally_switch_streak: 0,
             #[cfg(feature = "doubles")]
@@ -919,6 +931,7 @@ impl PyVolatileStatusDurations {
         slowstart=0,
         taunt=0,
         yawn=0,
+        timed=None,
     ))]
     fn new(
         confusion: i8,
@@ -927,15 +940,24 @@ impl PyVolatileStatusDurations {
         slowstart: i8,
         taunt: i8,
         yawn: i8,
-    ) -> PyVolatileStatusDurations {
-        PyVolatileStatusDurations {
+        timed: Option<[i8; 7]>,
+    ) -> PyResult<Self> {
+        let timed = timed.unwrap_or_default();
+        if !VolatileStatusDurations::valid_timers(&timed) {
+            return Err(PyValueError::new_err(format!(
+                "invalid timed volatiles: {:?}",
+                timed
+            )));
+        }
+        Ok(PyVolatileStatusDurations {
             confusion,
             encore,
             lockedmove,
             slowstart,
             taunt,
             yawn,
-        }
+            timed,
+        })
     }
 }
 

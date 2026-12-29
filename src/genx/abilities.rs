@@ -30,7 +30,7 @@ use crate::pokemon::PokemonName;
 use crate::state::{is_doubles_state, BattlePosition, PokemonIndex};
 use crate::state::{
     Pokemon, PokemonBoostableStat, PokemonSideCondition, PokemonStatus, PokemonType, Side,
-    SideReference, State, VolatileStatusBitset,
+    SideReference, State, VolatileStatusBitset, DISABLE_TIMER,
 };
 use std::cmp;
 
@@ -2261,6 +2261,38 @@ fn apply_supersweet_syrup_to_focused_foe(
     }
 }
 
+fn follow_disabled_move(
+    side: &mut Side,
+    side_ref: &SideReference,
+    disabled_move: Choices,
+    instructions: &mut StateInstructions,
+) {
+    let turns = side.volatile_status_durations.timed[DISABLE_TIMER] & 15;
+    let copied_slot = side
+        .get_active_immutable()
+        .moves
+        .into_iter()
+        .position(|copied| copied.id == disabled_move);
+    if copied_slot.is_none() {
+        side.volatile_statuses
+            .remove(&PokemonVolatileStatus::DISABLE);
+        instructions
+            .instruction_list
+            .push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref: *side_ref,
+                    volatile_status: PokemonVolatileStatus::DISABLE,
+                },
+            ));
+    }
+    side.set_timed_volatile(
+        PokemonVolatileStatus::DISABLE,
+        copied_slot.map_or(0, |slot| ((slot as i8) << 4) | turns),
+        *side_ref,
+        &mut instructions.instruction_list,
+    );
+}
+
 fn transform_into(
     state: &mut State,
     side_ref: &SideReference,
@@ -2299,6 +2331,7 @@ fn transform_into(
         new_original: Some(original),
     };
     let starts_ability = transform.starts_ability();
+    let disabled_move = side.disabled_move();
     push_and_apply(
         state,
         instructions,
@@ -2308,6 +2341,9 @@ fn transform_into(
     copy_boosts(side, side_ref, target_boosts, instructions);
     if !cfg!(any(feature = "gen4", feature = "gen5")) {
         copy_crit_volatiles(side, side_ref, target_volatiles, instructions);
+    }
+    if let Some(disabled_move) = disabled_move {
+        follow_disabled_move(side, side_ref, disabled_move, instructions);
     }
     #[cfg(feature = "doubles")]
     if is_doubles_state(state)

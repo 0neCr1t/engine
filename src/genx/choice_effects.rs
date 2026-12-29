@@ -43,7 +43,7 @@ use crate::state::{
 };
 use std::cmp;
 
-const CHOICE_THAWS_USER: [Choices; 10] = [
+pub(crate) const CHOICE_THAWS_USER: [Choices; 10] = [
     Choices::FLAMEWHEEL,
     Choices::SACREDFIRE,
     Choices::FLAREBLITZ,

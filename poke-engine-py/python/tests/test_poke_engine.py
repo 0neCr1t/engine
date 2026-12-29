@@ -5,6 +5,7 @@ from poke_engine import (
     Side,
     Move,
     Pokemon,
+    VolatileStatusDurations,
     monte_carlo_tree_search,
     generate_instructions,
     calculate_damage,
@@ -75,6 +76,67 @@ def test_state_can_be_converted_to_and_from_a_string():
     State.from_string(serialized)
     serialized_again = state.to_string()
     assert serialized == serialized_again
+
+
+def test_timed_volatiles_round_trip():
+    timed = [0x12, 2, 5, 5, 5, 5, 0]
+    assert VolatileStatusDurations().timed == [0] * 7
+    assert ";t:" not in state.to_string()
+    blocked = State(
+        side_one=Side(
+            pokemon=state.side_one.pokemon,
+            volatile_statuses={"disable", "throatchop", "partiallytrapped"},
+            volatile_status_durations=VolatileStatusDurations(timed=timed),
+        ),
+        side_two=state.side_two,
+    )
+    serialized = blocked.to_string()
+    assert "=0;0;0;0;0;0;t:18:2:5:5:5:5=" in serialized
+    restored = State.from_string(serialized)
+    assert restored.side_one.volatile_status_durations.timed == timed
+    after = restored.apply_instructions(
+        generate_instructions(restored, "watergun", "leer")[0]
+    )
+    assert after.side_one.volatile_status_durations.timed == [0x11, 1, 5, 5, 5, 4, 0]
+
+
+def test_timed_volatiles_need_seven_values():
+    with pytest.raises(ValueError):
+        VolatileStatusDurations(timed=[0] * 6)
+
+
+@pytest.mark.parametrize(
+    "timed",
+    [
+        [0, 0, 0, 0, 0, -128, 0],
+        [0, 0, 0, 0, 0, 100, 0],
+        [0x41, 0, 0, 0, 0, 0, 0],
+        [0x10, 0, 0, 0, 0, 0, 0],
+        [0, 9, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 13],
+    ],
+)
+def test_out_of_range_timed_volatiles_raise_value_error(timed):
+    with pytest.raises(ValueError):
+        VolatileStatusDurations(timed=timed)
+    serialized = state.to_string()
+    suffix = ":".join(str(value) for value in timed)
+    invalid = serialized.replace("=0;0;0;0;0;0=", f"=0;0;0;0;0;0;t:{suffix}=", 1)
+    assert invalid != serialized
+    with pytest.raises(ValueError):
+        State.from_string(invalid)
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [";t:", ";t:1", ";t:0:0:0:0:0:300", ";t:0:0:x:0:0:0", ";t:0:0:0:0:0:0:0:0"],
+)
+def test_malformed_timed_volatile_text_raises_value_error(suffix):
+    serialized = state.to_string()
+    malformed = serialized.replace("=0;0;0;0;0;0=", f"=0;0;0;0;0;0{suffix}=", 1)
+    assert malformed != serialized
+    with pytest.raises(ValueError):
+        State.from_string(malformed)
 
 
 def test_monte_carlo_search():

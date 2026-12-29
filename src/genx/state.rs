@@ -2,7 +2,7 @@
 use super::abilities::weather_suppressed;
 use super::abilities::Abilities;
 use super::items::Items;
-use crate::choices::{Choices, MoveCategory};
+use crate::choices::{Choice, Choices, MoveCategory};
 use crate::define_enum_with_from_str;
 use crate::instruction::BoostInstruction;
 use crate::instruction::{
@@ -17,6 +17,7 @@ use crate::state::VolatileStatusBitset;
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonNature,
     PokemonSideCondition, PokemonStatus, PokemonType, Side, SideReference, State, StateWeather,
+    DISABLE_TIMER,
 };
 use core::panic;
 
@@ -350,6 +351,84 @@ define_volatiles!(
     DRAGONCHEER2,
     SAVEDQUASH
 );
+
+impl PokemonVolatileStatus {
+    pub(crate) const TIMED: [Self; 6] = [
+        Self::DISABLE,
+        Self::THROATCHOP,
+        Self::HEALBLOCK,
+        Self::MAGNETRISE,
+        Self::EMBARGO,
+        Self::PARTIALLYTRAPPED,
+    ];
+
+    pub(crate) fn timed_index(self) -> Option<usize> {
+        Self::TIMED.iter().position(|status| *status == self)
+    }
+}
+
+impl Side {
+    pub(crate) fn move_blocked_by_volatile(&self, choice: &Choice) -> bool {
+        use PokemonVolatileStatus as V;
+        if (choice.flags.sound && self.volatile_statuses.contains(&V::THROATCHOP))
+            || (choice.flags.heal && self.volatile_statuses.contains(&V::HEALBLOCK))
+        {
+            return true;
+        }
+        !choice.sleep_talk_move && self.disabled_move() == Some(choice.move_id)
+    }
+
+    pub(crate) fn disabled_move(&self) -> Option<Choices> {
+        let disable = self.volatile_status_durations.timed[DISABLE_TIMER];
+        if disable == 0
+            || !self
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::DISABLE)
+        {
+            return None;
+        }
+        let moves = &self.get_active_immutable().moves;
+        moves
+            .into_iter()
+            .nth((disable >> 4) as usize)
+            .map(|disabled| disabled.id)
+    }
+
+    pub(crate) fn retain_unblocked_moves(&self, options: &mut Vec<MoveChoice>) {
+        if self
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+        {
+            return;
+        }
+        options.retain(|option| match option {
+            MoveChoice::Move(index) | MoveChoice::MoveMega(index) | MoveChoice::MoveTera(index) => {
+                !self.move_blocked_by_volatile(&self.get_active_immutable().moves[index].choice)
+            }
+            _ => true,
+        });
+    }
+
+    pub(crate) fn set_timed_volatile(
+        &mut self,
+        status: PokemonVolatileStatus,
+        value: i8,
+        side_ref: SideReference,
+        instructions: &mut Vec<Instruction>,
+    ) {
+        let timer = &mut self.volatile_status_durations.timed[status.timed_index().unwrap()];
+        if *timer != value {
+            instructions.push(Instruction::ChangeVolatileStatusDuration(
+                ChangeVolatileStatusDurationInstruction {
+                    side_ref,
+                    volatile_status: status,
+                    amount: value - *timer,
+                },
+            ));
+            *timer = value;
+        }
+    }
+}
 
 define_enum_with_from_str! {
     #[repr(u8)]
@@ -1306,6 +1385,7 @@ impl State {
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
             );
+            self.side_one.retain_unblocked_moves(&mut s1_options);
         }
 
         if self.side_two.force_trapped {
@@ -1336,6 +1416,7 @@ impl State {
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
             );
+            self.side_two.retain_unblocked_moves(&mut s2_options);
         }
 
         if s1_options.len() == 0 {
@@ -1425,6 +1506,7 @@ impl State {
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
             );
+            self.side_one.retain_unblocked_moves(&mut side_one_options);
             if !self.side_one.trapped(side_two_active) {
                 self.side_one.add_switches(&mut side_one_options);
             }
@@ -1455,6 +1537,7 @@ impl State {
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
             );
+            self.side_two.retain_unblocked_moves(&mut side_two_options);
             if !self.side_two.trapped(side_one_active) {
                 self.side_two.add_switches(&mut side_two_options);
             }
@@ -1497,8 +1580,6 @@ impl State {
     ) {
         let side = self.get_side(side_ref);
 
-        // Take ownership of the current set to avoid borrow conflicts
-        // since we may need to modify the side in the loop
         let mut volatile_statuses = std::mem::take(&mut side.volatile_statuses);
 
         volatile_statuses.retain(&mut |pkmn_volatile_status| {
@@ -1508,7 +1589,12 @@ impl State {
                     baton_passing
                 }
                 PokemonVolatileStatus::SUBSTITUTE => baton_passing || shed_tailing,
-                PokemonVolatileStatus::LEECHSEED => baton_passing,
+                PokemonVolatileStatus::LEECHSEED
+                | PokemonVolatileStatus::THROATCHOP
+                | PokemonVolatileStatus::HEALBLOCK
+                | PokemonVolatileStatus::MAGNETRISE
+                | PokemonVolatileStatus::EMBARGO
+                | PokemonVolatileStatus::PARTIALLYTRAPPED => baton_passing,
                 PokemonVolatileStatus::TYPECHANGE => {
                     let active = side.get_active();
                     if active.base_types != active.types {
@@ -1521,7 +1607,6 @@ impl State {
                     }
                     false
                 }
-                // While you can't switch out of a locked move you can be forced out in other ways
                 PokemonVolatileStatus::LOCKEDMOVE => {
                     instructions.push(Instruction::ChangeVolatileStatusDuration(
                         ChangeVolatileStatusDurationInstruction {
@@ -1556,6 +1641,9 @@ impl State {
             };
 
             if !should_retain {
+                if pkmn_volatile_status.timed_index().is_some() {
+                    side.set_timed_volatile(*pkmn_volatile_status, 0, *side_ref, instructions);
+                }
                 instructions.push(Instruction::RemoveVolatileStatus(
                     RemoveVolatileStatusInstruction {
                         side_ref: *side_ref,
@@ -1650,6 +1738,7 @@ impl State {
 
     pub fn set_last_used_move_flag(&mut self) {
         if self._state_contains_any_move(&[
+            Choices::DISABLE,
             Choices::ENCORE,
             Choices::FAKEOUT,
             Choices::FIRSTIMPRESSION,
