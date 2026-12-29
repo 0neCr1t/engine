@@ -959,6 +959,53 @@ fn beat_up_gen4_target_defense_uses_ditto_when_it_returns_without_transforming()
 }
 
 #[test]
+fn beat_up_uses_the_original_species_after_a_manual_transform() {
+    for side in [A, B] {
+        for slot in [0, 1] {
+            let foe = side.get_other_side();
+            let index = [P0, P1][slot];
+            let mut state = battle();
+            for own in [P0, P1] {
+                state.get_side(&side).pokemon[own].id = PokemonName::MEW;
+            }
+            state.get_side(&foe).pokemon[P0].id = PokemonName::STEELIX;
+            set_move(&mut state, side, index, Choices::TRANSFORM);
+            let mut actions = [PASS, PASS];
+            actions[slot] = action(SlotTarget::Foe(0));
+            let out = match side {
+                A => simulate(&mut state, actions, [PASS, PASS], false),
+                B => simulate(&mut state, [PASS, PASS], actions, false),
+            };
+            let mut state = apply(&state, &out[0]);
+            let mew = &state.get_side(&side).pokemon[index];
+            assert_eq!(mew.id, PokemonName::STEELIX);
+            let mut reference = state.clone();
+            reference.get_side(&side).pokemon[index].id = PokemonName::MEW;
+            let expected = if cfg!(feature = "gen4") { 10.0 } else { 15.0 };
+            assert_eq!(
+                beat_up_hit_powers(state.get_side(&side)),
+                [expected, expected]
+            );
+            let mut benched = state.get_side(&side).clone();
+            benched.pokemon[P2] = benched.pokemon[index].clone();
+            assert_eq!(beat_up_hit_powers(&benched), [expected; 3]);
+            let user = BattlePosition { side, slot };
+            let target = SlotTarget::Foe(0);
+            assert_eq!(
+                beat_up_damage(&mut state, user, target, foe),
+                beat_up_damage(&mut reference, user, target, foe)
+            );
+            let user = BattlePosition { side: foe, slot: 0 };
+            let target = SlotTarget::Foe(slot);
+            assert_eq!(
+                beat_up_damage(&mut state, user, target, side),
+                beat_up_damage(&mut reference, user, target, side)
+            );
+        }
+    }
+}
+
+#[test]
 fn beat_up_mega_zygarde_uses_its_original_base_attack() {
     let mut state = battle();
     state.side_one.pokemon[P0].id = PokemonName::ZYGARDEMEGA;

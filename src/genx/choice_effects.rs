@@ -1370,6 +1370,9 @@ pub fn choice_special_effect(
     }
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
     match choice.move_id {
+        Choices::TRANSFORM => {
+            super::abilities::transform_focused(state, attacking_side_ref, instructions);
+        }
         Choices::BELLYDRUM => {
             let boost_amount = 6 - attacking_side.attack_boost;
             let attacker = attacking_side.get_active();
@@ -2457,11 +2460,12 @@ fn beat_up_hit_bp(pkmn: &Pokemon, species: PokemonName) -> f32 {
 #[cfg(feature = "doubles")]
 pub(crate) fn beat_up_species(side: &Side, index: PokemonIndex) -> PokemonName {
     let pkmn = &side.pokemon[index];
-    if pkmn.base_ability == Abilities::IMPOSTER {
-        PokemonName::DITTO
-    } else {
-        super::beat_up_stats::beat_up_original_species(pkmn.id)
-    }
+    let species = match &pkmn.transform_original {
+        Some(original) => original.id,
+        None if pkmn.base_ability == Abilities::IMPOSTER => PokemonName::DITTO,
+        None => pkmn.id,
+    };
+    super::beat_up_stats::beat_up_original_species(species)
 }
 
 #[cfg(feature = "doubles")]

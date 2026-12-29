@@ -387,14 +387,7 @@ define_enum_with_from_str! {
 
 impl Pokemon {
     pub fn can_mega_evolve(&self) -> bool {
-        // this assumes that if you have the correct mega stone, you can always mega evolve
-        // even if another pkmn on the team already mega evolved
-        // it is incorrect but practically most teams aren't going to have multiple mega stones
-        if let Some(_mega_evolve_data) = self.id.mega_evolve_target(self.item) {
-            true
-        } else {
-            false
-        }
+        self.transform_original.is_none() && self.id.mega_evolve_target(self.item).is_some()
     }
 
     pub fn recalculate_stats(
@@ -603,15 +596,12 @@ impl Pokemon {
                         } else if (self.moves[last_used_move].id == Choices::BLOODMOON
                             || self.moves[last_used_move].id == Choices::GIGATONHAMMER)
                             && &iter.pokemon_move_index == last_used_move
+                            && !self.copied_move_is_unused(last_used_move)
                         {
                             continue;
                         }
                     }
-                    _ => {
-                        // there are some situations where you switched out and got encored into
-                        // a move from a different pokemon because you also have that move.
-                        // just assume nothing is locked in this case
-                    }
+                    _ => {}
                 }
                 if (self.item == Items::ASSAULTVEST || taunted)
                     && self.moves[&iter.pokemon_move_index].choice.category == MoveCategory::Status
@@ -1634,7 +1624,7 @@ impl State {
     fn _state_contains_any_move(&self, moves: &[Choices]) -> bool {
         for s in [&self.side_one, &self.side_two] {
             for pkmn in s.pokemon.into_iter() {
-                for mv in pkmn.moves.into_iter() {
+                for mv in pkmn.moves_with_original() {
                     if moves.contains(&mv.id) {
                         return true;
                     }

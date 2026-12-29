@@ -218,6 +218,8 @@ class Pokemon:
     :type special_defense_boost: int
     :param speed_boost: Speed boost (doubles builds; applied to the active slot)
     :type speed_boost: int
+    :param transform_original: The 29 comma-separated Pokemon fields restored when a transformed Pokemon leaves the field. None when it is not transformed.
+    :type transform_original: str or None
     """
 
     id: str
@@ -249,6 +251,7 @@ class Pokemon:
     special_attack_boost: int
     special_defense_boost: int
     speed_boost: int
+    transform_original: Optional[str]
 
     def __init__(
         self,
@@ -281,6 +284,7 @@ class Pokemon:
         special_attack_boost: int = 0,
         special_defense_boost: int = 0,
         speed_boost: int = 0,
+        transform_original: Optional[str] = None,
     ) -> None: ...
     @staticmethod
     def create_fainted() -> Pokemon: ...

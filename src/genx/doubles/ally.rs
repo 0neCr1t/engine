@@ -13,6 +13,20 @@ pub fn run_ally_ability_start_hooks(
     move_id: Choices,
     ins: &mut StateInstructions,
 ) {
+    if move_id == Choices::TRANSFORM {
+        if ins
+            .instruction_list
+            .iter()
+            .any(|i| matches!(i, Instruction::Transform(transform) if transform.starts_ability()))
+        {
+            state.apply_instructions(&ins.instruction_list);
+            focused(state, ins, attacker, |state, ins| {
+                trigger_ability_start_focused(state, &attacker.side, ins);
+            });
+            state.reverse_instructions(&ins.instruction_list);
+        }
+        return;
+    }
     if !matches!(
         move_id,
         Choices::SKILLSWAP | Choices::ROLEPLAY | Choices::ENTRAINMENT
@@ -131,6 +145,7 @@ pub(super) fn remap_ally_pair(
             Boost(i) => &mut i.side_ref,
             ChangeSideCondition(i) => &mut i.side_ref,
             ChangeVolatileStatusDuration(i) => &mut i.side_ref,
+            Transform(i) => &mut i.side_ref,
             ChangeType(i) => &mut i.side_ref,
             ChangeAbility(i) | ChangeBaseAbility(i) => &mut i.side_ref,
             ChangeItem(i) => &mut i.side_ref,

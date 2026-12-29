@@ -1641,7 +1641,9 @@ fn run_target_set(
                         }
                         state.reverse_instructions(&next_branch.ins.instruction_list);
                     }
-                    if aimed_at_pokemon && target.side == actor.side {
+                    if aimed_at_pokemon
+                        && (target.side == actor.side || choice.move_id == Choices::TRANSFORM)
+                    {
                         run_ally_ability_start_hooks(
                             state,
                             &actor,
@@ -2178,8 +2180,10 @@ fn instructed_choice(state: &mut State, target: BattlePosition) -> Option<(Choic
         let LastUsedMove::Move(index) = side.last_used_move else {
             return None;
         };
-        let last = &side.get_active_immutable().moves[&index];
+        let active = side.get_active_immutable();
+        let last = &active.moves[&index];
         if last.pp <= 0
+            || active.copied_move_is_unused(&index)
             || side
                 .volatile_statuses
                 .contains(&PokemonVolatileStatus::MUSTRECHARGE)
@@ -2936,7 +2940,7 @@ pub fn generate_instructions_from_side_actions(
     if is_doubles_state(state) {
         'rosters: for side in [&state.side_one, &state.side_two] {
             for index in pokemon_index_iter() {
-                for mv in &side.pokemon[index].moves {
+                for mv in side.pokemon[index].moves_with_original() {
                     if mv.id == Choices::INSTRUCT {
                         track_last_target = true;
                         state.use_last_used_move = true;

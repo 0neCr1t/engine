@@ -28,7 +28,7 @@ use poke_engine::state::{pokemon_index_iter, ActiveSlot, DamageDealt, DoublesSid
 use poke_engine::state::{
     LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoves, PokemonNature, PokemonStatus,
     PokemonType, Side, SideConditions, SidePokemon, SideReference, State, StateTerrain,
-    StateTrickRoom, StateWeather, VolatileStatusBitset, VolatileStatusDurations,
+    StateTrickRoom, StateWeather, TransformData, VolatileStatusBitset, VolatileStatusDurations,
 };
 
 #[cfg(feature = "doubles")]
@@ -331,7 +331,13 @@ impl PyState {
         #[cfg(feature = "doubles")]
         let state = State::try_deserialize(&state_str).map_err(PyValueError::new_err)?;
         #[cfg(not(feature = "doubles"))]
-        let state: State = State::deserialize(&state_str);
+        let state: State = {
+            for text in state_str.split(",t:").skip(1) {
+                let snapshot = text.split('=').next().unwrap_or_default();
+                TransformData::try_from_text(snapshot).map_err(PyValueError::new_err)?;
+            }
+            State::deserialize(&state_str)
+        };
         Ok(PyState::from(state))
     }
     fn to_string(&self) -> PyResult<String> {
@@ -1086,6 +1092,7 @@ impl PySideConditions {
 #[derive(Clone)]
 #[pyclass(name = "Pokemon", module = "poke_engine", get_all, from_py_object)]
 pub struct PyPokemon {
+    pub transform_original: Option<String>,
     pub id: String,
     pub level: i8,
     pub types: (String, String),
@@ -1125,6 +1132,7 @@ pub struct PyPokemon {
 impl From<Pokemon> for PyPokemon {
     fn from(other: Pokemon) -> Self {
         Self {
+            transform_original: other.transform_original.as_ref().map(|d| d.to_wire()),
             id: other.id.to_string(),
             level: other.level,
             types: (other.types.0.to_string(), other.types.1.to_string()),
@@ -1185,6 +1193,9 @@ impl Into<Pokemon> for PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         Pokemon {
+            transform_original: self
+                .transform_original
+                .map(|snapshot| Box::new(TransformData::from_wire(&snapshot))),
             id: PokemonName::from_str(&self.id).unwrap(),
             level: self.level,
             types: (
@@ -1240,7 +1251,15 @@ impl PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         let parse_type = |value| parse_identifier(PokemonType::try_from_str, "type", value);
+        let transform_original = self
+            .transform_original
+            .as_deref()
+            .map(TransformData::try_from_wire)
+            .transpose()
+            .map_err(PyValueError::new_err)?
+            .map(Box::new);
         Ok(Pokemon {
+            transform_original,
             id: parse_identifier(PokemonName::try_from_str, "species", &self.id)?,
             level: self.level,
             types: (parse_type(&self.types.0)?, parse_type(&self.types.1)?),
@@ -1312,6 +1331,7 @@ impl PyPokemon {
         mega_evolved=false,
         terastallized=false,
         tera_type="typeless".to_string(),
+        transform_original=None,
     ))]
     fn new(
         id: String,
@@ -1338,11 +1358,16 @@ impl PyPokemon {
         mega_evolved: bool,
         terastallized: bool,
         tera_type: String,
-    ) -> Self {
+        transform_original: Option<String>,
+    ) -> PyResult<Self> {
+        if let Some(snapshot) = &transform_original {
+            TransformData::try_from_wire(snapshot).map_err(PyValueError::new_err)?;
+        }
         if base_ability == "" {
             base_ability = ability.clone();
         }
-        PyPokemon {
+        Ok(PyPokemon {
+            transform_original,
             id,
             level,
             types,
@@ -1367,7 +1392,7 @@ impl PyPokemon {
             terastallized,
             tera_type,
             moves,
-        }
+        })
     }
 
     #[cfg(feature = "doubles")]
@@ -1402,6 +1427,7 @@ impl PyPokemon {
         special_attack_boost=0,
         special_defense_boost=0,
         speed_boost=0,
+        transform_original=None,
     ))]
     fn new(
         id: String,
@@ -1433,6 +1459,7 @@ impl PyPokemon {
         special_attack_boost: i8,
         special_defense_boost: i8,
         speed_boost: i8,
+        transform_original: Option<String>,
     ) -> PyResult<Self> {
         if moves.len() > 4 {
             return Err(PyValueError::new_err(format!(
@@ -1444,6 +1471,7 @@ impl PyPokemon {
             base_ability = ability.clone();
         }
         Ok(PyPokemon {
+            transform_original,
             id,
             level,
             types,
