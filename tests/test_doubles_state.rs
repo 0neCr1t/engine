@@ -259,6 +259,78 @@ fn test_malformed_states_are_errors() {
 }
 
 #[test]
+fn doubles_effects_suffix_accepts_short_and_lunar_dance_widths() {
+    let occupant = "0,0,0,0,0";
+    let with_side = |side: &str| {
+        doubles_state().replacen(
+            ";2;0;0=CONFUSION:",
+            &format!(";2;0;0;d:{side}:{occupant}:{occupant}=CONFUSION:"),
+            1,
+        )
+    };
+    let sources = (1..=24).map(|source| format!("0,0,0,2,{source},1,{},0,0,0,0,0,0", 25 - source));
+    for side in sources.chain(
+        [
+            "1,0,1,0,0,0,0,0,0,0,0,0,0",
+            "0,0,0,0,0,0,0,0,0,0,0,0,0,1,0",
+            "0,1,0,3,13,0,0,0,0,0,0,0,1,0,1",
+        ]
+        .map(String::from),
+    ) {
+        assert_round_trip(&with_side(&side));
+    }
+    let effects = assert_round_trip(&with_side("0,0,0,2,24,0,0,0,0,0,0,0,0,0,1"))
+        .side_one
+        .doubles_effects;
+    assert_eq!(effects.future_strike_source, [24, 0]);
+    assert_eq!(effects.lunar_dance, [false, true]);
+    assert_eq!(
+        State::try_deserialize(&with_side("0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"))
+            .unwrap()
+            .serialize(),
+        doubles_state()
+    );
+
+    let valid = with_side("0,0,0,2,24,0,0,0,0,0,0,0,0,0,1");
+    let mut malformed = [
+        "",
+        "0,0,0,0,0,0,0,0,0,0,0,0",
+        "0,0,0,0,0,0,0,0,0,0,0,0,0,1",
+        "0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0",
+        "0,0,0,0,0,0,0,0,0,0,0,0,0,2,0",
+        "0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1",
+        "0,0,0,0,0,0,0,0,0,0,0,0,0,1,",
+        "0,0,0,0,0,0,0,0,0,0,0,0,0,1,x",
+        "0,0,0,2,25,0,0,0,0,0,0,0,0",
+        "0,0,0,2,-1,0,0,0,0,0,0,0,0",
+        "0,0,0,2,999,0,0,0,0,0,0,0,0",
+        "0,0,0,0,13,0,0,0,0,0,0,0,0",
+        "0,0,0,2,0,0,0,0,0,0,0,0,0",
+        "0,0,0,4,13,0,0,0,0,0,0,0,0",
+    ]
+    .map(with_side)
+    .to_vec();
+    for block in [
+        "0,0,0,0",
+        "0,0,0,0,0,0",
+        "0,0,0,0,0,1",
+        "0,0,0,0,2",
+        "0,0,0,0,",
+    ] {
+        malformed.push(valid.replacen(":0,0,0,0,0:", &format!(":{block}:"), 1));
+        malformed.push(valid.replacen(":0,0,0,0,0=", &format!(":{block}="), 1));
+    }
+    for serialized in malformed {
+        assert_ne!(serialized, valid);
+        assert!(
+            State::try_deserialize(&serialized).is_err(),
+            "accepted: {}",
+            serialized
+        );
+    }
+}
+
+#[test]
 fn test_encore_with_last_used_move_is_valid() {
     assert_round_trip(&doubles_state().replacen("CONFUSION:", "ENCORE:", 1));
 }

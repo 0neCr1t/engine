@@ -28,9 +28,9 @@ use crate::engine::generate_instructions::{
     generate_doubles_switch_in, generate_instructions_from_move,
     generate_instructions_from_move_impl, generate_instructions_from_switch, get_effective_speed,
     has_stalling_shield, install_switch, mark_post_turn_switch, mega_evolve,
-    modify_choice_priority, move_priority, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, set_doubles_side_condition, spend_doubles_pp,
-    white_herb_after_move, DoublesImpact, DoublesRecipient,
+    modify_choice_priority, move_priority, place_position_effect, prepare_doubles_move,
+    protection_volatile, push_and_apply, remove_doubles_guards, set_doubles_side_condition,
+    spend_doubles_pp, white_herb_after_move, DoublesImpact, DoublesRecipient,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
@@ -205,7 +205,7 @@ fn present(state: &State, position: &BattlePosition) -> bool {
         .slot_present(position.slot)
 }
 
-fn force_switch_pending(state: &State) -> bool {
+pub(crate) fn force_switch_pending(state: &State) -> bool {
     [&state.side_one, &state.side_two]
         .iter()
         .any(|side| side.force_switch || side.slot_b.as_ref().is_some_and(|slot| slot.force_switch))
@@ -1543,13 +1543,7 @@ fn run_target_set(
                     newly_switched,
                 } = queued(state, target);
                 let mut hit_choice = choice.clone();
-                // Ingrain blocks a move's drag (data/moves.ts:9636)
-                if is_commanded(state, &target)
-                    || slot_volatiles(state.get_side_immutable(&target.side), target.slot)
-                        .is_some_and(|volatiles| {
-                            volatiles.contains(&PokemonVolatileStatus::INGRAIN)
-                        })
-                {
+                if is_commanded(state, &target) {
                     hit_choice.flags.drag = false;
                 }
                 hit_choice.ally_target = pair_target.side == actor.side;
@@ -1572,13 +1566,18 @@ fn run_target_set(
                     }
                     hit_choice.target = MoveTarget::Opponent;
                 }
-                if hit_choice.move_id == Choices::UPPERHAND
-                    && (!pending
-                        || !matches!(
-                            target_choice.category,
-                            MoveCategory::Physical | MoveCategory::Special
-                        )
-                        || target_choice.priority <= 0)
+                let heals_replacement = matches!(
+                    hit_choice.move_id,
+                    Choices::HEALINGWISH | Choices::LUNARDANCE
+                );
+                if (heals_replacement && !state.get_side_immutable(&actor.side).has_alive_reserve())
+                    || (hit_choice.move_id == Choices::UPPERHAND
+                        && (!pending
+                            || !matches!(
+                                target_choice.category,
+                                MoveCategory::Physical | MoveCategory::Special
+                            )
+                            || target_choice.priority <= 0))
                 {
                     state.reverse_instructions(&branch.ins.instruction_list);
                     next.push(branch);
@@ -1654,6 +1653,19 @@ fn run_target_set(
                         );
                     }
                     if let Some(impact) = result.impact {
+                        if heals_replacement
+                            || matches!(choice.move_id, Choices::FUTURESIGHT | Choices::DOOMDESIRE)
+                        {
+                            state.apply_instructions(&next_branch.ins.instruction_list);
+                            place_position_effect(
+                                state,
+                                actor,
+                                target,
+                                choice.move_id,
+                                &mut next_branch.ins,
+                            );
+                            state.reverse_instructions(&next_branch.ins.instruction_list);
+                        }
                         next_branch.impacts.push((pair_target, impact));
                     }
                     next.push(next_branch);
@@ -2000,6 +2012,18 @@ fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool 
                 continue;
             };
             set_saved_action(state, &mut branch.ins, &position, saved, actor.target);
+            if is_doubles_state(state) && branch.quashed & bit(index) != 0 {
+                focused(state, &mut branch.ins, &position, |state, ins| {
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                            side_ref: position.side,
+                            volatile_status: PokemonVolatileStatus::SAVEDQUASH,
+                        }),
+                    );
+                });
+            }
         }
     }
     state.reverse_instructions(&branch.ins.instruction_list);
@@ -2156,8 +2180,10 @@ fn instructed_choice(state: &mut State, target: BattlePosition) -> Option<(Choic
         let LastUsedMove::Move(index) = side.last_used_move else {
             return None;
         };
-        let last = &side.get_active_immutable().moves[&index];
+        let active = side.get_active_immutable();
+        let last = &active.moves[&index];
         if last.pp <= 0
+            || active.copied_move_is_unused(&index)
             || side
                 .volatile_statuses
                 .contains(&PokemonVolatileStatus::MUSTRECHARGE)
@@ -2389,14 +2415,7 @@ fn move_step(
         extend_move_outcomes(turn, state, branch, position, results)
     };
     for mut next in branches {
-        doubles_after_action(
-            state,
-            &mut next.ins,
-            action_start,
-            position,
-            actor.target,
-            &actor.choice,
-        );
+        doubles_after_action(state, &mut next.ins, action_start, position, &actor.choice);
         state.apply_instructions(&next.ins.instruction_list);
         // Room Service reacts to Trick Room starting (data/items.ts:5348-5353)
         if next.ins.instruction_list[action_start..]
@@ -2921,7 +2940,7 @@ pub fn generate_instructions_from_side_actions(
     if is_doubles_state(state) {
         'rosters: for side in [&state.side_one, &state.side_two] {
             for index in pokemon_index_iter() {
-                for mv in &side.pokemon[index].moves {
+                for mv in side.pokemon[index].moves_with_original() {
                     if mv.id == Choices::INSTRUCT {
                         track_last_target = true;
                         state.use_last_used_move = true;
@@ -2984,6 +3003,7 @@ fn resolve_side_actions(
         );
     }
     let mut actors = [None, None, None, None];
+    let mut quashed = 0;
     for position in positions {
         let index = actor_index(&position);
         let slot_choice = [s1, s2][index / 2][position.slot];
@@ -2993,7 +3013,24 @@ fn resolve_side_actions(
                 acts(state, &position, actor) && (!switching || !is_commanded(state, &position))
             }),
             _ if switching => new_actor(state, &position, &slot_choice),
-            Kind::Pivot if present(state, &position) => resume(state, &mut ins, &position),
+            Kind::Pivot if present(state, &position) => {
+                if slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+                    .is_some_and(|volatiles| volatiles.contains(&PokemonVolatileStatus::SAVEDQUASH))
+                {
+                    quashed |= bit(index);
+                    focused(state, &mut ins, &position, |state, ins| {
+                        push_and_apply(
+                            state,
+                            ins,
+                            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                                side_ref: position.side,
+                                volatile_status: PokemonVolatileStatus::SAVEDQUASH,
+                            }),
+                        );
+                    });
+                }
+                resume(state, &mut ins, &position)
+            }
             Kind::Pivot => None,
             Kind::Replacement | Kind::ResidualSwitch => None,
         };
@@ -3018,7 +3055,7 @@ fn resolve_side_actions(
         swapped: 0,
         immediate: 0,
         round: 0,
-        quashed: 0,
+        quashed,
         quash_order: [0; 4],
         quash_count: 0,
         refreshed_stall: 0,

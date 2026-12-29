@@ -9,7 +9,7 @@ use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Wea
 use poke_engine::instruction::{Instruction, StateInstructions};
 use poke_engine::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
-use poke_engine::state::ActiveSlot;
+use poke_engine::state::{ActiveSlot, PokemonSideCondition};
 use poke_engine::state::{
     LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoveIndex, PokemonType, SideReference, State,
 };
@@ -964,5 +964,220 @@ fn doubles_transform_checks_the_selected_target() {
         play(&mut state, "transform,0;splash", "splash;splash");
         let mew = state.side_one.get_active_immutable();
         assert_eq!(mew.id, PokemonName::MEW);
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn doubles_with_ditto_in_reserve(foe_moves: [&str; 4]) -> State {
+    let mut state = in_doubles(mew_against(PokemonName::PIKACHU, Abilities::NONE));
+    for foe in &mut state.side_two.pokemon.pkmn[..2] {
+        set_moves(foe, foe_moves);
+    }
+    let ditto = &mut state.side_one.pokemon.pkmn[2];
+    ditto.id = PokemonName::DITTO;
+    ditto.ability = Abilities::IMPOSTER;
+    ditto.base_ability = Abilities::IMPOSTER;
+    set_moves(ditto, ["TRANSFORM;false;1", EMPTY, EMPTY, EMPTY]);
+    state
+}
+
+#[cfg(feature = "doubles")]
+#[test]
+fn transform_copies_dragon_cheer_and_leaves_other_marks() {
+    use PokemonVolatileStatus::{DRAGONCHEER1, DRAGONCHEER2, FOCUSENERGY, SAVEDQUASH};
+    let options = [
+        None,
+        Some(FOCUSENERGY),
+        Some(DRAGONCHEER1),
+        Some(DRAGONCHEER2),
+    ];
+    for target in ["1", "-2"] {
+        for held in options {
+            for copied in options {
+                let mut state = in_doubles(mew_against(PokemonName::PIKACHU, Abilities::NONE));
+                if let Some(status) = held {
+                    state.side_one.volatile_statuses.insert(status);
+                }
+                let source = if target == "1" {
+                    &mut state.side_two
+                } else {
+                    &mut state.side_one
+                };
+                let slot_b = source.slot_b.as_mut().unwrap();
+                if let Some(status) = copied {
+                    slot_b.volatile_statuses.insert(status);
+                }
+                play(
+                    &mut state,
+                    &format!("transform,{};splash", target),
+                    "splash;splash",
+                );
+                state.validate().unwrap();
+                let mew = state.side_one.get_active_immutable();
+                assert!(mew.transform_original.is_some());
+                let expected = if cfg!(any(feature = "gen4", feature = "gen5")) {
+                    held
+                } else {
+                    copied
+                };
+                for status in IntoIterator::into_iter(options).flatten() {
+                    assert_eq!(
+                        state.side_one.volatile_statuses.contains(&status),
+                        expected == Some(status),
+                        "{:?} {:?} {:?}",
+                        target,
+                        held,
+                        copied
+                    );
+                }
+            }
+        }
+    }
+
+    let mut state = in_doubles(mew_against(PokemonName::PIKACHU, Abilities::NONE));
+    state.side_two.volatile_statuses.insert(SAVEDQUASH);
+    transform_focused(
+        &mut state,
+        &SideReference::SideOne,
+        &mut StateInstructions::default(),
+    );
+    let mew = state.side_one.get_active_immutable();
+    assert_eq!(mew.id, PokemonName::PIKACHU);
+    assert!(!state.side_one.volatile_statuses.contains(&SAVEDQUASH));
+}
+
+#[cfg(feature = "doubles")]
+#[test]
+fn copied_first_action_moves_depend_on_the_action_of_the_user() {
+    for (name, target) in [
+        ("fakeout", ",0"),
+        ("firstimpression", ",0"),
+        ("matblock", ""),
+    ] {
+        let first_action = format!("{};false;8", name.to_uppercase());
+        let copied = format!("{}{};splash", name, target);
+        let works = |state: &State, taken: &[Instruction]| {
+            if name == "matblock" {
+                taken.iter().any(|instruction| {
+                    matches!(instruction, Instruction::ChangeSideCondition(change)
+                        if change.side_condition == PokemonSideCondition::MatBlock)
+                })
+            } else {
+                state.side_two.get_active_immutable().hp < 100
+            }
+        };
+
+        let mut state = doubles_with_ditto_in_reserve([SPLASH, &first_action, EMPTY, EMPTY]);
+        play(&mut state, "transform,0;splash", "splash;splash");
+        reload(&mut state);
+        if cfg!(feature = "champions") && name != "matblock" {
+            assert!(!options(&state).contains(&copied));
+        } else {
+            let taken = play(&mut state, &copied, "splash;splash");
+            assert!(!works(&state, &taken), "{}", name);
+        }
+
+        let mut state = doubles_with_ditto_in_reserve([SPLASH, &first_action, EMPTY, EMPTY]);
+        play(&mut state, "switch ditto;splash", "splash;splash");
+        reload(&mut state);
+        let taken = play(&mut state, &copied, "splash;splash");
+        assert!(works(&state, &taken), "{}", name);
+        assert_eq!(
+            state.side_one.get_active_immutable().moves.m1.pp,
+            4,
+            "{}",
+            name
+        );
+        reload(&mut state);
+        play(&mut state, "switch mew;splash", "splash;splash");
+        let ditto = &state.side_one.pokemon.pkmn[2];
+        assert_eq!(move_text(ditto)[0], "TRANSFORM;false;1");
+        assert_eq!(move_text(ditto)[1], "NONE;false;0");
+    }
+}
+
+#[cfg(feature = "doubles")]
+#[test]
+fn lunar_dance_refills_the_original_moves_before_imposter() {
+    let mut state = doubles_with_ditto_in_reserve([SPLASH, "LUNARDANCE;false;8", EMPTY, EMPTY]);
+    play(&mut state, "transform,0;splash", "splash;splash");
+    reload(&mut state);
+    play(&mut state, "lunardance;splash", "splash;splash");
+    assert_eq!(state.side_one.get_active_immutable().hp, 0);
+    assert!(state.side_one.doubles_effects.lunar_dance[0]);
+    reload(&mut state);
+    state.side_one.pokemon.pkmn[2].hp = 40;
+    play(&mut state, "switch ditto;none", "none;none");
+    let mew = &state.side_one.pokemon.pkmn[0];
+    assert_eq!((mew.id, mew.hp), (PokemonName::MEW, 0));
+    assert!(mew.transform_original.is_none());
+    let ditto = state.side_one.get_active_immutable();
+    assert_eq!((ditto.id, ditto.hp), (PokemonName::GENGAR, 100));
+    assert_eq!(move_text(ditto)[1], "LUNARDANCE;false;5");
+    assert!(!state.side_one.doubles_effects.lunar_dance[0]);
+    reload(&mut state);
+    play(&mut state, "switch none;splash", "splash;splash");
+    let refilled = if cfg!(feature = "champions") { 12 } else { 16 };
+    assert_eq!(state.side_one.pokemon.pkmn[2].moves.m0.pp, refilled);
+}
+
+#[cfg(all(
+    feature = "doubles",
+    not(any(feature = "gen4", feature = "gen5", feature = "gen6"))
+))]
+#[test]
+fn instruct_does_not_repeat_a_copied_move_after_transform() {
+    let mut state = in_doubles(mew_against(PokemonName::PIKACHU, Abilities::NONE));
+    set_moves(
+        &mut state.side_one.pokemon.pkmn[1],
+        ["INSTRUCT;false;8", EMPTY, EMPTY, EMPTY],
+    );
+    let foes = &mut state.side_two.pokemon.pkmn;
+    set_moves(&mut foes[0], ["AERIALACE;false;8", SPLASH, EMPTY, EMPTY]);
+    for foe in &mut foes[..2] {
+        foe.hp = 500;
+        foe.maxhp = 500;
+        foe.types = (PokemonType::WATER, PokemonType::TYPELESS);
+    }
+    let foes_hp = |state: &State| {
+        let foes = &state.side_two.pokemon.pkmn;
+        foes[0].hp + foes[1].hp
+    };
+    play(&mut state, "transform,0;instruct,-1", "splash;splash");
+    assert_eq!(foes_hp(&state), 1000);
+    reload(&mut state);
+    let before = state.side_two.get_active_immutable().hp;
+    let taken = play(&mut state, "aerialace,0;instruct,-1", "splash;splash");
+    assert!(state.side_two.get_active_immutable().hp < before);
+    let hits = taken
+        .iter()
+        .filter(|instruction| matches!(instruction, Instruction::Damage(_)))
+        .count();
+    assert_eq!(hits, 2);
+}
+
+#[cfg(feature = "doubles")]
+#[test]
+fn moves_kept_by_a_transformed_pokemon_still_track_the_last_move() {
+    for name in ["INSTRUCT", "MATBLOCK", "ALLYSWITCH", "OBSTRUCT"] {
+        let mut state = in_doubles(mew_against(PokemonName::PIKACHU, Abilities::NONE));
+        let own_move = format!("{};false;8", name);
+        set_moves(
+            state.side_one.get_active(),
+            ["TRANSFORM;false;16", &own_move, EMPTY, EMPTY],
+        );
+        set_moves(
+            &mut state.side_one.pokemon.pkmn[1],
+            [SPLASH, "HARDEN;false;8", EMPTY, EMPTY],
+        );
+        play(&mut state, "transform,0;splash", "splash;splash");
+        reload(&mut state);
+        play(&mut state, "splash;harden", "splash;splash");
+        assert_eq!(
+            state.side_one.slot_b.as_ref().unwrap().last_used_move,
+            LastUsedMove::Move(PokemonMoveIndex::M1),
+            "{}",
+            name
+        );
     }
 }

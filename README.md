@@ -92,6 +92,9 @@ poke-engine iterative-deepening --state <state-string> --time-to-search-ms <time
 ```
 Similar to expectiminimax, search through the state but use iterative deepening.
 Searches for the given amount of time, then returns the best move found.
+Time limits are checked between search operations. If no full depth completes,
+every matrix entry is the root evaluation. Completed depths retain their
+corresponding action order and score matrix.
 
 e.g.
 ```shell
@@ -110,6 +113,7 @@ evaluation: -9.944763
 poke-engine monte-carlo-tree-search --state <state-string> --time-to-search-ms <time>
 ```
 Search through the state using [Monte Carlo Tree Search](https://en.wikipedia.org/wiki/Monte_Carlo_tree_search) for the given amount of time.
+If side one has at most one option, a timed search stops after about 1,000 iterations or when the time runs out, whichever comes first.
 
 e.g.
 ```shell

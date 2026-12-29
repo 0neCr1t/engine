@@ -20539,6 +20539,8 @@ pub struct Choice {
     pub accuracy: f32,
     pub category: MoveCategory,
     pub base_power: f32,
+    #[cfg(all(feature = "doubles", feature = "gen4"))]
+    pub beat_up_base_attack: Option<u8>,
     pub boost: Option<Boost>,
     pub priority: i8,
     pub flags: Flags,
@@ -20555,6 +20557,8 @@ pub struct Choice {
 
     pub first_move: bool,
     pub sleep_talk_move: bool,
+    #[cfg(feature = "champions")]
+    pub pads_contact: bool,
     #[cfg(feature = "doubles")]
     pub spread_hit: bool,
     #[cfg(feature = "doubles")]
@@ -20682,6 +20686,8 @@ impl Default for Choice {
             accuracy: 100.0,
             category: MoveCategory::Status,
             base_power: 0.0,
+            #[cfg(all(feature = "doubles", feature = "gen4"))]
+            beat_up_base_attack: None,
             boost: None,
             priority: 0,
             flags: Flags {
@@ -20698,6 +20704,8 @@ impl Default for Choice {
             target: MoveTarget::Opponent,
             first_move: true,
             sleep_talk_move: false,
+            #[cfg(feature = "champions")]
+            pads_contact: false,
             #[cfg(feature = "doubles")]
             spread_hit: false,
             #[cfg(feature = "doubles")]
@@ -20741,15 +20749,23 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
     moves.get_mut(&Choices::BLOODMOON).unwrap().base_power = 130.0;
     moves.get_mut(&Choices::BOLTBEAK).unwrap().base_power = 80.0;
     moves.get_mut(&Choices::BONERUSH).unwrap().base_power = 30.0;
-    moves.get_mut(&Choices::CRABHAMMER).unwrap().base_power = 95.0;
+    moves.get_mut(&Choices::CLANGOROUSSOUL).unwrap().accuracy = f32::INFINITY;
+    moves.get_mut(&Choices::CRABHAMMER).unwrap().accuracy = 95.0;
+    moves.get_mut(&Choices::CRUSHCLAW).unwrap().flags.slicing = true;
+    moves.get_mut(&Choices::DIRECLAW).unwrap().flags.slicing = true;
+    moves.get_mut(&Choices::DOUBLESHOCK).unwrap().flags.punch = true;
+    moves.get_mut(&Choices::DRAGONCHEER).unwrap().flags.sound = true;
     moves.get_mut(&Choices::DRAGONCLAW).unwrap().flags.slicing = true;
-    moves.get_mut(&Choices::DRAGONHAMMER).unwrap().base_power = 90.0;
+    moves.get_mut(&Choices::DRAGONHAMMER).unwrap().base_power = 100.0;
     moves.get_mut(&Choices::FIRELASH).unwrap().base_power = 90.0;
     moves.get_mut(&Choices::FIRSTIMPRESSION).unwrap().base_power = 100.0;
     moves.get_mut(&Choices::FISHIOUSREND).unwrap().base_power = 80.0;
+    moves.get_mut(&Choices::FREEZEDRY).unwrap().secondaries = None;
+    moves.get_mut(&Choices::FROSTBREATH).unwrap().accuracy = 100.0;
     moves.get_mut(&Choices::GEARGRIND).unwrap().base_power = 60.0;
     moves.get_mut(&Choices::GEARGRIND).unwrap().accuracy = 90.0;
     moves.get_mut(&Choices::GRAVAPPLE).unwrap().base_power = 90.0;
+    moves.get_mut(&Choices::GROWTH).unwrap().move_type = PokemonType::GRASS;
     moves.get_mut(&Choices::HYPERDRILL).unwrap().base_power = 120.0;
     moves.get_mut(&Choices::INFERNALPARADE).unwrap().base_power = 65.0;
     moves.get_mut(&Choices::IRONHEAD).unwrap().secondaries = Some(vec![Secondary {
@@ -20757,7 +20773,7 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
         target: MoveTarget::Opponent,
         effect: Effect::VolatileStatus(PokemonVolatileStatus::FLINCH),
     }]);
-    moves.get_mut(&Choices::MAKEITRAIN).unwrap().base_power = 95.0;
+    moves.get_mut(&Choices::MAKEITRAIN).unwrap().accuracy = 95.0;
     moves.get_mut(&Choices::MAKEITRAIN).unwrap().boost = Some(Boost {
         target: MoveTarget::User,
         boosts: StatBoosts {
@@ -20769,6 +20785,9 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
             accuracy: 0,
         },
     });
+    moves.get_mut(&Choices::METALCLAW).unwrap().flags.slicing = true;
+    moves.get_mut(&Choices::METALSOUND).unwrap().accuracy = 100.0;
+    moves.get_mut(&Choices::METEORASSAULT).unwrap().base_power = 170.0;
     moves.get_mut(&Choices::MOONBLAST).unwrap().secondaries = Some(vec![Secondary {
         chance: 10.0,
         target: MoveTarget::Opponent,
@@ -20785,11 +20804,20 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
     moves.get_mut(&Choices::NIGHTDAZE).unwrap().base_power = 90.0;
     moves.get_mut(&Choices::PSYSHIELDBASH).unwrap().base_power = 90.0;
     moves.get_mut(&Choices::REVELATIONDANCE).unwrap().base_power = 100.0;
+    moves.get_mut(&Choices::ROCKSLIDE).unwrap().accuracy = 95.0;
+    moves.get_mut(&Choices::ROCKSLIDE).unwrap().secondaries = Some(vec![Secondary {
+        chance: 20.0,
+        target: MoveTarget::Opponent,
+        effect: Effect::VolatileStatus(PokemonVolatileStatus::FLINCH),
+    }]);
+    moves.get_mut(&Choices::SCREECH).unwrap().accuracy = 100.0;
     moves.get_mut(&Choices::SHADOWCLAW).unwrap().flags.slicing = true;
+    moves.get_mut(&Choices::SLASH).unwrap().base_power = 80.0;
     moves.get_mut(&Choices::SNAPTRAP).unwrap().move_type = PokemonType::STEEL;
     moves.get_mut(&Choices::SNIPESHOT).unwrap().base_power = 85.0;
     moves.get_mut(&Choices::SPIRITSHACKLE).unwrap().base_power = 90.0;
-    moves.get_mut(&Choices::SYRUPBOMB).unwrap().base_power = 90.0;
+    moves.get_mut(&Choices::STEELWING).unwrap().accuracy = 100.0;
+    moves.get_mut(&Choices::SYRUPBOMB).unwrap().accuracy = 90.0;
     moves.get_mut(&Choices::TOXICTHREAD).unwrap().boost = Some(Boost {
         target: MoveTarget::Opponent,
         boosts: StatBoosts {
@@ -20803,35 +20831,4 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
     });
     moves.get_mut(&Choices::TRIPLEDIVE).unwrap().base_power = 35.0;
     moves.get_mut(&Choices::TROPKICK).unwrap().base_power = 85.0;
-}
-
-// Showdown 7aa073f data/mods/champions/moves.ts, applied only to doubles states so singles keeps the table above
-#[cfg(all(feature = "champions", feature = "doubles"))]
-pub fn apply_champions_doubles_modifiers(choice: &mut Choice) {
-    match choice.move_id {
-        Choices::MAKEITRAIN => (choice.base_power, choice.accuracy) = (120.0, 95.0),
-        Choices::CRABHAMMER => (choice.base_power, choice.accuracy) = (100.0, 95.0),
-        Choices::SYRUPBOMB => (choice.base_power, choice.accuracy) = (60.0, 90.0),
-        Choices::DRAGONHAMMER => choice.base_power = 100.0,
-        Choices::METEORASSAULT => choice.base_power = 170.0,
-        Choices::SLASH => choice.base_power = 80.0,
-        Choices::FROSTBREATH | Choices::METALSOUND | Choices::SCREECH | Choices::STEELWING => {
-            choice.accuracy = 100.0
-        }
-        Choices::CLANGOROUSSOUL => choice.accuracy = f32::INFINITY,
-        Choices::CRUSHCLAW | Choices::DIRECLAW | Choices::METALCLAW => choice.flags.slicing = true,
-        Choices::DOUBLESHOCK => choice.flags.punch = true,
-        Choices::DRAGONCHEER => choice.flags.sound = true,
-        Choices::FREEZEDRY => choice.secondaries = None,
-        Choices::GROWTH => choice.move_type = PokemonType::GRASS,
-        Choices::ROCKSLIDE => {
-            choice.accuracy = 95.0;
-            for secondary in choice.secondaries.iter_mut().flatten() {
-                if secondary.effect == Effect::VolatileStatus(PokemonVolatileStatus::FLINCH) {
-                    secondary.chance = 20.0;
-                }
-            }
-        }
-        _ => {}
-    }
 }

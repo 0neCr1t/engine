@@ -155,11 +155,15 @@ def monte_carlo_tree_search(
     """
     Perform monte-carlo-tree-search on the given state and for the given duration
 
+    A very small duration_ms can return total_visits == 0. If side one has at most one
+    option, the search stops after about 1,000 iterations even if time remains.
+
     :param state: the state to search through
     :type state: State
     :param duration_ms: time in milliseconds to run the search. ignored if iterations > 0
     :type duration_ms: int
-    :param iterations: exact number of monte-carlo iterations to run
+    :param iterations: Number of monte-carlo iterations to run, in batches of 1,000 per
+        thread. If side one has at most one option, only one batch per thread runs.
     :type iterations: int
     :param threads: number of threads. Doubles builds accept values from 1 through the lower of 64 and the available parallelism.
     :type threads: int

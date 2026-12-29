@@ -372,6 +372,7 @@ define_enum_with_from_str! {
         PIERCINGDRILL,
         EELEVATE,
         FIREMANE,
+        AURAGUARD,
     },
     default = NONE
 }
@@ -469,6 +470,7 @@ fn mold_breaker_ignores(ability: &Abilities) -> bool {
         | Abilities::TELEPATHY
         | Abilities::WONDERSKIN
         | Abilities::AURABREAK
+        | Abilities::AURAGUARD
         | Abilities::AROMAVEIL
         | Abilities::BULLETPROOF
         | Abilities::FLOWERVEIL
@@ -1301,9 +1303,13 @@ fn side_boosts(side: &Side) -> [i8; 7] {
     ]
 }
 
-const CRIT_VOLATILES: [PokemonVolatileStatus; 2] = [
+const CRIT_VOLATILES: &[PokemonVolatileStatus] = &[
     PokemonVolatileStatus::FOCUSENERGY,
     PokemonVolatileStatus::LASERFOCUS,
+    #[cfg(feature = "doubles")]
+    PokemonVolatileStatus::DRAGONCHEER1,
+    #[cfg(feature = "doubles")]
+    PokemonVolatileStatus::DRAGONCHEER2,
 ];
 
 fn copy_boosts(
@@ -1323,7 +1329,7 @@ fn copy_crit_volatiles(
     source: &VolatileStatusBitset,
     instructions: &mut StateInstructions,
 ) {
-    for vol in CRIT_VOLATILES {
+    for &vol in CRIT_VOLATILES {
         let present = source.contains(&vol);
         if present && !side.volatile_statuses.contains(&vol) {
             side.volatile_statuses.insert(vol);
@@ -5381,7 +5387,8 @@ pub fn ability_modify_attack_against(
             attacker_choice.flags.drag = false;
         }
         Abilities::WONDERGUARD => {
-            if attacker_choice.category != MoveCategory::Status
+            if !(is_doubles && cfg!(feature = "gen4") && attacker_choice.move_id == Choices::BEATUP)
+                && attacker_choice.category != MoveCategory::Status
                 && type_effectiveness_modifier(&attacker_choice.move_type, &target_pkmn) <= 1.0
             {
                 attacker_choice.remove_all_effects();

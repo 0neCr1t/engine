@@ -492,9 +492,13 @@ def mcts(
 
     :param py_state: The game state to analyze
     :param duration_ms: Duration in milliseconds to run MCTS. ignored if iterations > 0.
-    :param iterations: Exact number of monte-carlo iterations to run
+        If side one has at most one option, the search stops after about 1,000
+        iterations even if time remains.
+    :param iterations: Number of monte-carlo iterations to run, in batches of 1,000 per
+        thread. If side one has at most one option, only one batch per thread runs.
     :param threads: Number of threads. Doubles builds accept values from 1 through the lower of 64 and the available parallelism.
-    :return: MCTS results for both sides
+    :return: MCTS results for both sides. A very small duration_ms can return an
+        iteration_count of 0 (total_visits in MctsResult) with no visits on any option.
     """
     ...
 
@@ -504,7 +508,8 @@ def id(py_state: State, duration_ms: int) -> PyIterativeDeepeningResult:
 
     :param py_state: The game state to analyze
     :param duration_ms: Duration in milliseconds to run search
-    :return: Expectiminimax results for both sides
+    :return: Expectiminimax results for both sides. A depth of 0 means no full
+        depth completed within the budget and the matrix contains the root evaluation.
     """
     ...
 

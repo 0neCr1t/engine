@@ -1153,7 +1153,6 @@ fn test_perish_body_ignores_soundproof() {
 // 930/954/3465 (Strong weathers on switch-out), 725 (Cotton Down).
 #[test]
 fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down() {
-    // Victory Star on partner boosts accuracy in ability_before_move
     let mut st_vs = make_state(
         make_side(
             make_pkmn(PokemonName::GARCHOMP, Abilities::NONE, 200),
@@ -1186,6 +1185,7 @@ fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down(
     st_vs.side_one.get_active().ability = Abilities::VICTORYSTAR;
     st_vs.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NONE;
     let mut own_rock_slide = MOVES[&Choices::ROCKSLIDE].clone();
+    own_rock_slide.accuracy = 90.0;
     ability_before_move(
         &mut st_vs,
         &mut own_rock_slide,
@@ -1737,4 +1737,58 @@ fn test_imposter_revert_recalculates_ditto_stats_with_nature() {
         "Adamant must change Attack vs Sp. Atk"
     );
     assert_round_trip(&mut state, &before_out, &out_ins);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn dragon_cheer_is_copied_by_costar_and_imposter() {
+    use PokemonVolatileStatus as V;
+    let crit_volatiles = [V::FOCUSENERGY, V::DRAGONCHEER1, V::DRAGONCHEER2];
+    let options = [
+        None,
+        Some(V::FOCUSENERGY),
+        Some(V::DRAGONCHEER1),
+        Some(V::DRAGONCHEER2),
+    ];
+    for ability in [Abilities::COSTAR, Abilities::IMPOSTER] {
+        for held in options {
+            for copied in options {
+                let mut state = make_state(
+                    make_side(
+                        make_pkmn(PokemonName::DITTO, ability, 200),
+                        make_pkmn(PokemonName::GARCHOMP, Abilities::NONE, 200),
+                    ),
+                    make_side(
+                        make_pkmn(PokemonName::PIKACHU, Abilities::NONE, 200),
+                        make_pkmn(PokemonName::SALAMENCE, Abilities::NONE, 200),
+                    ),
+                );
+                if let Some(status) = held {
+                    state.side_one.volatile_statuses.insert(status);
+                }
+                if let Some(status) = copied {
+                    let source_side = if ability == Abilities::COSTAR {
+                        &mut state.side_one
+                    } else {
+                        &mut state.side_two
+                    };
+                    let source = source_side.slot_b.as_mut().unwrap();
+                    source.volatile_statuses.insert(status);
+                }
+                let before = format!("{state:?}");
+                let mut ins = StateInstructions::default();
+                ability_on_switch_in(&mut state, &SideReference::SideOne, &mut ins);
+                state.validate().unwrap();
+                for status in crit_volatiles {
+                    assert_eq!(
+                        state.side_one.volatile_statuses.contains(&status),
+                        copied == Some(status),
+                        "{ability:?} holding {held:?}, copying {copied:?}"
+                    );
+                }
+                state.reverse_instructions(&ins.instruction_list);
+                assert_eq!(format!("{state:?}"), before);
+            }
+        }
+    }
 }
