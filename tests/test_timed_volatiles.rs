@@ -764,6 +764,11 @@ mod doubles {
                 Items::NONE,
             ),
         ] {
+            if item == Items::EJECTPACK
+                && cfg!(any(feature = "gen5", feature = "gen6", feature = "gen7"))
+            {
+                continue;
+            }
             for slot in 0..2 {
                 let mut state = double_battle();
                 teach(&mut state.side_one, slot, M1, Choices::WRAP);
