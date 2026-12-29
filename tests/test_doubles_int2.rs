@@ -1,7 +1,6 @@
 #[cfg(feature = "champions")]
 mod champions {
-    use poke_engine::choices::{Choices, MOVES};
-    use poke_engine::engine::choice_effects::modify_choice;
+    use poke_engine::choices::Choices;
     use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
     use poke_engine::engine::state::MoveChoice;
     use poke_engine::instruction::{Instruction, StateInstructions};
@@ -35,32 +34,16 @@ mod champions {
         .collect()
     }
 
-    // Champions doubles move data (Showdown 7aa073f data/mods/champions/moves.ts) must not reach a
-    // singles state: these numbers hold in both the `champions` and `champions,doubles` builds.
     #[test]
-    fn champions_doubles_move_data_leaves_singles_states_unchanged() {
-        let state = State::default();
-        for (attack, base_power, accuracy) in [
-            (Choices::MAKEITRAIN, 95.0, 100.0),
-            (Choices::CRABHAMMER, 95.0, 90.0),
-        ] {
-            let mut choice = MOVES[&attack].clone();
-            modify_choice(
-                &state,
-                &mut choice,
-                &MOVES[&Choices::SPLASH],
-                &SideReference::SideOne,
-            );
-            assert_eq!((choice.base_power, choice.accuracy), (base_power, accuracy));
-        }
+    fn champions_shared_move_data_applies_to_singles() {
         for (attack, expected) in [
             (
                 Choices::MAKEITRAIN,
-                vec![(95.83333, vec![74]), (4.166667, vec![100])],
+                vec![(5.0, vec![]), (79.66146, vec![92]), (15.338541, vec![100])],
             ),
             (
                 Choices::CRABHAMMER,
-                vec![(10.0, vec![]), (78.75, vec![74]), (11.25, vec![100])],
+                vec![(5.0, vec![]), (83.125, vec![79]), (11.875, vec![100])],
             ),
         ] {
             let actual = singles_damage(attack);
@@ -418,14 +401,13 @@ mod doubles {
         }
     }
 
-    // Showdown 7aa073f data/moves.ts:10579-10605: Lunar Dance leaves Healing Wish in its slot
     #[test]
     fn lunar_dance_faints_the_user_and_heals_its_slot() {
         let mut state = battle();
         set_move(&mut state, A, P0, Choices::LUNARDANCE);
         for (_, after) in simulate(&state, [action(SlotTarget::None), PASS], [PASS, PASS]) {
             assert_eq!(after.side_one.pokemon[P0].hp, 0);
-            assert!(after.side_one.doubles_effects.healing_wish[0]);
+            assert!(after.side_one.doubles_effects.lunar_dance[0]);
         }
     }
 

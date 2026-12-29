@@ -5,7 +5,7 @@ use pyo3::{pyfunction, pymethods, pymodule, wrap_pyfunction, Bound, PyResult};
 use std::collections::HashSet;
 #[cfg(not(feature = "doubles"))]
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use poke_engine::choices::{Choices, MoveCategory, MOVES};
 use poke_engine::decision::{
@@ -28,7 +28,7 @@ use poke_engine::state::{pokemon_index_iter, ActiveSlot, DamageDealt, DoublesSid
 use poke_engine::state::{
     LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoves, PokemonNature, PokemonStatus,
     PokemonType, Side, SideConditions, SidePokemon, SideReference, State, StateTerrain,
-    StateTrickRoom, StateWeather, VolatileStatusBitset, VolatileStatusDurations,
+    StateTrickRoom, StateWeather, TransformData, VolatileStatusBitset, VolatileStatusDurations,
 };
 
 #[cfg(feature = "doubles")]
@@ -331,7 +331,16 @@ impl PyState {
         #[cfg(feature = "doubles")]
         let state = State::try_deserialize(&state_str).map_err(PyValueError::new_err)?;
         #[cfg(not(feature = "doubles"))]
-        let state: State = State::deserialize(&state_str);
+        let state: State = {
+            for text in state_str.split(",t:").skip(1) {
+                let snapshot = text.split('=').next().unwrap_or_default();
+                TransformData::try_from_text(snapshot).map_err(PyValueError::new_err)?;
+            }
+            for field in state_str.split('=') {
+                VolatileStatusDurations::split_timed(field).map_err(PyValueError::new_err)?;
+            }
+            State::deserialize(&state_str)
+        };
         Ok(PyState::from(state))
     }
     fn to_string(&self) -> PyResult<String> {
@@ -613,7 +622,7 @@ impl PySide {
         active_index="0".to_string(),
         baton_passing=false,
         shed_tailing=false,
-        volatile_status_durations=PyVolatileStatusDurations::new(0, 0, 0, 0, 0, 0, None),
+        volatile_status_durations=VolatileStatusDurations::default().into(),
         wish=(0, 0),
         future_sight=(0, "0".to_string()),
         force_switch=false,
@@ -703,7 +712,7 @@ impl PySide {
         active_index="0".to_string(),
         baton_passing=false,
         shed_tailing=false,
-        volatile_status_durations=PyVolatileStatusDurations::new(0, 0, 0, 0, 0, 0, None),
+        volatile_status_durations=VolatileStatusDurations::default().into(),
         wish=(0, 0),
         future_sight=(0, "0".to_string()),
         force_switch=false,
@@ -932,16 +941,23 @@ impl PyVolatileStatusDurations {
         taunt: i8,
         yawn: i8,
         timed: Option<[i8; 7]>,
-    ) -> PyVolatileStatusDurations {
-        PyVolatileStatusDurations {
+    ) -> PyResult<Self> {
+        let timed = timed.unwrap_or_default();
+        if !VolatileStatusDurations::valid_timers(&timed) {
+            return Err(PyValueError::new_err(format!(
+                "invalid timed volatiles: {:?}",
+                timed
+            )));
+        }
+        Ok(PyVolatileStatusDurations {
             confusion,
             encore,
             lockedmove,
             slowstart,
             taunt,
             yawn,
-            timed: timed.unwrap_or_default(),
-        }
+            timed,
+        })
     }
 }
 
@@ -1098,6 +1114,7 @@ impl PySideConditions {
 #[derive(Clone)]
 #[pyclass(name = "Pokemon", module = "poke_engine", get_all, from_py_object)]
 pub struct PyPokemon {
+    pub transform_original: Option<String>,
     pub id: String,
     pub level: i8,
     pub types: (String, String),
@@ -1137,6 +1154,7 @@ pub struct PyPokemon {
 impl From<Pokemon> for PyPokemon {
     fn from(other: Pokemon) -> Self {
         Self {
+            transform_original: other.transform_original.as_ref().map(|d| d.to_wire()),
             id: other.id.to_string(),
             level: other.level,
             types: (other.types.0.to_string(), other.types.1.to_string()),
@@ -1197,6 +1215,9 @@ impl Into<Pokemon> for PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         Pokemon {
+            transform_original: self
+                .transform_original
+                .map(|snapshot| Box::new(TransformData::from_wire(&snapshot))),
             id: PokemonName::from_str(&self.id).unwrap(),
             level: self.level,
             types: (
@@ -1252,7 +1273,15 @@ impl PyPokemon {
             moves_vec.push(PyMove::create_empty_move());
         }
         let parse_type = |value| parse_identifier(PokemonType::try_from_str, "type", value);
+        let transform_original = self
+            .transform_original
+            .as_deref()
+            .map(TransformData::try_from_wire)
+            .transpose()
+            .map_err(PyValueError::new_err)?
+            .map(Box::new);
         Ok(Pokemon {
+            transform_original,
             id: parse_identifier(PokemonName::try_from_str, "species", &self.id)?,
             level: self.level,
             types: (parse_type(&self.types.0)?, parse_type(&self.types.1)?),
@@ -1324,6 +1353,7 @@ impl PyPokemon {
         mega_evolved=false,
         terastallized=false,
         tera_type="typeless".to_string(),
+        transform_original=None,
     ))]
     fn new(
         id: String,
@@ -1350,11 +1380,16 @@ impl PyPokemon {
         mega_evolved: bool,
         terastallized: bool,
         tera_type: String,
-    ) -> Self {
+        transform_original: Option<String>,
+    ) -> PyResult<Self> {
+        if let Some(snapshot) = &transform_original {
+            TransformData::try_from_wire(snapshot).map_err(PyValueError::new_err)?;
+        }
         if base_ability == "" {
             base_ability = ability.clone();
         }
-        PyPokemon {
+        Ok(PyPokemon {
+            transform_original,
             id,
             level,
             types,
@@ -1379,7 +1414,7 @@ impl PyPokemon {
             terastallized,
             tera_type,
             moves,
-        }
+        })
     }
 
     #[cfg(feature = "doubles")]
@@ -1414,6 +1449,7 @@ impl PyPokemon {
         special_attack_boost=0,
         special_defense_boost=0,
         speed_boost=0,
+        transform_original=None,
     ))]
     fn new(
         id: String,
@@ -1445,6 +1481,7 @@ impl PyPokemon {
         special_attack_boost: i8,
         special_defense_boost: i8,
         speed_boost: i8,
+        transform_original: Option<String>,
     ) -> PyResult<Self> {
         if moves.len() > 4 {
             return Err(PyValueError::new_err(format!(
@@ -1456,6 +1493,7 @@ impl PyPokemon {
             base_ability = ability.clone();
         }
         Ok(PyPokemon {
+            transform_original,
             id,
             level,
             types,
@@ -1655,17 +1693,19 @@ impl PyIterativeDeepeningResult {
 #[cfg(not(feature = "doubles"))]
 #[pyfunction]
 fn mcts(
+    py: Python<'_>,
     py_state: PyState,
     duration_ms: u64,
     iterations: u32,
     threads: usize,
 ) -> PyResult<PyMctsResult> {
-    run_mcts(py_state, duration_ms, iterations, threads)
+    run_mcts(py, py_state, duration_ms, iterations, threads)
 }
 
 #[cfg(feature = "doubles")]
 #[pyfunction]
 fn mcts(
+    py: Python<'_>,
     py_state: PyState,
     duration_ms: u64,
     iterations: u32,
@@ -1679,39 +1719,54 @@ fn mcts(
         .ok()
         .filter(|threads| (1..=max_threads).contains(threads))
         .ok_or_else(|| PyValueError::new_err(format!("threads must be in 1..={}", max_threads)))?;
-    run_mcts(py_state, duration_ms, iterations, threads)
+    run_mcts(py, py_state, duration_ms, iterations, threads)
 }
 
 fn run_mcts(
+    py: Python<'_>,
     py_state: PyState,
     duration_ms: u64,
     mut iterations: u32,
     threads: usize,
 ) -> PyResult<PyMctsResult> {
     let mut state: State = py_state.try_into_state()?;
+    let start = Instant::now();
     let duration = Duration::from_millis(duration_ms);
     let (s1_options, s2_options) = root_get_all_side_options(&state);
-    if s1_options.len() <= 1 {
-        iterations = 100; // if there's only one option, force a quick exit
-    }
-    let mcts_result = if threads > 1 {
-        perform_mcts_shared_tree(
-            &mut state, s1_options, s2_options, duration, iterations, threads,
-        )
+    let duration = if iterations == 0 {
+        duration.saturating_sub(start.elapsed())
     } else {
-        perform_mcts(&mut state, s1_options, s2_options, duration, iterations)
+        duration
     };
+    if iterations > 0 && s1_options.len() <= 1 {
+        iterations = 100;
+    }
+    let (mcts_result, state) = py.detach(move || {
+        let result = if threads > 1 {
+            perform_mcts_shared_tree(
+                &mut state, s1_options, s2_options, duration, iterations, threads,
+            )
+        } else {
+            perform_mcts(&mut state, s1_options, s2_options, duration, iterations)
+        };
+        (result, state)
+    });
 
     let py_mcts_result = PyMctsResult::from_mcts_result(mcts_result, &state);
     Ok(py_mcts_result)
 }
 
 #[pyfunction]
-fn id(py_state: PyState, duration_ms: u64) -> PyResult<PyIterativeDeepeningResult> {
+fn id(py: Python<'_>, py_state: PyState, duration_ms: u64) -> PyResult<PyIterativeDeepeningResult> {
     let mut state: State = py_state.try_into_state()?;
+    let start = Instant::now();
     let duration = Duration::from_millis(duration_ms);
     let (s1_options, s2_options) = root_get_all_side_options(&state);
-    let id_result = iterative_deepen_expectiminimax(&mut state, s1_options, s2_options, duration);
+    let duration = duration.saturating_sub(start.elapsed());
+    let (id_result, state) = py.detach(move || {
+        let result = iterative_deepen_expectiminimax(&mut state, s1_options, s2_options, duration);
+        (result, state)
+    });
 
     let py_id_result =
         PyIterativeDeepeningResult::from_iterative_deepening_result(id_result, &state);

@@ -12,7 +12,6 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{Instruction, StateInstructions};
-#[cfg(feature = "champions")]
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonIndex, PokemonMoveIndex,
@@ -742,6 +741,387 @@ fn beat_up_hits_per_healthy_teammate_including_ally_and_triggers_justified() {
         assert_eq!(dmg_events, 3);
         assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 3);
     }
+}
+
+#[test]
+fn beat_up_species_stats_do_not_depend_on_iv_nature_or_investment() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::INCINEROAR;
+    state.side_one.pokemon[P0].attack = 90;
+    state.side_one.pokemon[P0].nature = PokemonNature::TIMID;
+    state.side_one.pokemon[P0].evs.1 = 0;
+    state.side_one.pokemon[P1].id = PokemonName::BEEDRILL;
+    state.side_one.pokemon[P1].attack = 1;
+    let powers = beat_up_hit_powers(&state.side_one);
+    assert_eq!(
+        powers,
+        if cfg!(feature = "gen4") {
+            vec![10.0, 10.0]
+        } else if cfg!(feature = "gen5") {
+            vec![16.0, 13.0]
+        } else {
+            vec![16.0, 14.0]
+        }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::GARCHOMP;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 18.0 }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::PALAFINHERO;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 12.0 }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::GARCHOMP;
+    state.side_one.pokemon[P0].base_ability = Abilities::IMPOSTER;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRANSFORMED);
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 9.0 }
+    );
+}
+
+fn transform_ditto(state: &mut State, side: SideReference, slot: usize, copied: PokemonName) {
+    let side = state.get_side(&side);
+    let index = side.active_index_of(slot).unwrap();
+    side.pokemon[index].id = copied;
+    side.pokemon[index].base_ability = Abilities::IMPOSTER;
+    let volatiles = if slot == 0 {
+        &mut side.volatile_statuses
+    } else {
+        &mut side.slot_b.as_mut().unwrap().volatile_statuses
+    };
+    volatiles.insert(PokemonVolatileStatus::TRANSFORMED);
+}
+
+fn beat_up_damage(
+    state: &mut State,
+    user: BattlePosition,
+    target: SlotTarget,
+    damaged: SideReference,
+) -> Vec<i16> {
+    let mut actions = [PASS, PASS];
+    actions[user.slot] = action(target);
+    let index = state
+        .get_side(&user.side)
+        .active_index_of(user.slot)
+        .unwrap();
+    set_move(state, user.side, index, Choices::BEATUP);
+    let out = match user.side {
+        A => simulate(state, actions, [PASS, PASS], false),
+        B => simulate(state, [PASS, PASS], actions, false),
+    };
+    damage_to(&out[0], damaged)
+}
+
+fn damage_to(branch: &StateInstructions, damaged: SideReference) -> Vec<i16> {
+    branch
+        .instruction_list
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::Damage(d) if d.side_ref == damaged => Some(d.damage_amount),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn beat_up_transformed_ditto_uses_its_own_species_in_either_slot() {
+    for side in [A, B] {
+        for transformed in [vec![0], vec![1], vec![0, 1]] {
+            let mut state = battle();
+            state.get_side(&side).pokemon[P0].id = PokemonName::INCINEROAR;
+            state.get_side(&side).pokemon[P1].id = PokemonName::SNORLAX;
+            let mut reference = state.clone();
+            for &slot in &transformed {
+                transform_ditto(&mut state, side, slot, PokemonName::GARCHOMP);
+                let index = [P0, P1][slot];
+                reference.get_side(&side).pokemon[index].id = PokemonName::DITTO;
+            }
+            let expected = if cfg!(feature = "gen4") {
+                vec![10.0, 10.0]
+            } else {
+                [0, 1]
+                    .map(|slot| {
+                        if transformed.contains(&slot) {
+                            9.0
+                        } else {
+                            16.0
+                        }
+                    })
+                    .to_vec()
+            };
+            assert_eq!(beat_up_hit_powers(state.get_side(&side)), expected);
+            let mut swapped = state.get_side(&side).clone();
+            swapped.swap_slots();
+            assert_eq!(beat_up_hit_powers(&swapped), expected);
+            for slot in [0, 1] {
+                let user = BattlePosition { side, slot };
+                let foe = side.get_other_side();
+                let damage = beat_up_damage(&mut state, user, SlotTarget::Foe(0), foe);
+                assert_eq!(damage.len(), 2);
+                assert_eq!(
+                    damage,
+                    beat_up_damage(&mut reference, user, SlotTarget::Foe(0), foe)
+                );
+            }
+        }
+    }
+}
+
+const fn switch_to(index: PokemonIndex) -> SlotChoice {
+    SlotChoice {
+        choice: MoveChoice::Switch(index),
+        target: SlotTarget::None,
+    }
+}
+
+fn add_bench_ditto(state: &mut State, side: SideReference) {
+    let ditto = &mut state.get_side(&side).pokemon[P2];
+    ditto.id = PokemonName::DITTO;
+    ditto.level = 50;
+    ditto.hp = 200;
+    ditto.maxhp = 200;
+    ditto.ability = Abilities::IMPOSTER;
+    ditto.base_ability = Abilities::IMPOSTER;
+}
+
+#[test]
+fn beat_up_benched_ditto_uses_its_own_species_after_transforming() {
+    for side in [A, B] {
+        for user in [0, 1] {
+            let foe = side.get_other_side();
+            let mut state = battle();
+            state.get_side(&side).pokemon[P0].id = PokemonName::INCINEROAR;
+            state.get_side(&side).pokemon[P1].id = PokemonName::SNORLAX;
+            state.get_side(&foe).pokemon[P0].id = PokemonName::GARCHOMP;
+            state.get_side(&foe).pokemon[P1].id = PokemonName::GARCHOMP;
+            add_bench_ditto(&mut state, side);
+            set_move(&mut state, side, [P0, P1][user], Choices::BEATUP);
+            let play = |state: &mut State, entering: PokemonIndex| {
+                let mut actions = [switch_to(entering); 2];
+                actions[user] = action(SlotTarget::Foe(0));
+                let out = match side {
+                    A => simulate(state, actions, [PASS, PASS], false),
+                    B => simulate(state, [PASS, PASS], actions, false),
+                };
+                out[0].clone()
+            };
+            let entry = play(&mut state, P2);
+            let mut state = apply(&state, &entry);
+            assert_eq!(state.get_side(&side).pokemon[P2].id, PokemonName::GARCHOMP);
+            let mut reference = state.clone();
+            reference.get_side(&side).pokemon[P2].id = PokemonName::DITTO;
+            let exit = play(&mut state, [P1, P0][user]);
+            let expected = play(&mut reference, [P1, P0][user]);
+            let damage = damage_to(&exit, foe);
+            assert_eq!(damage.len(), 3);
+            assert_eq!(damage, damage_to(&expected, foe));
+            assert_eq!(
+                beat_up_hit_powers(apply(&state, &exit).get_side(&side)),
+                if cfg!(feature = "gen4") {
+                    vec![10.0, 10.0, 10.0]
+                } else {
+                    vec![16.0, 16.0, 9.0]
+                }
+            );
+        }
+    }
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_target_defense_uses_ditto_when_it_returns_without_transforming() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::STEELIX;
+    state.side_one.pokemon[P1].hp = 0;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    add_bench_ditto(&mut state, B);
+    for actions in [[PASS, switch_to(P2)], [PASS, switch_to(P1)]] {
+        let out = simulate(&mut state, [PASS, PASS], actions, false);
+        state = apply(&state, &out[0]);
+    }
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [switch_to(P2), PASS],
+        false,
+    );
+    assert!(!apply(&state, &out[0])
+        .side_two
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::TRANSFORMED));
+    assert_eq!(damage_to(&out[0], B), vec![8]);
+}
+
+#[test]
+fn beat_up_uses_the_original_species_after_a_manual_transform() {
+    for side in [A, B] {
+        for slot in [0, 1] {
+            let foe = side.get_other_side();
+            let index = [P0, P1][slot];
+            let mut state = battle();
+            for own in [P0, P1] {
+                state.get_side(&side).pokemon[own].id = PokemonName::MEW;
+            }
+            state.get_side(&foe).pokemon[P0].id = PokemonName::STEELIX;
+            set_move(&mut state, side, index, Choices::TRANSFORM);
+            let mut actions = [PASS, PASS];
+            actions[slot] = action(SlotTarget::Foe(0));
+            let out = match side {
+                A => simulate(&mut state, actions, [PASS, PASS], false),
+                B => simulate(&mut state, [PASS, PASS], actions, false),
+            };
+            let mut state = apply(&state, &out[0]);
+            let mew = &state.get_side(&side).pokemon[index];
+            assert_eq!(mew.id, PokemonName::STEELIX);
+            let mut reference = state.clone();
+            reference.get_side(&side).pokemon[index].id = PokemonName::MEW;
+            let expected = if cfg!(feature = "gen4") { 10.0 } else { 15.0 };
+            assert_eq!(
+                beat_up_hit_powers(state.get_side(&side)),
+                [expected, expected]
+            );
+            let mut benched = state.get_side(&side).clone();
+            benched.pokemon[P2] = benched.pokemon[index].clone();
+            assert_eq!(beat_up_hit_powers(&benched), [expected; 3]);
+            let user = BattlePosition { side, slot };
+            let target = SlotTarget::Foe(0);
+            assert_eq!(
+                beat_up_damage(&mut state, user, target, foe),
+                beat_up_damage(&mut reference, user, target, foe)
+            );
+            let user = BattlePosition { side: foe, slot: 0 };
+            let target = SlotTarget::Foe(slot);
+            assert_eq!(
+                beat_up_damage(&mut state, user, target, side),
+                beat_up_damage(&mut reference, user, target, side)
+            );
+        }
+    }
+}
+
+#[test]
+fn beat_up_mega_zygarde_uses_its_original_base_attack() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::ZYGARDEMEGA;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 15.0 }
+    );
+}
+
+#[test]
+fn beat_up_primal_forms_use_their_original_base_attack() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::KYOGREPRIMAL;
+    state.side_one.pokemon[P1].id = PokemonName::GROUDONPRIMAL;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one),
+        if cfg!(feature = "gen4") {
+            vec![10.0, 10.0]
+        } else {
+            vec![15.0, 20.0]
+        }
+    );
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_target_defense_uses_the_original_species_of_a_foe() {
+    let user = BattlePosition { side: A, slot: 0 };
+    for slot in [0, 1] {
+        let mut transformed = battle();
+        transform_ditto(&mut transformed, B, slot, PokemonName::STEELIX);
+        let mut ditto = battle();
+        ditto.side_two.pokemon[[P0, P1][slot]].id = PokemonName::DITTO;
+        let target = SlotTarget::Foe(slot);
+        assert_eq!(
+            beat_up_damage(&mut transformed, user, target, B),
+            beat_up_damage(&mut ditto, user, target, B)
+        );
+    }
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_uses_the_defense_stat_of_an_ally() {
+    let user = BattlePosition { side: A, slot: 0 };
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::BEEDRILL;
+    state.side_one.pokemon[P1].id = PokemonName::SNORLAX;
+    state.side_one.pokemon[P1].defense = 10;
+    assert_eq!(
+        beat_up_damage(&mut state, user, SlotTarget::Own(1), A),
+        vec![33, 46]
+    );
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_uses_species_attack_and_defense_for_all_rolls() {
+    use poke_engine::engine::damage_calc::calculate_damage_16_rolls;
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::BEEDRILL;
+    state.side_two.pokemon[P0].id = PokemonName::PIKACHU;
+    let mut choice = MOVES[&Choices::BEATUP].clone();
+    choice.move_type = PokemonType::TYPELESS;
+    choice.base_power = 10.0;
+    choice.beat_up_base_attack = Some(80);
+    let rolls = calculate_damage_16_rolls(&state, &A, &choice).unwrap();
+    assert_eq!(
+        (rolls.0[0], rolls.0[15], rolls.1[0], rolls.1[15]),
+        (11, 13, 22, 26)
+    );
+    state.side_one.pokemon[P0].attack = 999;
+    state.side_two.pokemon[P0].defense = 999;
+    state.side_one.attack_boost = 6;
+    state.side_two.defense_boost = 6;
+    assert_eq!(
+        calculate_damage_16_rolls(&state, &A, &choice).unwrap(),
+        rolls
+    );
+    state.side_one.pokemon[P1].hp = 0;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    let damage: Vec<_> = branches[0]
+        .instruction_list
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::Damage(d) if d.side_ref == B => Some(d.damage_amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(damage, vec![12]);
+}
+
+#[cfg(feature = "gen4")]
+#[test]
+fn beat_up_gen4_typeless_bypasses_wonder_guard() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].id = PokemonName::BEEDRILL;
+    state.side_two.pokemon[P0].id = PokemonName::SHEDINJA;
+    state.side_two.pokemon[P0].ability = Abilities::WONDERGUARD;
+    set_move(&mut state, A, P0, Choices::BEATUP);
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    assert!(out.iter().any(|b| b
+        .instruction_list
+        .iter()
+        .any(|i| matches!(i, Instruction::Damage(d) if d.side_ref == B))));
 }
 
 // Showdown 7aa073f data/moves.ts:1150-1168
@@ -1794,7 +2174,6 @@ fn champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri() {
     );
     assert_eq!(apply(&md, &md_out[0]).side_one.pokemon[P1].hp, 160);
 
-    // Dragon Cheer gains sound flag in Champions -> blocked by Soundproof ally
     let mut dc = battle();
     set_move(&mut dc, A, P0, Choices::DRAGONCHEER);
     let dc_ok = simulate(
@@ -1809,7 +2188,7 @@ fn champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri() {
         .as_ref()
         .unwrap()
         .volatile_statuses
-        .contains(&PokemonVolatileStatus::FOCUSENERGY));
+        .contains(&PokemonVolatileStatus::DRAGONCHEER1));
 
     dc.side_one.pokemon[P1].ability = Abilities::SOUNDPROOF;
     let dc_sp = simulate(
@@ -1824,7 +2203,7 @@ fn champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri() {
         .as_ref()
         .unwrap()
         .volatile_statuses
-        .contains(&PokemonVolatileStatus::FOCUSENERGY));
+        .contains(&PokemonVolatileStatus::DRAGONCHEER1));
 
     // Order Up boosts +1 Def with live Tatsugiri-Droopy, omits boost if Tatsugiri fainted
     let mut ou = battle();
@@ -1902,4 +2281,438 @@ fn champions_move_data_overrides_bp_accuracy_flags_and_secondaries() {
         apply(&fd, &fd_out[0]).side_two.pokemon[P0].status,
         PokemonStatus::NONE
     );
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn sheer_force_does_not_boost_freeze_dry_in_champions_doubles() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::FREEZEDRY);
+    let hp_after = |state: &mut State| {
+        let out = simulate(
+            state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(out.len(), 1);
+        apply(state, &out[0]).side_two.pokemon[P0].hp
+    };
+    let plain = hp_after(&mut state);
+    state.side_one.pokemon[P0].ability = Abilities::SHEERFORCE;
+    assert_eq!(hp_after(&mut state), plain);
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn protean_growth_turns_grass_in_champions_doubles() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].types = (PokemonType::WATER, PokemonType::TYPELESS);
+    state.side_one.pokemon[P0].ability = Abilities::PROTEAN;
+    set_move(&mut state, A, P0, Choices::GROWTH);
+    for branch in simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false) {
+        assert_eq!(
+            apply(&state, &branch).side_one.pokemon[P0].types.0,
+            PokemonType::GRASS
+        );
+    }
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn partner_victory_star_raises_rock_slide_accuracy_in_champions_doubles() {
+    let mut state = battle();
+    state.side_one.pokemon[P1].ability = Abilities::VICTORYSTAR;
+    set_move(&mut state, A, P0, Choices::ROCKSLIDE);
+    for branch in simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false) {
+        let foes = apply(&state, &branch).side_two;
+        assert!(foes.pokemon[P0].hp < 200 && foes.pokemon[P1].hp < 200);
+    }
+}
+
+#[test]
+fn dragon_cheer_snapshots_type_and_passes_substitute() {
+    use PokemonVolatileStatus as V;
+    for (types, expected) in [
+        (
+            (PokemonType::NORMAL, PokemonType::TYPELESS),
+            V::DRAGONCHEER1,
+        ),
+        ((PokemonType::FLYING, PokemonType::DRAGON), V::DRAGONCHEER2),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P1].types = types;
+        state.side_one.slot_b.as_mut().unwrap().substitute_health = 50;
+        state
+            .side_one
+            .slot_b
+            .as_mut()
+            .unwrap()
+            .volatile_statuses
+            .insert(V::SUBSTITUTE);
+        set_move(&mut state, A, P0, Choices::DRAGONCHEER);
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        let mut result = apply(&state, &out[0]);
+        assert!(out[0].instruction_list.iter().any(|i| matches!(i,
+            Instruction::ApplyVolatileStatus(v) if v.volatile_status == expected)));
+        assert!(result
+            .side_one
+            .slot_b
+            .as_ref()
+            .unwrap()
+            .volatile_statuses
+            .contains(&expected));
+        result.side_one.pokemon[P1].types = (PokemonType::FIRE, PokemonType::TYPELESS);
+        let encoded = result.serialize();
+        let decoded = State::try_deserialize(&encoded).unwrap();
+        assert_eq!(decoded.serialize(), encoded);
+        assert!(decoded
+            .side_one
+            .slot_b
+            .as_ref()
+            .unwrap()
+            .volatile_statuses
+            .contains(&expected));
+        let again = simulate(
+            &mut result,
+            [action(SlotTarget::Own(1)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert!(!again[0].instruction_list.iter().any(|i| matches!(i,
+            Instruction::ApplyVolatileStatus(v) if matches!(v.volatile_status, V::DRAGONCHEER1 | V::DRAGONCHEER2))));
+    }
+}
+
+#[test]
+fn dragon_cheer_excludes_focus_energy() {
+    use PokemonVolatileStatus as V;
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::DRAGONCHEER);
+    state
+        .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .insert(V::FOCUSENERGY);
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Own(1)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    assert!(!out[0].instruction_list.iter().any(|i| matches!(i,
+        Instruction::ApplyVolatileStatus(v) if matches!(v.volatile_status, V::DRAGONCHEER1 | V::DRAGONCHEER2))));
+    state
+        .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .remove(&V::FOCUSENERGY);
+    state
+        .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .insert(V::DRAGONCHEER2);
+    set_move(&mut state, A, P1, Choices::FOCUSENERGY);
+    let out = simulate(
+        &mut state,
+        [PASS, action(SlotTarget::None)],
+        [PASS, PASS],
+        false,
+    );
+    assert!(!out[0].instruction_list.iter().any(|i| matches!(i,
+        Instruction::ApplyVolatileStatus(v) if v.volatile_status == V::FOCUSENERGY)));
+}
+
+#[test]
+fn dragon_cheer_crit_stages_affect_damage_branches() {
+    use PokemonVolatileStatus as V;
+    for (status, move_id, expected) in [
+        (V::DRAGONCHEER1, Choices::TACKLE, 12.5),
+        (V::DRAGONCHEER2, Choices::TACKLE, 50.0),
+        (V::DRAGONCHEER1, Choices::SLASH, 50.0),
+        (V::DRAGONCHEER2, Choices::SLASH, 100.0),
+    ] {
+        let mut state = battle();
+        state.side_one.volatile_statuses.insert(status);
+        set_move(&mut state, A, P0, move_id);
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            true,
+        );
+        let mut hp: Vec<_> = out
+            .iter()
+            .map(|b| (apply(&state, b).side_two.pokemon[P0].hp, b.percentage))
+            .collect();
+        hp.sort_by_key(|v| v.0);
+        let (critical_hp, chance) = hp[0];
+        assert!(
+            (chance - expected).abs() < 0.001,
+            "{:?} {:?}: {:?}",
+            status,
+            move_id,
+            out
+        );
+        if expected < 100.0 {
+            assert!(hp.len() >= 2 && critical_hp < hp[1].0);
+        } else {
+            assert_eq!(hp.len(), 1);
+            let mut ordinary = battle();
+            set_move(&mut ordinary, A, P0, move_id);
+            let normal = simulate(
+                &mut ordinary,
+                [action(SlotTarget::Foe(0)), PASS],
+                [PASS, PASS],
+                true,
+            );
+            assert!(normal
+                .iter()
+                .any(|b| apply(&ordinary, b).side_two.pokemon[P0].hp > critical_hp));
+        }
+    }
+}
+
+#[test]
+fn dragon_cheer_baton_pass_retains_snapshot_only() {
+    use PokemonVolatileStatus as V;
+    for (baton, shed, retained) in [
+        (true, false, true),
+        (false, true, false),
+        (false, false, false),
+    ] {
+        let mut state = battle();
+        state.side_one.volatile_statuses.insert(V::DRAGONCHEER2);
+        let before = format!("{state:?}");
+        let mut instructions = Vec::new();
+        state.remove_volatile_statuses_on_switch(&A, &mut instructions, baton, shed);
+        assert_eq!(
+            state.side_one.volatile_statuses.contains(&V::DRAGONCHEER2),
+            retained
+        );
+        state.reverse_instructions(&instructions);
+        assert_eq!(format!("{state:?}"), before);
+    }
+}
+
+#[test]
+fn dragon_cheer_and_focus_energy_in_the_same_turn_keep_the_first() {
+    use PokemonVolatileStatus as V;
+    for (cheer_speed, expected) in [(160, V::DRAGONCHEER1), (100, V::FOCUSENERGY)] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].speed = cheer_speed;
+        set_move(&mut state, A, P0, Choices::DRAGONCHEER);
+        set_move(&mut state, A, P1, Choices::FOCUSENERGY);
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), action(SlotTarget::None)],
+            [PASS, PASS],
+            false,
+        );
+        let result = apply(&state, &out[0]);
+        result.validate().unwrap();
+        let ally = result.side_one.slot_b.as_ref().unwrap();
+        for status in [V::FOCUSENERGY, V::DRAGONCHEER1, V::DRAGONCHEER2] {
+            assert_eq!(
+                ally.volatile_statuses.contains(&status),
+                status == expected,
+                "{status:?} with speed {cheer_speed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dragon_cheer_uses_the_effective_type_of_a_terastallized_ally() {
+    use PokemonType::{DRAGON, FIRE, NORMAL, STELLAR};
+    use PokemonVolatileStatus as V;
+    for (base_type, tera_type, expected) in [
+        (NORMAL, DRAGON, V::DRAGONCHEER2),
+        (DRAGON, DRAGON, V::DRAGONCHEER2),
+        (DRAGON, FIRE, V::DRAGONCHEER1),
+        (DRAGON, STELLAR, V::DRAGONCHEER2),
+        (NORMAL, STELLAR, V::DRAGONCHEER1),
+    ] {
+        let mut state = battle();
+        let ally = &mut state.side_one.pokemon[P1];
+        ally.types = (base_type, PokemonType::TYPELESS);
+        ally.base_types = ally.types;
+        ally.tera_type = tera_type;
+        ally.terastallized = true;
+        set_move(&mut state, A, P0, Choices::DRAGONCHEER);
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        let result = apply(&state, &out[0]);
+        assert!(
+            result
+                .side_one
+                .slot_b
+                .as_ref()
+                .unwrap()
+                .volatile_statuses
+                .contains(&expected),
+            "{:?} with Tera {:?}",
+            base_type,
+            tera_type
+        );
+    }
+}
+
+#[cfg(feature = "terastallization")]
+#[test]
+fn dragon_cheer_reads_the_type_when_applied_and_keeps_it_after_terastallizing() {
+    use PokemonVolatileStatus as V;
+    for (held, expected) in [
+        (None, V::DRAGONCHEER2),
+        (Some(V::DRAGONCHEER1), V::DRAGONCHEER1),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P1].tera_type = PokemonType::DRAGON;
+        if let Some(status) = held {
+            let ally = state.side_one.slot_b.as_mut().unwrap();
+            ally.volatile_statuses.insert(status);
+        }
+        set_move(&mut state, A, P0, Choices::DRAGONCHEER);
+        set_move(&mut state, A, P1, Choices::SPLASH);
+        let tera = SlotChoice {
+            choice: MoveChoice::MoveTera(M0),
+            target: SlotTarget::None,
+        };
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), tera],
+            [PASS, PASS],
+            false,
+        );
+        let result = apply(&state, &out[0]);
+        assert!(result.side_one.pokemon[P1].terastallized);
+        let ally = result.side_one.slot_b.as_ref().unwrap();
+        for status in [V::DRAGONCHEER1, V::DRAGONCHEER2] {
+            assert_eq!(
+                ally.volatile_statuses.contains(&status),
+                status == expected,
+                "{status:?} holding {held:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dragon_cheer_validation_rejects_overlapping_crit_volatiles() {
+    use PokemonVolatileStatus as V;
+    let crit_volatiles = [V::FOCUSENERGY, V::DRAGONCHEER1, V::DRAGONCHEER2];
+    for slot in 0..2 {
+        for first in crit_volatiles {
+            for second in crit_volatiles {
+                let mut state = battle();
+                let side = &mut state.side_one;
+                let statuses = if slot == 0 {
+                    &mut side.volatile_statuses
+                } else {
+                    &mut side.slot_b.as_mut().unwrap().volatile_statuses
+                };
+                statuses.insert(first);
+                statuses.insert(second);
+                let text = state.serialize();
+                let parsed = State::try_deserialize(&text);
+                if first == second {
+                    state.validate().unwrap();
+                    assert_eq!(parsed.unwrap().serialize(), text);
+                } else {
+                    for error in [state.validate().unwrap_err(), parsed.unwrap_err()] {
+                        assert!(
+                            error.contains("Focus Energy and Dragon Cheer"),
+                            "{:?} {:?}: {}",
+                            first,
+                            second,
+                            error
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn dragon_cheer_crit_stages_follow_effective_abilities() {
+    use Abilities::{
+        BATTLEARMOR, MERCILESS, MOLDBREAKER, NEUTRALIZINGGAS, NONE, SHELLARMOR, SUPERLUCK,
+    };
+    use Choices::{FLOWERTRICK, TACKLE};
+    use PokemonStatus::{NONE as HEALTHY, POISON, TOXIC};
+    use PokemonVolatileStatus::{DRAGONCHEER1 as ONE, DRAGONCHEER2 as TWO};
+    for (user, ally, target, target_status, cheer, move_id, expected) in [
+        (NONE, NONE, SHELLARMOR, HEALTHY, TWO, TACKLE, 0.0),
+        (NONE, NONE, BATTLEARMOR, HEALTHY, TWO, TACKLE, 0.0),
+        (NONE, NONE, SHELLARMOR, HEALTHY, TWO, FLOWERTRICK, 0.0),
+        (MOLDBREAKER, NONE, SHELLARMOR, HEALTHY, TWO, TACKLE, 50.0),
+        (MOLDBREAKER, NONE, BATTLEARMOR, HEALTHY, TWO, TACKLE, 50.0),
+        (
+            NONE,
+            NEUTRALIZINGGAS,
+            BATTLEARMOR,
+            HEALTHY,
+            ONE,
+            TACKLE,
+            12.5,
+        ),
+        (SUPERLUCK, NONE, NONE, HEALTHY, ONE, TACKLE, 50.0),
+        (SUPERLUCK, NONE, NONE, HEALTHY, TWO, TACKLE, 100.0),
+        (SUPERLUCK, NEUTRALIZINGGAS, NONE, HEALTHY, ONE, TACKLE, 12.5),
+        (MERCILESS, NONE, NONE, POISON, ONE, TACKLE, 100.0),
+        (MERCILESS, NONE, NONE, TOXIC, ONE, TACKLE, 100.0),
+        (MERCILESS, NONE, NONE, HEALTHY, ONE, TACKLE, 12.5),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].ability = user;
+        state.side_one.pokemon[P1].ability = ally;
+        state.side_two.pokemon[P0].ability = target;
+        state.side_two.pokemon[P0].status = target_status;
+        set_move(&mut state, A, P0, move_id);
+        let outcomes = |state: &mut State| -> Vec<(i16, f32)> {
+            simulate(
+                state,
+                [action(SlotTarget::Foe(0)), PASS],
+                [PASS, PASS],
+                true,
+            )
+            .iter()
+            .map(|b| (apply(state, b).side_two.pokemon[P0].hp, b.percentage))
+            .collect()
+        };
+        let ordinary_hp = outcomes(&mut state).iter().map(|(hp, _)| *hp).max();
+        state.side_one.volatile_statuses.insert(cheer);
+        let chance: f32 = outcomes(&mut state)
+            .iter()
+            .filter(|(hp, _)| Some(*hp) < ordinary_hp)
+            .map(|(_, percentage)| percentage)
+            .sum();
+        assert!(
+            (chance - expected).abs() < 0.001,
+            "{:?} with {:?} against {:?} {:?}, {:?} {:?}: {}",
+            user,
+            ally,
+            target,
+            target_status,
+            cheer,
+            move_id,
+            chance
+        );
+    }
 }

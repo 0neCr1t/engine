@@ -20,8 +20,8 @@ use poke_engine::engine::state::Terrain;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
 use poke_engine::instruction::{Instruction, StateInstructions};
 use poke_engine::state::{
-    pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonType, SideReference,
-    State, VolatileStatusDurations,
+    pokemon_index_iter, ActiveSlot, LastUsedMove, PokemonIndex, PokemonMoveIndex, PokemonType,
+    SideReference, State, VolatileStatusDurations,
 };
 #[cfg(any(feature = "gen9", feature = "champions"))]
 use poke_engine::{decision::get_all_side_options, pokemon::PokemonName, state::PokemonIndex::P2};
@@ -619,6 +619,230 @@ fn multiple_quashed_actions_follow_the_generation_queue_order() {
     }
 }
 
+#[cfg(not(feature = "gen4"))]
+fn saved_quash(state: &State) -> Vec<(SideReference, usize)> {
+    [(A, &state.side_one), (B, &state.side_two)]
+        .iter()
+        .flat_map(|(reference, side)| {
+            let second = &side.slot_b.as_ref().unwrap().volatile_statuses;
+            [&side.volatile_statuses, second]
+                .iter()
+                .enumerate()
+                .filter(|(_, statuses)| statuses.contains(&PokemonVolatileStatus::SAVEDQUASH))
+                .map(|(slot, _)| (*reference, slot))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[cfg(not(feature = "gen4"))]
+const fn switch(index: PokemonIndex) -> SlotChoice {
+    SlotChoice {
+        choice: MoveChoice::Switch(index),
+        target: SlotTarget::None,
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+fn pause_with_quash_pending(quashed: usize) -> State {
+    use PokemonIndex::P2;
+
+    let mut state = battle();
+    let pivot = 1 - quashed;
+    let mut foes = [Choices::AERIALACE; 2];
+    foes[pivot] = Choices::UTURN;
+    moves(&mut state, [Choices::QUASH, Choices::AERIALACE], foes);
+    state.side_one.pokemon[P0].speed = 190;
+    state.side_one.pokemon[P1].speed = 60;
+    state.side_two.pokemon[[P0, P1][pivot]].speed = 150;
+    state.side_two.pokemon[[P0, P1][quashed]].speed = 100;
+    state.side_two.pokemon[[P0, P1][quashed]].hp = 1;
+    state.side_two.pokemon[P2] = state.side_two.pokemon[[P0, P1][pivot]].clone();
+    let mut foe_actions = [action(Foe(1)); 2];
+    foe_actions[pivot] = action(Foe(0));
+    let mut paused = simulate(
+        &state,
+        [action(Foe(quashed)), action(Foe(quashed))],
+        foe_actions,
+    );
+    assert_eq!(paused.len(), 1);
+    paused.pop().unwrap().1
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn quash_survives_a_serialized_pivot() {
+    use PokemonIndex::P2;
+
+    for quashed in 0..2 {
+        let paused = pause_with_quash_pending(quashed);
+        assert_eq!(saved_quash(&paused), [(B, quashed)]);
+        let encoded = paused.serialize();
+        let loaded = State::try_deserialize(&encoded).unwrap();
+        assert_eq!(loaded.serialize(), encoded);
+        let mut foe_switch = [PASS; 2];
+        foe_switch[1 - quashed] = switch(P2);
+        let direct = simulate(&paused, [PASS; 2], foe_switch);
+        let reloaded = simulate(&loaded, [PASS; 2], foe_switch);
+        assert_eq!(direct.len(), 1);
+        assert_eq!(reloaded.len(), 1);
+        let after = &direct[0].1;
+        assert_eq!(after.side_one.pokemon[P1].hp, 200);
+        assert_eq!(after.side_two.pokemon[[P0, P1][quashed]].hp, 0);
+        assert_eq!(saved_quash(after), []);
+        assert_eq!(direct[0].0, reloaded[0].0);
+        assert_eq!(after.serialize(), reloaded[0].1.serialize());
+    }
+}
+
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn quash_survives_a_second_pause_caused_by_the_entrant() {
+    use PokemonIndex::P2;
+
+    let mut paused = pause_with_quash_pending(1);
+    paused.side_two.side_conditions.stealth_rock = 1;
+    let entrant = &mut paused.side_two.pokemon[P2];
+    entrant.hp = 102;
+    entrant.ability = Abilities::EMERGENCYEXIT;
+    entrant.base_ability = Abilities::EMERGENCYEXIT;
+    let again = simulate(&paused, [PASS; 2], [switch(P2), PASS]);
+    assert_eq!(again.len(), 1);
+    let again = &again[0].1;
+    assert!(again.side_two.force_switch);
+    assert_eq!(saved_quash(again), [(B, 1)]);
+    let finished = simulate(again, [PASS; 2], [switch(P0), PASS]);
+    assert_eq!(finished.len(), 1);
+    let after = &finished[0].1;
+    assert_eq!(after.side_one.pokemon[P1].hp, 200);
+    assert_eq!(after.side_two.pokemon[P1].hp, 0);
+    assert_eq!(saved_quash(after), []);
+}
+
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn quash_marker_leaves_with_its_occupant() {
+    use PokemonIndex::P2;
+
+    let mut state = battle();
+    moves(
+        &mut state,
+        [Choices::QUASH, Choices::AERIALACE],
+        [Choices::NONE, Choices::AERIALACE],
+    );
+    state.side_two.pokemon[P1].item = Items::EJECTBUTTON;
+    state.side_two.pokemon[P2] = state.side_two.pokemon[P0].clone();
+    for (_, paused) in simulate(
+        &state,
+        [action(Foe(1)), action(Foe(1))],
+        [PASS, action(Foe(1))],
+    ) {
+        assert!(paused.side_two.slot_b.as_ref().unwrap().force_switch);
+        assert_eq!(saved_quash(&paused), [(B, 1)]);
+        for (_, after) in simulate(&paused, [PASS; 2], [PASS, switch(P2)]) {
+            assert_eq!(after.side_one.pokemon[P1].hp, 200);
+            assert_eq!(saved_quash(&after), []);
+        }
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn validation_rejects_quash_markers_without_one_pending_quash() {
+    let paused = pause_with_quash_pending(1);
+    let encoded = paused.serialize();
+    State::try_deserialize(&encoded.replace("SAVEDQUASH:", "")).unwrap();
+
+    let corruptions: [fn(&mut State); 6] = [
+        |state| state.side_two.force_switch = false,
+        |state| state.side_one.doubles_effects.residual_switch = true,
+        |state| state.side_two.pokemon[P1].hp = 0,
+        |state| {
+            state
+                .side_two
+                .slot_b
+                .as_mut()
+                .unwrap()
+                .switch_out_move_second_saved_move = Choices::NONE
+        },
+        |state| {
+            let slot = state.side_one.slot_b.as_mut().unwrap();
+            assert_eq!(slot.switch_out_move_second_saved_move, Choices::AERIALACE);
+            slot.volatile_statuses
+                .insert(PokemonVolatileStatus::SAVEDQUASH);
+        },
+        |state| {
+            state.side_one.slot_b = None;
+            state.side_two.slot_b = None;
+            state.side_one.switch_out_move_second_saved_move = Choices::AERIALACE;
+            state
+                .side_one
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::SAVEDQUASH);
+        },
+    ];
+    for corrupt in corruptions {
+        let mut state = paused.clone();
+        corrupt(&mut state);
+        for error in [
+            state.validate().unwrap_err(),
+            State::try_deserialize(&state.serialize()).unwrap_err(),
+        ] {
+            assert!(error.contains("Quash marker"), "{}", error);
+        }
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn quash_marker_reloads_when_only_one_side_has_two_slots() {
+    use PokemonIndex::P2;
+
+    let marked = |state: &State| {
+        state
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SAVEDQUASH)
+    };
+    let mut state = battle();
+    moves(
+        &mut state,
+        [Choices::QUASH, Choices::UTURN],
+        [Choices::AERIALACE, Choices::NONE],
+    );
+    state.side_one.pokemon[P2] = state.side_one.pokemon[P1].clone();
+    state.side_two.slot_b = None;
+    let paused = simulate(
+        &state,
+        [action(Foe(0)), action(Foe(0))],
+        [action(Foe(0)), PASS],
+    );
+    assert_eq!(paused.len(), 1);
+    let paused = &paused[0].1;
+    assert!(marked(paused));
+    let encoded = paused.serialize();
+    let loaded = State::try_deserialize(&encoded).unwrap();
+    assert_eq!(loaded.serialize(), encoded);
+    let direct = simulate(paused, [PASS, switch(P2)], [PASS; 2]);
+    assert_eq!(direct.len(), 1);
+    assert!(direct[0].1.side_one.pokemon[P0].hp < 200);
+    let reloaded = simulate(&loaded, [PASS, switch(P2)], [PASS; 2]);
+    for (_, after) in direct.iter().chain(&reloaded) {
+        assert!(!marked(after));
+        State::try_deserialize(&after.serialize()).unwrap();
+    }
+}
+
 // Showdown 7aa073f data/moves.ts:9646 and sim/battle-queue.ts:282.
 #[cfg(any(
     feature = "gen7",
@@ -1075,5 +1299,98 @@ fn dancer_does_not_copy_a_dance_with_no_effect() {
     state.side_one.pokemon[P1].ability = Abilities::DANCER;
     for (_, after) in simulate(&state, [SELF, PASS], [PASS; 2]) {
         assert_eq!(after.side_one.slot_b.unwrap().attack_boost, 0);
+    }
+}
+
+#[test]
+fn first_action_moves_fail_after_an_aborted_first_attempt() {
+    for user in [A, B] {
+        for slot in 0..2 {
+            for previous in [LastUsedMove::None, LastUsedMove::Switch(P0)] {
+                for retried in [
+                    Choices::MATBLOCK,
+                    Choices::FAKEOUT,
+                    Choices::FIRSTIMPRESSION,
+                ] {
+                    if cfg!(feature = "gen4") && retried == Choices::FIRSTIMPRESSION {
+                        continue;
+                    }
+                    let mut state = battle();
+                    state.use_last_used_move = true;
+                    let foe = user.get_other_side();
+                    let actor = [P0, P1][slot];
+                    let own = state.get_side(&user);
+                    own.pokemon[actor].replace_move(M0, retried);
+                    own.pokemon[actor].speed = 200;
+                    if slot == 0 {
+                        own.last_used_move = previous;
+                    } else {
+                        own.slot_b.as_mut().unwrap().last_used_move = previous;
+                    }
+                    let target = if retried == Choices::MATBLOCK {
+                        SELF
+                    } else {
+                        action(Foe(0))
+                    };
+                    let foes = state.get_side(&foe);
+                    foes.pokemon[P0].replace_move(M0, Choices::FAKEOUT);
+                    foes.pokemon[P0].speed = 300;
+                    let mut own_action = [PASS; 2];
+                    own_action[slot] = target;
+                    let run = |state: &State, foe_action: SideAction| match user {
+                        A => simulate(state, own_action, foe_action),
+                        B => simulate(state, foe_action, own_action),
+                    };
+                    let foe_action = [action(Foe(slot)), PASS];
+                    for (_, after) in run(&state, foe_action) {
+                        let mut after = State::try_deserialize(&after.serialize()).unwrap();
+                        after.get_side(&foe).pokemon[P0].replace_move(M0, Choices::AERIALACE);
+                        after.get_side(&foe).pokemon[P0].speed = 1;
+                        let hp = after.get_side(&foe).pokemon[P0].hp;
+                        let own_hp = after.get_side(&user).pokemon[actor].hp;
+                        for (_, mut next) in run(&after, foe_action) {
+                            assert_eq!(next.get_side(&foe).pokemon[P0].hp, hp);
+                            assert!(next.get_side(&user).pokemon[actor].hp < own_hp);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn an_aborted_move_that_cannot_repeat_stays_available() {
+    for previous in [LastUsedMove::None, LastUsedMove::Switch(P0)] {
+        for aborted in [Choices::GIGATONHAMMER, Choices::BLOODMOON] {
+            for first_action in [Choices::FAKEOUT, Choices::FIRSTIMPRESSION] {
+                let mut state = battle();
+                state.use_last_used_move = true;
+                moves(
+                    &mut state,
+                    [aborted, Choices::NONE],
+                    [Choices::FAKEOUT, Choices::NONE],
+                );
+                state.side_one.last_used_move = previous;
+                state.side_one.pokemon[P0].replace_move(PokemonMoveIndex::M1, first_action);
+                state.side_two.pokemon[P0].speed = 300;
+                for (_, after) in simulate(&state, [action(Foe(0)), PASS], [action(Foe(0)), PASS]) {
+                    let after = State::try_deserialize(&after.serialize()).unwrap();
+                    let options = get_all_side_options(&after).0;
+                    assert!(options
+                        .iter()
+                        .any(|[slot, _]| slot.choice == MoveChoice::Move(M0)));
+                    let hp = after.side_two.pokemon[P0].hp;
+                    let retry = SlotChoice {
+                        choice: MoveChoice::Move(PokemonMoveIndex::M1),
+                        target: Foe(0),
+                    };
+                    for (_, next) in simulate(&after, [retry, PASS], [PASS; 2]) {
+                        assert_eq!(next.side_two.pokemon[P0].hp, hp);
+                    }
+                }
+            }
+        }
     }
 }

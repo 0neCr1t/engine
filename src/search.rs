@@ -1,27 +1,53 @@
 use crate::decision::{generate_instructions_from_side_actions, get_all_side_options, SideAction};
 use crate::engine::evaluate::evaluate;
 use crate::state::State;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
-enum IterativeDeependingThreadMessage {
-    Stop((Vec<SideAction>, Vec<SideAction>, Vec<f32>, i8)),
+#[derive(Clone, Copy)]
+struct SearchBudget {
+    start: Instant,
+    duration: Duration,
 }
 
-fn next_search_depth(depth: i8) -> Option<i8> {
-    depth.checked_add(1)
+impl SearchBudget {
+    fn expired(self) -> bool {
+        self.start.elapsed() >= self.duration
+    }
 }
 
 pub fn expectiminimax_search(
+    state: &mut State,
+    depth: i8,
+    side_one_options: Vec<SideAction>,
+    side_two_options: Vec<SideAction>,
+    ab_prune: bool,
+    mtx: &Arc<Mutex<bool>>,
+) -> Vec<f32> {
+    search(
+        state,
+        depth,
+        side_one_options,
+        side_two_options,
+        ab_prune,
+        mtx,
+        None,
+    )
+    .unwrap()
+}
+
+fn search(
     state: &mut State,
     mut depth: i8,
     side_one_options: Vec<SideAction>,
     side_two_options: Vec<SideAction>,
     ab_prune: bool,
     mtx: &Arc<Mutex<bool>>,
-) -> Vec<f32> {
+    budget: Option<SearchBudget>,
+) -> Option<Vec<f32>> {
+    if budget.is_some_and(SearchBudget::expired) {
+        return None;
+    }
     depth -= 1;
     let num_s1_moves = side_one_options.len();
     let num_s2_moves = side_two_options.len();
@@ -31,7 +57,7 @@ pub fn expectiminimax_search(
         for _ in 0..(num_s1_moves * num_s2_moves) {
             score_lookup.push(0.0);
         }
-        return score_lookup;
+        return Some(score_lookup);
     }
 
     let battle_is_over = state.battle_is_over();
@@ -39,7 +65,7 @@ pub fn expectiminimax_search(
         for _ in 0..(num_s1_moves * num_s2_moves) {
             score_lookup.push(((100.0 * depth as f32) * battle_is_over) + evaluate(state));
         }
-        return score_lookup;
+        return Some(score_lookup);
     }
 
     let mut skip;
@@ -47,13 +73,14 @@ pub fn expectiminimax_search(
     for side_one_move in side_one_options.iter().as_ref() {
         let mut beta = f32::MAX;
         skip = false;
-
         for side_two_move in side_two_options.iter().as_ref() {
+            if budget.is_some_and(SearchBudget::expired) {
+                return None;
+            }
             if skip {
                 score_lookup.push(f32::NAN);
                 continue;
             }
-
             let mut score = 0.0;
             let instructions = generate_instructions_from_side_actions(
                 state,
@@ -63,37 +90,28 @@ pub fn expectiminimax_search(
             );
             if depth == 0 {
                 for instruction in instructions.iter() {
+                    if budget.is_some_and(SearchBudget::expired) {
+                        return None;
+                    }
                     state.apply_instructions(&instruction.instruction_list);
                     score += instruction.percentage * evaluate(state) / 100.0;
                     state.reverse_instructions(&instruction.instruction_list);
                 }
             } else {
                 for instruction in instructions.iter() {
+                    if budget.is_some_and(SearchBudget::expired) {
+                        return None;
+                    }
                     state.apply_instructions(&instruction.instruction_list);
-                    let (next_turn_side_one_options, next_turn_side_two_options) =
-                        get_all_side_options(state);
-
-                    let next_turn_side_one_options_len = next_turn_side_one_options.len();
-                    let next_turn_side_two_options_len = next_turn_side_two_options.len();
-                    let (_, safest) = pick_safest(
-                        &expectiminimax_search(
-                            state,
-                            depth,
-                            next_turn_side_one_options,
-                            next_turn_side_two_options,
-                            true, // until there is something better than `pick_safest` for evaluating a sub-game, there is no point in this being anything other than `true`
-                            &mtx,
-                        ),
-                        next_turn_side_one_options_len,
-                        next_turn_side_two_options_len,
-                    );
-                    score += instruction.percentage * safest / 100.0;
-
+                    let (next_one, next_two) = get_all_side_options(state);
+                    let lengths = (next_one.len(), next_two.len());
+                    let result = search(state, depth, next_one, next_two, true, mtx, budget);
                     state.reverse_instructions(&instruction.instruction_list);
+                    let safest = pick_safest(&result?, lengths.0, lengths.1).1;
+                    score += instruction.percentage * safest / 100.0;
                 }
             }
             score_lookup.push(score);
-
             if ab_prune {
                 if score < beta {
                     beta = score;
@@ -107,7 +125,7 @@ pub fn expectiminimax_search(
             alpha = beta;
         }
     }
-    score_lookup
+    Some(score_lookup)
 }
 
 pub fn pick_safest(
@@ -171,81 +189,209 @@ pub fn iterative_deepen_expectiminimax(
     side_two_options: Vec<SideAction>,
     max_time: Duration,
 ) -> (Vec<SideAction>, Vec<SideAction>, Vec<f32>, i8) {
-    let result = expectiminimax_search(
+    let budget = SearchBudget {
+        start: Instant::now(),
+        duration: max_time,
+    };
+    if state.battle_is_over() != 0.0 {
+        let scores = vec![evaluate(state); side_one_options.len() * side_two_options.len()];
+        return (side_one_options, side_two_options, scores, 1);
+    }
+    let running = Arc::new(Mutex::new(true));
+    let initial = search(
         state,
         1,
         side_one_options.clone(),
         side_two_options.clone(),
         true,
-        &Arc::new(Mutex::new(true)),
+        &running,
+        Some(budget),
     );
-    if state.battle_is_over() != 0.0 {
-        return (side_one_options, side_two_options, result, 1);
-    }
-    let mut state_clone = state.clone();
-    let running = Arc::new(Mutex::new(true));
-    let running_clone = Arc::clone(&running);
-
-    let (sender, receiver): (
-        Sender<IterativeDeependingThreadMessage>,
-        Receiver<IterativeDeependingThreadMessage>,
-    ) = channel();
-
-    let handle = thread::spawn(move || {
-        let mut completed = (side_one_options, side_two_options, result, 1i8);
-        while let Some(depth) = next_search_depth(completed.3) {
-            let (options_one, options_two) = re_order_moves_for_iterative_deepening(
-                &completed.2,
-                completed.0.clone(),
-                completed.1.clone(),
-            );
-            let result = expectiminimax_search(
-                &mut state_clone,
-                depth,
-                options_one.clone(),
-                options_two.clone(),
-                true,
-                &running_clone,
-            );
-            if !*running_clone.lock().unwrap() {
-                break;
-            }
-            completed = (options_one, options_two, result, depth);
-        }
-        let _ = sender.send(IterativeDeependingThreadMessage::Stop(completed));
-    });
-
-    let start = Instant::now();
-    let message = loop {
-        let remaining = max_time.saturating_sub(start.elapsed());
-        if remaining.is_zero() {
-            *running.lock().unwrap() = false;
-            break receiver.recv();
-        }
-        match receiver.recv_timeout(remaining.min(Duration::from_millis(100))) {
-            Err(RecvTimeoutError::Timeout) => continue,
-            Ok(message) => break Ok(message),
-            Err(RecvTimeoutError::Disconnected) => break receiver.recv(),
+    let result = match initial {
+        Some(result) => result,
+        None => {
+            let scores = vec![evaluate(state); side_one_options.len() * side_two_options.len()];
+            return (side_one_options, side_two_options, scores, 0);
         }
     };
-    match message {
-        Ok(IterativeDeependingThreadMessage::Stop(result)) => {
-            handle.join().unwrap();
-            result
+    let mut completed = (side_one_options, side_two_options, result, 1i8);
+    while let Some(depth) = completed.3.checked_add(1) {
+        if budget.expired() {
+            break;
         }
-        _ => panic!("Failed to receive stop message"),
+        let (one, two) = re_order_moves_for_iterative_deepening(
+            &completed.2,
+            completed.0.clone(),
+            completed.1.clone(),
+        );
+        match search(
+            state,
+            depth,
+            one.clone(),
+            two.clone(),
+            true,
+            &running,
+            Some(budget),
+        ) {
+            Some(scores) => completed = (one, two, scores, depth),
+            None => break,
+        }
+    }
+    completed
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use crate::mcts::perform_mcts;
+    use crate::mcts_threaded::perform_mcts_shared_tree;
+
+    #[test]
+    fn zero_budget_returns_full_fallback_without_mutation() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (one, two) = get_all_side_options(&mut state);
+        let (returned_one, returned_two, scores, depth) =
+            iterative_deepen_expectiminimax(&mut state, one.clone(), two.clone(), Duration::ZERO);
+        assert_eq!(returned_one, one);
+        assert_eq!(returned_two, two);
+        assert_eq!(scores, vec![evaluate(&state); one.len() * two.len()]);
+        assert_eq!(depth, 0);
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn terminal_score_is_available_with_zero_budget() {
+        let mut state = State::default();
+        let (one, two) = get_all_side_options(&state);
+        for pokemon in &mut state.side_two.pokemon.pkmn {
+            pokemon.hp = 0;
+        }
+        let before = state.serialize();
+        let size = one.len() * two.len();
+        let (_, _, scores, depth) =
+            iterative_deepen_expectiminimax(&mut state, one, two, Duration::ZERO);
+        assert_eq!(scores, vec![evaluate(&state); size]);
+        assert_eq!(depth, 1);
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn timed_scoring_matches_fixed_scoring_and_restores_state() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (mut one, mut two) = get_all_side_options(&mut state);
+        one.truncate(1);
+        two.truncate(1);
+        let running = Arc::new(Mutex::new(true));
+        let fixed = expectiminimax_search(&mut state, 1, one.clone(), two.clone(), true, &running);
+        let timed = search(
+            &mut state,
+            1,
+            one,
+            two,
+            true,
+            &running,
+            Some(SearchBudget {
+                start: Instant::now(),
+                duration: Duration::from_secs(5),
+            }),
+        )
+        .unwrap();
+        assert_eq!(fixed, timed);
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn any_cutoff_restores_state_and_returns_a_full_matrix() {
+        let mut state = State::default();
+        let before = format!("{:?}", state);
+        let (one, two) = get_all_side_options(&state);
+        for exponent in 0..17 {
+            let budget = Duration::from_micros(1 << exponent);
+            let (returned_one, returned_two, scores, depth) =
+                iterative_deepen_expectiminimax(&mut state, one.clone(), two.clone(), budget);
+            assert_eq!(format!("{:?}", state), before);
+            assert_eq!(returned_one.len(), one.len());
+            assert!(one.iter().all(|action| returned_one.contains(action)));
+            assert_eq!(returned_two, two);
+            assert_eq!(scores.len(), one.len() * two.len());
+            assert!(depth >= 0);
+
+            perform_mcts(&mut state, one.clone(), two.clone(), budget, 0);
+            assert_eq!(format!("{:?}", state), before);
+        }
+    }
+
+    #[test]
+    fn single_option_timed_mcts_stops_after_a_short_batch() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (mut one, two) = get_all_side_options(&state);
+        one.truncate(1);
+        let budget = Duration::from_secs(60);
+        let single = perform_mcts(&mut state, one.clone(), two.clone(), budget, 0);
+        let shared = perform_mcts_shared_tree(&mut state, one, two, budget, 0, 2);
+        assert_eq!(single.iteration_count, 1000);
+        assert!((1000..=1001).contains(&shared.iteration_count));
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn zero_time_mcts_preserves_options_and_state() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (one, two) = get_all_side_options(&mut state);
+        assert!(!one.is_empty() && !two.is_empty());
+        let single = perform_mcts(&mut state, one.clone(), two.clone(), Duration::ZERO, 0);
+        let shared =
+            perform_mcts_shared_tree(&mut state, one.clone(), two.clone(), Duration::ZERO, 0, 2);
+        for result in [single, shared] {
+            assert_eq!(result.iteration_count, 0);
+            assert_eq!(result.s1.len(), one.len());
+            assert_eq!(result.s2.len(), two.len());
+        }
+        assert_eq!(state.serialize(), before);
     }
 }
 
 #[cfg(test)]
 mod iterative_tests {
     use super::*;
+    use crate::choices::Choices;
+    use crate::state::PokemonMoveIndex;
 
     #[test]
-    fn depth_advancement_stops_at_representable_limit() {
-        assert_eq!(next_search_depth(1), Some(2));
-        assert_eq!(next_search_depth(i8::MAX - 1), Some(i8::MAX));
-        assert_eq!(next_search_depth(i8::MAX), None);
+    fn deepening_reaches_the_representable_limit_before_the_budget() {
+        let mut state = State::default();
+        for side in [&mut state.side_one, &mut state.side_two] {
+            for pokemon in side.pokemon.pkmn.iter_mut().skip(1) {
+                pokemon.hp = 0;
+            }
+            let active = side.get_active();
+            active.terastallized = true;
+            active.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+            for index in [
+                PokemonMoveIndex::M1,
+                PokemonMoveIndex::M2,
+                PokemonMoveIndex::M3,
+            ] {
+                active.moves[&index].disabled = true;
+            }
+        }
+        let before = state.serialize();
+        let (one, two) = get_all_side_options(&state);
+        assert_eq!((one.len(), two.len()), (1, 1));
+        let budget = Duration::from_secs(60);
+        let start = Instant::now();
+        let (returned_one, returned_two, scores, depth) =
+            iterative_deepen_expectiminimax(&mut state, one.clone(), two.clone(), budget);
+        assert!(start.elapsed() < budget);
+        assert_eq!(returned_one, one);
+        assert_eq!(returned_two, two);
+        assert_eq!(scores, vec![evaluate(&state)]);
+        assert_eq!(depth, i8::MAX);
+        assert_eq!(state.serialize(), before);
     }
 
     #[test]

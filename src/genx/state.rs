@@ -343,7 +343,14 @@ define_enum_with_from_str! {
 define_volatiles!();
 
 #[cfg(feature = "doubles")]
-define_volatiles!(COMMANDING, COMMANDED, TRANSFORMED);
+define_volatiles!(
+    COMMANDING,
+    COMMANDED,
+    TRANSFORMED,
+    DRAGONCHEER1,
+    DRAGONCHEER2,
+    SAVEDQUASH
+);
 
 impl PokemonVolatileStatus {
     pub(crate) const TIMED: [Self; 6] = [
@@ -368,15 +375,23 @@ impl Side {
         {
             return true;
         }
+        !choice.sleep_talk_move && self.disabled_move() == Some(choice.move_id)
+    }
+
+    pub(crate) fn disabled_move(&self) -> Option<Choices> {
         let disable = self.volatile_status_durations.timed[DISABLE_TIMER];
-        if disable == 0 || choice.sleep_talk_move || !self.volatile_statuses.contains(&V::DISABLE) {
-            return false;
+        if disable == 0
+            || !self
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::DISABLE)
+        {
+            return None;
         }
-        use PokemonMoveIndex::{M0, M1, M2, M3};
-        let Some(&index) = [M0, M1, M2, M3].get((disable >> 4) as usize) else {
-            return false;
-        };
-        self.get_active_immutable().moves[&index].id == choice.move_id
+        let moves = &self.get_active_immutable().moves;
+        moves
+            .into_iter()
+            .nth((disable >> 4) as usize)
+            .map(|disabled| disabled.id)
     }
 
     pub(crate) fn retain_unblocked_moves(&self, options: &mut Vec<MoveChoice>) {
@@ -451,14 +466,7 @@ define_enum_with_from_str! {
 
 impl Pokemon {
     pub fn can_mega_evolve(&self) -> bool {
-        // this assumes that if you have the correct mega stone, you can always mega evolve
-        // even if another pkmn on the team already mega evolved
-        // it is incorrect but practically most teams aren't going to have multiple mega stones
-        if let Some(_mega_evolve_data) = self.id.mega_evolve_target(self.item) {
-            true
-        } else {
-            false
-        }
+        self.transform_original.is_none() && self.id.mega_evolve_target(self.item).is_some()
     }
 
     pub fn recalculate_stats(
@@ -667,15 +675,12 @@ impl Pokemon {
                         } else if (self.moves[last_used_move].id == Choices::BLOODMOON
                             || self.moves[last_used_move].id == Choices::GIGATONHAMMER)
                             && &iter.pokemon_move_index == last_used_move
+                            && !self.copied_move_is_unused(last_used_move)
                         {
                             continue;
                         }
                     }
-                    _ => {
-                        // there are some situations where you switched out and got encored into
-                        // a move from a different pokemon because you also have that move.
-                        // just assume nothing is locked in this case
-                    }
+                    _ => {}
                 }
                 if (self.item == Items::ASSAULTVEST || taunted)
                     && self.moves[&iter.pokemon_move_index].choice.category == MoveCategory::Status
@@ -1579,6 +1584,10 @@ impl State {
 
         volatile_statuses.retain(&mut |pkmn_volatile_status| {
             let should_retain = match pkmn_volatile_status {
+                #[cfg(feature = "doubles")]
+                PokemonVolatileStatus::DRAGONCHEER1 | PokemonVolatileStatus::DRAGONCHEER2 => {
+                    baton_passing
+                }
                 PokemonVolatileStatus::SUBSTITUTE => baton_passing || shed_tailing,
                 PokemonVolatileStatus::LEECHSEED
                 | PokemonVolatileStatus::THROATCHOP
@@ -1610,14 +1619,11 @@ impl State {
                     false
                 }
                 PokemonVolatileStatus::YAWN => {
-                    instructions.push(Instruction::ChangeVolatileStatusDuration(
-                        ChangeVolatileStatusDurationInstruction {
-                            side_ref: *side_ref,
-                            volatile_status: *pkmn_volatile_status,
-                            amount: -1 * side.volatile_status_durations.yawn,
-                        },
-                    ));
-                    side.volatile_status_durations.yawn = 0;
+                    crate::state::reset_yawn_duration(
+                        &mut side.volatile_status_durations.yawn,
+                        *side_ref,
+                        instructions,
+                    );
                     false
                 }
                 PokemonVolatileStatus::TAUNT => {
@@ -1706,7 +1712,7 @@ impl State {
     fn _state_contains_any_move(&self, moves: &[Choices]) -> bool {
         for s in [&self.side_one, &self.side_two] {
             for pkmn in s.pokemon.into_iter() {
-                for mv in pkmn.moves.into_iter() {
+                for mv in pkmn.moves_with_original() {
                     if moves.contains(&mv.id) {
                         return true;
                     }

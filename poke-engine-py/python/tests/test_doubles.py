@@ -9,7 +9,6 @@ from poke_engine import (
     Side,
     SideConditions,
     State,
-    VolatileStatusDurations,
     battle_is_over,
     calculate_damage,
     generate_instructions,
@@ -788,34 +787,6 @@ def test_default_state_kwargs_with_field_conditions_and_mcts():
     assert State.from_string(legacy_serialized).to_string() == legacy_serialized
     legacy_res = monte_carlo_tree_search(legacy_inactive, duration_ms=50, iterations=20)
     assert legacy_res.total_visits > 0
-
-
-@pytest.mark.parametrize(
-    "timed",
-    [
-        [0, 0, 0, 0, 0, -128, 0],
-        [0, 0, 0, 0, 0, 100, 0],
-        [0x41, 0, 0, 0, 0, 0, 0],
-        [0x10, 0, 0, 0, 0, 0, 0],
-        [0, 9, 0, 0, 0, 0, 0],
-        [0, 0, 0, 0, 0, 0, 13],
-    ],
-)
-def test_out_of_range_timed_volatiles_raise_value_error(timed):
-    base = _integration_api_style_state()
-    invalid = State(
-        side_one=Side(
-            pokemon=base.side_one.pokemon,
-            active_indices=["0", "1"],
-            volatile_statuses={"partiallytrapped"},
-            volatile_status_durations=VolatileStatusDurations(timed=timed),
-        ),
-        side_two=base.side_two,
-    )
-    with pytest.raises(ValueError):
-        get_options(invalid)
-    with pytest.raises(ValueError):
-        State.from_string(invalid.to_string())
 
 
 @pytest.mark.parametrize(

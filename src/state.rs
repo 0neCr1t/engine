@@ -13,6 +13,31 @@ use crate::engine::state::SlotTarget;
 #[cfg(feature = "doubles")]
 pub use doubles::{ActiveSlot, BattlePosition, DOUBLES_SIDE_FIELDS, SINGLES_SIDE_FIELDS};
 
+#[cfg(not(any(feature = "gen1", feature = "gen2")))]
+pub(crate) fn reset_yawn_duration(
+    duration: &mut i8,
+    side_ref: SideReference,
+    instructions: &mut Vec<Instruction>,
+) {
+    use crate::instruction::ChangeVolatileStatusDurationInstruction;
+    let mut remaining = -i16::from(*duration);
+    loop {
+        let amount = remaining.clamp(-127, 127) as i8;
+        instructions.push(Instruction::ChangeVolatileStatusDuration(
+            ChangeVolatileStatusDurationInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::YAWN,
+                amount,
+            },
+        ));
+        *duration += amount;
+        remaining -= i16::from(amount);
+        if remaining == 0 {
+            break;
+        }
+    }
+}
+
 #[cfg(not(feature = "champions"))]
 const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
 
@@ -75,6 +100,8 @@ pub enum PokemonSideCondition {
     FutureStrikeSource(u8),
     #[cfg(feature = "doubles")]
     SlotHealingWish(u8),
+    #[cfg(feature = "doubles")]
+    SlotLunarDance(u8),
     #[cfg(feature = "doubles")]
     BoosterActivated,
     #[cfg(feature = "doubles")]
@@ -363,6 +390,12 @@ impl<'a> Iterator for PokemonMoveIterator<'a> {
             }
             _ => None,
         }
+    }
+}
+
+impl PokemonMoves {
+    pub fn each_mut(&mut self) -> [&mut Move; 4] {
+        [&mut self.m0, &mut self.m1, &mut self.m2, &mut self.m3]
     }
 }
 
@@ -725,7 +758,6 @@ pub struct DoublesOccupantEffects {
     pub booster_activated: bool,
 }
 
-// Effects of the side, its positions and the battle; `SwapSlots` does not move them
 #[cfg(feature = "doubles")]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DoublesSideEffects {
@@ -733,6 +765,7 @@ pub struct DoublesSideEffects {
     pub residual_switch: bool,
     pub harvest_berries: [i8; 6],
     pub healing_wish: [bool; 2],
+    pub lunar_dance: [bool; 2],
     pub future_strike_turns: [i8; 2],
     pub future_strike_source: [i8; 2],
 }
@@ -762,7 +795,7 @@ impl Default for DamageDealt {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PokemonMoves {
     pub m0: Move,
     pub m1: Move,
@@ -1042,7 +1075,7 @@ impl VolatileStatusDurations {
         serialized
     }
 
-    fn valid_timers(timed: &[i8; 7]) -> bool {
+    pub fn valid_timers(timed: &[i8; 7]) -> bool {
         let disable = timed[DISABLE_TIMER];
         (disable == 0 || ((0..=3).contains(&(disable >> 4)) && (1..=8).contains(&(disable & 15))))
             && timed[DISABLE_TIMER + 1..TRAP_SOURCE]
@@ -1051,7 +1084,7 @@ impl VolatileStatusDurations {
             && (0..=12).contains(&timed[TRAP_SOURCE])
     }
 
-    fn split_timed(serialized: &str) -> Result<(&str, [i8; 7]), String> {
+    pub fn split_timed(serialized: &str) -> Result<(&str, [i8; 7]), String> {
         let mut timed = [0; 7];
         let Some((base, suffix)) = serialized.split_once(";t:") else {
             return Ok((serialized, timed));
@@ -1100,6 +1133,7 @@ impl VolatileStatusDurations {
 
 #[derive(Debug, Clone)]
 pub struct Pokemon {
+    pub transform_original: Option<Box<TransformData>>,
     pub id: PokemonName,
     pub level: i8,
     pub types: (PokemonType, PokemonType),
@@ -1129,6 +1163,7 @@ pub struct Pokemon {
 impl Default for Pokemon {
     fn default() -> Pokemon {
         Pokemon {
+            transform_original: None,
             id: PokemonName::NONE,
             level: 100,
             types: (PokemonType::NORMAL, PokemonType::TYPELESS),
@@ -1162,7 +1197,112 @@ impl Default for Pokemon {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransformData {
+    pub id: PokemonName,
+    pub types: (PokemonType, PokemonType),
+    pub ability: Abilities,
+    pub attack: i16,
+    pub defense: i16,
+    pub special_attack: i16,
+    pub special_defense: i16,
+    pub speed: i16,
+    pub weight_kg: f32,
+    pub moves: PokemonMoves,
+}
+
+impl PartialEq for Move {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.disabled == other.disabled && self.pp == other.pp
+    }
+}
+
+impl TransformData {
+    fn to_pokemon(&self) -> Pokemon {
+        let mut pokemon = Pokemon::default();
+        pokemon.copy_transform_fields(self);
+        pokemon
+    }
+
+    pub fn to_wire(&self) -> String {
+        self.to_pokemon().serialize()
+    }
+
+    pub fn from_wire(serialized: &str) -> Self {
+        assert_eq!(serialized.split(',').count(), 29, "transform snapshot");
+        Self::from_pokemon(&Pokemon::deserialize(serialized))
+    }
+
+    pub fn from_pokemon(p: &Pokemon) -> Self {
+        Self {
+            id: p.id,
+            types: p.types,
+            ability: p.ability,
+            attack: p.attack,
+            defense: p.defense,
+            special_attack: p.special_attack,
+            special_defense: p.special_defense,
+            speed: p.speed,
+            weight_kg: p.weight_kg,
+            moves: p.moves.clone(),
+        }
+    }
+
+    pub fn copied(&self) -> Self {
+        let mut copied = self.clone();
+        for mv in copied.moves.each_mut() {
+            if mv.id != Choices::NONE {
+                mv.pp = copied_pp(mv.id);
+                mv.disabled = false;
+            }
+        }
+        copied
+    }
+
+    pub fn with_enabled_moves(&self) -> Self {
+        let mut enabled = self.clone();
+        for mv in enabled.moves.each_mut() {
+            mv.disabled = false;
+        }
+        enabled
+    }
+}
+
+fn copied_pp(id: Choices) -> i8 {
+    match id {
+        Choices::REVIVALBLESSING | Choices::SKETCH => 1,
+        _ => 5,
+    }
+}
+
 impl Pokemon {
+    pub fn moves_with_original(&self) -> impl Iterator<Item = &Move> {
+        let original = self.transform_original.iter().map(|data| &data.moves);
+        original.chain(std::iter::once(&self.moves)).flatten()
+    }
+
+    pub fn copied_move_is_unused(&self, index: &PokemonMoveIndex) -> bool {
+        let mv = &self.moves[index];
+        self.transform_original.is_some() && (mv.id == Choices::NONE || mv.pp == copied_pp(mv.id))
+    }
+
+    pub fn copy_transform_fields(&mut self, source: &TransformData) {
+        self.id = source.id;
+        self.types = source.types;
+        self.ability = source.ability;
+        self.attack = source.attack;
+        self.defense = source.defense;
+        self.special_attack = source.special_attack;
+        self.special_defense = source.special_defense;
+        self.speed = source.speed;
+        self.weight_kg = source.weight_kg;
+        self.moves = source.moves.clone();
+    }
+
+    pub fn transform_data(&self) -> TransformData {
+        TransformData::from_pokemon(self)
+    }
+
     pub fn replace_move(&mut self, move_index: PokemonMoveIndex, new_move_name: Choices) {
         self.moves[&move_index].choice = MOVES.get(&new_move_name).unwrap().to_owned();
         self.moves[&move_index].id = new_move_name;
@@ -1213,7 +1353,7 @@ impl Pokemon {
             "{};{};{};{};{};{}",
             self.evs.0, self.evs.1, self.evs.2, self.evs.3, self.evs.4, self.evs.5
         );
-        format!(
+        let serialized = format!(
             "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             self.id,
             self.level,
@@ -1244,7 +1384,11 @@ impl Pokemon {
             self.mega_evolved,
             self.terastallized,
             self.tera_type.to_string(),
-        )
+        );
+        match &self.transform_original {
+            Some(original) => format!("{},t:{}", serialized, original.to_wire().replace(',', "~")),
+            None => serialized,
+        }
     }
 
     pub fn deserialize(serialized: &str) -> Pokemon {
@@ -1263,6 +1407,10 @@ impl Pokemon {
             DEFAULT_EVS
         };
         Pokemon {
+            transform_original: split
+                .get(29)
+                .and_then(|field| field.strip_prefix("t:"))
+                .map(|snapshot| Box::new(TransformData::from_wire(&snapshot.replace('~', ",")))),
             id: PokemonName::from_str(split[0]).unwrap(),
             level: split[1].parse::<i8>().unwrap(),
             types: (
@@ -1585,6 +1733,10 @@ impl Side {
                 i8::from(self.doubles_effects.healing_wish[slot as usize])
             }
             #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotLunarDance(slot) => {
+                i8::from(self.doubles_effects.lunar_dance[slot as usize])
+            }
+            #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
                 i8::from(self.damage_dealt.occupant_effects.booster_activated)
             }
@@ -1656,6 +1808,10 @@ impl Side {
             #[cfg(feature = "doubles")]
             PokemonSideCondition::SlotHealingWish(slot) => {
                 self.doubles_effects.healing_wish[slot as usize] = amount > 0
+            }
+            #[cfg(feature = "doubles")]
+            PokemonSideCondition::SlotLunarDance(slot) => {
+                self.doubles_effects.lunar_dance[slot as usize] = amount > 0
             }
             #[cfg(feature = "doubles")]
             PokemonSideCondition::BoosterActivated => {
@@ -2220,6 +2376,12 @@ impl State {
             Instruction::DecrementTerrainTurnsRemaining => {
                 self.terrain.turns_remaining -= 1;
             }
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+            Instruction::Transform(instruction) => {
+                let active = self.get_side(&instruction.side_ref).get_active();
+                active.copy_transform_fields(&instruction.new);
+                active.transform_original = instruction.new_original.clone();
+            }
             Instruction::ChangeType(instruction) => {
                 self.change_types(&instruction.side_ref, instruction.new_types)
             }
@@ -2451,6 +2613,12 @@ impl State {
             ),
             Instruction::DecrementTerrainTurnsRemaining => {
                 self.terrain.turns_remaining += 1;
+            }
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+            Instruction::Transform(instruction) => {
+                let active = self.get_side(&instruction.side_ref).get_active();
+                active.copy_transform_fields(&instruction.old);
+                active.transform_original = instruction.old_original.clone();
             }
             Instruction::ChangeType(instruction) => {
                 self.change_types(&instruction.side_ref, instruction.old_types)
@@ -2873,75 +3041,19 @@ impl State {
 
 #[cfg(feature = "doubles")]
 mod doubles {
+    use super::checked::*;
     use super::*;
-    use crate::engine::generate_instructions::MAX_SLEEP_TURNS;
-    use std::fmt::Display;
+    use crate::engine::doubles::turn::force_switch_pending;
     use std::iter::once;
 
     pub const SINGLES_SIDE_FIELDS: usize = 29;
     pub const DOUBLES_SIDE_FIELDS: usize = 55;
-    const MAX_HP: i16 = 2047;
-    const MAX_STAT: i16 = 4095;
-    const MIN_PP: i8 = -16;
-    const MAX_PP: i8 = 64;
     const MAX_STREAK: i8 = 64;
 
     #[derive(Debug, PartialEq, Copy, Clone)]
     pub struct BattlePosition {
         pub side: SideReference,
         pub slot: usize,
-    }
-
-    fn invalid(what: &str, value: &str) -> String {
-        format!("invalid {}: {}", what, value)
-    }
-
-    fn check<D: Display>(valid: bool, what: &str, value: impl FnOnce() -> D) -> Result<(), String> {
-        if valid {
-            Ok(())
-        } else {
-            Err(invalid(what, &value().to_string()))
-        }
-    }
-
-    fn parse<T: FromStr>(value: &str) -> Result<T, String> {
-        value
-            .parse::<T>()
-            .map_err(|_| invalid(std::any::type_name::<T>(), value))
-    }
-
-    fn parse_enum<T>(try_from_str: fn(&str) -> Option<T>, value: &str) -> Result<T, String> {
-        try_from_str(value).ok_or_else(|| invalid(std::any::type_name::<T>(), value))
-    }
-
-    fn split_exact<'a>(
-        serialized: &'a str,
-        separator: char,
-        count: usize,
-        what: &str,
-    ) -> Result<Vec<&'a str>, String> {
-        let fields: Vec<&str> = serialized.split(separator).take(count + 1).collect();
-        if fields.len() != count {
-            return Err(format!(
-                "{} has {} fields, expected {}",
-                what,
-                fields.len(),
-                count
-            ));
-        }
-        Ok(fields)
-    }
-
-    fn parse_all<T: FromStr>(
-        serialized: &str,
-        separator: char,
-        count: usize,
-        what: &str,
-    ) -> Result<Vec<T>, String> {
-        split_exact(serialized, separator, count, what)?
-            .into_iter()
-            .map(parse)
-            .collect()
     }
 
     fn is_flag(value: &i8) -> bool {
@@ -2989,9 +3101,6 @@ mod doubles {
     }
 
     impl DoublesSideEffects {
-        const FIELDS: usize = 13;
-
-        // `last_faint` only matters in terminal states and is not serialized
         fn encode(&self) -> Vec<i8> {
             let mut values = vec![
                 i8::from(self.residual_switch),
@@ -3003,6 +3112,9 @@ mod doubles {
                 self.future_strike_source[1],
             ];
             values.extend(self.harvest_berries);
+            if self.lunar_dance.iter().any(|flag| *flag) {
+                values.extend(self.lunar_dance.map(i8::from));
+            }
             values
         }
 
@@ -3019,7 +3131,15 @@ mod doubles {
                 future_strike_source: [values[4], values[6]],
                 ..Self::default()
             };
-            effects.harvest_berries.copy_from_slice(&values[7..]);
+            effects.harvest_berries.copy_from_slice(&values[7..13]);
+            if values.len() == 15 {
+                check(
+                    values[13..].iter().all(is_flag),
+                    "lunar dance flags",
+                    || format!("{:?}", values),
+                )?;
+                effects.lunar_dance = [values[13] == 1, values[14] == 1];
+            }
             effects.validate()?;
             Ok(effects)
         }
@@ -3034,7 +3154,7 @@ mod doubles {
                         self.future_strike_source[slot],
                     );
                     (0..=3).contains(&turns)
-                        && (0..=12).contains(&source)
+                        && (0..=24).contains(&source)
                         && (turns == 0) == (source == 0)
                 }) && self
                     .harvest_berries
@@ -3059,10 +3179,6 @@ mod doubles {
             .copied()
             .find(|index| index.serialize() == value)
             .ok_or_else(|| invalid("move index", value))
-    }
-
-    fn try_choice(value: &str) -> Result<Choices, String> {
-        parse_enum(Choices::try_from_str, value)
     }
 
     trait SlotField: Sized {
@@ -3288,6 +3404,20 @@ mod doubles {
                 "Perish Song counter",
                 || self.volatile_statuses.serialize(),
             )?;
+            let crit_volatiles = [
+                PokemonVolatileStatus::FOCUSENERGY,
+                PokemonVolatileStatus::DRAGONCHEER1,
+                PokemonVolatileStatus::DRAGONCHEER2,
+            ];
+            check(
+                crit_volatiles
+                    .iter()
+                    .filter(|status| self.volatile_statuses.contains(status))
+                    .count()
+                    <= 1,
+                "Focus Energy and Dragon Cheer",
+                || self.volatile_statuses.serialize(),
+            )?;
             check(
                 (0..=MAX_HP).contains(&self.substitute_health),
                 "substitute_health",
@@ -3454,12 +3584,13 @@ mod doubles {
                     if has_slot_b { 3 } else { 2 },
                     "doubles effect blocks",
                 )?;
-                let side_values = parse_all(
-                    blocks[0],
-                    ',',
-                    DoublesSideEffects::FIELDS,
-                    "doubles side effects",
+                let side_fields = blocks[0].split(',').count();
+                check(
+                    matches!(side_fields, 13 | 15),
+                    "doubles side effects width",
+                    || side_fields.to_string(),
                 )?;
+                let side_values = parse_all(blocks[0], ',', side_fields, "doubles side effects")?;
                 doubles_effects = DoublesSideEffects::decode(&side_values)?;
                 for (slot, block) in once(&mut slot_a).chain(slot_b.as_mut()).zip(&blocks[1..]) {
                     let values = parse_all(
@@ -3549,7 +3680,34 @@ mod doubles {
             self.side_two.validate()?;
             self.weather.validate()?;
             self.terrain.validate()?;
-            self.trick_room.validate()
+            self.trick_room.validate()?;
+            self.validate_saved_quash()
+        }
+
+        fn validate_saved_quash(&self) -> Result<(), String> {
+            let marked = [&self.side_one, &self.side_two]
+                .iter()
+                .flat_map(|side| {
+                    once((side.slot_alive(0), ActiveSlot::from_side(side)))
+                        .chain(side.slot_b.clone().map(|slot| (side.slot_alive(1), slot)))
+                })
+                .filter(|(_, slot)| {
+                    slot.volatile_statuses
+                        .contains(&PokemonVolatileStatus::SAVEDQUASH)
+                })
+                .collect::<Vec<_>>();
+            let valid = match marked.as_slice() {
+                [] => true,
+                [(alive, slot)] => {
+                    is_doubles_state(self)
+                        && *alive
+                        && slot.switch_out_move_second_saved_move != Choices::NONE
+                        && force_switch_pending(self)
+                        && !self.side_one.doubles_effects.residual_switch
+                }
+                _ => false,
+            };
+            check(valid, "Quash marker", || marked.len())
         }
 
         pub fn try_deserialize(serialized: &str) -> Result<State, String> {
@@ -3565,6 +3723,7 @@ mod doubles {
                 use_last_used_move: false,
                 ally_view_foes: [Abilities::NONE; 2],
             };
+            state.validate_saved_quash()?;
             state.set_conditional_mechanics();
             Ok(state)
         }
@@ -3728,6 +3887,80 @@ mod doubles {
             }
         }
     }
+}
+
+mod checked {
+    use super::*;
+    use crate::engine::generate_instructions::MAX_SLEEP_TURNS;
+    use std::fmt::Display;
+
+    pub(super) const MAX_HP: i16 = 2047;
+    const MAX_STAT: i16 = 4095;
+    const MIN_PP: i8 = -16;
+    const MAX_PP: i8 = 64;
+
+    pub(super) fn invalid(what: &str, value: &str) -> String {
+        format!("invalid {}: {}", what, value)
+    }
+
+    pub(super) fn check<D: Display>(
+        valid: bool,
+        what: &str,
+        value: impl FnOnce() -> D,
+    ) -> Result<(), String> {
+        if valid {
+            Ok(())
+        } else {
+            Err(invalid(what, &value().to_string()))
+        }
+    }
+
+    pub(super) fn parse<T: FromStr>(value: &str) -> Result<T, String> {
+        value
+            .parse::<T>()
+            .map_err(|_| invalid(std::any::type_name::<T>(), value))
+    }
+
+    pub(super) fn parse_enum<T>(
+        try_from_str: fn(&str) -> Option<T>,
+        value: &str,
+    ) -> Result<T, String> {
+        try_from_str(value).ok_or_else(|| invalid(std::any::type_name::<T>(), value))
+    }
+
+    pub(super) fn split_exact<'a>(
+        serialized: &'a str,
+        separator: char,
+        count: usize,
+        what: &str,
+    ) -> Result<Vec<&'a str>, String> {
+        let fields: Vec<&str> = serialized.split(separator).take(count + 1).collect();
+        if fields.len() != count {
+            return Err(format!(
+                "{} has {} fields, expected {}",
+                what,
+                fields.len(),
+                count
+            ));
+        }
+        Ok(fields)
+    }
+
+    pub(super) fn parse_all<T: FromStr>(
+        serialized: &str,
+        separator: char,
+        count: usize,
+        what: &str,
+    ) -> Result<Vec<T>, String> {
+        split_exact(serialized, separator, count, what)?
+            .into_iter()
+            .map(parse)
+            .collect()
+    }
+
+    pub(super) fn try_choice(value: &str) -> Result<Choices, String> {
+        parse_enum(Choices::try_from_str, value)
+    }
 
     impl Move {
         pub fn try_deserialize(serialized: &str) -> Result<Move, String> {
@@ -3751,8 +3984,29 @@ mod doubles {
         }
     }
 
+    impl TransformData {
+        pub fn try_from_wire(serialized: &str) -> Result<TransformData, String> {
+            split_exact(serialized, ',', 29, "transform snapshot")?;
+            Pokemon::try_deserialize(serialized).map(|pokemon| Self::from_pokemon(&pokemon))
+        }
+
+        pub fn try_from_text(field: &str) -> Result<TransformData, String> {
+            if field.contains(',') {
+                return Err(invalid("transform snapshot", field));
+            }
+            Self::try_from_wire(&field.replace('~', ","))
+        }
+    }
+
     impl Pokemon {
         pub fn try_deserialize(serialized: &str) -> Result<Pokemon, String> {
+            let (serialized, transform_original) = match serialized.split_once(",t:") {
+                Some((pokemon, snapshot)) => (
+                    pokemon,
+                    Some(Box::new(TransformData::try_from_text(snapshot)?)),
+                ),
+                None => (serialized, None),
+            };
             let f = split_exact(serialized, ',', 29, "pokemon")?;
             let evs = if f[12].is_empty() {
                 DEFAULT_EVS
@@ -3761,6 +4015,7 @@ mod doubles {
                 (v[0], v[1], v[2], v[3], v[4], v[5])
             };
             let pokemon = Pokemon {
+                transform_original,
                 id: parse_enum(PokemonName::try_from_str, f[0])?,
                 level: parse(f[1])?,
                 types: (
@@ -3801,7 +4056,7 @@ mod doubles {
             Ok(pokemon)
         }
 
-        fn validate(&self) -> Result<(), String> {
+        pub(super) fn validate(&self) -> Result<(), String> {
             check((1..=100).contains(&self.level), "level", || self.level)?;
             check(
                 (1..=MAX_HP).contains(&self.maxhp) && (0..=self.maxhp).contains(&self.hp),
@@ -3836,7 +4091,10 @@ mod doubles {
             for mv in self.moves.into_iter() {
                 mv.validate()?;
             }
-            Ok(())
+            match &self.transform_original {
+                Some(original) => original.to_pokemon().validate(),
+                None => Ok(()),
+            }
         }
     }
 }

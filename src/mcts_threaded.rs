@@ -3,7 +3,9 @@ use crate::decision::{
 };
 use crate::engine::evaluate::evaluate;
 use crate::instruction::StateInstructions;
-use crate::mcts::{MctsResult, MctsSideResult};
+use crate::mcts::{
+    timed_iteration_limit, MctsResult, MctsSideResult, MCTS_MAX_ITERATIONS_PER_TREE,
+};
 use crate::state::State;
 use dashmap::DashMap;
 use rand::prelude::*;
@@ -13,7 +15,6 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const MCTS_MAX_ITERATIONS_PER_TREE: u32 = 10_000_000;
 const MCTS_DAMAGE_BRANCH_DEPTH: u8 = 2;
 const SCORE_SCALE: f32 = 400.0;
 const VIRTUAL_LOSS_VISITS: u32 = 3;
@@ -370,8 +371,9 @@ fn mcts_iteration<R: Rng + ?Sized>(
     }
 }
 
+#[derive(Clone, Copy)]
 enum SearchLimit {
-    Time,
+    Time(Duration, u32),
     Iterations(u32),
 }
 
@@ -381,39 +383,44 @@ fn run_mcts_loop(
     children: Arc<ChildMap>,
     worker_state: &mut State,
     started_iterations: Arc<AtomicU32>,
-    deadline: Instant,
+    start_time: Instant,
     search_limit: SearchLimit,
 ) {
     let mut rng = rng();
     let mut path = Vec::with_capacity(16);
     let mut current_iterations = started_iterations.load(Ordering::Acquire);
-    loop {
-        for _ in 0..1000 {
-            mcts_iteration(
-                &root,
-                worker_state,
-                root_eval,
-                &mut rng,
-                &children,
-                &mut path,
-            );
-            current_iterations = started_iterations.fetch_add(1, Ordering::AcqRel);
-        }
-        if current_iterations >= MCTS_MAX_ITERATIONS_PER_TREE {
-            break;
-        }
-        match search_limit {
-            SearchLimit::Time => {
-                if Instant::now() >= deadline {
-                    break;
-                }
-            }
-            SearchLimit::Iterations(max_iterations) => {
-                if current_iterations >= max_iterations {
-                    break;
-                }
+    match search_limit {
+        SearchLimit::Time(max_time, max_iterations) => {
+            while start_time.elapsed() < max_time && current_iterations < max_iterations {
+                mcts_iteration(
+                    &root,
+                    worker_state,
+                    root_eval,
+                    &mut rng,
+                    &children,
+                    &mut path,
+                );
+                current_iterations = started_iterations.fetch_add(1, Ordering::AcqRel) + 1;
             }
         }
+        SearchLimit::Iterations(max_iterations) => loop {
+            for _ in 0..1000 {
+                mcts_iteration(
+                    &root,
+                    worker_state,
+                    root_eval,
+                    &mut rng,
+                    &children,
+                    &mut path,
+                );
+                current_iterations = started_iterations.fetch_add(1, Ordering::AcqRel);
+            }
+            if current_iterations >= MCTS_MAX_ITERATIONS_PER_TREE
+                || current_iterations >= max_iterations
+            {
+                break;
+            }
+        },
     }
 }
 
@@ -425,12 +432,16 @@ pub fn perform_mcts_shared_tree(
     max_iterations: u32,
     worker_count: usize,
 ) -> MctsResult {
+    let start_time = Instant::now();
+    let search_limit = if max_iterations > 0 {
+        SearchLimit::Iterations(max_iterations)
+    } else {
+        SearchLimit::Time(max_time, timed_iteration_limit(side_one_options.len()))
+    };
     let root_eval = evaluate(state);
-    let deadline = Instant::now() + max_time;
     let root = Node::new_root(side_one_options, side_two_options);
     let started_iterations = Arc::new(AtomicU32::new(0));
 
-    // global map shared by all threads.
     let children: Arc<ChildMap> = Arc::new(DashMap::with_capacity(1 << 16));
 
     thread::scope(|scope| {
@@ -439,11 +450,6 @@ pub fn perform_mcts_shared_tree(
             let started_iterations = started_iterations.clone();
             let children = children.clone();
             let mut worker_state = state.clone();
-            let search_limit = if max_iterations > 0 {
-                SearchLimit::Iterations(max_iterations)
-            } else {
-                SearchLimit::Time
-            };
             scope.spawn(move || {
                 run_mcts_loop(
                     &root,
@@ -451,7 +457,7 @@ pub fn perform_mcts_shared_tree(
                     children,
                     &mut worker_state,
                     started_iterations,
-                    deadline,
+                    start_time,
                     search_limit,
                 );
             });
