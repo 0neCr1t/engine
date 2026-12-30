@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { readBattles } from '../src/battles.ts';
+import { summarizeSuite } from '../src/battles.ts';
 import { automaticJobs, createDirectory, runBattles } from '../src/runner.ts';
 import { COMMIT, makeBattle, writeBattles } from './support/battles.ts';
 
@@ -391,7 +391,8 @@ test('Ctrl+C stops the workers and leaves the run resumable', async () => {
   process.env.FAKE_MARKS = directory;
 
   const running = runBattles({
-    battles: readBattles(slow),
+    battlesFile: slow,
+    suite: summarizeSuite(slow),
     out: run,
     shard: { index: 1, count: 1 },
     jobs: 2,

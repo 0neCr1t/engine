@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ParseArgsOptionsConfig } from 'node:util';
 import { readBaseline, readBaselineIfPresent, requireSameShowdown, updateBaseline, writeBaseline } from './baseline.ts';
-import { findTeamProblems, readBattles } from './battles.ts';
+import { findTeamProblems, readBattles, summarizeSuite } from './battles.ts';
 import type { TeamRules } from './battles.ts';
 import { buildReport, exitCodeOf, findExample, observeSuite, readReport, writeReport } from './report.ts';
 import type { Report } from './report.ts';
@@ -76,6 +76,7 @@ const MAX_JOBS = 1024;
 const MAX_LEAF_BUDGET = 1_000_000;
 
 interface RunValues {
+  battles?: string;
   bridge?: string;
   jobs?: string;
   'leaf-budget'?: string;
@@ -126,17 +127,18 @@ async function loadTeamRules(modules: Modules): Promise<TeamRules> {
 
 async function compareIntoDirectory(
   values: RunValues,
-  battles: BattleInput[],
   out: string,
   shard: { index: number; count: number },
   modules: Modules,
 ): Promise<boolean> {
+  const battlesFile = required(values.battles, 'battles');
   const jobs = readCount(values.jobs, 'jobs', MAX_JOBS);
   const leafBudget =
     readCount(values['leaf-budget'], 'leaf-budget', MAX_LEAF_BUDGET) ?? (await modules.compare()).DEFAULT_LEAF_BUDGET;
   const bridge = findBridge(values.bridge);
   const finished = await runBattles({
-    battles,
+    battlesFile,
+    suite: summarizeSuite(battlesFile),
     out,
     shard,
     jobs,
@@ -167,15 +169,16 @@ function printSummary(report: Report): void {
 
 async function validate(argv: string[], modules: Modules): Promise<number> {
   const { values } = parseArgs({ args: argv, options: { battles: { type: 'string' } } });
-  const battles = readBattles(required(values.battles, 'battles'));
+  const file = required(values.battles, 'battles');
+  const { battles } = summarizeSuite(file);
   const teamRules = await loadTeamRules(modules);
   let illegal = 0;
-  for (const battle of battles) {
+  for (const { battle } of readBattles(file)) {
     const problems = findTeamProblems(battle, teamRules);
     if (problems.length > 0) illegal++;
     for (const problem of problems) console.error(problem);
   }
-  console.log(`${battles.length - illegal} of ${battles.length} battles are valid`);
+  console.log(`${battles - illegal} of ${battles} battles are valid`);
   return illegal > 0 ? 2 : 0;
 }
 
@@ -186,10 +189,9 @@ async function run(argv: string[], modules: Modules): Promise<number> {
   });
   const out = required(values.out, 'out');
   const shard = readShard(values.shard);
-  const battles = readBattles(required(values.battles, 'battles'));
   const baseline = values.baseline === undefined ? null : readBaseline(values.baseline);
   if (baseline !== null) requireSameShowdown(baseline, (await modules.showdown()).showdownCommit());
-  if (!(await compareIntoDirectory(values, battles, out, shard, modules))) return 2;
+  if (!(await compareIntoDirectory(values, out, shard, modules))) return 2;
   const report = buildReport([out], baseline);
   writeReport(out, report);
   printSummary(report);
@@ -215,9 +217,10 @@ function report(argv: string[]): number {
 function findCase(file: string, name: string): { battle: BattleInput; decision: number } {
   const match = /^([A-Za-z0-9._-]{1,64})#(\d{1,4})$/.exec(name);
   if (match === null) throw new InputError('--case must be <battle>#<decision>');
-  const battle = readBattles(file).find(({ id }) => id === match[1]);
-  if (battle === undefined) throw new InputError(`${file}: does not contain the battle "${match[1]}"`);
-  return { battle, decision: Number(match[2]) };
+  for (const { battle } of readBattles(file)) {
+    if (battle.id === match[1]) return { battle, decision: Number(match[2]) };
+  }
+  throw new InputError(`${file}: does not contain the battle "${match[1]}"`);
 }
 
 async function reproduce(argv: string[], modules: Modules): Promise<number> {
@@ -279,8 +282,7 @@ async function updateBaselineFile(argv: string[], modules: Modules): Promise<num
   });
   const file = required(values.baseline, 'baseline');
   const previous = readBaselineIfPresent(file);
-  const battles = readBattles(required(values.battles, 'battles'));
-  if (battles.length > MAX_FIXED_SUITE) {
+  if (summarizeSuite(required(values.battles, 'battles')).battles > MAX_FIXED_SUITE) {
     throw new InputError(`the fixed suite can have at most ${MAX_FIXED_SUITE} battles; use --report for larger runs`);
   }
   const otherSignatures = values.report.flatMap((path) => {
@@ -289,7 +291,7 @@ async function updateBaselineFile(argv: string[], modules: Modules): Promise<num
   });
   const out = values.out ?? mkdtempSync(join(tmpdir(), 'parity-'));
   try {
-    if (!(await compareIntoDirectory(values, battles, out, { index: 1, count: 1 }, modules))) return 2;
+    if (!(await compareIntoDirectory(values, out, { index: 1, count: 1 }, modules))) return 2;
     const observed = observeSuite(out, otherSignatures);
     const updated = updateBaseline(previous, observed);
     writeBaseline(file, updated);

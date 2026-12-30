@@ -144,7 +144,7 @@ Example with every field:
 | Field | Rule |
 | --- | --- |
 | `schemaVersion` | `1` |
-| `battles` | 1 to 100,000 battles, in a file of at most 256 MiB |
+| `battles` | 1 to 1,000,000 battles |
 | `id` | 1 to 64 letters, digits, `.`, `_` or `-`; unique in the file |
 | `format` | Id of a Showdown format |
 | `seed` | Four integers from 0 to 65535 separated by commas |
@@ -171,7 +171,9 @@ does not change a byte.
   five cases of each signature.
 - `report.json` also has, for each signature, the first 1,000 cases in suite
   order, the number omitted, and a complete example: the battle with its
-  decisions up to that point and the detail of the difference.
+  decisions up to that point and the detail of the difference. With more than
+  1,000 new or known signatures, only the 1,000 that appear first in the suite
+  keep the detail; `reproduce` prints it for the others.
 
 A **signature** names a kind of difference without the data of one battle. A
 **case** is `<battle id>#<decision>`, with decisions counted from 0. A signature
@@ -246,25 +248,31 @@ longer apply: run `update-baseline` in the same change.
 
 ## Large runs
 
-A battle takes about 3.8 KB of the battles file, so one file holds up to some
-65,000 battles. For more, use several files with a different `--seed` and
-`--id-prefix`, each with its own run, which can be resumed, and its own report.
-For example, a million battles are 20 files like these:
+One battles file can hold a million battles, about 3.8 GB. The file is read in
+pieces, so it can have any size and any JSON layout:
 
 ```bash
-node parity/src/cli.ts generate --out battles-01.json --count 50000 --seed 101 --id-prefix p01
-node parity/src/cli.ts run --battles battles-01.json --out parity/runs/p01 --baseline parity/baseline.json
+node parity/src/cli.ts generate --out million.json --count 1000000 --seed 1
+node parity/src/cli.ts run --battles million.json --out parity/runs/million --baseline parity/baseline.json
 ```
 
-`report` merges the shards of one file, not runs of different files.
+`run` checks the whole file before it compares the first battle. It takes about a
+minute for a million battles. The processes check the legality of each team
+before they compare its battle. `validate` checks both things without comparing
+anything, but in one process: about 40 minutes for a million battles. Do not
+change the file until the run ends.
+
+Several files with a different `--seed` and `--id-prefix`, each with its own run
+and report, are an alternative. `report` merges the shards of one file, not runs
+of different files.
 
 - **Processes.** `run` uses all the processors, limited by the free memory, and
   counts 420 MiB for each process and its bridge. The measured peak is about
   410 MB in Node and 210 MB in the executable. `--jobs` sets another number.
-- **Memory.** The coordinator keeps the battles file in memory, about 1.3 GB for
-  60,000 battles, but not the results. The memory of the other processes and of
-  `report` does not depend on the number of battles, apart from the lists of
-  cases, which are bounded.
+- **Memory.** The coordinator does not keep the battles or the results, only a
+  small amount for each battle: about 250 MB for a million battles. Writing the
+  report comes later, when the other processes have ended, and its memory depends
+  on the number of signatures: about 1.3 GB in a synthetic run with 35,000.
 - **Shards.** `--shard 2/4` runs the second of four parts. Every part needs the
   same battles file, bridge binary, Showdown commit and leaf budget. Merge them
   with:
@@ -281,8 +289,11 @@ node parity/src/cli.ts run --battles battles-01.json --out parity/runs/p01 --bas
 - **Dead processes.** If a process dies, its battle is tried once more in a new
   one. A second death is a comparator error of that battle.
 - **Disk.** A battle takes about 70 KB of `results.jsonl`. In suites of more than
-  2,000 battles, each process stores the detail of a signature only the first
-  time, so the file is much smaller and the report is the same.
+  2,000 battles, each process stores the detail and the battle only the first
+  time that it sees a signature. Every case is still stored, but the detail of a
+  repeated one needs `reproduce --battles <file> --case <case>`. A battle then
+  takes about 2.6 KB plus those first details, so a million battles need about
+  5 GB.
 
 ## Update Showdown by hand
 

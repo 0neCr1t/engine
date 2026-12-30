@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { findTeamProblems, hashSuite, parseBattles, readBattles } from '../src/battles.ts';
+import { findTeamProblems, parseBattles, readBattles, summarizeSuite } from '../src/battles.ts';
 import { InputError } from '../src/types.ts';
 import { makeBattle } from './support/battles.ts';
 
@@ -96,8 +96,15 @@ const invalidFiles: [string, string, string][] = [
   ['list', '[]', 'battles file: must be an object'],
   ['no version', JSON.stringify({ battles: [makeBattle('b-1')] }), 'battles file: missing key "schemaVersion"'],
   ['no battles', '{"schemaVersion":1}', 'battles file: missing key "battles"'],
-  ['empty battles', '{"schemaVersion":1,"battles":[]}', 'battles: must have between 1 and 100000 elements'],
-  ['many battles', `{"schemaVersion":1,"battles":[${'0,'.repeat(100_000)}0]}`, 'battles: must have between 1 and 100000 elements'],
+  ['empty battles', '{"schemaVersion":1,"battles":[]}', 'battles: must have between 1 and 1000000 elements'],
+  ['object as battles', '{"schemaVersion":1,"battles":{"a":1}}', 'battles: must be a list'],
+  ['unknown list', '{"schemaVersion":1,"extra":[{"a":[1]}],"battles":[]}', 'battles file: unknown key "extra"'],
+  ['comma at the end', `{"schemaVersion":1,"battles":[${JSON.stringify(makeBattle('b-1'))},]}`, 'battles file: is not valid JSON'],
+  ['missing comma', '{"schemaVersion":1,"battles":[{}{}]}', 'battles file: is not valid JSON'],
+  ['wrong closing bracket', '{"schemaVersion":1,"battles":[{]]}', 'battles file: is not valid JSON'],
+  ['two lists', '{"schemaVersion":1,"battles":[],"battles":[]}', 'battles file: has "battles" more than once'],
+  ['long content outside', `{"schemaVersion":1,"x":"${'x'.repeat(17 * 1024 ** 2)}"}`, 'battles file: has too much content outside the battles'],
+  ['long battle', `{"schemaVersion":1,"battles":["${'x'.repeat(17 * 1024 ** 2)}`, 'battles[0]: is too long'],
   ['other version', '{"schemaVersion":2,"battles":[{}]}', 'schemaVersion: must be 1'],
   ['unknown key', '{"schemaVersion":1,"extra":1,"battles":[]}', 'battles file: unknown key "extra"'],
   ['number as battle', '{"schemaVersion":1,"battles":[1]}', 'battles[0]: must be an object'],
@@ -131,7 +138,7 @@ test('the hash of a suite ignores line endings and indentation, but not the cont
     const hashOf = (text: string) => {
       const path = join(directory, 'battles.json');
       writeFileSync(path, text);
-      return hashSuite(readBattles(path));
+      return summarizeSuite(path).hash;
     };
 
     const hash = hashOf(indented);
@@ -144,17 +151,28 @@ test('the hash of a suite ignores line endings and indentation, but not the cont
   }
 });
 
-test('a file that is too large is rejected before it is read', () => {
+test('any layout gives the same battles, also when a chunk ends inside a battle', () => {
   const directory = mkdtempSync(join(tmpdir(), 'parity-test-'));
   try {
-    const path = join(directory, 'battles.json');
-    writeFileSync(path, '');
-    truncateSync(path, 256 * 1024 ** 2 + 1);
+    const battles = Array.from({ length: 3000 }, (_, index) => makeBattle(`b-${index}`));
+    battles[1500].teams[0][0].name = 'é"\\],{[€';
+    const compact = JSON.stringify(battles);
+    const layouts = {
+      compact: `{"schemaVersion":1,"battles":${compact}}`,
+      indented: JSON.stringify({ schemaVersion: 1, battles }, null, 2).replaceAll('\n', '\r\n'),
+      versionLast: `\t{ "battles" : ${compact} , "schemaVersion" : 1 }\n`,
+      escapedKey: `{"schemaVersion":1,"\\u0062attles":${compact}}`,
+    };
 
-    assert.throws(
-      () => readBattles(path),
-      (error) => error instanceof InputError && error.message.endsWith('battles.json: is larger than 256 MiB'),
-    );
+    for (const [name, text] of Object.entries(layouts)) {
+      const path = join(directory, `${name}.json`);
+      writeFileSync(path, text);
+
+      assert.deepEqual([...readBattles(path)].map(({ battle }) => battle), battles, name);
+      assert.deepEqual(parseBattles(text).battles, battles, name);
+    }
+    const some = [...readBattles(join(directory, 'compact.json'), (index) => index === 7 || index === 2999)];
+    assert.deepEqual(some, [{ index: 7, battle: battles[7] }, { index: 2999, battle: battles[2999] }]);
   } finally {
     rmSync(directory, { recursive: true });
   }

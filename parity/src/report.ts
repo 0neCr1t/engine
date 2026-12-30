@@ -11,8 +11,9 @@ import type { BattleInput, DivergenceKind, Json } from './types.ts';
 import type { StoredDivergence, StoredResult } from './worker.ts';
 
 const REPORT_FORMAT_VERSION = 1;
-const MAX_REPORT_BYTES = 256 * 1024 ** 2;
+const MAX_REPORT_BYTES = 480 * 1024 ** 2;
 const MAX_OCCURRENCES = 1000;
+const MAX_DETAILS = 1000;
 const MARKDOWN_CASES = 5;
 const MARKDOWN_ERRORS = 50;
 const MASS_UNITS = 1e6;
@@ -21,7 +22,7 @@ interface Example {
   battle: BattleInput;
   decision: number;
   turn: number;
-  detail: Json;
+  detail?: Json;
 }
 
 interface SignatureReport {
@@ -107,23 +108,29 @@ function caseName(battle: string, decision: number): string {
 }
 
 function* readParts(directories: string[], first: RunHeader): Generator<StoredResult> {
-  const seen = new Set<number>();
+  const seen = new Uint8Array(first.suiteBattles);
   for (const directory of directories) {
     const { header, results } = openRun(directory);
     requireSameRun(first, header, directory, 'shard');
     for (const stored of results) {
-      if (seen.has(stored.index)) {
+      if (seen[stored.index] === 1) {
         throw new InputError(`${directory}: battle "${stored.result.id}" is in the parts more than once`);
       }
-      seen.add(stored.index);
+      seen[stored.index] = 1;
       yield stored;
     }
   }
 }
 
+function keepFirstDetails(groups: Map<string, SignatureGroup>): void {
+  const byExample = [...groups].sort(([a, x], [b, y]) => x.exampleIndex - y.exampleIndex || compareText(a, b));
+  for (const [, { example }] of byExample.slice(MAX_DETAILS)) delete example?.detail;
+}
+
 function addToGroup(groups: Map<string, SignatureGroup>, stored: StoredResult, divergence: StoredDivergence): void {
   const { index, result, battle } = stored;
   const { signature, kind, decision, turn, detail } = divergence;
+  if (!groups.has(signature) && groups.size % MAX_DETAILS === 0) keepFirstDetails(groups);
   const group = groups.get(signature) ?? { kind, occurrences: new FirstInOrder(), exampleIndex: Infinity };
   groups.set(signature, group);
   group.occurrences.add(index, decision, caseName(result.id, decision));
@@ -135,6 +142,7 @@ function addToGroup(groups: Map<string, SignatureGroup>, stored: StoredResult, d
 }
 
 function describeGroups(groups: Map<string, SignatureGroup>, baseline: Baseline | null): SignatureReport[] {
+  keepFirstDetails(groups);
   return [...groups]
     .map(([signature, { kind, occurrences, example }]) => {
       if (example === undefined) throw new InputError(`the runs have no example of ${JSON.stringify(signature)}`);
@@ -347,13 +355,13 @@ export function formatMarkdown(report: Report): string {
           ]),
         ),
   );
-  sections.push('`report.json` has every case, an example of each signature and the data to reproduce it.');
+  sections.push('`report.json` has up to 1,000 cases of each signature and an example to reproduce it.');
   return `${sections.join('\n\n')}\n`;
 }
 
 export function writeReport(directory: string, report: Report): void {
   createDirectory(directory);
-  writeFileSync(join(directory, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(join(directory, 'report.json'), `${JSON.stringify(report)}\n`);
   writeFileSync(join(directory, 'report.md'), formatMarkdown(report));
 }
 

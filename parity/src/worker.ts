@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import { findTeamProblems } from './battles.ts';
-import type { TeamRules } from './battles.ts';
+import type { IndexedBattle, TeamRules } from './battles.ts';
 import type { BattleInput, BattleResult, CompareOptions, Divergence, EngineBridge, Json } from './types.ts';
 
 export const MAX_FIXED_SUITE = 2000;
@@ -10,11 +10,6 @@ export type CompareBattle = (
   bridge: EngineBridge,
   options: CompareOptions,
 ) => Promise<BattleResult>;
-
-export interface BattleJob {
-  index: number;
-  battle: BattleInput;
-}
 
 export interface StoredDivergence extends Omit<Divergence, 'detail'> {
   detail?: Json;
@@ -73,7 +68,7 @@ function distinctDivergences(divergences: Divergence[]): Divergence[] {
 }
 
 export function toStoredResult(
-  { index, battle }: BattleJob,
+  { index, battle }: IndexedBattle,
   result: BattleResult,
   suiteBattles: number,
   detailed: Set<string>,
@@ -95,7 +90,7 @@ export function serveBattles(comparator: Comparator, options: CompareOptions, su
   process.on('SIGINT', () => {});
   const lines = createInterface({ input: process.stdin });
   lines.on('line', async (line) => {
-    const job = JSON.parse(line) as BattleJob;
+    const job = JSON.parse(line) as IndexedBattle;
     const result = await compareChecked(job.battle, comparator, options);
     process.stdout.write(`${JSON.stringify(toStoredResult(job, result, suiteBattles, detailed))}\n`);
   });

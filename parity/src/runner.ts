@@ -2,18 +2,16 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readSync } from 'node:fs';
 import { availableParallelism, freemem } from 'node:os';
 import { join, resolve } from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
-import { hashSuite, parseJson } from './battles.ts';
+import { parseJson, readBattles, readChunks } from './battles.ts';
+import type { SuiteSummary } from './battles.ts';
 import { InputError } from './types.ts';
-import type { BattleInput } from './types.ts';
 import { failedResult } from './worker.ts';
-import type { BattleJob, StoredResult } from './worker.ts';
+import type { StoredResult } from './worker.ts';
 
 const RUN_FORMAT_VERSION = 1;
 const WORKER_MEMORY_BYTES = 420 * 1024 ** 2;
 const USABLE_MEMORY = 0.8;
 const PROGRESS_INTERVAL_MS = 10_000;
-const CHUNK_BYTES = 1024 ** 2;
 const TAIL_BYTES = 64 * 1024;
 const ATTEMPTS = 2;
 
@@ -28,7 +26,8 @@ export interface RunHeader {
 }
 
 export interface RunRequest {
-  battles: BattleInput[];
+  battlesFile: string;
+  suite: SuiteSummary;
   out: string;
   shard: { index: number; count: number };
   jobs?: number;
@@ -43,7 +42,7 @@ export interface RunRequest {
 interface Worker {
   nextLine(): Promise<string | null>;
   ask(line: string): Promise<string | null>;
-  finish(): void;
+  finish(): Promise<string | null>;
   kill(): void;
 }
 
@@ -64,20 +63,6 @@ export function createDirectory(directory: string): void {
 
 function resultsFile(directory: string): string {
   return join(directory, 'results.jsonl');
-}
-
-function* readChunks(file: string): Generator<string> {
-  const descriptor = openSync(file, 'r');
-  try {
-    const decoder = new StringDecoder('utf8');
-    const buffer = Buffer.alloc(CHUNK_BYTES);
-    for (let size = readSync(descriptor, buffer); size > 0; size = readSync(descriptor, buffer)) {
-      yield decoder.write(buffer.subarray(0, size));
-    }
-    yield decoder.end();
-  } finally {
-    closeSync(descriptor);
-  }
 }
 
 function* completeLines(file: string): Generator<string> {
@@ -136,10 +121,10 @@ function dropUnfinishedLine(file: string): void {
   }
 }
 
-function openResults(request: RunRequest, header: RunHeader): { descriptor: number; done: Set<number> } {
+function openResults(request: RunRequest, header: RunHeader): { descriptor: number; done: Uint8Array } {
   const { out, resume } = request;
   const file = resultsFile(out);
-  const done = new Set<number>();
+  const done = new Uint8Array(header.suiteBattles);
   createDirectory(out);
   if (existsSync(file)) {
     if (!resume) throw new InputError(`${out}: already contains a run; use --resume or another directory`);
@@ -153,18 +138,12 @@ function openResults(request: RunRequest, header: RunHeader): { descriptor: numb
   try {
     const run = openRun(out);
     requireSameRun(header, run.header, out);
-    for (const { index } of run.results) done.add(index);
+    for (const { index } of run.results) done[index] = 1;
     return { descriptor, done };
   } catch (error) {
     closeSync(descriptor);
     throw error;
   }
-}
-
-function findPendingJobs({ battles, shard }: RunRequest, done: Set<number>): BattleJob[] {
-  return battles
-    .map((battle, index) => ({ index, battle }))
-    .filter(({ index }) => index % shard.count === shard.index - 1 && !done.has(index));
 }
 
 function startWorker(command: string[]): Worker {
@@ -201,6 +180,7 @@ function startWorker(command: string[]): Worker {
     },
     finish() {
       child.stdin.end();
+      return nextLine();
     },
     kill() {
       child.kill();
@@ -209,20 +189,21 @@ function startWorker(command: string[]): Worker {
 }
 
 export async function runBattles(request: RunRequest): Promise<boolean> {
-  const { battles, shard, leafBudget, program, bridge } = request;
+  const { battlesFile, suite, shard, leafBudget, program, bridge } = request;
   const { descriptor, done } = openResults(request, {
     formatVersion: RUN_FORMAT_VERSION,
-    suiteHash: hashSuite(battles),
-    suiteBattles: battles.length,
+    suiteHash: suite.hash,
+    suiteBattles: suite.battles,
     showdownCommit: request.showdownCommit,
     bridgeHash: request.bridgeHash,
     leafBudget,
     shard: `${shard.index}/${shard.count}`,
   });
-  const pending = findPendingJobs(request, done);
-  const total = pending.length;
+  const isPending = (index: number) => index % shard.count === shard.index - 1 && done[index] === 0;
+  const finishedBefore = done.reduce((sum, value) => sum + value, 0);
+  const total = Math.floor((suite.battles + shard.count - shard.index) / shard.count) - finishedBefore;
   const jobs = Math.min(total, request.jobs ?? automaticJobs(total, availableParallelism(), freemem()));
-  const queue = pending.values();
+  const queue = readBattles(battlesFile, isPending);
   const workers = new Set<Worker>();
   const startedAt = performance.now();
   let finished = 0;
@@ -242,7 +223,7 @@ export async function runBattles(request: RunRequest): Promise<boolean> {
     console.error(`${finished}/${total} battles, ${speed.toFixed(1)} per second`);
   };
   const launch = async () => {
-    const worker = startWorker([...program, 'worker', bridge, String(leafBudget), String(battles.length)]);
+    const worker = startWorker([...program, 'worker', bridge, String(leafBudget), String(suite.battles)]);
     workers.add(worker);
     if ((await worker.nextLine()) === null && !stopping) throw new InputError('a worker process could not start');
     return worker;
@@ -250,12 +231,12 @@ export async function runBattles(request: RunRequest): Promise<boolean> {
   const drive = async () => {
     let worker = await launch();
     while (!stopping) {
-      const job = queue.next().value;
-      if (job === undefined) {
-        workers.delete(worker);
-        worker.finish();
+      const next = queue.next();
+      if (next.done) {
+        await worker.finish();
         return;
       }
+      const job = next.value;
       let answer = await worker.ask(JSON.stringify(job));
       for (let attempt = 1; answer === null; attempt++) {
         if (stopping) return;
@@ -274,7 +255,7 @@ export async function runBattles(request: RunRequest): Promise<boolean> {
     }
   };
 
-  console.error(`${total} battles to run, ${done.size} already finished, ${jobs} processes`);
+  console.error(`${total} battles to run, ${finishedBefore} already finished, ${jobs} processes`);
   const progress = setInterval(reportProgress, PROGRESS_INTERVAL_MS);
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);

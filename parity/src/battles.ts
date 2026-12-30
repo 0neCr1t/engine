@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 import { InputError } from './types.ts';
 import type { BattleInput, BattlesFile, Choice, DecisionPair, PokemonSet, StatTable } from './types.ts';
 
-const MAX_FILE_BYTES = 256 * 1024 ** 2;
-const MAX_BATTLES = 100_000;
+const MAX_BATTLES = 1_000_000;
+const MAX_TEXT_LENGTH = 16 * 1024 ** 2;
+const CHUNK_BYTES = 1024 ** 2;
 const MAX_DECISIONS = 1000;
 const MAX_CHOICE_LENGTH = 200;
 const MAX_NAME_LENGTH = 64;
@@ -20,6 +22,16 @@ const SET_KEYS = ['name', 'species', 'ability', 'item', 'moves', 'nature', 'evs'
 export interface TeamRules {
   Dex: { formats: { get(id: string): { exists: boolean; effectType: string } } };
   TeamValidator: { get(format: string): { validateTeam(team: PokemonSet[]): string[] | null } };
+}
+
+export interface IndexedBattle {
+  index: number;
+  battle: BattleInput;
+}
+
+export interface SuiteSummary {
+  hash: string;
+  battles: number;
 }
 
 function fail(path: string, problem: string): never {
@@ -151,32 +163,131 @@ export function parseJson(text: string, path: string): unknown {
   }
 }
 
-export function parseBattles(text: string): BattlesFile {
-  const root = readObject(parseJson(text, 'battles file'), 'battles file', ['schemaVersion', 'battles']);
-  if (root.schemaVersion !== 1) fail('schemaVersion', 'must be 1');
+function readRoot(text: string, required: string[], optional: string[]): Record<string, unknown> {
+  const root = readObject(parseJson(text, 'battles file'), 'battles file', required, optional);
+  if (Object.hasOwn(root, 'schemaVersion') && root.schemaVersion !== 1) fail('schemaVersion', 'must be 1');
+  return root;
+}
+
+function endsWithBattlesKey(text: string): boolean {
+  const key = /^("(?:[^"\\]|\\.)*")\s*:\s*$/.exec(text)?.[1];
+  return key !== undefined && parseJson(key, 'battles file') === 'battles';
+}
+
+function* splitBattles(chunks: Iterable<string>): Generator<string> {
+  let root = '';
+  let battle = '';
+  let keyStart = 0;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let inBattles = false;
+  let battlesFound = false;
+  let count = 0;
+  const finishBattle = (end: string) => {
+    const text = battle + end;
+    battle = '';
+    if (count === MAX_BATTLES) fail('battles', `must have between 1 and ${MAX_BATTLES} elements`);
+    count++;
+    return text;
+  };
+  for (const chunk of chunks) {
+    let start = 0;
+    for (let index = 0; index < chunk.length; index++) {
+      const character = chunk[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === '\\') escaped = true;
+        else if (character === '"') inString = false;
+      } else if (character === '"') {
+        inString = true;
+        if (depth === 1) keyStart = root.length + index - start;
+      } else if (character === '{' || character === '[') {
+        depth++;
+        if (depth !== 2 || character === '{') continue;
+        root += chunk.slice(start, index);
+        start = index;
+        if (!endsWithBattlesKey(root.slice(keyStart))) continue;
+        if (battlesFound) fail('battles file', 'has "battles" more than once');
+        readRoot(`${root}[]}`, ['battles'], ['schemaVersion']);
+        battlesFound = true;
+        inBattles = true;
+        root += '[';
+        start = index + 1;
+      } else if (character === '}' || character === ']') {
+        depth--;
+        if (!inBattles || depth !== 1) continue;
+        const end = chunk.slice(start, index);
+        if (count > 0 || /[^ \t\r\n]/.test(battle + end)) yield finishBattle(end);
+        inBattles = false;
+        start = index;
+      } else if (character === ',' && inBattles && depth === 2) {
+        yield finishBattle(chunk.slice(start, index));
+        start = index + 1;
+      }
+    }
+    if (inBattles) battle += chunk.slice(start);
+    else root += chunk.slice(start);
+    if (battle.length > MAX_TEXT_LENGTH) fail(`battles[${count}]`, 'is too long');
+    if (root.length > MAX_TEXT_LENGTH) fail('battles file', 'has too much content outside the battles');
+  }
+  const { battles } = readRoot(root, ['schemaVersion', 'battles'], []);
+  if (!Array.isArray(battles)) fail('battles', 'must be a list');
+  if (count === 0) fail('battles', `must have between 1 and ${MAX_BATTLES} elements`);
+}
+
+function* battlesIn(chunks: Iterable<string>, isWanted: (index: number) => boolean): Generator<IndexedBattle> {
+  let index = 0;
+  for (const text of splitBattles(chunks)) {
+    if (isWanted(index)) yield { index, battle: readBattle(parseJson(text, 'battles file'), `battles[${index}]`) };
+    index++;
+  }
+}
+
+function* distinctBattles(chunks: Iterable<string>): Generator<BattleInput> {
   const ids = new Set<string>();
-  const battles = readList(root.battles, 'battles', 1, MAX_BATTLES).map((value, index) => {
-    const battle = readBattle(value, `battles[${index}]`);
+  for (const { battle } of battlesIn(chunks, () => true)) {
     if (ids.has(battle.id)) fail(`battle "${battle.id}": id`, 'is duplicated');
     ids.add(battle.id);
-    return battle;
-  });
-  return { schemaVersion: 1, battles };
+    yield battle;
+  }
+}
+
+export function parseBattles(text: string): BattlesFile {
+  return { schemaVersion: 1, battles: [...distinctBattles([text])] };
+}
+
+export function* readChunks(file: string): Generator<string> {
+  const descriptor = openSync(file, 'r');
+  try {
+    const decoder = new StringDecoder('utf8');
+    const buffer = Buffer.alloc(CHUNK_BYTES);
+    for (let size = readSync(descriptor, buffer); size > 0; size = readSync(descriptor, buffer)) {
+      yield decoder.write(buffer.subarray(0, size));
+    }
+    yield decoder.end();
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+export function readBattles(file: string, isWanted = (_index: number) => true): Generator<IndexedBattle> {
+  return battlesIn(readChunks(file), isWanted);
+}
+
+export function summarizeSuite(file: string): SuiteSummary {
+  const hash = createHash('sha256');
+  let battles = 0;
+  for (const battle of distinctBattles(readChunks(file))) {
+    hash.update(`${JSON.stringify(battle)}\n`);
+    battles++;
+  }
+  return { hash: hash.digest('hex'), battles };
 }
 
 export function readTextFile(file: string, maxBytes: number): string {
   if (statSync(file).size > maxBytes) throw new InputError(`${file}: is larger than ${maxBytes / 1024 ** 2} MiB`);
   return readFileSync(file, 'utf8');
-}
-
-export function readBattles(file: string): BattleInput[] {
-  return parseBattles(readTextFile(file, MAX_FILE_BYTES)).battles;
-}
-
-export function hashSuite(battles: BattleInput[]): string {
-  const hash = createHash('sha256');
-  for (const battle of battles) hash.update(`${JSON.stringify(battle)}\n`);
-  return hash.digest('hex');
 }
 
 export function findTeamProblems(battle: BattleInput, { Dex, TeamValidator }: TeamRules): string[] {
