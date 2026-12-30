@@ -1084,6 +1084,37 @@ fn finalize_move_branch(
     impacts: &[(BattlePosition, DoublesImpact)],
 ) -> Vec<StateInstructions> {
     state.apply_instructions(&ins.instruction_list);
+    if choice.move_id == Choices::TIDYUP && !impacts.is_empty() {
+        for target in state.live_active_positions() {
+            focused(state, &mut ins, &target, |state, ins| {
+                let side = state.get_side_immutable(&target.side);
+                if side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::SUBSTITUTE)
+                {
+                    let health_change = -side.substitute_health;
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::ChangeSubstituteHealth(
+                            crate::instruction::ChangeSubsituteHealthInstruction {
+                                side_ref: target.side,
+                                health_change,
+                            },
+                        ),
+                    );
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                            side_ref: target.side,
+                            volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+                        }),
+                    );
+                }
+            });
+        }
+    }
     for (target, hit) in impacts {
         if choice.move_id == Choices::FEINT {
             let break_guards =

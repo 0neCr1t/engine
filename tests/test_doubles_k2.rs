@@ -1357,3 +1357,41 @@ fn an_aborted_move_that_cannot_repeat_stays_available() {
         }
     }
 }
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn tidy_up_clears_substitutes_in_all_four_positions() {
+    use poke_engine::engine::state::PokemonVolatileStatus;
+
+    let mut state = battle();
+    moves(
+        &mut state,
+        [Choices::TIDYUP, Choices::NONE],
+        [Choices::NONE; 2],
+    );
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        side.substitute_health = 20;
+        side.swap_slots();
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        side.substitute_health = 20;
+        side.swap_slots();
+    }
+    let branches = simulate(&state, [SELF, PASS], [PASS; 2]);
+    assert!(!branches.is_empty());
+    for (_, mut after) in branches {
+        assert_eq!(after.side_one.attack_boost, 1);
+        assert_eq!(after.side_one.speed_boost, 1);
+        for side in [&mut after.side_one, &mut after.side_two] {
+            for _ in 0..2 {
+                assert_eq!(side.substitute_health, 0);
+                assert!(!side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::SUBSTITUTE));
+                side.swap_slots();
+            }
+        }
+    }
+}
