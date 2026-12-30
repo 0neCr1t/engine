@@ -122,6 +122,52 @@ fn apply(state: &State, branch: &StateInstructions) -> State {
 }
 
 #[test]
+fn destiny_bond_only_faints_an_opposing_attacker() {
+    for (attack, target, defender, expected_damage, expected_attacker_hp) in [
+        (Choices::EARTHQUAKE, SlotTarget::None, A, vec![1, 1, 1], 200),
+        (Choices::DRAGONCLAW, SlotTarget::Own(1), A, vec![1], 200),
+        (Choices::DRAGONCLAW, SlotTarget::Foe(1), B, vec![1, 200], 0),
+    ] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, attack);
+        set_move(&mut state, defender, P1, Choices::DESTINYBOND);
+        let side = state.get_side(&defender);
+        side.pokemon[P1].hp = 1;
+        side.pokemon[P1].speed = 180;
+
+        if attack == Choices::EARTHQUAKE {
+            state.side_two.pokemon[P0].hp = 1;
+            state.side_two.pokemon[P1].hp = 1;
+        }
+
+        let bond = action(SlotTarget::None);
+        let (a, b) = if defender == A {
+            ([action(target), bond], [PASS, PASS])
+        } else {
+            ([action(target), PASS], [PASS, bond])
+        };
+        let branches = simulate(&mut state, a, b, true);
+        for branch in &branches {
+            let damage: Vec<_> = branch
+                .instruction_list
+                .iter()
+                .filter_map(|instruction| match instruction {
+                    Instruction::Damage(damage) => Some(damage.damage_amount),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(damage, expected_damage, "{attack:?} {target:?}");
+            let mut end = apply(&state, branch);
+            assert_eq!(end.get_side(&defender).pokemon[P1].hp, 0);
+            assert_eq!(end.side_one.pokemon[P0].hp, expected_attacker_hp);
+            if attack == Choices::EARTHQUAKE {
+                assert_eq!(end.battle_is_over(), 1.0);
+            }
+        }
+    }
+}
+
+#[test]
 fn helping_hand_boosts_ally_damage_passes_substitute_and_fails_without_pending_ally() {
     let mut base = battle();
     set_move(&mut base, A, P0, Choices::HELPINGHAND);
