@@ -561,6 +561,7 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
     };
     state.apply_instructions(&branch.ins.instruction_list);
     if acts(state, &position, actor) {
+        let previous_terrain = state.terrain.terrain_type;
         let mut mega_evolved = false;
         focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
             if actor.mega && can_mega(state, &position.side) {
@@ -577,6 +578,11 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
                 );
             }
         });
+        if mega_evolved && state.terrain.terrain_type != previous_terrain {
+            for holder in state.live_active_positions() {
+                activate_terrain_seed(state, &holder, &mut branch.ins);
+            }
+        }
         if cfg!(feature = "gen7") && mega_evolved {
             let updated = key(state, position, actor);
             branch.keys[index].priority = updated.priority;

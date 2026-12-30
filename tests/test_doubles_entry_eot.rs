@@ -1386,3 +1386,33 @@ fn lunar_dance_restores_the_max_pp_of_each_generation() {
         }
     }
 }
+
+#[cfg(feature = "champions")]
+#[test]
+fn mega_evolution_terrain_activates_the_partners_seed() {
+    use poke_engine::pokemon::PokemonName;
+
+    let mut state = battle();
+    let lead = state.side_one.get_active();
+    lead.id = PokemonName::RAICHU;
+    lead.item = Items::RAICHUNITEX;
+    lead.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    state.side_one.pokemon[PokemonIndex::P1].item = Items::ELECTRICSEED;
+
+    let actions = [
+        SlotChoice {
+            choice: MoveChoice::MoveMega(PokemonMoveIndex::M0),
+            target: SlotTarget::None,
+        },
+        SlotChoice::NONE,
+    ];
+    let branches = turn(&mut state, actions, PASS);
+    assert!(!branches.is_empty());
+    for branch in &branches {
+        let mut after = apply(&state, branch);
+        assert_eq!(after.terrain.terrain_type, Terrain::ELECTRICTERRAIN);
+        assert_eq!(after.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
+        after.side_one.swap_slots();
+        assert_eq!(after.side_one.defense_boost, 1);
+    }
+}
