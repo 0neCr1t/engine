@@ -1,8 +1,11 @@
-import { closeSync, openSync, writeSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { parseJson, readObject } from './battles.ts';
+import { choose, jointOptions, seededDecision } from './choices.ts';
+import { startBattle } from './compare.ts';
 import { showdown } from './showdown.ts';
 import { InputError } from './types.ts';
-import type { BattleInput, PokemonSet, StatTable } from './types.ts';
+import type { BattleInput, DecisionPair, PokemonSet, StatTable } from './types.ts';
 
 const DEFAULT_FORMAT = 'gen9championsvgc2026regmd';
 const MAX_COUNT = 1_000_000;
@@ -11,18 +14,23 @@ const MAX_ID_LENGTH = 64;
 const MAX_MOVES = 4;
 const DRAFTS_PER_SET = 12;
 const TEAM_ATTEMPTS = 50;
+const ISOLATED_TURNS = 1;
+const KINDS = ['moves', 'items', 'abilities'] as const;
 
-type Kind = 'moves' | 'items' | 'abilities';
+type Kind = (typeof KINDS)[number];
 type Prng = { random(limit: number): number; sample<T>(items: T[]): T; shuffle<T>(items: T[]): void };
 
-interface Element {
+interface ElementName {
   kind: Kind;
-  id: string;
   name: string;
+}
+
+interface Element extends ElementName {
+  id: string;
   damaging: boolean;
   uses: number;
   carriers: Fixed[];
-  rejection?: string;
+  gap?: string;
 }
 
 interface Species {
@@ -63,6 +71,8 @@ interface Pool {
   natures: string[];
   elements: Element[];
   coverable: Element[];
+  isolated: Element[];
+  targets: Element[];
   themes: Theme[];
 }
 
@@ -74,6 +84,7 @@ interface Options {
   idPrefix: string;
   maxTurns?: number;
   coverage?: string;
+  isolated: ElementName[];
 }
 
 function integer(name: string, text: string | undefined, minimum: number, maximum: number): number {
@@ -82,6 +93,25 @@ function integer(name: string, text: string | undefined, minimum: number, maximu
     throw new InputError(`generate: --${name} must be an integer from ${minimum} to ${maximum}`);
   }
   return value;
+}
+
+function readIsolated(path: string): ElementName[] {
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    throw new InputError(`generate: --isolate: ${(error as NodeJS.ErrnoException).code} when reading ${path}`);
+  }
+  const lists = readObject(parseJson(text, path), path, [], KINDS);
+  return KINDS.flatMap((kind) => {
+    const names = lists[kind] ?? [];
+    if (!Array.isArray(names) || names.some((name) => typeof name !== 'string')) {
+      throw new InputError(`${path}: ${kind}: must be a list of names`);
+    }
+    const repeated = names.find((name, index) => names.indexOf(name) !== index);
+    if (repeated !== undefined) throw new InputError(`${path}: ${kind}: ${JSON.stringify(repeated)} is repeated`);
+    return names.map((name) => ({ kind, name }));
+  });
 }
 
 function parseOptions(argv: string[]): Options {
@@ -97,6 +127,7 @@ function parseOptions(argv: string[]): Options {
         'id-prefix': { type: 'string', default: 'battle' },
         'max-turns': { type: 'string' },
         coverage: { type: 'string' },
+        isolate: { type: 'string' },
       },
     }).values;
   } catch (error) {
@@ -104,6 +135,10 @@ function parseOptions(argv: string[]): Options {
   }
   if (!values.out) throw new InputError('generate: --out is required');
   const count = integer('count', values.count, 1, MAX_COUNT);
+  const isolated = values.isolate === undefined ? [] : readIsolated(values.isolate);
+  if (count < isolated.length) {
+    throw new InputError(`generate: --count must be at least ${isolated.length}, the number of elements in --isolate`);
+  }
   const idPrefix = values['id-prefix'];
   if (!/^[A-Za-z0-9._-]+$/.test(idPrefix) || battleId(idPrefix, count).length > MAX_ID_LENGTH) {
     throw new InputError(`generate: --id-prefix must use A-Z a-z 0-9 . _ - and give ids of at most ${MAX_ID_LENGTH} characters`);
@@ -116,6 +151,7 @@ function parseOptions(argv: string[]): Options {
     idPrefix,
     maxTurns: values['max-turns'] === undefined ? undefined : integer('max-turns', values['max-turns'], 1, MAX_TURNS),
     coverage: values.coverage,
+    isolated,
   };
 }
 
@@ -127,7 +163,33 @@ function statTable(value: number): StatTable {
   return { hp: value, atk: value, def: value, spa: value, spd: value, spe: value };
 }
 
-function buildPool(formatId: string): Pool {
+function isolate(pool: Pool, names: ElementName[]): void {
+  pool.isolated = names.map(({ kind, name }) => {
+    const element = pool.elements.find((candidate) => candidate.kind === kind && candidate.name === name);
+    if (!element) throw new InputError(`generate: --isolate: ${kind}: ${JSON.stringify(name)} is not legal in ${pool.format}`);
+    return element;
+  });
+  const allows = (species: Species, element: Element, target?: Element) =>
+    [element, species.megaAbilities.get(element)].every((brought) => !brought || brought === target || !pool.isolated.includes(brought));
+  for (const species of new Set(pool.coverable.flatMap(({ carriers }) => carriers.map((carrier) => carrier.species)))) {
+    for (const kind of KINDS) species[kind] = species[kind].filter((element) => allows(species, element));
+  }
+  for (const target of pool.coverable) {
+    target.carriers = target.carriers.filter(
+      ({ species, element }) =>
+        allows(species, element, target) && KINDS.every((kind) => kind === element.kind || species[kind].length > 0),
+    );
+    if (target.carriers.length === 0) target.gap = 'only possible together with an isolated element';
+  }
+  const impossible = pool.isolated.find((element) => element.carriers.length === 0);
+  if (impossible) {
+    const { kind, name } = impossible;
+    throw new InputError(`generate: --isolate: ${kind}: no legal Pokemon can have ${JSON.stringify(name)}, or only with another listed element`);
+  }
+  pool.targets = pool.coverable.filter((element) => element.carriers.length > 0 && !pool.isolated.includes(element));
+}
+
+function buildPool({ format: formatId, isolated }: Options): Pool {
   const { Dex, TeamValidator, toID } = showdown();
   const format = Dex.formats.get(formatId);
   if (!format.exists || format.effectType !== 'Format') throw new InputError(`generate: unknown format ${JSON.stringify(formatId)}`);
@@ -146,6 +208,8 @@ function buildPool(formatId: string): Pool {
     natures: dex.natures.all().map((nature: any) => nature.name),
     elements: [],
     coverable: [],
+    isolated: [],
+    targets: [],
     themes: [],
   };
 
@@ -187,7 +251,7 @@ function buildPool(formatId: string): Pool {
     };
     const accepts = (tested: Element, ability: Element, item: Element, move: Element): boolean => {
       const problems = validator.validateSet(newSet(pool, species, ability, item, [move]), {});
-      if (problems) tested.rejection ??= `${species.name}: ${problems[0]}`;
+      if (problems) tested.gap ??= `rejected by the validator: ${species.name}: ${problems[0]}`;
       return problems === null;
     };
 
@@ -217,14 +281,17 @@ function buildPool(formatId: string): Pool {
     }
   }
 
+  pool.coverable = pool.elements.filter((element) => element.carriers.length > 0);
+  pool.targets = pool.coverable;
+  if (isolated.length > 0) isolate(pool, isolated);
+
   const text = dex.loadTextData();
   const tables = { moves: text.Moves, items: text.Items, abilities: text.Abilities };
-  pool.coverable = pool.elements.filter((element) => element.carriers.length > 0);
-  for (const setter of pool.coverable) {
+  for (const setter of pool.targets) {
     const move = dex.moves.get(setter.id);
     if (setter.kind !== 'moves' || !(move.weather || move.terrain || move.pseudoWeather || move.sideCondition)) continue;
     const mention = new RegExp(`\\b(${text.Default[setter.id]?.weatherName ?? setter.name}|${setter.name})\\b`);
-    const partners = pool.coverable.filter((element) => element !== setter && mention.test(tables[element.kind][element.id]?.desc ?? ''));
+    const partners = pool.targets.filter((element) => element !== setter && mention.test(tables[element.kind][element.id]?.desc ?? ''));
     if (partners.length > 0) pool.themes.push({ setter, partners, uses: 0 });
   }
   return pool;
@@ -291,7 +358,7 @@ function addMember(pool: Pool, prng: Prng, team: Member[], targets: Element[], p
   const fits = ({ species, element }: Fixed) =>
     !team.some((member) => member.species.base === species.base) &&
     !usedItems.has(element) &&
-    species.items.some((item) => !usedItems.has(item));
+    (element.kind === 'items' || species.items.some((item) => !usedItems.has(item)));
   let remaining = targets;
   while (remaining.length > 0) {
     const target = leastUsed(prng, remaining);
@@ -310,8 +377,9 @@ function addMember(pool: Pool, prng: Prng, team: Member[], targets: Element[], p
   return false;
 }
 
-function draftTeam(pool: Pool, prng: Prng): Member[] {
+function draftTeam(pool: Pool, prng: Prng, isolated?: Element): Member[] {
   const team: Member[] = [];
+  if (isolated && !addMember(pool, prng, team, [isolated], [])) return [];
   if (pool.themes.length > 0) {
     const fewest = Math.min(...pool.themes.map((theme) => theme.uses));
     const theme = prng.sample(pool.themes.filter(({ uses }) => uses === fewest));
@@ -320,7 +388,7 @@ function draftTeam(pool: Pool, prng: Prng): Member[] {
     addMember(pool, prng, team, [theme.setter], preferred);
     addMember(pool, prng, team, theme.partners, preferred);
   }
-  while (team.length < pool.teamSize && addMember(pool, prng, team, pool.coverable, []));
+  while (team.length < pool.teamSize && addMember(pool, prng, team, pool.targets, []));
   return team;
 }
 
@@ -328,10 +396,10 @@ function plainSet({ name, species, ability, item, moves, nature, evs, ivs, level
   return { name, species, ability, item, moves, nature, evs, ivs, level, gender };
 }
 
-function legalTeam(pool: Pool, prng: Prng): PokemonSet[] {
+function legalTeam(pool: Pool, prng: Prng, isolated?: Element): PokemonSet[] {
   let problems: string[] | null = null;
   for (let attempt = 0; attempt < TEAM_ATTEMPTS; attempt++) {
-    const members = draftTeam(pool, prng);
+    const members = draftTeam(pool, prng, isolated);
     const team = members.map((member) => plainSet(member.set));
     problems = pool.validator.validateTeam(structuredClone(team));
     if (!problems) return team;
@@ -342,16 +410,28 @@ function legalTeam(pool: Pool, prng: Prng): PokemonSet[] {
 
 function gapReason(element: Element): string {
   if (element.carriers.length > 0) return 'not reached with this count';
-  return element.rejection ? `rejected by the validator: ${element.rejection}` : 'no legal species';
+  return element.gap ?? 'no legal species';
+}
+
+function megaOpening(battle: BattleInput): DecisionPair[] {
+  const preview: DecisionPair = ['team 1234', 'team 1234'];
+  const opening = startBattle(battle);
+  const problem = choose(opening, preview);
+  if (problem) throw new Error(`battle "${battle.id}": ${problem}`);
+  opening.commitChoices();
+  const evolution = jointOptions(opening, opening.sides[0]).find(({ choice }) => /^move [^,]* mega,/.test(choice));
+  if (!evolution) throw new Error(`battle "${battle.id}": ${battle.teams[0][0].name} cannot evolve`);
+  return [preview, [evolution.choice, seededDecision(opening, battle.seed)[1]]];
 }
 
 function coverageReport(pool: Pool, seed: number, count: number, completeAfterBattle: number | null): string {
-  const kinds: Kind[] = ['moves', 'items', 'abilities'];
   const presentInTeam = Object.fromEntries(
-    kinds.map((kind) => {
+    KINDS.map((kind) => {
       const legal = pool.elements.filter((element) => element.kind === kind);
       const present = legal.filter((element) => element.uses > 0);
-      return [kind, { legal: legal.length, present: present.length, fewestUses: Math.min(...present.map(({ uses }) => uses)) }];
+      const isolated = pool.isolated.filter((element) => element.kind === kind).length;
+      const fewestUses = Math.min(...present.filter((element) => pool.targets.includes(element)).map(({ uses }) => uses));
+      return [kind, { legal: legal.length, present: present.length, isolated, fewestUses }];
     }),
   );
   const uncovered = pool.elements
@@ -371,7 +451,7 @@ function openOutput(name: string, path: string): number {
 
 export async function generate(argv: string[]): Promise<number> {
   const options = parseOptions(argv);
-  const pool = buildPool(options.format);
+  const pool = buildPool(options);
   const words = [48, 32, 16, 0].map((shift) => Math.floor(options.seed / 2 ** shift) % 65536);
   const prng: Prng = new (showdown().PRNG)(words.join(','));
   let completeAfterBattle: number | null = null;
@@ -381,13 +461,19 @@ export async function generate(argv: string[]): Promise<number> {
   try {
     writeSync(file, '{"schemaVersion":1,"battles":[');
     for (let number = 1; number <= options.count; number++) {
+      const isolated: Element | undefined = pool.isolated[number - 1];
       const battle: BattleInput = {
         id: battleId(options.idPrefix, number),
         format: pool.format,
         seed: words.map(() => prng.random(65536)).join(','),
-        maxTurns: options.maxTurns,
-        teams: [legalTeam(pool, prng), legalTeam(pool, prng)],
+        maxTurns: isolated ? ISOLATED_TURNS : options.maxTurns,
+        teams: [legalTeam(pool, prng, isolated), legalTeam(pool, prng)],
       };
+      if (isolated?.kind === 'abilities' && battle.teams[0][0].ability !== isolated.name) {
+        battle.decisions = megaOpening(battle);
+        battle.maxTurns = ISOLATED_TURNS + 1;
+      }
+      if (isolated) for (const element of pool.targets) element.uses = 0;
       writeSync(file, `${number === 1 ? '' : ','}\n${JSON.stringify(battle)}`);
       if (completeAfterBattle === null && pool.coverable.every((element) => element.uses > 0)) completeAfterBattle = number;
     }
