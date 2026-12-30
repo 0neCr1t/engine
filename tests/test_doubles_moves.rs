@@ -2606,3 +2606,37 @@ fn dragon_cheer_crit_stages_follow_effective_abilities() {
         );
     }
 }
+
+#[test]
+fn fling_uses_the_held_item_damage_modifier_before_removal() {
+    let damage = [Items::MAGNET, Items::BLACKGLASSES, Items::LIFEORB].map(|item| {
+        let mut state = battle();
+        state.side_one.pokemon[P0].item = item;
+        set_move(&mut state, A, P0, Choices::FLING);
+        let branches = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(branches.len(), 1);
+        let branch = &branches[0];
+        let hit = branch.instruction_list.iter().position(|instruction| {
+            matches!(instruction, Instruction::Damage(damage) if damage.side_ref == B)
+        }).unwrap();
+        let removal = branch.instruction_list.iter().position(|instruction| {
+            matches!(instruction, Instruction::ChangeItem(change)
+                if change.side_ref == A && change.current_item == item && change.new_item == Items::NONE)
+        }).unwrap();
+        assert!(hit < removal);
+        let after = apply(&state, branch);
+        assert_eq!(after.side_one.pokemon[P0].hp, 200);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+        200 - after.side_two.pokemon[P0].hp
+    });
+    assert!(
+        damage[0] < damage[1] && damage[1] < damage[2],
+        "{:?}",
+        damage
+    );
+}

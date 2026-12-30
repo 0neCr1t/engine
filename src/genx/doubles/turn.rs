@@ -1120,6 +1120,26 @@ fn finalize_move_branch(
         ins.instruction_list.extend(effects.instruction_list);
     }
 
+    if choice.move_id == Choices::FLING && choice.base_power > 0.0 {
+        focused(state, &mut ins, &actor, |state, ins| {
+            let item = state
+                .get_side_immutable(&actor.side)
+                .get_active_immutable()
+                .item;
+            if item != Items::NONE {
+                push_and_apply(
+                    state,
+                    ins,
+                    Instruction::ChangeItem(ChangeItemInstruction {
+                        side_ref: actor.side,
+                        current_item: item,
+                        new_item: Items::NONE,
+                    }),
+                );
+            }
+        });
+    }
+
     for recipient in (0..4).map(position) {
         update_doubles_item(state, &recipient, &mut ins);
     }
