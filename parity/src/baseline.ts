@@ -1,10 +1,10 @@
 import { existsSync, renameSync, writeFileSync } from 'node:fs';
-import { parseJson, readObject, readTextFile } from './battles.ts';
+import { parseJson, readObject, readPattern, readTextFile } from './battles.ts';
 import { InputError } from './types.ts';
 
 const MAX_FILE_BYTES = 64 * 1024 ** 2;
-const COMMIT = /^[0-9a-f]{40}$/;
-const HASH = /^[0-9a-f]{64}$/;
+export const COMMIT = /^[0-9a-f]{40}$/;
+export const HASH = /^[0-9a-f]{64}$/;
 const CASE = /^[A-Za-z0-9._-]{1,64}#\d{1,4}$/;
 
 export interface KnownSignature {
@@ -24,6 +24,7 @@ export interface SuiteObservation {
   suiteHash: string;
   cases: Map<string, string[]>;
   failedBattles: Set<string>;
+  uncomparedCases: Set<string>;
   otherSignatures: string[];
 }
 
@@ -46,11 +47,6 @@ function readKnownSignature(value: unknown, signature: string): KnownSignature {
   return note === undefined ? { issue: issue as number | null } : { issue: issue as number | null, note };
 }
 
-function readPattern(value: unknown, path: string, pattern: RegExp): string {
-  if (typeof value !== 'string' || !pattern.test(value)) fail(path, `must match ${pattern.source}`);
-  return value;
-}
-
 export function parseBaseline(text: string): Baseline {
   const root = readObject(parseJson(text, 'baseline'), 'baseline', [
     'schemaVersion',
@@ -71,15 +67,15 @@ export function parseBaseline(text: string): Baseline {
   const cases = new Map<string, string[]>();
   for (const [name, listed] of entriesOf('cases')) {
     const path = `cases[${JSON.stringify(name)}]`;
-    readPattern(name, path, CASE);
+    readPattern(name, `baseline: ${path}`, CASE);
     if (!Array.isArray(listed) || listed.length === 0 || !listed.every((signature) => signatures.has(signature))) {
       fail(path, 'must be a list of signatures of the baseline');
     }
     cases.set(name, listed);
   }
   return {
-    showdownCommit: readPattern(root.showdownCommit, 'showdownCommit', COMMIT),
-    suiteHash: readPattern(root.suiteHash, 'suiteHash', HASH),
+    showdownCommit: readPattern(root.showdownCommit, 'baseline: showdownCommit', COMMIT),
+    suiteHash: readPattern(root.suiteHash, 'baseline: suiteHash', HASH),
     signatures,
     cases,
   };
@@ -115,19 +111,24 @@ export function formatBaseline({ showdownCommit, suiteHash, signatures, cases }:
 }
 
 export function writeBaseline(file: string, baseline: Baseline): void {
+  const text = formatBaseline(baseline);
+  parseBaseline(text);
   const temporary = `${file}.tmp`;
-  writeFileSync(temporary, formatBaseline(baseline));
+  writeFileSync(temporary, text);
   renameSync(temporary, file);
 }
 
 export function updateBaseline(previous: Baseline | null, observed: SuiteObservation): Baseline {
-  const { showdownCommit, suiteHash, failedBattles } = observed;
+  const { showdownCommit, suiteHash, failedBattles, uncomparedCases } = observed;
   const cases = new Map(observed.cases);
   const signatures = new Map(previous?.signatures);
   if (previous?.suiteHash === suiteHash) {
     for (const [name, listed] of previous.cases) {
-      if (failedBattles.has(name.split('#')[0])) cases.set(name, [...new Set([...listed, ...(cases.get(name) ?? [])])]);
-      else for (const signature of listed) signatures.delete(signature);
+      if (failedBattles.has(name.split('#')[0]) || uncomparedCases.has(name)) {
+        cases.set(name, [...new Set([...listed, ...(cases.get(name) ?? [])])]);
+      } else {
+        for (const signature of listed) signatures.delete(signature);
+      }
     }
   }
   for (const signature of [...[...cases.values()].flat(), ...observed.otherSignatures]) {

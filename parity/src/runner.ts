@@ -2,18 +2,27 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readSync } from 'node:fs';
 import { availableParallelism, freemem } from 'node:os';
 import { join, resolve } from 'node:path';
-import { parseJson, readBattles, readChunks } from './battles.ts';
+import { COMMIT, HASH } from './baseline.ts';
+import { MAX_BATTLES, parseJson, readBattles, readChunks, readInteger, readPattern } from './battles.ts';
 import type { SuiteSummary } from './battles.ts';
 import { InputError } from './types.ts';
-import { failedResult } from './worker.ts';
+import { failedResult, isStoredResult } from './worker.ts';
 import type { StoredResult } from './worker.ts';
 
-const RUN_FORMAT_VERSION = 2;
+export const MAX_LEAF_BUDGET = 1_000_000;
+
+const RUN_FORMAT_VERSION = 3;
 const WORKER_MEMORY_BYTES = 420 * 1024 ** 2;
 const USABLE_MEMORY = 0.8;
 const PROGRESS_INTERVAL_MS = 10_000;
 const TAIL_BYTES = 64 * 1024;
+const MAX_LINE_LENGTH = 64 * 1024 ** 2;
 const ATTEMPTS = 2;
+
+export interface Shard {
+  index: number;
+  count: number;
+}
 
 export interface RunHeader {
   formatVersion: number;
@@ -21,6 +30,7 @@ export interface RunHeader {
   suiteBattles: number;
   showdownCommit: string;
   bridgeHash: string;
+  comparatorHash: string;
   leafBudget: number;
   shard: string;
 }
@@ -29,12 +39,13 @@ export interface RunRequest {
   battlesFile: string;
   suite: SuiteSummary;
   out: string;
-  shard: { index: number; count: number };
+  shard: Shard;
   jobs?: number;
   resume: boolean;
   leafBudget: number;
   bridge: string;
   bridgeHash: string;
+  comparatorHash: string;
   showdownCommit: string;
   program: string[];
 }
@@ -70,15 +81,38 @@ function* completeLines(file: string): Generator<string> {
   for (const chunk of readChunks(file)) {
     const lines = (pending + chunk).split('\n');
     pending = lines.pop() ?? '';
+    if (pending.length > MAX_LINE_LENGTH) throw new InputError(`${file}: has a line that is too long`);
     yield* lines;
   }
 }
 
-function* parsedLines(file: string): Generator<unknown, undefined> {
+function* parsedLines(file: string): Generator<{ value: unknown; path: string }, undefined> {
   let number = 0;
   for (const line of completeLines(file)) {
-    number++;
-    yield parseJson(line, `${file}: line ${number}`);
+    const path = `${file}: line ${++number}`;
+    yield { value: parseJson(line, path), path };
+  }
+}
+
+export function readShard(value: string, path: string): Shard {
+  const [, index, count] = (/^(\d{1,6})\/(\d{1,6})$/.exec(value) ?? []).map(Number);
+  if (!(index >= 1 && index <= count)) throw new InputError(`${path} must be i/n with i between 1 and n`);
+  return { index, count };
+}
+
+function belongsTo({ index, count }: Shard, battle: number): boolean {
+  return battle % count === index - 1;
+}
+
+function* storedResults(
+  lines: Iterable<{ value: unknown; path: string }>,
+  { suiteBattles }: RunHeader,
+  shard: Shard,
+): Generator<StoredResult> {
+  for (const { value, path } of lines) {
+    if (!isStoredResult(value, suiteBattles)) throw new InputError(`${path}: is not a valid result`);
+    if (!belongsTo(shard, value.index)) throw new InputError(`${path}: does not belong to its shard`);
+    yield value;
   }
 }
 
@@ -86,11 +120,16 @@ export function openRun(directory: string): { header: RunHeader; results: Iterab
   const file = resultsFile(directory);
   if (!existsSync(file)) throw new InputError(`${directory}: does not contain a run`);
   const lines = parsedLines(file);
-  const header = lines.next().value as RunHeader | undefined;
+  const header = lines.next().value?.value as RunHeader | null | undefined;
   if (header?.formatVersion !== RUN_FORMAT_VERSION) {
     throw new InputError(`${directory}: the run does not have format version ${RUN_FORMAT_VERSION}`);
   }
-  return { header, results: lines as Iterable<StoredResult> };
+  const path = (key: keyof RunHeader) => `${directory}: ${key}`;
+  for (const key of ['suiteHash', 'bridgeHash', 'comparatorHash'] as const) readPattern(header[key], path(key), HASH);
+  readPattern(header.showdownCommit, path('showdownCommit'), COMMIT);
+  readInteger(header.suiteBattles, path('suiteBattles'), 1, MAX_BATTLES);
+  readInteger(header.leafBudget, path('leafBudget'), 1, MAX_LEAF_BUDGET);
+  return { header, results: storedResults(lines, header, readShard(header.shard, path('shard'))) };
 }
 
 export function requireSameRun(expected: RunHeader, actual: RunHeader, directory: string, ignored?: keyof RunHeader): void {
@@ -196,10 +235,11 @@ export async function runBattles(request: RunRequest): Promise<boolean> {
     suiteBattles: suite.battles,
     showdownCommit: request.showdownCommit,
     bridgeHash: request.bridgeHash,
+    comparatorHash: request.comparatorHash,
     leafBudget,
     shard: `${shard.index}/${shard.count}`,
   });
-  const isPending = (index: number) => index % shard.count === shard.index - 1 && done[index] === 0;
+  const isPending = (index: number) => belongsTo(shard, index) && done[index] === 0;
   const finishedBefore = done.reduce((sum, value) => sum + value, 0);
   const total = Math.floor((suite.battles + shard.count - shard.index) / shard.count) - finishedBefore;
   const jobs = Math.min(total, request.jobs ?? automaticJobs(total, availableParallelism(), freemem()));

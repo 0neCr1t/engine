@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isKnown, requireSameShowdown } from './baseline.ts';
+import { COMMIT, isKnown, requireSameShowdown } from './baseline.ts';
 import type { Baseline, SuiteObservation } from './baseline.ts';
-import { parseJson, readBattle, readTextFile } from './battles.ts';
-import { createDirectory, openRun, requireSameRun } from './runner.ts';
+import { parseJson, readBattle, readInteger, readPattern, readTextFile } from './battles.ts';
+import { MAX_LEAF_BUDGET, createDirectory, openRun, requireSameRun } from './runner.ts';
 import type { RunHeader } from './runner.ts';
 import { InputError, isEngineFailure } from './types.ts';
 import type { BattleInput, DivergenceKind, Json } from './types.ts';
@@ -111,10 +111,14 @@ function caseName(battle: string, decision: number): string {
 }
 
 function* readParts(directories: string[], first: RunHeader): Generator<StoredResult> {
+  const parts = first.shard.split('/')[1];
   const seen = new Uint8Array(first.suiteBattles);
   for (const directory of directories) {
     const { header, results } = openRun(directory);
     requireSameRun(first, header, directory, 'shard');
+    if (header.shard.split('/')[1] !== parts) {
+      throw new InputError(`${directory}: is part ${header.shard}, but the first run is part ${first.shard}`);
+    }
     for (const stored of results) {
       if (seen[stored.index] === 1) {
         throw new InputError(`${directory}: battle "${stored.result.id}" is in the parts more than once`);
@@ -224,14 +228,17 @@ export function buildReport(directories: string[], baseline: Baseline | null): R
     result.comparatorErrors.forEach((message, order) => errors.add(index, order, message));
 
     const present = new Set<string>();
+    const uncompared = new Set<number>();
     for (const divergence of divergences) {
       const name = caseName(result.id, divergence.decision);
       present.add(`${name} ${divergence.signature}`);
+      if (isEngineFailure(divergence.kind)) uncompared.add(divergence.decision);
       const known = baseline !== null && isKnown(baseline, suiteHash, name, divergence.signature);
       addToGroup(known ? knownGroups : newGroups, stored, divergence);
     }
     if (result.comparatorErrors.length > 0) continue;
     for (const [decision, signatures] of baselineCases.get(result.id) ?? []) {
+      if (uncompared.has(decision)) continue;
       const name = caseName(result.id, decision);
       for (const signature of signatures) {
         if (present.has(`${name} ${signature}`)) continue;
@@ -272,15 +279,17 @@ export function observeSuite(directory: string, otherSignatures: string[]): Suit
   const { header } = openRun(directory);
   const cases = new Map<string, string[]>();
   const failedBattles = new Set<string>();
+  const uncomparedCases = new Set<string>();
   for (const { result } of readParts([directory], header)) {
     if (result.comparatorErrors.length > 0) failedBattles.add(result.id);
-    for (const { decision, signature } of result.divergences) {
+    for (const { kind, decision, signature } of result.divergences) {
       const name = caseName(result.id, decision);
+      if (isEngineFailure(kind)) uncomparedCases.add(name);
       cases.set(name, [...(cases.get(name) ?? []), signature]);
     }
   }
   const { showdownCommit, suiteHash } = header;
-  return { showdownCommit, suiteHash, cases, failedBattles, otherSignatures };
+  return { showdownCommit, suiteHash, cases, failedBattles, uncomparedCases, otherSignatures };
 }
 
 function code(text: string): string {
@@ -396,16 +405,21 @@ export function exitCodeOf(report: Report): number {
   return report.new.length > 0 ? 1 : 0;
 }
 
+function isSignatureList(value: unknown): boolean {
+  return Array.isArray(value) && value.every((entry) => typeof entry?.signature === 'string');
+}
+
 export function readReport(file: string): Pick<Report, 'showdownCommit' | 'leafBudget' | 'new' | 'known'> {
   const report = parseJson(readTextFile(file, MAX_REPORT_BYTES), file) as Report | null;
   if (
     report?.formatVersion !== REPORT_FORMAT_VERSION ||
-    !Array.isArray(report.new) ||
-    !Array.isArray(report.known) ||
-    !Number.isSafeInteger(report.leafBudget)
+    !isSignatureList(report.new) ||
+    !isSignatureList(report.known)
   ) {
     throw new InputError(`${file}: is not a report with format version ${REPORT_FORMAT_VERSION}`);
   }
+  readPattern(report.showdownCommit, `${file}: showdownCommit`, COMMIT);
+  readInteger(report.leafBudget, `${file}: leafBudget`, 1, MAX_LEAF_BUDGET);
   return report;
 }
 

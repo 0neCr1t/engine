@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { hashSources } from './showdown.ts';
 
 export function checkBunVersion(actual: string, pinned: string): void {
   if (actual.trim() !== pinned.trim()) {
@@ -31,7 +32,7 @@ export function compile(sim: string, commit: string, sources: string, out: strin
 import { registerShowdown } from ${JSON.stringify(path.join(sources, 'showdown.ts'))};
 import { main } from ${JSON.stringify(path.join(sources, 'cli.ts'))};
 
-registerShowdown(sim, ${JSON.stringify(commit)});
+registerShowdown(sim, ${JSON.stringify(commit)}, ${JSON.stringify(hashSources(sources))});
 process.exitCode = await main(process.argv.slice(2));
 `,
     );

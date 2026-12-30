@@ -9,7 +9,8 @@ import { findTeamProblems, readBattles, summarizeSuite } from './battles.ts';
 import type { TeamRules } from './battles.ts';
 import { buildReport, exitCodeOf, findExample, observeSuite, readReport, writeReport } from './report.ts';
 import type { Report } from './report.ts';
-import { currentProgram, runBattles } from './runner.ts';
+import { MAX_LEAF_BUDGET, currentProgram, readShard, runBattles } from './runner.ts';
+import type { Shard } from './runner.ts';
 import { InputError } from './types.ts';
 import type { BattleInput, EngineBridge } from './types.ts';
 import { MAX_FIXED_SUITE, compareChecked, messageOf, serveBattles } from './worker.ts';
@@ -74,7 +75,6 @@ const RUN_OPTIONS = {
 } satisfies ParseArgsOptionsConfig;
 
 const MAX_JOBS = 1024;
-const MAX_LEAF_BUDGET = 1_000_000;
 
 interface RunValues {
   battles?: string;
@@ -87,7 +87,7 @@ interface RunValues {
 export interface Modules {
   compare(): Promise<{ compareBattle: CompareBattle; DEFAULT_LEAF_BUDGET: number }>;
   bridge(): Promise<{ startBridge(executable: string): Promise<EngineBridge> }>;
-  showdown(): Promise<{ showdown(): unknown; showdownCommit(): string }>;
+  showdown(): Promise<{ showdown(): unknown; showdownCommit(): string; comparatorHash(): string }>;
   generate(): Promise<{ generate(argv: string[]): Promise<number> }>;
 }
 
@@ -103,12 +103,6 @@ function readCount(value: string | undefined, option: string, max: number): numb
     throw new InputError(`--${option} must be an integer between 1 and ${max}`);
   }
   return count;
-}
-
-function readShard(value: string): { index: number; count: number } {
-  const [, index, count] = (/^(\d{1,6})\/(\d{1,6})$/.exec(value) ?? []).map(Number);
-  if (!(index >= 1 && index <= count)) throw new InputError('--shard must be i/n with i between 1 and n');
-  return { index, count };
 }
 
 function findBridge(option: string | undefined): string {
@@ -129,7 +123,7 @@ async function loadTeamRules(modules: Modules): Promise<TeamRules> {
 async function compareIntoDirectory(
   values: RunValues,
   out: string,
-  shard: { index: number; count: number },
+  shard: Shard,
   modules: Modules,
 ): Promise<boolean> {
   const battlesFile = required(values.battles, 'battles');
@@ -137,6 +131,7 @@ async function compareIntoDirectory(
   const leafBudget =
     readCount(values['leaf-budget'], 'leaf-budget', MAX_LEAF_BUDGET) ?? (await modules.compare()).DEFAULT_LEAF_BUDGET;
   const bridge = findBridge(values.bridge);
+  const { showdownCommit, comparatorHash } = await modules.showdown();
   const finished = await runBattles({
     battlesFile,
     suite: summarizeSuite(battlesFile),
@@ -147,7 +142,8 @@ async function compareIntoDirectory(
     leafBudget,
     bridge,
     bridgeHash: createHash('sha256').update(readFileSync(bridge)).digest('hex'),
-    showdownCommit: (await modules.showdown()).showdownCommit(),
+    comparatorHash: comparatorHash(),
+    showdownCommit: showdownCommit(),
     program: currentProgram(),
   });
   if (!finished) console.error('interrupted; run the same command with --resume to continue');
@@ -191,7 +187,7 @@ async function run(argv: string[], modules: Modules): Promise<number> {
     options: { ...RUN_OPTIONS, shard: { type: 'string', default: '1/1' } },
   });
   const out = required(values.out, 'out');
-  const shard = readShard(values.shard);
+  const shard = readShard(values.shard, '--shard');
   const baseline = values.baseline === undefined ? null : readBaseline(values.baseline);
   if (baseline !== null) requireSameShowdown(baseline, (await modules.showdown()).showdownCommit());
   if (!(await compareIntoDirectory(values, out, shard, modules))) return 2;
@@ -269,6 +265,10 @@ async function reproduce(argv: string[], modules: Modules): Promise<number> {
     const { comparatorErrors } = result;
     console.log(JSON.stringify({ battle, decision, leafBudget, divergences, comparatorErrors }, null, 2));
     if (comparatorErrors.length > 0) return 2;
+    const { length } = result.decisions;
+    if (decision >= length) {
+      throw new InputError(`battle "${battle.id}" has no decision ${decision}; use one between 0 and ${length - 1}`);
+    }
     if (!fromReport) return divergences.length > 0 ? 1 : 0;
     const reproduced = divergences.some((divergence) => divergence.signature === signature);
     console.error(reproduced ? 'the divergence is present' : 'the divergence is not present');

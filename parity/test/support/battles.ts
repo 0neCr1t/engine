@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import type { BattleInput, PokemonSet } from '../../src/types.ts';
 
 export const COMMIT = 'a'.repeat(40);
+export const HASH = 'c'.repeat(64);
 
 function makeSet(name: string): PokemonSet {
   const stats = (value: number) => ({ hp: value, atk: value, def: value, spa: value, spd: value, spe: value });

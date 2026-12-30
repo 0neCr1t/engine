@@ -193,7 +193,8 @@ does not change a byte.
   order, the number omitted, and a complete example: the battle with its
   decisions up to that point and the detail of the difference. With more than
   1,000 new or known signatures, only the 1,000 that appear first in the suite
-  keep the detail; `reproduce` prints it for the others.
+  keep the detail; `reproduce` prints it for the others. The omitted cases are in
+  the `results.jsonl` of each run, with one line for each battle.
 
 Read first how much was compared. The engine can reject a state, panic, crash,
 not answer in time or not restore the state. That decision then counts as not
@@ -213,7 +214,7 @@ counts once for each case.
 | --- | --- |
 | `new` | Divergences that the baseline does not have |
 | `known` | Divergences of the baseline |
-| `resolved` | Cases of the baseline that no longer appear. They are a notice, not a failure |
+| `resolved` | Cases of the baseline that no longer appear in a decision that was compared. They are a notice, not a failure |
 
 `pathDigest` identifies the path of all the battles. It must be the same for two
 versions of the engine with the same battles and Showdown commit.
@@ -231,6 +232,8 @@ The report is enough. A case of the battles file also works:
 node parity/src/cli.ts reproduce --report report.json --signature "<signature>"
 node parity/src/cli.ts reproduce --battles battles.json --case battle-0015#3
 ```
+
+A decision that the battle does not have gives exit code 2 and the valid range.
 
 ## Baseline
 
@@ -263,7 +266,7 @@ node parity/src/cli.ts update-baseline --battles parity/suites/pr.json --baselin
 - `--report <report.json>` adds the signatures of a larger run. Pass it again if
   the signature was removed but still appears there.
 - A battle with a comparator error keeps its previous cases, and the exit code
-  is 2.
+  is 2. A decision that the engine did not let compare also keeps its case.
 - The fixed suite can have at most 2,000 battles.
 
 This command generates the fixed suite:
@@ -286,7 +289,8 @@ plus the length of the list.
 
 Its hash covers the content of the battles, not line endings or indentation. A
 suite with other battles has another hash, and then the cases of the baseline no
-longer apply: run `update-baseline` in the same change.
+longer apply: run `update-baseline` in the same change. A test fails while the
+baseline has the hash of another suite or another commit than `SHOWDOWN_COMMIT`.
 
 ## Large runs
 
@@ -316,8 +320,8 @@ of different files.
   report comes later, when the other processes have ended, and its memory depends
   on the number of signatures: about 1.3 GB in a synthetic run with 35,000.
 - **Shards.** `--shard 2/4` runs the second of four parts. Every part needs the
-  same battles file, bridge binary, Showdown commit and leaf budget. Merge them
-  with:
+  same battles file, bridge binary, Showdown commit, comparator sources and leaf
+  budget. Merge them with:
 
   ```bash
   node parity/src/cli.ts report --out merged part-1 part-2 part-3 part-4
@@ -326,8 +330,8 @@ of different files.
   Different, repeated or missing parts give exit code 2.
 - **Resume.** Each finished battle is a line of `results.jsonl`. After Ctrl+C, a
   crash or a kill, repeat the command with `--resume`. An unfinished last line is
-  discarded and its battle runs again. Another suite, commit, bridge, budget or
-  shard is refused.
+  discarded and its battle runs again. Another suite, commit, bridge,
+  budget, shard or version of the comparator sources is refused.
 - **Dead processes.** If a process dies, its battle is tried once more in a new
   one. A second death is a comparator error of that battle.
 - **Disk.** A battle takes about 70 KB of `results.jsonl`. In suites of more than

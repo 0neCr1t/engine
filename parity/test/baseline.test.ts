@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { formatBaseline, isKnown, parseBaseline, updateBaseline } from '../src/baseline.ts';
+import { formatBaseline, isKnown, parseBaseline, readBaseline, updateBaseline, writeBaseline } from '../src/baseline.ts';
+import { summarizeSuite } from '../src/battles.ts';
 import { InputError } from '../src/types.ts';
 import { COMMIT } from './support/battles.ts';
 
@@ -19,7 +23,33 @@ const valid = {
   cases: { 'pr-2#1': ['outcome: b', 'outcome: a'], 'pr-1#0': ['outcome: a'] },
 };
 
-const observed = { showdownCommit: COMMIT, suiteHash: SUITE, failedBattles: new Set<string>(), otherSignatures: [] };
+const observed = {
+  showdownCommit: COMMIT,
+  suiteHash: SUITE,
+  failedBattles: new Set<string>(),
+  uncomparedCases: new Set<string>(),
+  otherSignatures: [],
+};
+
+test('the committed baseline belongs to the fixed suite and to the pinned Showdown commit', () => {
+  const parity = join(import.meta.dirname, '..');
+
+  const { suiteHash, showdownCommit } = readBaseline(join(parity, 'baseline.json'));
+
+  assert.equal(suiteHash, summarizeSuite(join(parity, 'suites', 'pr.json')).hash);
+  assert.equal(showdownCommit, readFileSync(join(parity, 'SHOWDOWN_COMMIT'), 'utf8').trim());
+});
+
+test('a baseline that could not be read again is not written', () => {
+  const file = join(tmpdir(), `parity-baseline-${process.pid}.json`);
+  const signatures = new Map([['outcome: a\nb', { issue: null }]]);
+
+  assert.throws(
+    () => writeBaseline(file, { showdownCommit: COMMIT, suiteHash: SUITE, signatures, cases: new Map() }),
+    /a signature is empty, too long or has control characters/,
+  );
+  assert.equal(existsSync(file), false);
+});
 
 test('the format is sorted and stable', () => {
   const text = formatBaseline(parseBaseline(JSON.stringify(valid)));
@@ -103,6 +133,16 @@ test('battles that failed keep their previous cases', () => {
 
   assert.deepEqual([...updated.cases], [['pr-2#1', ['outcome: b', 'outcome: a']]]);
   assert.deepEqual([...updated.signatures.keys()].sort(), ['outcome: a', 'outcome: b', 'outcome: large run']);
+});
+
+test('a case that the engine did not let compare keeps its previous signatures', () => {
+  const previous = parseBaseline(JSON.stringify(valid));
+  const cases = new Map([['pr-2#1', ['engine-error: c']]]);
+
+  const updated = updateBaseline(previous, { ...observed, cases, uncomparedCases: new Set(['pr-2#1']) });
+
+  assert.deepEqual([...updated.cases], [['pr-2#1', ['outcome: b', 'outcome: a', 'engine-error: c']]]);
+  assert.deepEqual(updated.signatures.get('outcome: b'), { issue: 12, note: 'approximation' });
 });
 
 test('the first baseline starts without issues', () => {
