@@ -2626,9 +2626,6 @@ fn finish_switch_phase(
             out.push(next.ins);
         } else {
             next.phase = Phase::Transformations;
-            if DYNAMIC_ORDER {
-                compute_keys(turn, state, &mut next);
-            }
             resolve(turn, state, next, out);
         }
     }

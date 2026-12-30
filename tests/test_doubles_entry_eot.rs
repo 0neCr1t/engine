@@ -168,6 +168,91 @@ fn simultaneous_replacements_install_both_before_weather() {
     );
 }
 
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn switch_in_weather_does_not_reorder_mega_evolutions() {
+    use poke_engine::engine::state::Weather;
+    use poke_engine::pokemon::PokemonName;
+
+    let mut state = battle();
+    let (fast, fast_stone, slow, slow_stone) = if cfg!(feature = "champions") {
+        (
+            PokemonName::ALAKAZAM,
+            Items::ALAKAZITE,
+            PokemonName::SCOVILLAIN,
+            Items::SCOVILLAINITE,
+        )
+    } else {
+        (
+            PokemonName::CHARIZARD,
+            Items::CHARIZARDITEY,
+            PokemonName::ABOMASNOW,
+            Items::ABOMASITE,
+        )
+    };
+    for (side, species, stone, speed, ability) in [
+        (&mut state.side_one, fast, fast_stone, 140, Abilities::NONE),
+        (
+            &mut state.side_two,
+            slow,
+            slow_stone,
+            80,
+            Abilities::CHLOROPHYLL,
+        ),
+    ] {
+        let lead = side.get_active();
+        lead.id = species;
+        lead.item = stone;
+        lead.speed = speed;
+        lead.ability = ability;
+        lead.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    }
+    let entrant = &mut state.side_two.pokemon[PokemonIndex::P2];
+    entrant.id = PokemonName::TORKOAL;
+    entrant.hp = 160;
+    entrant.ability = Abilities::DROUGHT;
+    let mega = SlotChoice {
+        choice: MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        target: SlotTarget::None,
+    };
+    let branches = turn(
+        &mut state,
+        [mega, SlotChoice::NONE],
+        [mega, switch(PokemonIndex::P2)],
+    );
+    assert!(!branches.is_empty());
+    for branch in branches {
+        let order: Vec<_> = branch
+            .instruction_list
+            .iter()
+            .filter_map(|instruction| {
+                if let Instruction::ToggleMegaEvolved(event) = instruction {
+                    Some(event.side_ref)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                poke_engine::state::SideReference::SideOne,
+                poke_engine::state::SideReference::SideTwo
+            ]
+        );
+        if !cfg!(feature = "champions") {
+            assert_eq!(
+                apply(&state, &branch).weather.weather_type,
+                if cfg!(feature = "gen8") {
+                    Weather::HAIL
+                } else {
+                    Weather::SNOW
+                }
+            );
+        }
+    }
+}
+
 #[cfg(feature = "gen4")]
 #[test]
 fn gen4_weather_priority_overrides_intimidate_speed() {
