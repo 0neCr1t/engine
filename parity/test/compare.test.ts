@@ -45,6 +45,7 @@ test('the real engine agrees with Showdown on a simple decision', async () => {
   assert.deepEqual(signaturesOf(result), []);
   assert.ok(result.stats.probabilityChecks > 0);
   assert.equal(result.stats.inconclusiveChecks, 0);
+  assert.deepEqual([result.stats.comparedDecisions, result.stats.uncomparedDecisions], [1, 0]);
 });
 
 for (const [fault, kind] of Object.entries<DivergenceKind>({
@@ -64,6 +65,7 @@ for (const [fault, kind] of Object.entries<DivergenceKind>({
 test('an engine that does not answer in time is a divergence', async () => {
   const result = await compareAgreed(await startProxy('hang', 500));
   assert.deepEqual(result.divergences.map(({ kind }) => kind), ['engine-timeout']);
+  assert.deepEqual([result.stats.comparedDecisions, result.stats.uncomparedDecisions], [0, 1]);
 });
 
 test('the result only has what the engine answers wrongly and the comparison goes on', async () => {
@@ -77,6 +79,7 @@ test('the result only has what the engine answers wrongly and the comparison goe
     const result = await compareBattle(random, fakeBridge(() => answer), options);
     assert.deepEqual(result.comparatorErrors, []);
     assert.ok(result.decisions.length > 2);
+    assert.deepEqual([result.stats.comparedDecisions, result.stats.uncomparedDecisions], [0, result.decisions.length]);
     for (const decision of result.decisions.keys()) {
       assert.ok(result.divergences.some((found) => found.decision === decision && found.kind === kinds[index]));
     }

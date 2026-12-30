@@ -19,6 +19,7 @@ import type {
   EngineBridge,
   Json,
 } from './types.ts';
+import { isEngineFailure } from './types.ts';
 
 export const DEFAULT_LEAF_BUDGET = 48;
 export const NEGLIGIBLE_LEAF = 0.0005;
@@ -323,7 +324,7 @@ export async function compareBattle(input: BattleInput, bridge: EngineBridge, op
     decisions: [],
     turns: 0,
     ended: false,
-    stats: { leaves: 0, unexploredMass: 0, probabilityChecks: 0, inconclusiveChecks: 0 },
+    stats: { leaves: 0, unexploredMass: 0, probabilityChecks: 0, inconclusiveChecks: 0, comparedDecisions: 0, uncomparedDecisions: 0 },
     divergences: [],
     comparatorErrors: [],
   };
@@ -370,6 +371,8 @@ async function playBattle(
       try {
         const explore = () => enumerateDecision(snapshot, compared, context, options.leafBudget);
         await compareDecision(comparison, bridge, { state, actions, legal, blocks }, explore, result.stats);
+        const failed = comparison.divergences.some(({ kind }) => isEngineFailure(kind));
+        result.stats[failed ? 'uncomparedDecisions' : 'comparedDecisions']++;
       } catch (failure) {
         result.comparatorErrors.push(`decision ${index}: ${messageOf(failure)}`);
       }

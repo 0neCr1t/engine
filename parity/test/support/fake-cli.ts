@@ -29,7 +29,11 @@ async function compareBattle(battle: BattleInput, _bridge: unknown, options: Com
     }
   }
   if (battle.id.startsWith('throw')) throw new Error('Showdown exception');
-  const divergences = [];
+  const divergences: Divergence[] = [];
+  const failures = battle.id.startsWith('failing') ? 2 : 0;
+  for (let decision = 0; decision < failures; decision++) {
+    divergences.push({ ...divergenceAt(decision, 'engine-error: bad item'), kind: 'engine-error' });
+  }
   if (battle.id.startsWith('noisy')) divergences.push(divergenceAt(2, 'outcome: rare'), divergenceAt(0, 'outcome: rare'));
   if (number % 3 === 0) divergences.push(divergenceAt(1, 'outcome: common'), divergenceAt(1, 'outcome: common'));
   return {
@@ -42,7 +46,14 @@ async function compareBattle(battle: BattleInput, _bridge: unknown, options: Com
     ],
     turns: 3,
     ended: number % 2 === 0,
-    stats: { leaves: options.leafBudget, unexploredMass: 0.1 / (number + 1), probabilityChecks: 3, inconclusiveChecks: 1 },
+    stats: {
+      leaves: options.leafBudget,
+      unexploredMass: 0.1 / (number + 1),
+      probabilityChecks: 3,
+      inconclusiveChecks: 1,
+      comparedDecisions: 3 - failures,
+      uncomparedDecisions: failures,
+    },
     divergences: divergences.filter(
       ({ decision }) => options.onlyDecision === undefined || options.onlyDecision === decision,
     ),

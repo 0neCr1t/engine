@@ -110,6 +110,9 @@ test('the report has totals, counts, ordered cases and a self-contained example'
     battlesWithDivergences: 15,
     turns: 120,
     decisions: 120,
+    comparedDecisions: 120,
+    uncomparedDecisions: 0,
+    comparedPercentage: 100,
     leaves: 320,
     unexploredMass: report.totals.unexploredMass,
     probabilityChecks: 120,
@@ -125,6 +128,27 @@ test('the report has totals, counts, ordered cases and a self-contained example'
   assert.equal(rare.example.decision, 0);
   assert.deepEqual(rare.example.battle, { ...makeBattle('noisy-20'), decisions: [['move 1', 'move 1']] });
   assert.doesNotMatch(reportOf(whole).join(''), /parity-test-|[A-Z]:\\\\/);
+});
+
+test('the summary and the reports show the decisions that the engine did not let compare', async () => {
+  const baseline = join(directory, 'failing-baseline.json');
+  const run = join(directory, 'failing-run');
+  const failing = writeSuite('failing', ['failing-1', 'b-2']);
+  await parity('update-baseline', '--battles', failing, '--baseline', baseline);
+  const content = JSON.parse(readFileSync(baseline, 'utf8'));
+  delete content.cases['failing-1#1'];
+  writeFileSync(baseline, JSON.stringify(content));
+
+  const { status, stdout } = await parity('run', '--battles', failing, '--out', run, '--baseline', baseline);
+
+  assert.equal(status, 1);
+  assert.match(stdout, /4 of 6 decisions compared \(66\.66 %\), 2 decisions not compared because the engine failed/);
+  const { comparedDecisions, uncomparedDecisions, comparedPercentage } = jsonReport(run).totals;
+  assert.deepEqual([comparedDecisions, uncomparedDecisions, comparedPercentage], [4, 2, 66.66]);
+  const markdown = reportOf(run)[1];
+  assert.match(markdown, /\| Decisions compared \| 4 \(66\.66 %\) \|\n\| Decisions not compared because the engine failed \| 2 \|/);
+  assert.match(markdown, /## Engine failures\n\n\| Signature \| Decisions \|\n\| --- \| --- \|\n\| `engine-error: bad item` \| 2 \|\n/);
+  assert.doesNotMatch(reportOf(whole)[1], /Engine failures/);
 });
 
 test('several processes and shards give the bytes of a single run', async () => {

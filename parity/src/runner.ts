@@ -8,7 +8,7 @@ import { InputError } from './types.ts';
 import { failedResult } from './worker.ts';
 import type { StoredResult } from './worker.ts';
 
-const RUN_FORMAT_VERSION = 1;
+const RUN_FORMAT_VERSION = 2;
 const WORKER_MEMORY_BYTES = 420 * 1024 ** 2;
 const USABLE_MEMORY = 0.8;
 const PROGRESS_INTERVAL_MS = 10_000;

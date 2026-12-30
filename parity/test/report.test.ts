@@ -15,7 +15,7 @@ function shuffled(count: number): number[] {
 function withRun(count: number, signatureOf: (index: number) => string, check: (reportFor: (order: number[]) => Report) => void) {
   const directory = mkdtempSync(join(tmpdir(), 'parity-test-'));
   const header = {
-    formatVersion: 1,
+    formatVersion: 2,
     suiteHash: '1'.repeat(64),
     suiteBattles: count,
     showdownCommit: COMMIT,
@@ -29,7 +29,7 @@ function withRun(count: number, signatureOf: (index: number) => string, check: (
       ...failedResult(battle, []),
       pathDigest: `path ${index}`,
       decisions: [['move 1', null]],
-      stats: { leaves: 1, unexploredMass: 1 / (index + 3), probabilityChecks: 0, inconclusiveChecks: 0 },
+      stats: { leaves: 1, unexploredMass: 1 / (index + 3), probabilityChecks: 0, inconclusiveChecks: 0, comparedDecisions: 1, uncomparedDecisions: 0 },
       divergences: [{ kind: 'outcome', signature: signatureOf(index), decision: 0, turn: 1, detail: index }],
     };
     return JSON.stringify({ index, result, battle });
