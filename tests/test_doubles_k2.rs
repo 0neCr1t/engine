@@ -469,6 +469,28 @@ fn guard_bypass_does_not_remove_protect_for_the_next_attacker() {
     }
 }
 
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target() {
+    use poke_engine::engine::state::SlotTarget;
+
+    let mut state = battle();
+    let boost = if cfg!(any(feature = "gen6", feature = "gen7")) {
+        Choices::AROMATICMIST
+    } else {
+        Choices::COACHING
+    };
+    moves(&mut state, [Choices::ALLYSWITCH, boost], [Choices::NONE; 2]);
+    let branches = simulate(&state, [SELF, action(SlotTarget::Own(0))], [PASS; 2]);
+    assert!(!branches.is_empty());
+    for (_, after) in branches {
+        assert_eq!(after.side_one.active_index, P1);
+        assert_eq!(after.side_one.attack_boost, 0);
+        assert_eq!(after.side_one.defense_boost, 0);
+        assert_eq!(after.side_one.special_defense_boost, 0);
+    }
+}
+
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place() {

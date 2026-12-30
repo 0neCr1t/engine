@@ -851,7 +851,7 @@ fn resolve_move_targets(
                     side: actor.side,
                     slot,
                 };
-                if target == actor && matches!(category, Normal | Any) {
+                if target == actor && matches!(category, Normal | Any | AdjacentAlly) {
                     return vec![set(Vec::new())];
                 }
                 if eligible_recipient(state, target) {
