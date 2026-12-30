@@ -120,6 +120,16 @@ for (const [fault, expected] of faults) {
   });
 }
 
+test('a decision with too many branches is stopped by its work, not by the clock', async () => {
+  const state = readFileSync(new URL('./support/population-bomb-state.txt', import.meta.url), 'utf8').trim();
+
+  const answer = await bridge.ask(state, 'sleeppowder,1;risingvoltage,0', 'populationbomb,0;overheat,1', false);
+  const later = await bridge.ask(battle, none, none, false);
+
+  assert.deepEqual(answer, { kind: 'timeout', message: 'too many branches' });
+  expectOk(later);
+});
+
 test('a request after a crash restarts the engine', async () => {
   const faulty = await startProxy('crash', states[3]);
 

@@ -73,6 +73,12 @@ two outcomes are equal when all their fields are equal.
   fields that differ are ignored and each leaf without a branch is joined to its
   nearest one. A wrong outcome does not hide a wrong probability.
 
+A decision whose branches multiply can keep the engine busy for minutes. A limit
+on time would depend on the load of the machine, so the bridge counts the memory
+allocations of the engine and stops at 150,000, which is the same for every run.
+The largest decision of the fixed suite needs about 81,000. The time limit of 120
+seconds remains only for a call that never ends.
+
 An error, panic, crash or timeout of the engine and a state that it does not
 restore are divergences. An error of Showdown or of the conversion is a
 comparator error.

@@ -4,6 +4,8 @@ use poke_engine::decision::{
 };
 use poke_engine::state::{Side, State};
 use serde_json::{json, Value};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,9 +16,45 @@ use std::time::Duration;
 
 const PROTOCOL: u32 = 1;
 const ORPHAN_CHECK: Duration = Duration::from_secs(10);
+const MAX_ALLOCATIONS: u64 = 150_000;
+const TOO_MUCH_WORK_EXIT_CODE: i32 = 3;
 
 static LAST_PANIC: Mutex<String> = Mutex::new(String::new());
 static ANSWERED: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    static ALLOCATIONS_LEFT: Cell<u64> = const { Cell::new(u64::MAX) };
+}
+
+struct CountingAllocator;
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count_allocation();
+        System.alloc(layout)
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        System.dealloc(pointer, layout)
+    }
+
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        count_allocation();
+        System.realloc(pointer, layout, size)
+    }
+}
+
+fn count_allocation() {
+    let left = ALLOCATIONS_LEFT.get();
+    if left == 0 {
+        ALLOCATIONS_LEFT.set(u64::MAX);
+        std::process::exit(TOO_MUCH_WORK_EXIT_CODE);
+    }
+    ALLOCATIONS_LEFT.set(left - 1);
+}
 
 struct Request<'a> {
     state: &'a str,
@@ -61,12 +99,14 @@ fn evaluate(request: &Request) -> Result<Value, String> {
     ];
 
     let before = state.serialize();
+    ALLOCATIONS_LEFT.set(MAX_ALLOCATIONS);
     let instructions = generate_instructions_from_side_actions(
         &mut state,
         &action_one,
         &action_two,
         request.branch_on_damage,
     );
+    ALLOCATIONS_LEFT.set(u64::MAX);
     let mut branches = Vec::with_capacity(instructions.len());
     for branch in &instructions {
         if !branch.percentage.is_finite() {
@@ -90,6 +130,7 @@ fn respond(line: &str, evaluate: impl FnOnce(&Request) -> Result<Value, String>)
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
         parse_request(line).and_then(|request| evaluate(&request))
     }));
+    ALLOCATIONS_LEFT.set(u64::MAX);
     let mut answer = match outcome {
         Ok(Ok(answer)) => answer,
         Ok(Err(error)) => json!({ "error": error }),

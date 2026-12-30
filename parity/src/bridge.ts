@@ -4,7 +4,8 @@ import type { Readable, Writable } from 'node:stream';
 import type { EngineAnswer, EngineBridge } from './types.ts';
 
 const PROTOCOL = 1;
-const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_TIMEOUT_MS = 120_000;
+const TOO_MUCH_WORK_EXIT_CODE = 3;
 
 type Failure = Exclude<EngineAnswer, { kind: 'ok' }>;
 
@@ -130,17 +131,20 @@ class ProcessBridge implements EngineBridge {
           }
         }
       });
-      const end = (message: string): void => {
+      const end = (failure: Failure): void => {
         if (this.child !== child) return;
         clearTimeout(this.timer);
         this.child = undefined;
         this.ready = false;
-        const failure: Failure = this.failure ?? { kind: 'crash', message };
         if (greeted) this.settleFirst(failure);
         else reject(new Error(`cannot start the engine bridge: ${failure.message}`));
       };
-      child.on('error', (error) => end(error.message));
-      child.on('close', (code, signal) => end(signal ? `ended by signal ${signal}` : `ended with exit code ${code}`));
+      const crash = (message: string): void => end(this.failure ?? { kind: 'crash', message });
+      child.on('error', (error) => crash(error.message));
+      child.on('close', (code, signal) => {
+        if (code === TOO_MUCH_WORK_EXIT_CODE) end({ kind: 'timeout', message: 'too many branches' });
+        else crash(signal ? `ended by signal ${signal}` : `ended with exit code ${code}`);
+      });
     });
   }
 
