@@ -1,0 +1,104 @@
+import { createInterface } from 'node:readline';
+import { findTeamProblems } from './battles.ts';
+import type { TeamRules } from './battles.ts';
+import type { BattleInput, BattleResult, CompareOptions, Divergence, EngineBridge, Json } from './types.ts';
+
+export const MAX_FIXED_SUITE = 2000;
+
+export type CompareBattle = (
+  battle: BattleInput,
+  bridge: EngineBridge,
+  options: CompareOptions,
+) => Promise<BattleResult>;
+
+export interface BattleJob {
+  index: number;
+  battle: BattleInput;
+}
+
+export interface StoredDivergence extends Omit<Divergence, 'detail'> {
+  detail?: Json;
+}
+
+export interface StoredResult {
+  index: number;
+  result: Omit<BattleResult, 'divergences'> & { divergences: StoredDivergence[] };
+  battle?: BattleInput;
+}
+
+export interface Comparator {
+  compareBattle: CompareBattle;
+  bridge: EngineBridge;
+  teamRules: TeamRules;
+}
+
+export function failedResult(battle: BattleInput, comparatorErrors: string[]): BattleResult {
+  return {
+    id: battle.id,
+    pathDigest: '',
+    decisions: [],
+    turns: 0,
+    ended: false,
+    stats: { leaves: 0, unexploredMass: 0, probabilityChecks: 0, inconclusiveChecks: 0 },
+    divergences: [],
+    comparatorErrors,
+  };
+}
+
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export async function compareChecked(
+  battle: BattleInput,
+  { compareBattle, bridge, teamRules }: Comparator,
+  options: CompareOptions,
+): Promise<BattleResult> {
+  try {
+    const problems = findTeamProblems(battle, teamRules);
+    if (problems.length > 0) return failedResult(battle, problems);
+    return await compareBattle(battle, bridge, options);
+  } catch (error) {
+    return failedResult(battle, [`battle "${battle.id}": ${messageOf(error)}`]);
+  }
+}
+
+function distinctDivergences(divergences: Divergence[]): Divergence[] {
+  const found = new Map<string, Divergence>();
+  for (const divergence of divergences) {
+    const key = `${divergence.decision} ${divergence.signature}`;
+    if (!found.has(key)) found.set(key, divergence);
+  }
+  return [...found.values()].sort((a, b) => a.decision - b.decision);
+}
+
+export function toStoredResult(
+  { index, battle }: BattleJob,
+  result: BattleResult,
+  suiteBattles: number,
+  detailed: Set<string>,
+): StoredResult {
+  const divergences = distinctDivergences(result.divergences).map((divergence) => {
+    const { detail, ...summary } = divergence;
+    if (suiteBattles > MAX_FIXED_SUITE && detailed.has(divergence.signature)) return summary;
+    detailed.add(divergence.signature);
+    return divergence;
+  });
+  const stored: StoredResult = { index, result: { ...result, divergences } };
+  if (divergences.some((divergence) => 'detail' in divergence)) stored.battle = battle;
+  return stored;
+}
+
+export function serveBattles(comparator: Comparator, options: CompareOptions, suiteBattles: number): Promise<void> {
+  const detailed = new Set<string>();
+  console.log = console.error;
+  process.on('SIGINT', () => {});
+  const lines = createInterface({ input: process.stdin });
+  lines.on('line', async (line) => {
+    const job = JSON.parse(line) as BattleJob;
+    const result = await compareChecked(job.battle, comparator, options);
+    process.stdout.write(`${JSON.stringify(toStoredResult(job, result, suiteBattles, detailed))}\n`);
+  });
+  process.stdout.write('ready\n');
+  return new Promise((resolve) => lines.on('close', resolve));
+}
