@@ -1357,3 +1357,38 @@ fn an_aborted_move_that_cannot_repeat_stays_available() {
         }
     }
 }
+
+#[test]
+fn legacy_cotton_spore_and_poison_gas_select_one_foe() {
+    use poke_engine::decision::side_action_from_string;
+    use poke_engine::state::PokemonStatus;
+
+    for (attack, name, single) in [
+        (
+            Choices::COTTONSPORE,
+            "cottonspore",
+            cfg!(any(feature = "gen4", feature = "gen5")),
+        ),
+        (Choices::POISONGAS, "poisongas", cfg!(feature = "gen4")),
+    ] {
+        let mut state = battle();
+        moves(&mut state, [attack, Choices::NONE], [Choices::NONE; 2]);
+        let targeted = format!("{},0;none", name);
+        let selected = side_action_from_string(&targeted, &state.side_one);
+        assert_eq!(selected.is_ok(), single);
+        if let Ok(selected) = selected {
+            let branches = simulate(&state, selected, [PASS; 2]);
+            assert!(branches.iter().any(|(_, after)| {
+                if attack == Choices::COTTONSPORE {
+                    after.side_two.speed_boost == -2
+                } else {
+                    after.side_two.pokemon[P0].status == PokemonStatus::POISON
+                }
+            }));
+            for (_, after) in branches {
+                assert_eq!(after.side_two.slot_b.as_ref().unwrap().speed_boost, 0);
+                assert_eq!(after.side_two.pokemon[P1].status, PokemonStatus::NONE);
+            }
+        }
+    }
+}
