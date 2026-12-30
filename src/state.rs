@@ -3857,6 +3857,16 @@ mod checked {
 
         pub(super) fn validate(&self) -> Result<(), String> {
             check((1..=100).contains(&self.level), "level", || self.level)?;
+            #[cfg(feature = "champions")]
+            {
+                let (hp, attack, defense, special_attack, special_defense, speed) = self.evs;
+                let points = [hp, attack, defense, special_attack, special_defense, speed];
+                check(
+                    points.iter().all(|&value| value <= 32),
+                    "Champions stat points",
+                    || format!("{points:?}"),
+                )?;
+            }
             check(
                 (1..=MAX_HP).contains(&self.maxhp) && (0..=self.maxhp).contains(&self.hp),
                 "hp",
