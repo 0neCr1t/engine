@@ -30,6 +30,7 @@ generate --out <file> --count <n> --seed <integer>
   --id-prefix <prefix>  Start of every battle id
   --max-turns <n>       maxTurns of every battle
   --coverage <file>     Write what the teams cover
+  --isolate <file>      Items, abilities and moves that get a battle of their own
 
 validate --battles <file>
 
