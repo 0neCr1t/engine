@@ -2742,7 +2742,6 @@ pub(crate) fn generate_doubles_hit(
     }
 
     let (attacker, defender) = state.get_both_sides_immutable(&side_ref);
-    let target = defender.get_active_immutable();
     let blocked_by_substitute = recipient.targeted
         && choice.category == MoveCategory::Status
         && defender
@@ -2798,7 +2797,11 @@ pub(crate) fn generate_doubles_hit(
                 && move_has_no_effect(state, &choice, &side_ref, false))
             || (damaging_attempt
                 && ion_immunity
-                && type_effectiveness_modifier(&choice.move_type, target) == 0.0
+                && super::damage_calc::doubles_hit_type_multiplier(
+                    defender,
+                    &choice,
+                    effective_ability_focused(state, &side_ref),
+                ) == 0.0
                 && !matches!(choice.move_id, Choices::THOUSANDARROWS | Choices::STRUGGLE)));
     if recipient.targeted {
         choice.accuracy /= boosted_accuracy(defender.evasion_boost);

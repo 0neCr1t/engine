@@ -153,6 +153,21 @@ mod doubles {
     }
 
     #[test]
+    fn scrappy_lets_doubles_attacks_hit_ghosts() {
+        for (ability, hits) in [(Abilities::SCRAPPY, true), (Abilities::NONE, false)] {
+            let mut state = battle();
+            state.side_one.pokemon[P0].ability = ability;
+            state.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::TYPELESS);
+            set_move(&mut state, A, P0, Choices::TACKLE);
+            let branches = simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                assert_eq!(after.side_two.pokemon[P0].hp < 200, hits);
+            }
+        }
+    }
+
+    #[test]
     fn double_ko_is_terminal_for_search_in_every_generation() {
         let mut state = battle();
         for side in [&mut state.side_one, &mut state.side_two] {

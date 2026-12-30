@@ -340,7 +340,7 @@ fn volatile_status_modifier(choice: &Choice, attacking_side: &Side, defending_si
 fn get_defending_types(
     side: &Side,
     defending_pkmn: &Pokemon,
-    attacking_pkmn: &Pokemon,
+    attacking_ability: Abilities,
     attacking_choice: &Choice,
 ) -> (PokemonType, PokemonType) {
     if defending_pkmn.terastallized && !(defending_pkmn.tera_type == PokemonType::STELLAR) {
@@ -358,8 +358,7 @@ fn get_defending_types(
             defender_types = (defender_types.0, PokemonType::TYPELESS);
         }
     }
-    if (attacking_pkmn.ability == Abilities::SCRAPPY
-        || attacking_pkmn.ability == Abilities::MINDSEYE)
+    if (attacking_ability == Abilities::SCRAPPY || attacking_ability == Abilities::MINDSEYE)
         && (attacking_choice.move_type == PokemonType::NORMAL
             || attacking_choice.move_type == PokemonType::FIGHTING)
     {
@@ -371,6 +370,25 @@ fn get_defending_types(
         }
     }
     defender_types
+}
+
+#[cfg(feature = "doubles")]
+pub(super) fn doubles_hit_type_multiplier(
+    defending_side: &Side,
+    choice: &Choice,
+    attacking_ability: Abilities,
+) -> f32 {
+    let defender = defending_side.get_active_immutable();
+    if !matches!(attacking_ability, Abilities::SCRAPPY | Abilities::MINDSEYE)
+        || !matches!(
+            choice.move_type,
+            PokemonType::NORMAL | PokemonType::FIGHTING
+        )
+    {
+        return type_effectiveness_modifier(&choice.move_type, defender);
+    }
+    let types = get_defending_types(defending_side, defender, attacking_ability, choice);
+    _type_effectiveness_modifier(&choice.move_type, &types)
 }
 
 fn get_attacking_and_defending_stats(
@@ -577,7 +595,8 @@ fn common_pkmn_damage_calc(
     if defender.terastallized && choice.move_type == PokemonType::STELLAR {
         damage_modifier *= 2.0;
     } else {
-        let defending_types = get_defending_types(&defending_side, defender, attacker, choice);
+        let defending_types =
+            get_defending_types(&defending_side, defender, attacker.ability, choice);
         damage_modifier *= if *weather == Weather::DELTASTREAM {
             strong_winds_type_effectiveness_modifier(&choice.move_type, &defending_types)
         } else {
@@ -1369,7 +1388,8 @@ fn doubles_type_steps(
     let eff = if defender.terastallized && choice.move_type == PokemonType::STELLAR {
         2.0
     } else {
-        let defending_types = get_defending_types(defending_side, defender, attacker, choice);
+        let defending_types =
+            get_defending_types(defending_side, defender, attacker.ability, choice);
         if field_weather == Weather::DELTASTREAM {
             strong_winds_type_effectiveness_modifier(&choice.move_type, &defending_types)
         } else {
