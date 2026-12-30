@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { runCommand } from '../../src/cli.ts';
-import { COMMIT } from './battles.ts';
+import { COMMIT, HASH } from './battles.ts';
 import { InputError } from '../../src/types.ts';
 import type { BattleInput, BattleResult, CompareOptions, Divergence, PokemonSet } from '../../src/types.ts';
 
@@ -86,7 +86,11 @@ const teamRules = {
 process.exitCode = await runCommand(process.argv.slice(2), {
   compare: async () => ({ compareBattle, DEFAULT_LEAF_BUDGET: 8 }),
   bridge: async () => ({ startBridge }),
-  showdown: async () => ({ showdown: () => teamRules, showdownCommit: () => process.env.FAKE_COMMIT ?? COMMIT }),
+  showdown: async () => ({
+    showdown: () => teamRules,
+    showdownCommit: () => process.env.FAKE_COMMIT ?? COMMIT,
+    comparatorHash: () => process.env.FAKE_COMPARATOR ?? HASH,
+  }),
   generate: async () => ({
     generate: async (argv) => {
       if (argv[1] === '0') throw new InputError('generate: --count is invalid');

@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { summarizeSuite } from '../src/battles.ts';
 import { automaticJobs, createDirectory, runBattles } from '../src/runner.ts';
-import { COMMIT, makeBattle, writeBattles } from './support/battles.ts';
+import { COMMIT, HASH, makeBattle, writeBattles } from './support/battles.ts';
 
 const FAKE_CLI = join(import.meta.dirname, 'support', 'fake-cli.ts');
 const BATTLES = 40;
@@ -211,10 +211,57 @@ test('resuming or merging another run is refused', async () => {
   assertCleanError(await parity(...again(suite, '--bridge', otherBridge)), /different bridgeHash/);
   const otherCommit = { FAKE_COMMIT: 'b'.repeat(40) };
   assertCleanError(await start(again(suite), otherCommit).outcome, /different showdownCommit/);
+  const otherComparator = { FAKE_COMPARATOR: 'd'.repeat(64) };
+  assertCleanError(await start(again(suite), otherComparator).outcome, /different comparatorHash/);
 
   const other = join(directory, 'other-run');
   await parity('run', '--battles', suite, '--out', other, '--shard', '2/2', '--leaf-budget', '9');
   assertCleanError(await parity('report', '--out', join(directory, 'mixed'), whole, other), /different leafBudget/);
+
+  const changed = join(directory, 'changed-run');
+  await start(['run', '--battles', suite, '--out', changed, '--shard', '2/2'], otherComparator).outcome;
+  assertCleanError(await parity('report', '--out', join(directory, 'mixed'), whole, changed), /different comparatorHash/);
+  assert.doesNotMatch(reportOf(changed).join(''), /comparatorHash|d{64}/);
+
+  const half = join(directory, 'half-run');
+  await parity('run', '--battles', suite, '--out', half, '--shard', '2/2');
+  assertCleanError(await parity('report', '--out', join(directory, 'mixed'), whole, half), /is part 2\/2, but the first run is part 1\/1/);
+});
+
+test('the header and the results of a run are checked', async () => {
+  const [header, ...results] = readFileSync(join(whole, 'results.jsonl'), 'utf8').trim().split('\n');
+  const damaged = join(directory, 'invalid-run');
+  mkdirSync(damaged);
+  const check = async (first: string, second: string, message: RegExp) => {
+    writeFileSync(join(damaged, 'results.jsonl'), `${first}\n${second}\n`);
+    assertCleanError(await parity('report', '--out', join(directory, 'never'), damaged), message);
+  };
+  const withHeader = (change: object) => JSON.stringify({ ...JSON.parse(header), ...change });
+  const withStored = (change: object) => JSON.stringify({ ...JSON.parse(results[0]), ...change });
+  const withResult = (change: object) => withStored({ result: { ...JSON.parse(results[0]).result, ...change } });
+
+  await check(withHeader({ suiteBattles: 2e9 }), results[0], /suiteBattles: must be an integer between 1 and 1000000/);
+  await check(withHeader({ leafBudget: 1e9 }), results[0], /leafBudget: must be an integer/);
+  await check(withHeader({ comparatorHash: 'x' }), results[0], /comparatorHash: must match/);
+  await check(withHeader({ shard: '3/2' }), results[0], /shard must be i\/n/);
+  await check(withHeader({ shard: '2/2' }), withStored({ index: 0 }), /line 2: does not belong to its shard/);
+  for (const index of [-1, 0.5, BATTLES, '0']) {
+    await check(header, withStored({ index }), /line 2: is not a valid result/);
+  }
+  const divergence = { kind: 'outcome', signature: 'outcome: x', decision: 0, turn: 1 };
+  for (const change of [
+    { id: 'a b' },
+    { id: undefined },
+    { stats: {} },
+    { decisions: 'move' },
+    { comparatorErrors: [1] },
+    { divergences: [{ ...divergence, signature: 1 }] },
+    { divergences: [{ ...divergence, decision: 3 }] },
+  ]) {
+    await check(header, withResult(change), /line 2: is not a valid result/);
+  }
+  await check(header, ' '.repeat(65 * 1024 ** 2), /has a line that is too long/);
+  assert.equal(existsSync(join(directory, 'never')), false);
 });
 
 test('a battle is retried once when its worker dies', async () => {
@@ -295,6 +342,28 @@ test('the baseline separates new, known and resolved divergences', async () => {
   assert.equal('b-1#0' in updated.cases, false);
 });
 
+test('a case that the engine did not let compare is not resolved', async () => {
+  const baseline = join(directory, 'hidden-baseline.json');
+  const run = join(directory, 'hidden-run');
+  const battles = writeSuite('hidden', ['failing-1']);
+  const update = ['update-baseline', '--battles', battles, '--baseline', baseline];
+  await parity(...update);
+  const content = JSON.parse(readFileSync(baseline, 'utf8'));
+  content.signatures['outcome: hidden'] = { issue: 5 };
+  content.cases['failing-1#1'].push('outcome: hidden');
+  content.cases['failing-1#2'] = ['outcome: hidden'];
+  writeFileSync(baseline, JSON.stringify(content));
+
+  await parity('run', '--battles', battles, '--out', run, '--baseline', baseline);
+  await parity(...update);
+
+  assert.deepEqual(jsonReport(run).resolved, [{ signature: 'outcome: hidden', issue: 5, cases: ['failing-1#2'] }]);
+  const updated = JSON.parse(readFileSync(baseline, 'utf8'));
+  assert.deepEqual(updated.cases['failing-1#1'], ['engine-error: bad item', 'outcome: hidden']);
+  assert.equal('failing-1#2' in updated.cases, false);
+  assert.deepEqual(updated.signatures['outcome: hidden'], { issue: 5 });
+});
+
 test('only update-baseline accepts the baseline of another Showdown commit', async () => {
   const baseline = join(directory, 'moved.json');
   const quiet = writeSuite('moved-suite', ['b-1']);
@@ -344,6 +413,18 @@ test('a divergence is reproduced from the report alone or from its case', async 
   assertCleanError(await parity('reproduce', '--report', suite, '--signature', 'x'), /is not a report/);
   assertCleanError(await parity('reproduce', '--battles', suite, '--case', 'none#1'), /does not contain the battle "none"/);
   assertCleanError(await parity('reproduce', '--battles', suite), /needs either/);
+  assertCleanError(
+    await parity('reproduce', '--battles', suite, '--case', 'b-1#3'),
+    /battle "b-1" has no decision 3; use one between 0 and 2/,
+  );
+  const content = JSON.parse(reportOf(whole)[0]);
+  const refused = async (change: object, message: RegExp) => {
+    writeFileSync(report, JSON.stringify({ ...content, ...change }));
+    assertCleanError(await parity('reproduce', '--report', report, '--signature', 'outcome: rare'), message);
+  };
+  await refused({ leafBudget: 1_000_001 }, /leafBudget: must be an integer between 1 and 1000000/);
+  await refused({ showdownCommit: 'x' }, /showdownCommit: must match/);
+  await refused({ known: [{ signature: 1 }] }, /is not a report/);
 });
 
 function isAlive(pid: number): boolean {
@@ -423,7 +504,8 @@ test('Ctrl+C stops the workers and leaves the run resumable', async () => {
     resume: false,
     leafBudget: 8,
     bridge,
-    bridgeHash: '',
+    bridgeHash: HASH,
+    comparatorHash: HASH,
     showdownCommit: COMMIT,
     program: [process.execPath, FAKE_CLI],
   });

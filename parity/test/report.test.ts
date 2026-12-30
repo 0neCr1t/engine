@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { buildReport, formatMarkdown } from '../src/report.ts';
 import type { Report } from '../src/report.ts';
 import { failedResult } from '../src/worker.ts';
-import { COMMIT, makeBattle } from './support/battles.ts';
+import { COMMIT, HASH, makeBattle } from './support/battles.ts';
 
 function shuffled(count: number): number[] {
   return Array.from({ length: count }, (_, index) => (index * 7919) % count);
@@ -15,11 +15,12 @@ function shuffled(count: number): number[] {
 function withRun(count: number, signatureOf: (index: number) => string, check: (reportFor: (order: number[]) => Report) => void) {
   const directory = mkdtempSync(join(tmpdir(), 'parity-test-'));
   const header = {
-    formatVersion: 2,
+    formatVersion: 3,
     suiteHash: '1'.repeat(64),
     suiteBattles: count,
     showdownCommit: COMMIT,
-    bridgeHash: '',
+    bridgeHash: HASH,
+    comparatorHash: HASH,
     leafBudget: 8,
     shard: '1/1',
   };

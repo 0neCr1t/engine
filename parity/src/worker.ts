@@ -1,9 +1,18 @@
 import { createInterface } from 'node:readline';
-import { findTeamProblems } from './battles.ts';
+import { BATTLE_ID, MAX_DECISIONS, findTeamProblems } from './battles.ts';
 import type { IndexedBattle, TeamRules } from './battles.ts';
-import type { BattleInput, BattleResult, CompareOptions, Divergence, EngineBridge, Json } from './types.ts';
+import type { BattleInput, BattleResult, BattleStats, CompareOptions, Divergence, EngineBridge, Json } from './types.ts';
 
 export const MAX_FIXED_SUITE = 2000;
+
+const EMPTY_STATS: BattleStats = {
+  leaves: 0,
+  unexploredMass: 0,
+  probabilityChecks: 0,
+  inconclusiveChecks: 0,
+  comparedDecisions: 0,
+  uncomparedDecisions: 0,
+};
 
 export type CompareBattle = (
   battle: BattleInput,
@@ -34,17 +43,37 @@ export function failedResult(battle: BattleInput, comparatorErrors: string[]): B
     decisions: [],
     turns: 0,
     ended: false,
-    stats: {
-      leaves: 0,
-      unexploredMass: 0,
-      probabilityChecks: 0,
-      inconclusiveChecks: 0,
-      comparedDecisions: 0,
-      uncomparedDecisions: 0,
-    },
+    stats: { ...EMPTY_STATS },
     divergences: [],
     comparatorErrors,
   };
+}
+
+function isIndex(value: unknown, length: number): boolean {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) < length;
+}
+
+export function isStoredResult(value: any, suiteBattles: number): value is StoredResult {
+  const result = value?.result;
+  return (
+    isIndex(value?.index, suiteBattles) &&
+    typeof result?.id === 'string' &&
+    BATTLE_ID.test(result.id) &&
+    typeof result.pathDigest === 'string' &&
+    Number.isSafeInteger(result.turns) &&
+    Object.keys(EMPTY_STATS).every((key) => Number.isFinite(result.stats?.[key])) &&
+    Array.isArray(result.decisions) &&
+    result.decisions.length <= MAX_DECISIONS &&
+    Array.isArray(result.divergences) &&
+    result.divergences.every(
+      (divergence: any) =>
+        typeof divergence?.kind === 'string' &&
+        typeof divergence.signature === 'string' &&
+        isIndex(divergence.decision, result.decisions.length),
+    ) &&
+    Array.isArray(result.comparatorErrors) &&
+    result.comparatorErrors.every((message: unknown) => typeof message === 'string')
+  );
 }
 
 export function messageOf(error: unknown): string {

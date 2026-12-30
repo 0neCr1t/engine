@@ -4,14 +4,14 @@ import { StringDecoder } from 'node:string_decoder';
 import { InputError } from './types.ts';
 import type { BattleInput, BattlesFile, Choice, DecisionPair, PokemonSet, StatTable } from './types.ts';
 
-const MAX_BATTLES = 1_000_000;
+export const MAX_BATTLES = 1_000_000;
 const MAX_TEXT_LENGTH = 16 * 1024 ** 2;
 const CHUNK_BYTES = 1024 ** 2;
-const MAX_DECISIONS = 1000;
+export const MAX_DECISIONS = 1000;
 const MAX_CHOICE_LENGTH = 200;
 const MAX_NAME_LENGTH = 64;
 
-const BATTLE_ID = /^[A-Za-z0-9._-]{1,64}$/;
+export const BATTLE_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const FORMAT_ID = /^[a-z0-9]{1,64}$/;
 const SEED = /^\d{1,5}(,\d{1,5}){3}$/;
 const CONTROL_CHARACTER = /\p{Cc}/u;
@@ -69,10 +69,15 @@ function readText(value: unknown, path: string, min: number, max: number): strin
   return value;
 }
 
-function readInteger(value: unknown, path: string, min: number, max: number): number {
+export function readInteger(value: unknown, path: string, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
     fail(path, `must be an integer between ${min} and ${max}`);
   }
+  return value;
+}
+
+export function readPattern(value: unknown, path: string, pattern: RegExp): string {
+  if (typeof value !== 'string' || !pattern.test(value)) fail(path, `must match ${pattern.source}`);
   return value;
 }
 
