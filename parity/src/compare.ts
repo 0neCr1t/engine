@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { type Blocks, blocksOf, choose, comparedChoice, engineAction, legalActions, seedFor, seededDecision } from './choices.ts';
-import { pokemonText, stateText, type TextContext } from './convert.ts';
+import { pokemonText, stateText, type TextContext, unrepresented } from './convert.ts';
 import { enumerate, type Enumeration } from './enumerate.ts';
-import { compareView, type Difference, type Mask, type Neighbour, nearest, type Outcome, type ProbabilityGroup, visibleDifferences } from './match.ts';
-import { type Attempt, type Hit, mayFaintByRoll, normalize, patchConditions, trackAttempts } from './normalize.ts';
+import { compareView, type Difference, type Neighbour, nearest, type Outcome, type ProbabilityGroup, visibleDifferences } from './match.ts';
+import { type Attempt, type Hit, normalize, patchConditions, trackAttempts } from './normalize.ts';
 import { probabilitySignature, type WeightedLeaf } from './probability-cause.ts';
 import { showdown } from './showdown.ts';
 import { failureSignature, mainCause, optionsSignatures, outcomeCauses, type SignatureContext } from './signature.ts';
@@ -25,12 +25,14 @@ export const DEFAULT_LEAF_BUDGET = 48;
 export const NEGLIGIBLE_LEAF = 0.0005;
 const DEFAULT_TURNS = 12;
 const SMALLEST_TEAM = 4;
+const DEPENDENT_KINDS = new Set<DivergenceKind>(['options', 'outcome', 'probability']);
 
 export interface LeafValue {
   text: string;
   hits: Hit[];
   attempts: Attempt[];
   log: string[];
+  unrepresented: string[];
 }
 
 type View = 'average' | 'full';
@@ -80,7 +82,7 @@ export function enumerateDecision(
     const records = normalize(battle, random, options);
     trackAttempts(battle);
     decide(battle, decision);
-    return { text: stateText(context, battle), ...records, log: visibleLog(battle.log) };
+    return { text: stateText(context, battle), ...records, log: visibleLog(battle.log), unrepresented: unrepresented(battle) };
   };
   return enumerate(run, budget, minimum);
 }
@@ -130,11 +132,12 @@ const attribute = (found: Difference[], leaf: Outcome): Difference[] =>
 const round = (value: number) => Number(value.toFixed(6));
 
 class DecisionComparison {
-  readonly divergences: Divergence[] = [];
+  divergences: Divergence[] = [];
   readonly base: { [key: string]: Json };
   readonly decision: number;
   readonly turn: number;
   readonly context: SignatureContext;
+  private hasWrongDamage = false;
 
   constructor(decision: number, turn: number, base: { [key: string]: Json }, context: SignatureContext) {
     this.decision = decision;
@@ -150,26 +153,24 @@ class DecisionComparison {
 
   compare(leaves: LeafClass[], answer: OkAnswer, unexplored: number, view: View): boolean {
     const branches = branchOutcomes(answer);
-    const { unmatched, groups, gaps } = compareView(leaves, branches, unexplored);
-    if (!unmatched.length) {
-      this.probabilities(leaves, branches, answer, groups, gaps, unexplored, view);
-      return true;
-    }
-    const mask: Mask = { fields: new Set(), pairs: new Map() };
-    for (const index of unmatched) {
-      const near = nearest(leaves[index], branches);
-      this.outcome(leaves[index], near, answer, view);
-      if (!near) return false;
-      for (const { index: field } of near.differences) mask.fields.add(field);
-      mask.pairs.set(index, near.index);
-    }
-    const masked = compareView(leaves, branches, unexplored, mask);
-    this.probabilities(leaves, branches, answer, masked.groups, masked.gaps, unexplored, view, mask.fields);
-    return true;
+    const { pairs, groups, gaps, conclusive } = compareView(leaves, branches, unexplored);
+    for (const { leaf, near } of pairs) this.outcome(leaves[leaf], near, answer, view);
+    if (!branches.length) return false;
+    this.probabilities(leaves, branches, answer, groups, gaps, unexplored, view);
+    return conclusive;
+  }
+
+  replaceBy(elements: Set<string>): void {
+    const consequences = this.divergences.filter(({ kind, signature }) => DEPENDENT_KINDS.has(kind) || signature.startsWith('engine-error: action: '));
+    if (!consequences.length) return;
+    const instead = consequences.map(({ signature }) => signature).sort();
+    this.divergences = this.divergences.filter((divergence) => !consequences.includes(divergence));
+    for (const element of [...elements].sort()) this.add('engine-error', `engine-error: state: ${element} is not represented`, { instead });
   }
 
   private outcome(leaf: LeafClass, near: Neighbour | null, answer: OkAnswer, view: View): void {
     const owned = attribute(near?.differences ?? [], leaf);
+    this.hasWrongDamage ||= owned.some(({ name }) => name === 'hp');
     for (const { signature, differences: own } of outcomeCauses(leaf, owned, this.context)) {
       this.add('outcome', signature, {
         view,
@@ -191,12 +192,11 @@ class DecisionComparison {
     gaps: ProbabilityGroup[],
     unexplored: number,
     view: View,
-    masked?: Set<number>,
   ): void {
     if (!gaps.length) return;
     const excess = (gap: ProbabilityGroup) => gap.actual - gap.expected;
     const sorted = gaps.slice().sort((a, b) => excess(a) - excess(b));
-    const signature = this.probabilityCause(leaves, branches, groups, sorted, view, masked);
+    const signature = this.probabilityCause(leaves, branches, groups, sorted, view);
     if (!signature) return;
     this.add('probability', signature, {
       view,
@@ -217,12 +217,11 @@ class DecisionComparison {
     groups: ProbabilityGroup[],
     sorted: ProbabilityGroup[],
     view: View,
-    masked?: Set<number>,
   ): string | null {
     const extra = sorted.at(-1)!;
     if (!extra.leaves.length) {
       const branch = branches[extra.branches[0]];
-      const near = nearest(branch, leaves, masked)!;
+      const near = nearest(branch, leaves)!;
       const leaf = leaves[near.index];
       const causes = outcomeCauses(leaf, attribute(visibleDifferences(leaf, branch), leaf), this.context);
       const reported = causes.some(({ signature }) => this.divergences.some((known) => known.signature === signature));
@@ -233,7 +232,7 @@ class DecisionComparison {
         leaves[index].members
           .filter((member) => member[view] > 0)
           .map(({ value, [view]: expected }): WeightedLeaf => ({ ...value, expected, actual: (group.actual * expected) / group.expected }))));
-    return probabilitySignature(weighted, this.context);
+    return probabilitySignature(weighted, this.context, this.hasWrongDamage);
   }
 }
 
@@ -242,10 +241,25 @@ interface Requests {
   actions: [string, string];
   legal: string[][];
   blocks: Blocks[][];
+  unrepresented: string[];
 }
 
-function answerIsUsable(comparison: DecisionComparison, answer: EngineAnswer, view: string): answer is OkAnswer {
+const UNDEFINED_NAME = /^state: invalid \S*::(Items|Abilities|Choices|PokemonName): (.+)$/;
+const REFUSED_ACTION = /^action (one|two): (slot \d cannot |invalid target '|move does not accept target|missing target )/;
+const REQUEST_ERROR = /^(state|action one|action two|request|branch_on_damage)\b/;
+
+function isOurError(message: string, { items, abilities, moves, species }: any, unrepresented: Set<string>): boolean {
+  const [, table, name] = UNDEFINED_NAME.exec(message) ?? [];
+  if (table) return !{ Items: items, Abilities: abilities, Choices: moves, PokemonName: species }[table].get(name).exists;
+  if (message.startsWith('action ') && unrepresented.size) return false;
+  return REQUEST_ERROR.test(message) && !REFUSED_ACTION.test(message);
+}
+
+function answerIsUsable(comparison: DecisionComparison, answer: EngineAnswer, view: string, unrepresented: Set<string>): answer is OkAnswer {
   if (answer.kind !== 'ok') {
+    if (answer.kind === 'error' && isOurError(answer.message, comparison.context.dex, unrepresented)) {
+      throw new Error(`the engine cannot read the request: ${answer.message}`);
+    }
     comparison.add(`engine-${answer.kind}`, failureSignature(answer.kind, answer.message), { view, message: answer.message });
     return false;
   }
@@ -273,32 +287,28 @@ async function compareDecision(
   requests: Requests,
   explore: () => Enumeration<LeafValue>,
   stats: BattleResult['stats'],
-): Promise<void> {
+): Promise<Set<string>> {
   const { state, actions } = requests;
   const average = await bridge.ask(state, actions[0], actions[1], false);
   const enumeration = explore();
   const leaves = leafClasses(enumeration);
   stats.leaves += enumeration.leaves.length;
   stats.unexploredMass += enumeration.unexploredFull;
-  if (!answerIsUsable(comparison, average, 'average')) return;
+  const unrepresented = new Set([...requests.unrepresented, ...enumeration.leaves.flatMap(({ value }) => value.unrepresented)]);
+  if (!answerIsUsable(comparison, average, 'average', unrepresented)) return unrepresented;
   compareOptions(comparison, requests, average);
   const view = (answer: OkAnswer, measure: View, unexplored: number) => {
     const visible = leaves.filter((leaf) => leaf[measure] > 0);
     for (const leaf of visible) leaf.probability = leaf[measure];
-    const conclusive = comparison.compare(visible, answer, unexplored, measure);
+    const conclusive = visible.length > 0 && comparison.compare(visible, answer, unexplored, measure);
     stats.probabilityChecks++;
     if (!conclusive) stats.inconclusiveChecks++;
-    return conclusive;
   };
-  if (!view(average, 'average', enumeration.unexploredAverage)) return;
-  if (!enumeration.leaves.some(({ value }) => value.hits.some((hit) => hit.critical))) return;
-  if (enumeration.leaves.some(({ value }) => value.hits.some(mayFaintByRoll))) {
-    stats.probabilityChecks++;
-    stats.inconclusiveChecks++;
-    return;
-  }
-  const critical = await bridge.ask(state, actions[0], actions[1], true);
-  if (answerIsUsable(comparison, critical, 'full')) view(critical, 'full', enumeration.unexploredFull);
+  view(average, 'average', enumeration.unexploredAverage);
+  if (!average.branches.length || !enumeration.leaves.some(({ value }) => value.hits.some((hit) => !hit.confusion))) return unrepresented;
+  const full = await bridge.ask(state, actions[0], actions[1], true);
+  if (answerIsUsable(comparison, full, 'full', unrepresented)) view(full, 'full', enumeration.unexploredFull);
+  return unrepresented;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -370,7 +380,9 @@ async function playBattle(
       const comparison = new DecisionComparison(index, turn, { state, actions, choices: compared }, { names, before: pokemonFacts(state), dex: next.dex });
       try {
         const explore = () => enumerateDecision(snapshot, compared, context, options.leafBudget);
-        await compareDecision(comparison, bridge, { state, actions, legal, blocks }, explore, result.stats);
+        const requests = { state, actions, legal, blocks, unrepresented: unrepresented(next) };
+        const missing = await compareDecision(comparison, bridge, requests, explore, result.stats);
+        if (missing.size) comparison.replaceBy(missing);
         const failed = comparison.divergences.some(({ kind }) => isEngineFailure(kind));
         result.stats[failed ? 'uncomparedDecisions' : 'comparedDecisions']++;
       } catch (failure) {

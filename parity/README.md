@@ -197,8 +197,10 @@ does not change a byte.
   the `results.jsonl` of each run, with one line for each battle.
 
 Read first how much was compared. The engine can reject a state, panic, crash,
-not answer in time or not restore the state. That decision then counts as not
-compared, even if only one of its two views failed, and its real differences
+not answer in time or not restore the state, and some state of Showdown has no
+place in it (`engine-error: state: <element> is not represented`, with the
+differences that it replaces in `detail.instead`). That decision then counts as
+not compared, even if only one of its two views failed, and its real differences
 stay hidden. The summary of `run` and both reports give the decisions compared,
 those not compared and the percentage compared, rounded down. `report.md` also
 lists the failures, with the number of decisions of each one. These figures do

@@ -160,5 +160,6 @@ test('options: the signature names the block and not the moves', () => {
 test('engine failures: no exit codes, no line numbers and no quantities', () => {
   assert.equal(failureSignature('crash', 'ended with code 3221225725'), failureSignature('crash', 'ended with signal SIGABRT'));
   assert.equal(failureSignature('panic', 'index 12 out of 6 @ src/a.rs:10'), failureSignature('panic', 'index 7 out of 6 @ src/a.rs:44'));
+  assert.equal(failureSignature('error', 'action one: slot 0 cannot mega evolve'), failureSignature('error', 'action two: slot 1 cannot mega evolve'));
   assert.notEqual(failureSignature('panic', 'overflow @ src/a.rs:10'), failureSignature('panic', 'overflow @ src/b.rs:10'));
 });

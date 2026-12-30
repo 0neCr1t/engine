@@ -142,13 +142,13 @@ test('the summary and the reports show the decisions that the engine did not let
   const { status, stdout } = await parity('run', '--battles', failing, '--out', run, '--baseline', baseline);
 
   assert.equal(status, 1);
-  assert.match(stdout, /4 of 6 decisions compared \(66\.66 %\), 2 decisions not compared because the engine failed/);
+  assert.match(stdout, /4 of 6 decisions compared \(66\.66 %\), 2 decisions not compared/);
   const { comparedDecisions, uncomparedDecisions, comparedPercentage } = jsonReport(run).totals;
   assert.deepEqual([comparedDecisions, uncomparedDecisions, comparedPercentage], [4, 2, 66.66]);
   const markdown = reportOf(run)[1];
-  assert.match(markdown, /\| Decisions compared \| 4 \(66\.66 %\) \|\n\| Decisions not compared because the engine failed \| 2 \|/);
-  assert.match(markdown, /## Engine failures\n\n\| Signature \| Decisions \|\n\| --- \| --- \|\n\| `engine-error: bad item` \| 2 \|\n/);
-  assert.doesNotMatch(reportOf(whole)[1], /Engine failures/);
+  assert.match(markdown, /\| Decisions compared \| 4 \(66\.66 %\) \|\n\| Decisions not compared \| 2 \|/);
+  assert.match(markdown, /## Decisions not compared\n\n\| Signature \| Decisions \|\n\| --- \| --- \|\n\| `engine-error: bad item` \| 2 \|\n/);
+  assert.doesNotMatch(reportOf(whole)[1], /## Decisions not compared/);
 });
 
 test('several processes and shards give the bytes of a single run', async () => {

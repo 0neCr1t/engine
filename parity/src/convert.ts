@@ -33,13 +33,18 @@ const RENAMED_VOLATILES: Record<string, string> = {
   meanlook: 'TRAPPED',
   block: 'TRAPPED',
 };
+const CONVERTED_VOLATILES = new Set([
+  ...Object.keys(RENAMED_VOLATILES), 'allyswitch', 'chillyreception', 'choicelock', 'dragoncheer', 'gem', 'perishsong', 'protosynthesis', 'quarkdrive',
+  'stall', 'syrupbomb', 'trapper', 'twoturnmove',
+]);
+const CONVERTED_SLOT_CONDITIONS = new Set(['wish', 'futuremove', 'healingwish', 'lunardance']);
 export const SIDE_CONDITIONS = [
   'auroraveil', 'craftyshield', 'healingwish', 'lightscreen', 'luckychant', 'lunardance', 'matblock', 'mist',
   'protect', 'quickguard', 'reflect', 'safeguard', 'spikes', 'stealthrock', 'stickyweb', 'tailwind', 'toxiccount',
   'toxicspikes', 'wideguard',
 ];
 const LAYERED = new Set(['spikes', 'toxicspikes']);
-const TIMED = ['throatchop', 'healblock', 'magnetrise', 'embargo', 'partiallytrapped'];
+const TIMED = ['throatchop', 'healblock', 'magnetrise', 'embargo'];
 const TARGETED = new Set(['normal', 'any', 'adjacentFoe', 'adjacentAlly', 'adjacentAllyOrSelf']);
 const TEAM_SIZE = 6;
 const EMPTY_POKEMON = [
@@ -164,6 +169,27 @@ function residualIsDone(battle: any): boolean {
   return battle.requestState === 'switch' && !battle.queue.list.some((action: any) => action.choice === 'residual');
 }
 
+export function unrepresented(battle: any): string[] {
+  const found = new Set<string>();
+  const check = (states: object, converted: (id: string) => boolean) => {
+    for (const id of Object.keys(states)) if (!converted(id)) found.add(battle.dex.conditions.get(id).name);
+  };
+  check(battle.field.pseudoWeather, (id) => id === 'trickroom');
+  for (const side of battle.sides) {
+    check(side.sideConditions, (id) => SIDE_CONDITIONS.includes(id));
+    for (const conditions of side.slotConditions) check(conditions, (id) => CONVERTED_SLOT_CONDITIONS.has(id));
+    for (const pokemon of side.active) {
+      if (!pokemon || pokemon.fainted) continue;
+      check(pokemon.volatiles, (id) => VOLATILES.has(id) || CONVERTED_VOLATILES.has(id));
+      if (pokemon.addedType) found.add('added type');
+      const { lockedmove, twoturnmove } = pokemon.volatiles;
+      const locked = lockedmove?.move ?? twoturnmove?.move;
+      if (locked && !pokemon.hasMove(locked)) found.add('lock into a move that the Pokemon does not have');
+    }
+  }
+  return [...found].sort();
+}
+
 function slowStartTurns(pokemon: any): number {
   return pokemon.hasAbility('slowstart') ? pokemon.abilityState.counter ?? 0 : 0;
 }
@@ -177,7 +203,7 @@ function volatileNames(pokemon: any, pending: any): string[] {
     else if (id === 'protosynthesis' || id === 'quarkdrive') names.add(`${upper(id)}${upper(state.bestStat)}`);
     else if (id === 'syrupbomb') {
       if (syrupTurns(state) > 0) names.add('SYRUPBOMB');
-    } else if (VOLATILES.has(id)) names.add(upper(id));
+    } else if (VOLATILES.has(id) && !(id === 'partiallytrapped' && hasLeft(state.source))) names.add(upper(id));
   }
   if (slowStartTurns(pokemon)) names.add('SLOWSTART');
   if (pokemon.transformed) names.add('TRANSFORMED');
@@ -185,6 +211,8 @@ function volatileNames(pokemon: any, pending: any): string[] {
   if (pending?.order === QUASHED_ORDER) names.add('SAVEDQUASH');
   return [...names].sort();
 }
+
+const hasLeft = (source: any) => !source.isActive || source.hp <= 0 || !source.activeTurns;
 
 const syrupTurns = (state: any) => (state ? clamp(state.duration - 1, 0, 3) : 0);
 
@@ -201,7 +229,8 @@ function durationsText(pokemon: any, volatiles: any): string {
     counted('taunt', 3),
     volatiles.yawn ? clamp(2 - volatiles.yawn.duration, 0, 1) : 0,
   ];
-  const { allyswitch, disable, partiallytrapped } = volatiles;
+  const { allyswitch, disable } = volatiles;
+  const partiallytrapped = volatiles.partiallytrapped && !hasLeft(volatiles.partiallytrapped.source) ? volatiles.partiallytrapped : undefined;
   const lastTarget =
     !pokemon.fainted && pokemon.lastMove && isTargeted(targetType(pokemon, pokemon.lastMove)) ? pokemon.lastMoveTargetLoc ?? 0 : 0;
   if (allyswitch || lastTarget) {
@@ -213,6 +242,7 @@ function durationsText(pokemon: any, volatiles: any): string {
   const timers = [
     disabledSlot >= 0 ? (disabledSlot << 4) | Math.min(LONGEST_TIMER, disable.duration) : 0,
     ...TIMED.map((id) => Math.min(LONGEST_TIMER, volatiles[id]?.duration ?? 0)),
+    Math.min(LONGEST_TIMER, partiallytrapped?.duration ?? 0),
   ];
   const trapper = rosterCode(partiallytrapped?.source);
   if (timers.some((value) => value) || trapper) parts.push(`t:${timers.join(':')}${trapper ? `:${trapper}` : ''}`);

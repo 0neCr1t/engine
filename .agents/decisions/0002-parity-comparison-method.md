@@ -48,13 +48,19 @@ reported as a comparator error. It is never sampled.
 The engine is asked twice:
 
 - **Average view**: no critical hits. Every outcome is compared.
-- **Full view**: with critical hits. It is asked only when a leaf has one. The
-  check is inconclusive when a hit faints its target only with some rolls,
-  because the engine then divides the branch by roll.
+- **Full view**: with critical hits. It is asked when a leaf has a hit, also when
+  Showdown has no critical hit, because the engine could add one.
 
 In both views the damage of a hit in Showdown is `trunc(highest roll * 0.925)`,
 the value that the engine uses. The hits of Beat Up before the last one use the
 mean of the 16 rolls, because the engine does it there. HP has no tolerance.
+
+In the full view the engine divides a normal hit that faints its target only with
+some rolls. `splitRolls` does the same with the leaf: one part faints, with the
+share of the 16 rolls that reach the HP, and the other has the mean of the rolls
+that the engine takes as survival. The share is the one of Showdown, so a wrong
+share of the engine is reported as `faint by the damage roll`. The later hits of
+a move on the same target repeat the first one, as in the engine.
 
 ### Comparison
 
@@ -65,13 +71,42 @@ two outcomes are equal when all their fields are equal.
 - **Outcomes**: every leaf of Showdown needs an equal engine branch. If there is
   none, the difference with the nearest branch is reported. `nearest` counts each
   field of a Pokémon once, gives more weight to another active Pokémon, to
-  another species and to a faint, and decides ties by HP and by probability.
+  another species and to a faint, and decides ties by HP. The probability only
+  decides between equal distances. An effect that is missing or extra hides its
+  own counters and no others. A branch where the battle ends is the nearest one
+  of a leaf where it goes on only when all of them end.
 - **Probabilities**: leaves and branches that are equal form a class. The engine
   must give a class at least the probability of Showdown and at most that
   probability plus the unexplored mass, with a tolerance of
-  `PROBABILITY_TOLERANCE`. After an outcome divergence the check goes on: the
-  fields that differ are ignored and each leaf without a branch is joined to its
-  nearest one. A wrong outcome does not hide a wrong probability.
+  `PROBABILITY_TOLERANCE`.
+
+After an outcome divergence the probabilities are still checked. `compareView`
+pairs each leaf without a branch with its nearest branch and compares the mass of
+the pairs, so the same wrong HP in every branch does not hide a wrong accuracy. A
+branch that is almost as near as the nearest one is a rival and joins the same
+class. The pairing proves nothing when a class mixes several leaves with several
+branches, when a class with a wrong mass is not one leaf with one branch, or when
+the missing mass may be in an extra branch. The check then counts as inconclusive
+and only reports what is still wrong when the fields that differ are ignored in
+every outcome.
+
+### Failures of the engine and of the comparator
+
+A panic, crash or timeout of the engine and a state that it does not restore are
+divergences. An error of Showdown or of the conversion is a comparator error,
+which makes the run fail. An error message of the engine can be either, and
+`isOurError` decides by its text:
+
+- An item, ability, move or species that the engine does not define is a
+  divergence when Showdown has that name, and a comparator error when it does not.
+- An action that the engine reads but refuses, such as a slot that cannot Mega
+  Evolve, is a divergence.
+- Any other error in the state or in the action is a comparator error. A new
+  message of the engine for a refused action also is, until it is added to
+  `REFUSED_ACTION`.
+
+A name that the engine defines but that `convert.ts` writes in the wrong field
+does not fail: it appears as an outcome.
 
 A decision whose branches multiply can keep the engine busy for minutes. A limit
 on time would depend on the load of the machine, so the bridge counts the memory
@@ -79,9 +114,21 @@ allocations of the engine and stops at 150,000, which is the same for every run.
 The largest decision of the fixed suite needs about 81,000. The time limit of 120
 seconds remains only for a call that never ends.
 
-An error, panic, crash or timeout of the engine and a state that it does not
-restore are divergences. An error of Showdown or of the conversion is a
-comparator error.
+### State that the engine cannot represent
+
+The engine has no place for some state of Showdown, for example Wonder Room,
+Gravity, Fairy Lock, a third type, a pending Revival Blessing or a lock into a
+move that the Pokémon does not have. `unrepresented` finds it with a
+general rule: every field, side, slot and Pokémon effect that `convert.ts` does
+not convert. When a decision starts with one, or creates it, its differences and
+refused actions are replaced by
+`engine-error: state: <element> is not represented`. The original signatures stay
+in `detail.instead`, and the decision counts as not compared. A panic, a crash, a
+timeout, a state that is not restored and a name that the engine does not define
+keep their own signature. A decision without divergences is not reported.
+
+State that only one move or ability reads, such as the hits counted by Rage Fist,
+is not in that list. The divergence already names the move that reads it.
 
 ### Collapse of random calls
 
@@ -108,14 +155,18 @@ engine it can hide.
 | One value for the 16 rolls | Design of the engine | The value of the engine is 2 or 3 HP from the mean of the rolls in a strong hit; wrong rolls other than the highest |
 | Moves of 2 to 5 hits always hit 3 times, or 4 with Loaded Dice; Population Bomb 6, or 9 with Wide Lens | The engine uses one number of hits | The distribution of the number of hits, and what happens only with another number |
 | One accuracy check for a move with several hits | Same | The chance of missing a later hit |
-| Critical chance not checked when a normal hit may faint by roll | The engine divides that branch by roll | A wrong critical chance or damage in that decision |
+| The HP of a target that survives by roll is the mean that the engine calculates | Design of the engine | A wrong mean of the surviving rolls that comes from its rounding |
+| `faint by the damage roll` is not reported in a decision with a wrong HP | A wrong damage also changes the rolls that faint | A wrong share of the rolls in that decision |
 | A fainted Pokémon only compares HP, item, base ability, Mega Evolution and side effects | Its other values are never read | Values left in a fainted Pokémon, if a new mechanic reads them |
-| The two states have a winner: volatiles and slots are ignored | The battle is over | Nothing that can be played |
+| The two states have a winner: only the Pokémon are compared, and not the slots, sides, weather, terrain or rooms | The battle is over | Nothing that can be played |
 | Only one state has a winner: only who survives is compared | The end of the turn runs on one side only | Another error of the same outcome |
 | `lastUsed` only when some move, volatile or lock present reads it; `lastTarget` only with Instruct and after a move | Nobody reads them otherwise | A new move that reads them and is not in `HISTORY_MOVES` |
 | `protectStreak` of a Pokémon that entered in a paused turn | The engine writes 0 before anybody reads it | An error if the engine stops writing it |
 | `moveLock` during a rampage | `LOCKEDMOVE` already locks the move | A wrong lock flag; its effect still appears in the options |
 | `TRAPPED` together with `NORETREAT` | The engine reads `NORETREAT` first | A trap that should remain without No Retreat |
+| `TYPECHANGE` together with `TRANSFORMED` | The types are compared, and both flags keep them until the switch | A missing flag; its effect would appear in the types |
+| `FLINCH` in a paused turn when the Pokémon has no pending move | It ends with the turn and nobody can make it move | An error if a new mechanic makes it move again; with Instruct or Dancer it is compared |
+| A partial trap whose source has left the field, has fainted or has just entered | Showdown removes it before it does anything and it no longer traps | That the engine removes it before Showdown does; a trap that the engine keeps still appears |
 | `SAVEDQUASH` | It is the order of a pending action, which Showdown keeps in its queue | A wrong order of a move delayed by Quash after a pause; its result still appears |
 | Counters of an absent effect, of a status or of a field condition | Nobody reads them | Nothing |
 | Syrup Bomb without turns left is absent | The engine removes it one step earlier | A wrong turn for its removal |
@@ -123,15 +174,17 @@ engine it can hide.
 | Teams of 4 or 5 are completed with empty Pokémon | The engine needs six | Nothing: they have no HP |
 
 A difference that could change a later result is not normalized. For example, the
-trap of Whirlpool whose user has left the field is reported.
+turns of confusion are compared although the engine counts them in another way.
+The form that a transformed Pokémon will restore is compared too, with its moves.
 
 ### Signatures
 
 A signature groups the divergences with one cause. It has the kind and the cause
 and, for an outcome, the field: `outcome: Life Orb: hp`,
 `probability: accuracy of Will-O-Wisp`, `options: extra move blocked by Taunt`.
-Species, numbers, exit codes and line numbers are left out, except the species
-of a Mega Evolution, which is the cause.
+Species, numbers, sides, exit codes and line numbers are left out, except the
+species of a Mega Evolution and the name that the engine does not define, which
+are the cause.
 
 The cause comes only from general rules on the difference and on the Showdown log:
 the effect that the log names, the modifier that explains the ratio of the
@@ -146,6 +199,10 @@ These rules have a cost:
   boost, is not a cause. All the fields are in `detail`.
 - Each view reports one probability signature, the one with the largest
   deviation.
+- The nearest branch can be another outcome of the turn when the right one does
+  not exist or differs in more fields. The signature then names a consequence. The
+  probability of a class that mixes several leaves is divided between them in
+  proportion, so its cause can also be a consequence of the outcome divergence.
 - An extra engine branch is not reported when the decision already has its cause.
 - When nothing in the log explains a difference, the signature is
   `no visible cause` and can join different bugs. Check its detail.

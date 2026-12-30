@@ -3,10 +3,10 @@ import { after, afterEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startBridge } from '../src/bridge.ts';
 import { choose, seededDecision, seedFor } from '../src/choices.ts';
-import { compareBattle, DEFAULT_LEAF_BUDGET } from '../src/compare.ts';
+import { compareBattle, DEFAULT_LEAF_BUDGET, type LeafValue } from '../src/compare.ts';
 import type { BattleInput, DecisionPair, DivergenceKind, EngineAnswer, EngineBridge } from '../src/types.ts';
-import { compareMirror, everyBranch, fakeBridge, signaturesOf } from './support/mirror-bridge.ts';
-import { battleInput, play, pokemon, PREVIEW } from './support/showdown-battle.ts';
+import { type Alteration, compareMirror, editPokemon, everyBranch, fakeBridge, signaturesOf } from './support/mirror-bridge.ts';
+import { battleInput, branchesOf, play, pokemon, PREVIEW } from './support/showdown-battle.ts';
 
 const extension = process.platform === 'win32' ? '.exe' : '';
 const executable =
@@ -70,7 +70,7 @@ test('an engine that does not answer in time is a divergence', async () => {
 
 test('the result only has what the engine answers wrongly and the comparison goes on', async () => {
   const failures: EngineAnswer[] = [
-    { kind: 'error', message: 'bad action 7' },
+    { kind: 'error', message: 'action one: slot 0 cannot mega evolve' },
     { kind: 'crash', message: 'ended with exit code 3' },
     { kind: 'ok', options: [[], []], legal: [true, true], restored: false, branches: [] },
   ];
@@ -113,6 +113,104 @@ test('a moved probability is also detected when the decision has an outcome dive
     branches[1][0] += moved;
   });
   assert.deepEqual([...new Set(both.divergences.map(({ kind }) => kind))].sort(), ['outcome', 'probability']);
+});
+
+const hitPoints = (amount: number) => everyBranch((text) => editPokemon(text, 1, 0, { 6: (value) => String(Number(value) + amount) }));
+
+test('a wrong damage in every branch does not hide a wrong accuracy', async () => {
+  const input = battleInput([pokemon('Charizard', ['hydropump']), pokemon('Torkoal', ['irondefense'])], [pokemon('Umbreon', ['irondefense'])]);
+  const decision: DecisionPair = ['move 1 1, move 1', quiet];
+  const lessAccurate: Alteration = (answer) => {
+    const { hp } = play(input, []).battle.sides[1].active[0];
+    const missed = ([, text]: [number, string]) => Number(text.split('/')[1].split(',')[6]) === hp;
+    for (const branch of answer.branches) branch[0] *= missed(branch) ? 50 / 20 : 50 / 80;
+    hitPoints(-1)(answer);
+  };
+  assert.deepEqual(signaturesOf(await compareMirror(input, [], decision, lessAccurate)).filter((name) => name.startsWith('probability')), ['probability: accuracy of Hydro Pump']);
+  const onlyDamage = await compareMirror(input, [], decision, hitPoints(-1));
+  assert.ok(signaturesOf(onlyDamage).every((name) => name.startsWith('outcome')));
+});
+
+test('a critical branch of the engine is detected when Showdown has no critical hit', async () => {
+  const input = battleInput(
+    [pokemon('Charizard', ['aerialace']), pokemon('Torkoal', ['irondefense'])],
+    [pokemon('Umbreon', ['irondefense'], { ability: 'Shell Armor' })],
+  );
+  const extra: Alteration = ({ branches }) => {
+    if (branches.length > 1) return;
+    const [[, text]] = branches;
+    branches[0][0] = 95;
+    branches.push([5, editPokemon(text, 1, 0, { 6: (value) => String(Number(value) - 10) })]);
+  };
+  let asked = 0;
+  const result = await compareMirror(input, [], ['move 1 1, move 1', quiet], (answer) => {
+    if (asked++) extra(answer);
+  });
+  assert.equal(asked, 2);
+  assert.deepEqual(signaturesOf(result), ['probability: only in the engine: Aerial Ace: hp']);
+});
+
+test('a roll that makes one target faint does not stop the check of the other hits', async () => {
+  const input = battleInput(
+    [pokemon('Charizard', ['aerialace']), pokemon('Torkoal', ['tackle'])],
+    [pokemon('Umbreon', ['irondefense']), pokemon('Alakazam', ['irondefense'], { level: 25 })],
+  );
+  const decision: DecisionPair = ['move 1 1, move 1 2', quiet];
+  const damaged = play(input, []);
+  const target = damaged.battle.sides[1].active[1];
+  const rolls = (hp: number) => {
+    target.hp = hp;
+    return branchesOf(damaged, decision).leaves;
+  };
+  const hits = rolls(target.maxhp).flatMap(({ value }) => value.hits).filter(({ move, critical }) => move === 'tackle' && !critical);
+  const { highest } = hits[0];
+  const isCritical = (name: string) => ({ value }: { value: LeafValue }) => value.hits.some(({ move, critical }) => move === name && critical);
+  const leaves = rolls(highest).filter((leaf) => leaf.full > 0 && !isCritical('tackle')(leaf));
+  assert.equal(leaves.length, 4);
+  for (const critical of [true, false]) {
+    const [first, second] = leaves.filter((leaf) => isCritical('aerialace')(leaf) === critical).map(({ full }) => full);
+    assert.ok(Math.abs(Math.min(first, second) / (first + second) - 1 / 16) < 1e-9);
+  }
+});
+
+test('a state that the engine cannot represent takes the blame of every divergence of the decision', async () => {
+  const compare = (move: string, target = '', alter: Alteration = hitPoints(-1)) =>
+    compareMirror(
+      battleInput([pokemon('Charizard', [move, 'aerialace']), pokemon('Torkoal', ['irondefense'])], [pokemon('Umbreon', ['irondefense'])]),
+      [[`move 1${target}, move 1`, quiet]],
+      ['move 2 1, move 1', quiet],
+      alter,
+    );
+  assert.deepEqual(signaturesOf(await compare('wonderroom')), ['engine-error: state: Wonder Room is not represented']);
+  assert.deepEqual(signaturesOf(await compare('fairylock')), ['engine-error: state: Fairy Lock is not represented']);
+  assert.deepEqual(signaturesOf(await compare('trickortreat', ' 1')), ['engine-error: state: added type is not represented']);
+  for (const answer of [
+    { kind: 'panic', message: 'index 1 out of 0 @ src/a.rs:1' },
+    { kind: 'error', message: 'state: invalid poke_engine::engine::abilities::Abilities: BLAZE' },
+  ] satisfies EngineAnswer[]) {
+    const kept = signaturesOf(await compare('gravity', '', () => answer));
+    assert.deepEqual([kept.length, kept[0].includes('Gravity')], [1, false]);
+  }
+  assert.match(signaturesOf(await compare('gravity', '', () => ({ kind: 'error', message: 'state: missing field 12' })))[0], /^comparator error/);
+  const { divergences, stats } = await compare('gravity');
+  assert.deepEqual(divergences.map(({ kind, detail }) => [kind, (detail as { instead: string[] }).instead]), [['engine-error', ['outcome: Aerial Ace: hp']]]);
+  assert.deepEqual([stats.comparedDecisions, stats.uncomparedDecisions], [0, 1]);
+});
+
+test('a request that the comparator writes wrongly is a comparator error and a gap of the engine is not', async () => {
+  const answer = (message: string) => compareAgreed(fakeBridge(() => ({ kind: 'error', message })));
+  const invalid = (table: string, name: string) => `state: invalid poke_engine::engine::${table}: ${name}`;
+  for (const message of [invalid('items::Items', 'CHARIZARDITEZ'), 'state: invalid digit found in string', 'state: missing field 12', 'action one: missing move', 'request: missing state']) {
+    const { divergences, comparatorErrors } = await answer(message);
+    assert.deepEqual([divergences.length, comparatorErrors.length], [0, 1], message);
+  }
+  for (const [message, signature] of [
+    [invalid('items::Items', 'CHARIZARDITEY'), `engine-error: ${invalid('items::Items', 'CHARIZARDITEY')}`],
+    ['action two: slot 1 cannot mega evolve', 'engine-error: action: slot N cannot mega evolve'],
+  ]) {
+    const result = await answer(message);
+    assert.deepEqual(signaturesOf(result), [signature]);
+  }
 });
 
 test('Showdown accepts every generated decision', () => {

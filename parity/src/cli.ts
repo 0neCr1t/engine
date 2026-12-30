@@ -157,7 +157,7 @@ function printSummary(report: Report): void {
     [
       `${totals.battles} of ${totals.suiteBattles} battles compared`,
       `${totals.comparedDecisions} of ${totals.decisions} decisions compared (${totals.comparedPercentage} %)`,
-      `${count(totals.uncomparedDecisions, 'decision')} not compared because the engine failed`,
+      `${count(totals.uncomparedDecisions, 'decision')} not compared`,
       count(report.new.length, 'new signature'),
       count(report.known.length, 'known signature'),
       count(report.resolved.length, 'resolved signature'),

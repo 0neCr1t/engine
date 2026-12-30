@@ -1,9 +1,8 @@
-import { rollDamage } from './damage.ts';
+import { rollDamage, splitRolls } from './damage.ts';
 import { collapseTies } from './ties.ts';
 import { TreeRandom } from './tree-random.ts';
 
 const AVERAGE_ROLL = 0.925;
-const LOWEST_ROLL = 0.85;
 const SPREAD_TARGETS = new Set(['allAdjacent', 'allAdjacentFoes', 'foeSide']);
 const RESAMPLED_TARGETS = new Set(['randomNormal', 'scripted']);
 const SELF_ROLLED: Record<string, number[]> = { effectspore: [11, 21, 30] };
@@ -119,7 +118,6 @@ export interface Hit {
   target: string;
   critical: boolean;
   highest: number;
-  hp: number;
   confusion: boolean;
   modifiers: Modifier[];
   survival: string;
@@ -176,6 +174,7 @@ export function normalize(battle: any, random: TreeRandom, options: NormalizeOpt
   battle.prng = random;
   battle.randomizer = (damage: number) => damage;
   const modifiers = new Map<string, Modifier>();
+  let firstRoll = { target: null, highest: 0, value: 0 };
   const keyOf = (pokemon: any) => `${pokemon.side.n}:${pokemon.m.roster}`;
   wrap(actions, 'modifyDamage', (original, args) => {
     const [, , target, move] = args;
@@ -186,16 +185,23 @@ export function normalize(battle: any, random: TreeRandom, options: NormalizeOpt
       target: keyOf(target),
       critical: !!target.getMoveHitData(move).crit,
       highest,
-      hp: target.volatiles.substitute && !move.infiltrates ? target.volatiles.substitute.hp : target.hp,
       confusion: false,
       modifiers: [...modifiers.values()],
       survival: survivalEffect(target),
     });
-    return meaned ? mean : average(highest);
+    if (meaned) return mean;
+    if (hits.at(-1)!.critical) return average(highest);
+    if (move.multihit && move.id !== 'beatup' && move.hit > 1 && target === firstRoll.target) {
+      return highest === firstRoll.highest ? firstRoll.value : average(highest);
+    }
+    const { surviving, chance } = splitRolls(highest, target.hp);
+    const value = [average(highest), surviving, target.hp][chance ? random.branch([0, 1 - chance, chance], [1, 0, 0]) : 0];
+    firstRoll = { target, highest, value };
+    return value;
   });
   wrap(actions, 'getConfusionDamage', (original, args) => {
     const highest = original(...args);
-    hits.push({ move: 'confusion', target: keyOf(args[0]), critical: false, highest, hp: args[0].hp, confusion: true, modifiers: [], survival: '' });
+    hits.push({ move: 'confusion', target: keyOf(args[0]), critical: false, highest, confusion: true, modifiers: [], survival: '' });
     return average(highest);
   });
   const recording = (run: () => any) => {
@@ -267,8 +273,4 @@ export function normalize(battle: any, random: TreeRandom, options: NormalizeOpt
   });
   collapseTies(battle, random);
   return { hits, attempts };
-}
-
-export function mayFaintByRoll(hit: Hit): boolean {
-  return !hit.critical && !hit.confusion && hit.highest >= hit.hp && Math.trunc(hit.highest * LOWEST_ROLL) < hit.hp;
 }

@@ -342,7 +342,7 @@ export function formatMarkdown(report: Report): string {
         ['Battles compared', `${totals.battles} of ${totals.suiteBattles}`],
         ['Decisions', String(totals.decisions)],
         ['Decisions compared', `${totals.comparedDecisions} (${totals.comparedPercentage} %)`],
-        ['Decisions not compared because the engine failed', String(totals.uncomparedDecisions)],
+        ['Decisions not compared', String(totals.uncomparedDecisions)],
         ['Showdown commit', code(report.showdownCommit)],
         ['Suite', code(report.suiteHash)],
         ['Path digest', code(report.pathDigest)],
@@ -366,7 +366,7 @@ export function formatMarkdown(report: Report): string {
   const failures = countEngineFailures(report);
   if (failures.length > 0) {
     const rows = failures.map(([signature, count]) => [code(signature), String(count)]);
-    sections.push('## Engine failures', table(['Signature', 'Decisions'], rows));
+    sections.push('## Decisions not compared', table(['Signature', 'Decisions'], rows));
   }
   if (comparatorErrors.battles > 0) {
     const shown = comparatorErrors.messages.slice(0, MARKDOWN_ERRORS);
