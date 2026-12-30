@@ -34,7 +34,14 @@ export function failedResult(battle: BattleInput, comparatorErrors: string[]): B
     decisions: [],
     turns: 0,
     ended: false,
-    stats: { leaves: 0, unexploredMass: 0, probabilityChecks: 0, inconclusiveChecks: 0 },
+    stats: {
+      leaves: 0,
+      unexploredMass: 0,
+      probabilityChecks: 0,
+      inconclusiveChecks: 0,
+      comparedDecisions: 0,
+      uncomparedDecisions: 0,
+    },
     divergences: [],
     comparatorErrors,
   };

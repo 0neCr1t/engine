@@ -6,7 +6,7 @@ import type { Baseline, SuiteObservation } from './baseline.ts';
 import { parseJson, readBattle, readTextFile } from './battles.ts';
 import { createDirectory, openRun, requireSameRun } from './runner.ts';
 import type { RunHeader } from './runner.ts';
-import { InputError } from './types.ts';
+import { InputError, isEngineFailure } from './types.ts';
 import type { BattleInput, DivergenceKind, Json } from './types.ts';
 import type { StoredDivergence, StoredResult } from './worker.ts';
 
@@ -52,10 +52,13 @@ export interface Report {
   totals: {
     suiteBattles: number;
     battles: number;
+    decisions: number;
+    comparedDecisions: number;
+    uncomparedDecisions: number;
+    comparedPercentage: number;
     endedBattles: number;
     battlesWithDivergences: number;
     turns: number;
-    decisions: number;
     leaves: number;
     unexploredMass: number;
     probabilityChecks: number;
@@ -178,10 +181,13 @@ export function buildReport(directories: string[], baseline: Baseline | null): R
   const totals = {
     suiteBattles,
     battles: 0,
+    decisions: 0,
+    comparedDecisions: 0,
+    uncomparedDecisions: 0,
+    comparedPercentage: 0,
     endedBattles: 0,
     battlesWithDivergences: 0,
     turns: 0,
-    decisions: 0,
     leaves: 0,
     unexploredMass: 0,
     probabilityChecks: 0,
@@ -205,6 +211,8 @@ export function buildReport(directories: string[], baseline: Baseline | null): R
     if (divergences.length > 0) totals.battlesWithDivergences++;
     totals.turns += result.turns;
     totals.decisions += result.decisions.length;
+    totals.comparedDecisions += result.stats.comparedDecisions;
+    totals.uncomparedDecisions += result.stats.uncomparedDecisions;
     totals.leaves += result.stats.leaves;
     totals.probabilityChecks += result.stats.probabilityChecks;
     totals.inconclusiveChecks += result.stats.inconclusiveChecks;
@@ -234,6 +242,9 @@ export function buildReport(directories: string[], baseline: Baseline | null): R
     }
   }
   totals.unexploredMass = massUnits / MASS_UNITS;
+  if (totals.decisions > 0) {
+    totals.comparedPercentage = Math.floor((10_000 * totals.comparedDecisions) / totals.decisions) / 100;
+  }
 
   const messages = errors.values();
   return {
@@ -303,6 +314,14 @@ function signatureTable(signatures: SignatureReport[]): string {
   );
 }
 
+function countEngineFailures({ new: added, known }: Report): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const { kind, signature, count } of [...added, ...known]) {
+    if (isEngineFailure(kind)) counts.set(signature, (counts.get(signature) ?? 0) + count);
+  }
+  return [...counts].sort(([a, x], [b, y]) => y - x || compareText(a, b));
+}
+
 export function formatMarkdown(report: Report): string {
   const { totals, comparatorErrors, baseline } = report;
   const averageMass = totals.decisions === 0 ? 0 : (100 * totals.unexploredMass) / totals.decisions;
@@ -311,14 +330,16 @@ export function formatMarkdown(report: Report): string {
     table(
       ['', ''],
       [
+        ['Battles compared', `${totals.battles} of ${totals.suiteBattles}`],
+        ['Decisions', String(totals.decisions)],
+        ['Decisions compared', `${totals.comparedDecisions} (${totals.comparedPercentage} %)`],
+        ['Decisions not compared because the engine failed', String(totals.uncomparedDecisions)],
         ['Showdown commit', code(report.showdownCommit)],
         ['Suite', code(report.suiteHash)],
         ['Path digest', code(report.pathDigest)],
-        ['Battles compared', `${totals.battles} of ${totals.suiteBattles}`],
         ['Battles that ended', String(totals.endedBattles)],
         ['Battles with divergences', String(totals.battlesWithDivergences)],
         ['Turns', String(totals.turns)],
-        ['Decisions', String(totals.decisions)],
         ['Leaf budget per decision', String(report.leafBudget)],
         ['Leaves explored', String(totals.leaves)],
         ['Unexplored probability per decision', `${averageMass.toFixed(4)} %`],
@@ -332,6 +353,11 @@ export function formatMarkdown(report: Report): string {
   ];
   if (baseline === null) {
     sections.push('The run was not compared with a baseline, so every divergence is new.');
+  }
+  const failures = countEngineFailures(report);
+  if (failures.length > 0) {
+    const rows = failures.map(([signature, count]) => [code(signature), String(count)]);
+    sections.push('## Engine failures', table(['Signature', 'Decisions'], rows));
   }
   if (comparatorErrors.battles > 0) {
     const shown = comparatorErrors.messages.slice(0, MARKDOWN_ERRORS);

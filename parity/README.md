@@ -175,6 +175,16 @@ does not change a byte.
   1,000 new or known signatures, only the 1,000 that appear first in the suite
   keep the detail; `reproduce` prints it for the others.
 
+Read first how much was compared. The engine can reject a state, panic, crash,
+not answer in time or not restore the state. That decision then counts as not
+compared, even if only one of its two views failed, and its real differences
+stay hidden. The summary of `run` and both reports give the decisions compared,
+those not compared and the percentage compared, rounded down. `report.md` also
+lists the failures, with the number of decisions of each one. These figures do
+not change the exit code, so a run with known failures only can exit with 0 after
+comparing very little. A decision that a comparator error stopped is in neither
+count.
+
 A **signature** names a kind of difference without the data of one battle. A
 **case** is `<battle id>#<decision>`, with decisions counted from 0. A signature
 counts once for each case.

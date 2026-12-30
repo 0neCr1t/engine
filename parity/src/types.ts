@@ -62,6 +62,10 @@ export type DivergenceKind =
   | 'engine-timeout'
   | 'reversal';
 
+export function isEngineFailure(kind: DivergenceKind): boolean {
+  return kind.startsWith('engine-') || kind === 'reversal';
+}
+
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 export interface Divergence {
@@ -77,6 +81,8 @@ export interface BattleStats {
   unexploredMass: number;
   probabilityChecks: number;
   inconclusiveChecks: number;
+  comparedDecisions: number;
+  uncomparedDecisions: number;
 }
 
 export interface BattleResult {
