@@ -1386,3 +1386,46 @@ fn lunar_dance_restores_the_max_pp_of_each_generation() {
         }
     }
 }
+
+#[test]
+fn waiting_trace_copies_an_eligible_switch_in_ability() {
+    for (item, other_ability, expected) in [
+        (
+            Items::NONE,
+            Abilities::ILLUSION,
+            if cfg!(feature = "gen4") { 50.0 } else { 100.0 },
+        ),
+        #[cfg(not(feature = "gen4"))]
+        (Items::NONE, Abilities::NOABILITY, 0.0),
+        #[cfg(any(feature = "gen9", feature = "champions"))]
+        (Items::ABILITYSHIELD, Abilities::ILLUSION, 0.0),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+        state.side_one.pokemon[PokemonIndex::P1].item = item;
+        state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::ILLUSION;
+        state.side_two.pokemon[PokemonIndex::P1].ability = other_ability;
+        let entrant = &mut state.side_two.pokemon[PokemonIndex::P2];
+        entrant.hp = 160;
+        entrant.ability = Abilities::INTIMIDATE;
+
+        let branches = turn(
+            &mut state,
+            PASS,
+            [switch(PokemonIndex::P2), SlotChoice::NONE],
+        );
+        let mut copied = 0.0;
+        for branch in &branches {
+            let after = apply(&state, branch);
+            let ability = after.side_one.pokemon[PokemonIndex::P1].ability;
+            if ability == Abilities::INTIMIDATE {
+                copied += branch.percentage;
+                assert_eq!(after.side_two.attack_boost, -1);
+            } else {
+                assert_eq!(ability, Abilities::TRACE);
+                assert_eq!(after.side_two.attack_boost, 0);
+            }
+        }
+        assert!((copied - expected).abs() < 0.01, "{}", copied);
+    }
+}

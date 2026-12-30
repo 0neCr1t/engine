@@ -853,6 +853,30 @@ pub(crate) fn generate_doubles_switch_in(
                 order_branches = next;
             }
         }
+        for side in [SideReference::SideOne, SideReference::SideTwo] {
+            if !entrants.iter().any(|entrant| entrant.side != side) {
+                continue;
+            }
+            for slot in 0..2 {
+                let position = BattlePosition { side, slot };
+                if entrants.contains(&position) {
+                    continue;
+                }
+                order_branches = order_branches
+                    .into_iter()
+                    .flat_map(|branch| {
+                        state.apply_instructions(&branch.instruction_list);
+                        let outcomes = if state.active_at(&position).is_some() {
+                            super::abilities::retry_trace_at(state, &position, &branch)
+                        } else {
+                            vec![branch.clone()]
+                        };
+                        state.reverse_instructions(&branch.instruction_list);
+                        outcomes
+                    })
+                    .collect();
+            }
+        }
         for mut branch in order_branches {
             state.apply_instructions(&branch.instruction_list);
             for position in &order {
