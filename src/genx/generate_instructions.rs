@@ -3393,7 +3393,11 @@ impl HitTotal {
     fn add(&mut self, hit: HitDamage, drain: Option<f32>) {
         self.damage += hit.amount;
         self.hit_sub = hit.hit_sub;
-        if !hit.hit_sub {
+        if hit.hit_sub {
+            if let Some(drain) = drain.filter(|&fraction| fraction > 0.0) {
+                self.drain += (f32::from(hit.amount) * drain).ceil() as i16;
+            }
+        } else {
             self.hp_damage += hit.amount;
             if hit.hit_hp {
                 self.last_hp_damage = Some(hit.amount);
