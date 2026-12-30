@@ -1,0 +1,135 @@
+name: Showdown parity
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+      PARITY_BRIDGE: ${{ github.workspace }}/parity/bridge/target/release/parity-bridge
+
+    steps:
+      - name: Check out the repository (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Node (actions/setup-node v7.2.0)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "22.18.0"
+          package-manager-cache: false
+
+      - name: Install Bun
+        run: |
+          version="$(tr -d '\r\n' < parity/BUN_VERSION)"
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/bun.zip" \
+            "https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip"
+          echo "${BUN_SHA256}  ${RUNNER_TEMP}/bun.zip" | sha256sum --check
+          unzip -q -j "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP/bun"
+          echo "$RUNNER_TEMP/bun" >> "$GITHUB_PATH"
+
+      - name: Read the Rust version
+        id: rust
+        run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Showdown (actions/cache v6.1.0)
+        id: showdown
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: parity/.showdown
+          key: parity-showdown-${{ runner.os }}-${{ hashFiles('parity/SHOWDOWN_COMMIT', 'parity/src/setup.ts') }}
+
+      - name: Restore Cargo (actions/cache v6.1.0)
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            parity/bridge/target
+          key: parity-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('parity/bridge/Cargo.toml', 'parity/bridge/Cargo.lock') }}
+
+      - name: Restore the executable (actions/cache v6.1.0)
+        id: executable
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: parity/dist
+          key: parity-executable-${{ runner.os }}-${{ hashFiles('parity/SHOWDOWN_COMMIT', 'parity/BUN_VERSION', 'parity/src/**') }}
+
+      - name: Prepare Showdown
+        run: node parity/src/setup.ts
+
+      - name: Build the bridge
+        run: cargo build --release --locked --manifest-path parity/bridge/Cargo.toml
+
+      - name: Build the executable
+        if: steps.executable.outputs.cache-hit != 'true'
+        run: node parity/src/build.ts --showdown parity/.showdown
+
+      - name: Save Showdown (actions/cache v6.1.0)
+        if: github.event_name == 'push' && steps.showdown.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: parity/.showdown
+          key: ${{ steps.showdown.outputs.cache-primary-key }}
+
+      - name: Save Cargo (actions/cache v6.1.0)
+        if: github.event_name == 'push' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            parity/bridge/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+      - name: Save the executable (actions/cache v6.1.0)
+        if: github.event_name == 'push' && steps.executable.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: parity/dist
+          key: ${{ steps.executable.outputs.cache-primary-key }}
+
+      - name: Test the bridge
+        run: |
+          cargo fmt --manifest-path parity/bridge/Cargo.toml -- --check
+          cargo test --release --locked --manifest-path parity/bridge/Cargo.toml
+
+      - name: Test the comparator
+        run: node --test "parity/test/**/*.test.ts"
+
+      - name: Compare the fixed suite
+        run: >-
+          parity/dist/parity run
+          --battles parity/suites/pr.json
+          --baseline parity/baseline.json
+          --out "$RUNNER_TEMP/parity-report"
+
+      - name: Write the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/parity-report/report.md" ]; then
+            head --bytes 1000000 "$RUNNER_TEMP/parity-report/report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the report (actions/upload-artifact v7.0.2)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: parity-report
+          path: |
+            ${{ runner.temp }}/parity-report/report.json
+            ${{ runner.temp }}/parity-report/report.md
+          if-no-files-found: ignore

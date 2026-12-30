@@ -1,0 +1,122 @@
+name: Showdown parity update
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: parity-showdown-update
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      candidate: ${{ steps.check.outputs.candidate }}
+    env:
+      BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+
+    steps:
+      - name: Check out the repository (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Node (actions/setup-node v7.2.0)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "22.18.0"
+          package-manager-cache: false
+
+      - name: Look for a new Showdown commit
+        id: check
+        run: |
+          result="$(node parity/src/update-showdown.ts check)"
+          echo "$result" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Bun
+        if: steps.check.outputs.candidate != ''
+        run: |
+          version="$(tr -d '\r\n' < parity/BUN_VERSION)"
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/bun.zip" \
+            "https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip"
+          echo "${BUN_SHA256}  ${RUNNER_TEMP}/bun.zip" | sha256sum --check
+          unzip -q -j "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP/bun"
+          echo "$RUNNER_TEMP/bun" >> "$GITHUB_PATH"
+
+      - name: Build the bridge
+        if: steps.check.outputs.candidate != ''
+        run: cargo build --release --locked --manifest-path parity/bridge/Cargo.toml
+
+      - name: Compare both Showdown commits
+        if: steps.check.outputs.candidate != ''
+        env:
+          CANDIDATE: ${{ steps.check.outputs.candidate }}
+        run: |
+          node parity/src/update-showdown.ts compare --commit "$CANDIDATE" \
+            --work "$RUNNER_TEMP/parity-work" --out "$RUNNER_TEMP/parity-update"
+          cat "$RUNNER_TEMP/parity-update/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the executable
+        if: steps.check.outputs.candidate != ''
+        run: >-
+          node parity/src/build.ts
+          --showdown "$RUNNER_TEMP/parity-work/candidate"
+          --out "$RUNNER_TEMP/parity-executable/parity"
+
+      - name: Upload the update (actions/upload-artifact v7.0.2)
+        if: steps.check.outputs.candidate != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: parity-update
+          path: ${{ runner.temp }}/parity-update
+          if-no-files-found: error
+
+      - name: Upload the executable (actions/upload-artifact v7.0.2)
+        if: steps.check.outputs.candidate != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: parity-linux-x64-${{ steps.check.outputs.candidate }}
+          path: ${{ runner.temp }}/parity-executable
+          if-no-files-found: error
+
+  publish:
+    needs: compare
+    if: needs.compare.outputs.candidate != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Check out the repository (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Install Node (actions/setup-node v7.2.0)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "22.18.0"
+          package-manager-cache: false
+
+      - name: Download the update (actions/download-artifact v8.0.2)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: parity-update
+          path: ${{ runner.temp }}/parity-update
+
+      - name: Publish the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node parity/src/update-showdown.ts publish --input "$RUNNER_TEMP/parity-update"

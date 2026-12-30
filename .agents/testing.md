@@ -12,6 +12,8 @@
 - Python tests live in `poke-engine-py/python/tests/`. `test_doubles.py` needs a
   doubles build and is skipped without one unless
   `POKE_ENGINE_EXPECT_DOUBLES=1`.
+- Tests of the parity comparator live in `parity/test/` and use `node:test`.
+  Unit tests of its bridge live in the crate `parity/bridge/`.
 
 ## Rules
 
@@ -24,6 +26,14 @@
   can reach, with and without `doubles`.
 - Record the Showdown source of an expected value as
   [documentation.md](documentation.md#where-rationale-goes) describes.
+
+## Parity with Showdown
+
+A change of a doubles mechanic of Champions can make divergences of the fixed
+suite appear or disappear. Fix the new ones, or record them in
+`parity/baseline.json` in the same change as
+[parity/README.md](../parity/README.md) describes. Do not edit the comparator or
+the suite to hide a divergence.
 
 ## Long doubles runs
 
