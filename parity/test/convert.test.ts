@@ -80,6 +80,43 @@ test('Transform: the text keeps the original form', () => {
   assert.equal(original.split('~')[0], 'DITTO');
 });
 
+test('Transform: a wrong snapshot is one difference and the change of type is not', () => {
+  const text = textOf(start(pokemon('Ditto', ['transform']), ['move 1 1, move 1', quiet]));
+  assert.notEqual(text.replace('TRANSFORM;', 'PROTECT;'), text);
+  assert.deepEqual(differing(text, text.replace('TRANSFORM;', 'PROTECT;')), ['original']);
+  assert.deepEqual(differing(text, text.replace('TRANSFORMED:', 'TRANSFORMED:TYPECHANGE:')), []);
+});
+
+test('Transform: a fainted Pokemon is not compared as transformed', () => {
+  const played = start(pokemon('Ditto', ['transform']), ['move 1 1, move 1', quiet]);
+  played.battle.sides[0].active[0].hp = 0;
+  const text = textOf(played);
+  assert.deepEqual(differing(text, text.replace(/,t:DITTO[^=]*/, '')), []);
+});
+
+test('a flinch in a pause only counts when the Pokemon may still move', () => {
+  const played = play(battleInput([pokemon('Charizard', ['uturn']), pokemon('Ninjask', ['irondefense'])], [wall, partner]), [['move 1 1, move 1', quiet]]);
+  const text = textOf(played);
+  const flinched = (value: string) => {
+    const parts = value.split('/');
+    const fields = parts[0].split('=');
+    fields[30] = `FLINCH:${fields[30]}`;
+    return [fields.join('='), ...parts.slice(1)].join('/');
+  };
+  assert.deepEqual(differing(text, flinched(text)), []);
+  const instructed = text.replace('PROTECT;', 'INSTRUCT;');
+  assert.deepEqual(differing(instructed, flinched(instructed)), ['volatiles']);
+});
+
+test('a partial trap whose source has left is not converted', () => {
+  const played = start(pokemon('Charizard', ['firespin']), ['move 1 1, move 1', quiet]);
+  const [trapped] = played.battle.sides[1].active;
+  trapped.addVolatile('partiallytrapped', played.battle.sides[0].active[0], played.battle.dex.moves.get('firespin'));
+  assert.match(slotField(textOf(played), 1, 0, VOLATILES), /PARTIALLYTRAPPED/);
+  played.battle.sides[0].active[0].hp = 0;
+  assert.doesNotMatch(slotField(textOf(played), 1, 0, VOLATILES), /PARTIALLYTRAPPED/);
+});
+
 test('Quash: a pending move keeps its delayed order', () => {
   const lead = pokemon('Charizard', ['quash']);
   const fast = pokemon('Garchomp', ['uturn']);

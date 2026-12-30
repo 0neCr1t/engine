@@ -25,6 +25,7 @@ interface Fork {
 
 const ACCURACY_ERROR = 0.015;
 const INVOLVED_SHARE = 0.1;
+const FAINT_BY_ROLL = 'faint by the damage roll';
 
 const sum = (leaves: WeightedLeaf[], measure: 'expected' | 'actual') => leaves.reduce((total, leaf) => total + leaf[measure], 0);
 
@@ -73,6 +74,8 @@ function causeOf(fork: Fork, context: SignatureContext): string {
   const sameMove = moves.length > 1 && moves.every((move) => move[2] === moves[0][2] && move[3] === moves[0][3]);
   if (sameMove && moves.some((move) => move[4] !== moves[0][4])) return `target of ${moves[0][3]}`;
   if (sameMove || lines.some((line) => FAILED.test(line))) return accuracyCause(moves.at(0)?.[3] ?? shared.cause, fork);
+  const damage = lines.filter((line) => line.startsWith('|-damage|') && !line.includes('[from]'));
+  if (shared.move && damage.some((line) => line.endsWith('|0 fnt')) && damage.some((line) => !line.endsWith('|0 fnt'))) return FAINT_BY_ROLL;
   const critical = lines.some((line) => line.startsWith('|-crit|'));
   if (critical && shared.move) {
     const targets = hits.filter(({ move }) => move === shared.move.id).map(({ target }) => target);
@@ -85,7 +88,7 @@ function causeOf(fork: Fork, context: SignatureContext): string {
   return earlier || `${shared.cause}: ${effect?.slice(1) ?? 'end'}`;
 }
 
-export function probabilitySignature(leaves: WeightedLeaf[], context: SignatureContext): string {
+export function probabilitySignature(leaves: WeightedLeaf[], context: SignatureContext, wrongDamage: boolean): string | null {
   const causes = new Map<string, number>();
   for (const fork of forksOf(leaves)) {
     if (!fork.actual) continue;
@@ -94,5 +97,6 @@ export function probabilitySignature(leaves: WeightedLeaf[], context: SignatureC
     causes.set(cause, (causes.get(cause) ?? 0) + size);
   }
   const [largest] = [...causes].sort(([, a], [, b]) => b - a);
-  return `probability: ${largest?.[0] ?? 'no visible cause'}`;
+  const cause = largest?.[0] ?? 'no visible cause';
+  return cause === FAINT_BY_ROLL && wrongDamage ? null : `probability: ${cause}`;
 }

@@ -1,11 +1,27 @@
 const LOWEST_ROLL = 85;
 const HIGHEST_ROLL = 100;
+const ROLLS = HIGHEST_ROLL - LOWEST_ROLL + 1;
 
 type Method = (...args: any[]) => any;
 
 export interface RolledDamage {
   highest: number;
   mean: number;
+}
+
+export function splitRolls(highest: number, hp: number): { surviving: number; chance: number } {
+  let [fainting, lower, sum] = [0, 0, 0];
+  let rolled = Math.fround(highest * Math.fround(LOWEST_ROLL / 100));
+  const step = Math.fround(highest * Math.fround(0.01));
+  for (let roll = LOWEST_ROLL; roll <= HIGHEST_ROLL; roll++) {
+    if (Math.trunc((highest * roll) / 100) >= hp) fainting++;
+    if (rolled < hp) {
+      sum += Math.trunc(rolled);
+      lower++;
+    }
+    rolled = Math.fround(rolled + step);
+  }
+  return fainting < ROLLS ? { surviving: Math.trunc(sum / lower), chance: fainting / ROLLS } : { surviving: 0, chance: 0 };
 }
 
 export function rollDamage(battle: any, compute: () => number): RolledDamage {
@@ -42,7 +58,7 @@ export function rollDamage(battle: any, compute: () => number): RolledDamage {
       next = 0;
       sum += compute();
     }
-    return { highest, mean: Math.floor(sum / (HIGHEST_ROLL - LOWEST_ROLL + 1)) };
+    return { highest, mean: Math.floor(sum / ROLLS) };
   } finally {
     Object.assign(battle, { randomizer, runEvent, modify, add });
   }

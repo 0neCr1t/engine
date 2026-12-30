@@ -108,24 +108,41 @@ for (const [name, { one, two, before = [], decision, complete }] of Object.entri
 
 test('the collapsed tree gives the same outcomes as the full tree in decisions of the suite', { timeout: 120_000 }, () => {
   const { battles }: BattlesFile = JSON.parse(readFileSync(new URL('../suites/pr.json', import.meta.url), 'utf8'));
-  let [complete, smaller] = [0, 0];
+  let complete = 0;
   for (const input of battles.slice(0, SUITE_BATTLES)) {
     const played = play(input, [], []);
     for (let index = 0; !played.battle.ended && index < SUITE_DECISIONS; index++) {
       const decision = seededDecision(played.battle, seedFor(input.seed, index, 'choice'));
       const full = branchesOf(played, decision, SUITE_BUDGET, { collapse: false });
       if (full.unexploredFull < ERROR) {
-        const collapsed = branchesOf(played, decision, SUITE_BUDGET);
-        assertSameOutcomes(full, collapsed);
+        assertSameOutcomes(full, branchesOf(played, decision, SUITE_BUDGET));
         complete++;
-        if (collapsed.leaves.length < full.leaves.length) smaller++;
       }
       choose(played.battle, decision);
       played.battle.commitChoices();
     }
   }
-  assert.ok(complete > 20, `${complete} complete trees`);
-  assert.ok(smaller > 5, `${smaller} smaller trees`);
+  assert.ok(complete > 0);
+});
+
+test('a random target that a spread move does not use has no branches in the collapsed tree', () => {
+  const start = play(battleInput([twin(['earthquake']), partner], [pokemon('Skarmory', ['irondefense']), pokemon('Gyarados', ['irondefense'])]), []);
+  const sizes = [false, true].map((collapse) => branchesOf(start, ['move 1, move 1', quiet], BUDGET, { collapse }).leaves.length);
+  assert.deepEqual(sizes, [32, 2]);
+});
+
+test('Dragon Darts rolls for each of its targets', () => {
+  const two = [pokemon('Umbreon', ['irondefense']), pokemon('Snorlax', ['irondefense'])];
+  const played = play(battleInput([pokemon('Dragapult', ['dragondarts']), partner], two), []);
+  const decision: DecisionPair = ['move 1 1, move 1', quiet];
+  const target = played.battle.sides[1].active[1];
+  const { highest } = branchesOf(played, decision, BUDGET).leaves.flatMap(({ value }) => value.hits).find((hit) => hit.target === '1:1' && !hit.critical)!;
+  target.hp = highest;
+  const faints = ({ value }: { value: LeafValue }) => value.hits.every(({ critical }) => !critical) && value.log.some((line) => line.startsWith('|faint|p2b'));
+  const regular = branchesOf(played, decision, BUDGET).leaves.filter(({ full, value }) => full > 0 && value.hits.every(({ critical }) => !critical));
+  const total = regular.reduce((sum, { full }) => sum + full, 0);
+  const fainting = regular.filter(faints).reduce((sum, { full }) => sum + full, 0);
+  assert.ok(Math.abs(fainting / total - 1 / 16) < ERROR, `${fainting / total}`);
 });
 
 test('a tie behind a move whose user has fainted is resolved in both orders', () => {

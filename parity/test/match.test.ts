@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareView, type Mask, nearest, type Outcome, visibleDifferences } from '../src/match.ts';
+import { compareView, nearest, type Outcome, visibleDifferences } from '../src/match.ts';
 import { fieldName, type FieldValue, stateFields } from '../src/state-text.ts';
+import { editPokemon } from './support/mirror-bridge.ts';
 import { battleInput, play, pokemon, textOf } from './support/showdown-battle.ts';
 
 const { fields } = (() => {
@@ -48,6 +49,14 @@ test('a battle that ends on one side only is compared by its survivors', () => {
   assert.deepEqual(visibleDifferences(over, outcome(1)).map(({ owner, name }) => `${owner} ${name}`), ['0:0 hp', '0:1 hp', '0:2 hp', '0:3 hp']);
 });
 
+test('nearest: a branch that also continues goes first and an ended one is still compared by its Pokemon', () => {
+  const lost = (value: number) => ['0:0', '0:1', '0:2', '0:3'].map((owner) => hp(owner, value));
+  const leaf = outcome(1, hp('1:0', 20));
+  const ended = (value: number) => outcome(0.5, ...lost(0), hp('1:0', value));
+  assert.equal(nearestIndex(leaf, ended(20), outcome(0.1, ...lost(1), ['0:0', 'item', 'LEFTOVERS'])), 1);
+  assert.equal(nearestIndex(leaf, ended(90), ended(20)), 1);
+});
+
 test('probability: the tolerance is half a point and the unexplored mass only excuses an excess', () => {
   const leaves = [outcome(0.5), outcome(0.4, hp('0:0', 5))];
   const gaps = (one: number, two: number) => compareView(leaves, [outcome(one), outcome(two, hp('0:0', 5))], 0.1).gaps.length;
@@ -57,13 +66,42 @@ test('probability: the tolerance is half a point and the unexplored mass only ex
   assert.equal(gaps(0.62, 0.38), 2);
 });
 
-test('probability after an outcome: an unmatched leaf keeps the mass of its nearest branch', () => {
-  const leaves = [outcome(0.5, hp('0:0', 100)), outcome(0.5, hp('0:0', 50), ['0:0', 'item', 'LEFTOVERS'])];
-  const branches = [outcome(0.5, hp('0:0', 100)), outcome(0.5, hp('0:0', 51), ['0:0', 'item', 'LEFTOVERS'], ['0:0', 'status', 'BURN'])];
-  assert.deepEqual(compareView(leaves, branches, 0).unmatched, [1]);
-  const near = nearest(leaves[1], branches)!;
-  assert.equal(near.index, 1);
-  const hitPoints: Mask = { fields: new Set(near.differences.filter(({ name }) => name === 'hp').map(({ index }) => index)), pairs: new Map() };
-  assert.deepEqual(compareView(leaves, branches, 0, hitPoints).unmatched, [1]);
-  assert.deepEqual(compareView(leaves, branches, 0, { ...hitPoints, pairs: new Map([[1, 1]]) }).gaps, []);
+test('nearest: the probability only decides between equal distances', () => {
+  const leaf = outcome(0.1, hp('0:0', 100));
+  assert.equal(nearestIndex(leaf, outcome(0.9, hp('0:0', 90)), outcome(0.1, hp('0:0', 99))), 1);
+  assert.equal(nearestIndex(leaf, outcome(0.1, hp('0:0', 99)), outcome(0.9, hp('0:0', 101))), 1);
+});
+
+test('nearest: a volatile that differs hides its own counter and no other', () => {
+  const leaf = outcome(1, ['0:0!', 'volatiles', 'TAUNT'], ['0:0!', 'tauntTurns', 1]);
+  const missing = outcome(0.5);
+  const otherCounter = outcome(0.5, ['0:0!', 'encoreTurns', 1]);
+  assert.equal(nearestIndex(leaf, otherCounter, missing), 1);
+  const trapped = outcome(0.5, ['0:0!', 'volatiles', 'PARTIALLYTRAPPED'], ['0:0!', 'partiallytrappedTurns', 4], ['0:0!', 'trapperTurns', 1], ['0:1', 'item', 'A']);
+  assert.equal(nearestIndex(outcome(1), outcome(0.5, hp('0:0', 0), ['0:1', 'item', 'A']), trapped), 1);
+});
+
+const weakHit = (probability: number, value: number) => outcome(probability, hp('0:0', value));
+
+test('a wrong value in every branch does not hide a moved probability', () => {
+  const leaves = [weakHit(0.8, 60), weakHit(0.2, 100)];
+  const compared = (hit: number) => compareView(leaves, [weakHit(hit, 59), weakHit(1 - hit, 99)], 0);
+  assert.deepEqual([compared(0.8).gaps.length, compared(0.8).conclusive, compared(0.8).pairs.length], [0, true, 2]);
+  assert.deepEqual([compared(0.5).gaps.length, compared(0.5).conclusive, compared(0.5).pairs.length], [2, true, 2]);
+});
+
+test('an ambiguous pairing is not conclusive', () => {
+  const leaves = [weakHit(0.5, 60), weakHit(0.5, 62)];
+  const { gaps, conclusive } = compareView(leaves, [weakHit(0.3, 59), weakHit(0.7, 61)], 0);
+  assert.deepEqual([gaps.length, conclusive], [0, false]);
+});
+
+test('after the end of the battle only the Pokemon are compared', () => {
+  const over = ['0:0', '0:1', '0:2', '0:3'];
+  const ended = (text: string) => over.reduce((value, _, index) => editPokemon(value, 0, index, { 6: '0' }), text);
+  const text = textOf(play(battleInput([pokemon('Charizard', ['irondefense'])], [pokemon('Torkoal', ['irondefense'])]), []));
+  const changed = text.replace('/NONE;-1/', '/SUN;5/');
+  assert.notDeepEqual(stateFields(changed), stateFields(text));
+  assert.deepEqual(stateFields(ended(changed)), stateFields(ended(text)));
+  assert.notDeepEqual(stateFields(ended(editPokemon(text, 1, 0, { 6: '1' }))), stateFields(ended(text)));
 });

@@ -36,6 +36,12 @@ function createWriter(): Writer {
   };
 }
 
+const statsText = (f: string[]) => f.slice(13, 18).join('/');
+
+function restoredText(f: string[]): string {
+  return [f[0], f[2], f[3], f[8], statsText(f), Number(f[21]), ...f.slice(22, 26)].join();
+}
+
 function addPokemon(writer: Writer, key: string, text: string, rampaging: boolean): boolean {
   const [main, original] = text.split(',t:');
   const f = main.split(',');
@@ -50,7 +56,7 @@ function addPokemon(writer: Writer, key: string, text: string, rampaging: boolea
   add('ability', whenAlive(f[8]));
   add('baseAbility', f[9]);
   add('item', f[10]);
-  add('stats', whenAlive(f.slice(13, 18).join('/')));
+  add('stats', whenAlive(statsText(f)));
   add('status', alive ? f[18] : 'NONE');
   add('restTurns', alive && f[18] === 'SLEEP' ? Number(f[19]) : 0);
   add('sleepTurns', alive && f[18] === 'SLEEP' ? Number(f[20]) : 0);
@@ -62,7 +68,8 @@ function addPokemon(writer: Writer, key: string, text: string, rampaging: boolea
     add('pp', alive ? Number(pp) : 0);
     add('moveLock', alive && !rampaging ? disabled : 'false');
   }
-  add('transformed', !!original);
+  add('transformed', alive && !!original);
+  add('original', alive && original ? restoredText(original.split('~')) : '');
   return alive;
 }
 
@@ -76,6 +83,7 @@ interface SlotContext {
   effects: string[];
   history: boolean;
   targetHistory: boolean;
+  mayMoveAgain: boolean;
   paused: boolean;
   poisoned: boolean;
 }
@@ -84,7 +92,10 @@ function addSlot(writer: Writer, context: SlotContext): void {
   const { key, alive, text, effects } = context;
   const add = (name: string, value: FieldValue, missing: FieldValue = 0) => writer.add(key, name, alive ? value : missing);
   const present = text[1].split(':');
-  const ignored = new Set(['', 'NONE', 'SAVEDQUASH', present.includes('NORETREAT') ? 'TRAPPED' : '']);
+  const ignored = new Set(['', 'NONE', 'SAVEDQUASH']);
+  if (present.includes('NORETREAT')) ignored.add('TRAPPED');
+  if (present.includes('TRANSFORMED')) ignored.add('TYPECHANGE');
+  if (context.paused && !context.mayMoveAgain && text[16] === 'NONE') ignored.add('FLINCH');
   const volatiles = present.filter((name) => !ignored.has(name)).sort();
   const has = (name: string) => volatiles.includes(name);
   const [base, timers = ''] = text[2].split(';t:');
@@ -116,13 +127,13 @@ function addSlot(writer: Writer, context: SlotContext): void {
 }
 
 interface History {
-  over: boolean;
+  mayMoveAgain: boolean;
   paused: boolean;
   history: boolean;
   targetHistory: boolean;
 }
 
-function addSide(writer: Writer, n: number, text: string, { over, paused, history, targetHistory }: History): void {
+function addSide(writer: Writer, n: number, text: string, { mayMoveAgain, paused, history, targetHistory }: History): void {
   const f = text.split('=');
   const [conditions, effects = EMPTY_EFFECTS] = f[7].split(';d:');
   const values = conditions.split(';');
@@ -135,7 +146,7 @@ function addSide(writer: Writer, n: number, text: string, { over, paused, histor
     const roster = Number(slot[0]);
     addSlot(writer, {
       key: `${n}:${index}!`,
-      alive: alive[roster] && !over,
+      alive: alive[roster],
       text: slot,
       guard: index ? f[51] : condition('protect'),
       toxic: index ? f[52] : condition('toxiccount'),
@@ -143,6 +154,7 @@ function addSide(writer: Writer, n: number, text: string, { over, paused, histor
       effects: perSlot[index],
       history,
       targetHistory,
+      mayMoveAgain,
       paused,
       poisoned: f[roster].split(',')[18] === 'TOXIC',
     });
@@ -159,11 +171,12 @@ function addSide(writer: Writer, n: number, text: string, { over, paused, histor
 export function stateFields(text: string): Fields {
   const writer = createWriter();
   const parts = text.split('/');
+  const targetHistory = TARGET_HISTORY_MOVES.test(text);
   const context = {
-    over: parts.slice(0, 2).some((side) => side.split('=').slice(0, TEAM.length).every((pokemon) => pokemon.split(',')[6] === '0')),
+    mayMoveAgain: targetHistory || text.includes(',DANCER,'),
     paused: parts.slice(0, 2).some((side) => [22, 44].some((index) => side.split('=')[index] === 'true')),
     history: HISTORY_MOVES.test(text),
-    targetHistory: TARGET_HISTORY_MOVES.test(text),
+    targetHistory,
   };
   addSide(writer, 0, parts[0], context);
   addSide(writer, 1, parts[1], context);
@@ -177,8 +190,11 @@ export function stateFields(text: string): Fields {
   writer.add('', 'trickRoom', room);
   writer.add('', 'trickRoomTurns', room === 'true' ? Number(roomTurns) : 0);
   writer.add('', 'teamPreview', parts[5]);
-  return writer.values;
+  const { values } = writer;
+  return battleOver(values) ? values.map((value, index) => (keptAtTheEnd(names[index]) ? value : '')) : values;
 }
+
+const keptAtTheEnd = ({ owner, name }: FieldName) => name === 'active' || /^\d:\d$/.test(owner);
 
 export function battleOver(values: Fields): boolean {
   return ['0', '1'].some((side) => names.every(({ owner, name }, index) => name !== 'hp' || owner[0] !== side || values[index] === 0));

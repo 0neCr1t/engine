@@ -1,5 +1,5 @@
 import type { Blocks } from './choices.ts';
-import { type Difference, isSurvival } from './match.ts';
+import { type Difference, effectOf, isSurvival, toggledVolatiles } from './match.ts';
 import type { Hit } from './normalize.ts';
 import type { PokemonFacts } from './state-text.ts';
 
@@ -54,17 +54,10 @@ const ROUNDING_GAP = 3;
 const SHARE_ERROR = 1.5;
 const DAMAGE_INPUTS = new Set(['species', 'stats', 'ability', 'types', 'boosts', 'status', 'item', 'weather', 'terrain', 'weight']);
 const DRAINING_EFFECTS = new Set(['PARTIALLYTRAPPED', 'LEECHSEED', 'CURSE', 'SALTCURE', 'SYRUPBOMB', 'NIGHTMARE', 'AQUARING', 'INGRAIN', 'SUBSTITUTE']);
-const FORM_FIELDS = new Set(['species', 'types', 'baseTypes', 'ability', 'baseAbility', 'stats', 'weight', 'mega', 'move', 'pp', 'moveLock', 'transformed', 'maxhp']);
+const FORM_FIELDS = new Set(['species', 'types', 'baseTypes', 'ability', 'baseAbility', 'stats', 'weight', 'mega', 'move', 'pp', 'moveLock', 'transformed', 'original', 'maxhp']);
 const ACTION_FIELDS = new Set(['pp', 'lastUsed', 'protectStreak', 'lastTarget', 'allySwitchStreak']);
 const SHARED_FIELDS = new Set(['ability', 'stats']);
 const PENDING_FIELDS = new Set(['savedMove', 'savedTarget']);
-const EFFECT_FIELDS: Record<string, string> = {
-  trapperTurns: 'partiallytrapped',
-  leechSeeder: 'leechseed',
-  syrupBombTurns: 'syrupbomb',
-  syrupBombSource: 'syrupbomb',
-  octolockSource: 'octolock',
-};
 const RENAMED_FIELDS: Record<string, string> = {
   substitute: 'hp',
   baseTypes: 'types',
@@ -131,11 +124,6 @@ export function segments(log: string[], { dex, names, before }: SignatureContext
   return out;
 }
 
-function toggledVolatiles({ expected, actual }: Difference): string[] {
-  const [wanted, found] = [String(expected).split(','), String(actual).split(',')];
-  return [...wanted.filter((item) => !found.includes(item)), ...found.filter((item) => !wanted.includes(item))].filter(Boolean);
-}
-
 function symptomsOf(difference: Difference): Symptom[] {
   const { name, owner } = difference;
   const symptom = (field: string, effect = ''): Symptom => ({ owner, field, effect, difference });
@@ -143,7 +131,7 @@ function symptomsOf(difference: Difference): Symptom[] {
   if (name.startsWith('boost ')) return [symptom('boosts')];
   if (ACTION_FIELDS.has(name)) return [symptom('action')];
   if (RENAMED_FIELDS[name]) return [symptom(RENAMED_FIELDS[name])];
-  const effect = EFFECT_FIELDS[name] ?? (name.endsWith('Turns') ? name.slice(0, -'Turns'.length) : '');
+  const effect = effectOf(name);
   return [effect ? symptom(`${effect.toUpperCase()} turns`, effect) : symptom(name)];
 }
 
@@ -407,6 +395,7 @@ export function mainCause(causes: CauseGroup[]): CauseGroup {
 
 export function failureSignature(kind: string, message: string): string {
   const ended = kind === 'crash' && message.startsWith('ended ');
+  message = message.replace(/^action (one|two)/, 'action');
   return `engine-${kind}: ${ended ? 'the process ended' : message.replace(/:\d+$/, '').replace(/-?\d+(\.\d+)?/g, 'N')}`;
 }
 
