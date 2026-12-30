@@ -2035,6 +2035,42 @@ fn heal_target_doubles(
 #[cfg(feature = "doubles")]
 fn fling_item_base_power(item: Items) -> Option<f32> {
     match item {
+        Items::MENTALHERB => Some(10.0),
+        Items::QUICKCLAW => Some(80.0),
+        Items::EJECTBUTTON if !cfg!(feature = "gen4") => Some(30.0),
+        Items::REDCARD if !cfg!(feature = "gen4") => Some(10.0),
+        Items::SAFETYGOGGLES if !cfg!(any(feature = "gen4", feature = "gen5")) => Some(80.0),
+        Items::EJECTPACK
+            if cfg!(any(
+                feature = "gen8",
+                feature = "gen9",
+                feature = "champions"
+            )) =>
+        {
+            Some(50.0)
+        }
+        Items::ROOMSERVICE
+            if cfg!(any(
+                feature = "gen8",
+                feature = "gen9",
+                feature = "champions"
+            )) =>
+        {
+            Some(100.0)
+        }
+        Items::ABILITYSHIELD | Items::MIRRORHERB
+            if cfg!(any(feature = "gen9", feature = "champions")) =>
+        {
+            Some(30.0)
+        }
+        item if cfg!(any(
+            feature = "gen6",
+            feature = "gen7",
+            feature = "champions"
+        )) && super::state::is_mega_stone(item) =>
+        {
+            Some(80.0)
+        }
         Items::IRONBALL => Some(130.0),
         Items::HARDSTONE => Some(100.0),
         Items::THICKCLUB
@@ -2170,7 +2206,55 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         | Items::TANGABERRY
         | Items::WACANBERRY
         | Items::YACHEBERRY => Some(10.0),
+        item if super::state::is_mega_stone(item) => None,
+        Items::ABILITYSHIELD
+        | Items::ADAMANTCRYSTAL
+        | Items::BLANKPLATE
+        | Items::BUGGEM
+        | Items::DARKGEM
+        | Items::DRAGONGEM
+        | Items::EJECTBUTTON
+        | Items::EJECTPACK
+        | Items::ELECTRICGEM
+        | Items::FAIRYGEM
+        | Items::FIGHTINGGEM
+        | Items::FIREGEM
+        | Items::FLYINGGEM
+        | Items::GHOSTGEM
+        | Items::GRASSGEM
+        | Items::GRISEOUSCORE
+        | Items::GROUNDGEM
+        | Items::ICEGEM
+        | Items::LUSTROUSGLOBE
+        | Items::MIRRORHERB
+        | Items::NONE
+        | Items::NORMALGEM
+        | Items::POISONGEM
+        | Items::PSYCHICGEM
+        | Items::REDCARD
+        | Items::ROCKGEM
+        | Items::ROOMSERVICE
+        | Items::RUSTEDSHIELD
+        | Items::RUSTEDSWORD
+        | Items::SAFETYGOGGLES
+        | Items::STEELGEM
+        | Items::UNKNOWNITEM
+        | Items::WATERGEM => None,
+        #[cfg(test)]
+        _ => panic!("missing Fling classification for {:?}", item),
+        #[cfg(not(test))]
         _ => None,
+    }
+}
+
+#[cfg(all(test, feature = "doubles"))]
+#[test]
+fn fling_has_an_explicit_rule_for_every_item() {
+    for &item in Items::ALL {
+        let _ = fling_item_base_power(item);
+    }
+    for (item, expected) in [(Items::MENTALHERB, 10.0), (Items::QUICKCLAW, 80.0)] {
+        assert_eq!(fling_item_base_power(item), Some(expected));
     }
 }
 
@@ -2213,7 +2297,12 @@ fn choice_before_move_doubles(
         .get_side_immutable(attacking_side_ref)
         .get_active_immutable();
     let item = attacker.item;
-    let Some(bp) = (!embargo && !klutz && !attacker.item_is_permanent())
+    let permanent = if super::state::is_mega_stone(item) {
+        attacker.mega_evolved || attacker.id.mega_evolve_target(item).is_some()
+    } else {
+        attacker.item_is_permanent()
+    };
+    let Some(bp) = (!embargo && !klutz && !permanent)
         .then(|| fling_item_base_power(item))
         .flatten()
     else {

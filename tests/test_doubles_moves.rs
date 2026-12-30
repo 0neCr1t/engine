@@ -1882,6 +1882,62 @@ fn round_and_echoed_voice_sound_mechanics_in_doubles() {
 }
 
 #[test]
+fn fling_uses_the_items_available_in_each_generation() {
+    let gen5_or_later = !cfg!(feature = "gen4");
+    let gen6_or_later = !cfg!(any(feature = "gen4", feature = "gen5"));
+    let gen8_or_later = cfg!(any(
+        feature = "gen8",
+        feature = "gen9",
+        feature = "champions"
+    ));
+    let gen9_or_champions = cfg!(any(feature = "gen9", feature = "champions"));
+    let stones = cfg!(any(
+        feature = "gen6",
+        feature = "gen7",
+        feature = "champions"
+    ));
+    for (item, species, succeeds) in [
+        (Items::MENTALHERB, PokemonName::SNORLAX, true),
+        (Items::QUICKCLAW, PokemonName::SNORLAX, true),
+        (Items::EJECTBUTTON, PokemonName::SNORLAX, gen5_or_later),
+        (Items::REDCARD, PokemonName::SNORLAX, gen5_or_later),
+        (Items::SAFETYGOGGLES, PokemonName::SNORLAX, gen6_or_later),
+        (Items::EJECTPACK, PokemonName::SNORLAX, gen8_or_later),
+        (Items::ROOMSERVICE, PokemonName::SNORLAX, gen8_or_later),
+        (
+            Items::ABILITYSHIELD,
+            PokemonName::SNORLAX,
+            gen9_or_champions,
+        ),
+        (Items::MIRRORHERB, PokemonName::SNORLAX, gen9_or_champions),
+        (Items::CHARIZARDITEX, PokemonName::SNORLAX, stones),
+        (Items::CHARIZARDITEX, PokemonName::CHARIZARD, false),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].item = item;
+        state.side_one.pokemon[P0].id = species;
+        set_move(&mut state, A, P0, Choices::FLING);
+        let branches = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS; 2],
+            false,
+        );
+        assert!(!branches.is_empty());
+        for branch in branches {
+            let after = apply(&state, &branch);
+            assert_eq!(
+                after.side_one.pokemon[P0].item == Items::NONE,
+                succeeds,
+                "{:?}",
+                item
+            );
+            assert_eq!(after.side_two.pokemon[P0].hp < 200, succeeds, "{:?}", item);
+        }
+    }
+}
+
+#[test]
 fn fling_bestow_and_trick_on_ally_and_foe() {
     let mut fl_ally = battle();
     fl_ally.side_one.pokemon[P0].item = Items::SITRUSBERRY;

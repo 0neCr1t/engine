@@ -311,6 +311,9 @@ macro_rules! define_items {
         impl Items {
             $(pub const $item: Self = Self((ItemId::$item as u16).to_le_bytes());)+
 
+            #[cfg(test)]
+            pub(super) const ALL: &[Self] = &[$(Self::$item),+];
+
             pub fn try_from_str(input: &str) -> Option<Self> {
                 ItemId::try_from_str(input).map(Self::from_id)
             }
