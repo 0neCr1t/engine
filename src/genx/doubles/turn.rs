@@ -2370,8 +2370,14 @@ fn move_step(
     let others_pending = turn.actors.iter().enumerate().any(|(other, actor)| {
         branch.pending & bit(other) != 0
             && actor.as_ref().is_some_and(|actor| {
-                (!is_doubles_state(state) || actor.choice.move_id != Choices::NONE)
-                    && acts(state, &branch.actor_position(other), actor)
+                let position = branch.actor_position(other);
+                let recharging =
+                    slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+                        .is_some_and(|statuses| {
+                            statuses.contains(&PokemonVolatileStatus::MUSTRECHARGE)
+                        });
+                (!is_doubles_state(state) || actor.choice.move_id != Choices::NONE || recharging)
+                    && acts(state, &position, actor)
             })
     });
     let action_start = branch.ins.instruction_list.len();

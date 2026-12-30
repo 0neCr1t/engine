@@ -1357,3 +1357,30 @@ fn an_aborted_move_that_cannot_repeat_stays_available() {
         }
     }
 }
+
+#[test]
+fn protect_counts_a_recharging_ally_as_pending() {
+    use poke_engine::engine::state::PokemonVolatileStatus;
+
+    for recharging in [false, true] {
+        let mut state = battle();
+        moves(
+            &mut state,
+            [Choices::PROTECT, Choices::NONE],
+            [Choices::NONE; 2],
+        );
+        if recharging {
+            state.side_one.swap_slots();
+            state
+                .side_one
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::MUSTRECHARGE);
+            state.side_one.swap_slots();
+        }
+        let branches = simulate(&state, [SELF, PASS], [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            assert_eq!(after.side_one.side_conditions.protect, i8::from(recharging));
+        }
+    }
+}
