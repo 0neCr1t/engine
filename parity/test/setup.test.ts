@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setupShowdown } from '../src/setup.ts';
+import { git } from './support/git.ts';
 
 const timeout = 60_000;
 const script = fileURLToPath(new URL('../src/setup.ts', import.meta.url));
@@ -14,16 +15,11 @@ const repository = path.join(root, 'repository');
 const manifest = { name: 'fake-showdown', version: '1.0.0' };
 
 mkdirSync(repository);
-git('init', '--quiet');
+git(repository, 'init', '--quiet');
 const first = commit('one');
 const second = commit('two');
 
 after(() => rmSync(root, { recursive: true, force: true }));
-
-function git(...args: string[]): string {
-  const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false'];
-  return execFileSync('git', [...identity, ...args], { cwd: repository, encoding: 'utf8' }).trim();
-}
 
 function commit(version: string): string {
   writeFileSync(path.join(repository, 'package.json'), JSON.stringify(manifest));
@@ -32,9 +28,9 @@ function commit(version: string): string {
     JSON.stringify({ ...manifest, lockfileVersion: 3, packages: { '': manifest } }),
   );
   writeFileSync(path.join(repository, 'build'), `require('node:fs').appendFileSync('built', '${version}');`);
-  git('add', '.');
-  git('commit', '--quiet', '-m', version);
-  return git('rev-parse', 'HEAD');
+  git(repository, 'add', '.');
+  git(repository, 'commit', '--quiet', '-m', version);
+  return git(repository, 'rev-parse', 'HEAD');
 }
 
 function builtVersion(directory: string): string {

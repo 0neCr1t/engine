@@ -10,7 +10,18 @@ export function checkBunVersion(actual: string, pinned: string): void {
   }
 }
 
-export function compile(sim: string, sources: string, out: string): void {
+export function checkoutCommit(directory: string): string {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: directory, encoding: 'utf8' }).trim();
+  if (git('rev-parse', '--show-prefix') !== '') throw new Error(`${directory} is not the root of a Git checkout`);
+  const commit = git('rev-parse', 'HEAD');
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`${directory} is at ${commit}, which is not a 40-character commit`);
+  if (git('status', '--porcelain', '--untracked-files=no') !== '') {
+    throw new Error(`${directory} has modified tracked files`);
+  }
+  return commit;
+}
+
+export function compile(sim: string, commit: string, sources: string, out: string): void {
   const temporary = mkdtempSync(path.join(tmpdir(), 'parity-build-'));
   try {
     const entry = path.join(temporary, 'parity.ts');
@@ -20,7 +31,7 @@ export function compile(sim: string, sources: string, out: string): void {
 import { registerShowdown } from ${JSON.stringify(path.join(sources, 'showdown.ts'))};
 import { main } from ${JSON.stringify(path.join(sources, 'cli.ts'))};
 
-registerShowdown(sim);
+registerShowdown(sim, ${JSON.stringify(commit)});
 process.exitCode = await main(process.argv.slice(2));
 `,
     );
@@ -39,12 +50,13 @@ function main(): void {
   const showdown = path.resolve(values.showdown ?? path.join(parity, '.showdown'));
   const sim = path.join(showdown, 'sim', 'index.ts');
   if (!existsSync(sim)) throw new Error(`${showdown} is not a Showdown checkout: run setup.ts first`);
+  const commit = checkoutCommit(showdown);
   checkBunVersion(
     execFileSync('bun', ['--version'], { encoding: 'utf8' }),
     readFileSync(path.join(parity, 'BUN_VERSION'), 'utf8'),
   );
-  compile(sim, import.meta.dirname, out);
-  console.log(`Built ${out}`);
+  compile(sim, commit, import.meta.dirname, out);
+  console.log(`Built ${out} with Showdown ${commit}`);
 }
 
 if (import.meta.main) {
