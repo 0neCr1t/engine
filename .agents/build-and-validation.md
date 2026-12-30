@@ -153,8 +153,8 @@ opens or updates one pull request. Its logic is in
 - Keep the job that runs Showdown without write permission, and the job that
   publishes without third-party code.
 - Pin actions by commit and name the version in the step name.
-- A new Bun version changes `parity/BUN_VERSION` and `BUN_SHA256` in both parity
-  workflows. The checksum is the one of `bun-linux-x64.zip` in the
+- A new Bun version changes `parity/BUN_VERSION` and `BUN_SHA256` in
+  [install-bun](../.github/actions/install-bun/action.yml). The checksum is the one of `bun-linux-x64.zip` in the
   `SHASUMS256.txt` of the Bun release.
 
 ## Python reference

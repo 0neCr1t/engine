@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
       PARITY_BRIDGE: ${{ github.workspace }}/parity/bridge/target/release/parity-bridge
 
     steps:
@@ -32,13 +31,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install Bun
-        run: |
-          version="$(tr -d '\r\n' < parity/BUN_VERSION)"
-          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/bun.zip" \
-            "https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip"
-          echo "${BUN_SHA256}  ${RUNNER_TEMP}/bun.zip" | sha256sum --check
-          unzip -q -j "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP/bun"
-          echo "$RUNNER_TEMP/bun" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-bun
 
       - name: Read the Rust version
         id: rust

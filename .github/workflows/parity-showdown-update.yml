@@ -22,8 +22,6 @@ jobs:
       contents: read
     outputs:
       candidate: ${{ steps.check.outputs.candidate }}
-    env:
-      BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
 
     steps:
       - name: Check out the repository (actions/checkout v7.0.1)
@@ -45,13 +43,7 @@ jobs:
 
       - name: Install Bun
         if: steps.check.outputs.candidate != ''
-        run: |
-          version="$(tr -d '\r\n' < parity/BUN_VERSION)"
-          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/bun.zip" \
-            "https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip"
-          echo "${BUN_SHA256}  ${RUNNER_TEMP}/bun.zip" | sha256sum --check
-          unzip -q -j "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP/bun"
-          echo "$RUNNER_TEMP/bun" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-bun
 
       - name: Build the bridge
         if: steps.check.outputs.candidate != ''
@@ -61,10 +53,11 @@ jobs:
         if: steps.check.outputs.candidate != ''
         env:
           CANDIDATE: ${{ steps.check.outputs.candidate }}
-        run: |
-          node parity/src/update-showdown.ts compare --commit "$CANDIDATE" \
-            --work "$RUNNER_TEMP/parity-work" --out "$RUNNER_TEMP/parity-update"
-          cat "$RUNNER_TEMP/parity-update/report.md" >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          node parity/src/update-showdown.ts compare
+          --commit "$CANDIDATE"
+          --work "$RUNNER_TEMP/parity-work"
+          --out "$RUNNER_TEMP/parity-update"
 
       - name: Build the executable
         if: steps.check.outputs.candidate != ''
@@ -119,4 +112,9 @@ jobs:
       - name: Publish the pull request
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node parity/src/update-showdown.ts publish --input "$RUNNER_TEMP/parity-update"
+          CANDIDATE: ${{ needs.compare.outputs.candidate }}
+        run: >-
+          node parity/src/update-showdown.ts publish
+          --commit "$CANDIDATE"
+          --input "$RUNNER_TEMP/parity-update"
+          --summary "$GITHUB_STEP_SUMMARY"

@@ -16,6 +16,7 @@ import {
   readUpdate,
   UPDATE_BRANCH,
   UPDATE_TITLE,
+  withoutRunnerControl,
   writeReport,
   type CommandResult,
   type RunGitHub,
@@ -85,6 +86,7 @@ function createPublishFixture() {
   git(root, 'push', '--quiet', 'origin', 'main');
 
   const request = {
+    commit: candidate,
     input: writeUpdate(candidate),
     repository: REPOSITORY,
     dryRun: false,
@@ -117,14 +119,16 @@ test('parseCommit accepts only a full lowercase hash', () => {
 });
 
 test('the command line rejects invalid arguments without a stack trace', { timeout }, () => {
+  const commit = 'a'.repeat(40);
   const commands = [
     [],
     ['merge'],
     ['check', '--unknown'],
     ['compare', '--commit', 'main', '--out', path.join(directory, 'out'), '--work', path.join(directory, 'work')],
     ['compare', '--out', path.join(directory, 'out')],
-    ['publish', '--input', directory, '--repository', 'not a repository', '--dry-run'],
-    ['publish', '--input', path.join(directory, 'missing'), '--repository', REPOSITORY, '--dry-run'],
+    ['publish', '--input', directory, '--repository', REPOSITORY, '--dry-run'],
+    ['publish', '--commit', commit, '--input', directory, '--repository', 'not a repository', '--dry-run'],
+    ['publish', '--commit', commit, '--input', path.join(directory, 'missing'), '--repository', REPOSITORY, '--dry-run'],
   ];
 
   for (const args of commands) {
@@ -327,7 +331,7 @@ test('publish updates its pull request without rewriting the branch', { timeout 
   const next = commitFile(showdown, 'sim/battle.ts', 'three');
   rmSync(request.input, { recursive: true });
   const gitHub = fakeGitHub(open);
-  const message = publish({ ...request, input: writeUpdate(next) }, gitHub.run);
+  const message = publish({ ...request, commit: next, input: writeUpdate(next) }, gitHub.run);
 
   assert.equal(message, 'Updated pull request #7');
   assert.deepEqual(gitHub.calls.map(({ args }) => args.includes('POST')), [false, false]);
@@ -354,9 +358,88 @@ test('publish rejects a commit that is not ahead in the default branch', { timeo
   for (const [commit, expected] of [[fork, /not in the default branch/], [pinned, /already the pinned/]] as const) {
     rmSync(request.input, { recursive: true });
     writeUpdate(commit);
-    assert.throws(() => publish(request, gitHub.run), expected);
+    assert.throws(() => publish({ ...request, commit }, gitHub.run), expected);
   }
   assert.deepEqual(gitHub.calls, []);
+});
+
+test('publish rejects a commit that the comparison job did not choose', { timeout }, () => {
+  const { showdown, remote, request } = createPublishFixture();
+  const other = commitFile(showdown, 'sim/battle.ts', 'three');
+
+  assert.throws(() => publish({ ...request, commit: other }, fakeGitHub([]).run), /the update is for/);
+  assert.deepEqual(remoteBranches(remote), ['main']);
+});
+
+test('publish writes the baseline again instead of the received text', { timeout }, () => {
+  const { candidate, remote, request } = createPublishFixture();
+  const expected = formatBaseline(baselineOf(candidate));
+  const hidden = JSON.stringify(JSON.parse(expected)).replace('{', '{"signatures":{"outcome: hidden":{"issue":1}},');
+  writeFileSync(path.join(request.input, 'baseline.json'), hidden);
+
+  publish(request, fakeGitHub([]).run);
+
+  assert.equal(git(remote, 'show', `${UPDATE_BRANCH}:parity/baseline.json`), expected.trim());
+});
+
+test('a late retry keeps what main has gained outside the comparison', { timeout }, () => {
+  const { remote, root, request } = createPublishFixture();
+  const compared = git(root, 'rev-parse', 'HEAD');
+  commitFile(root, 'docs/notes.md', 'new');
+  git(root, 'push', '--quiet', 'origin', 'main');
+  git(root, 'checkout', '--quiet', '--detach', compared);
+
+  publish(request, fakeGitHub([]).run);
+
+  assert.equal(git(remote, 'diff', '--name-only', 'main', UPDATE_BRANCH), 'parity/SHOWDOWN_COMMIT\nparity/baseline.json');
+});
+
+test('a late retry is rejected when main has changed what was compared', { timeout }, () => {
+  for (const file of ['parity/suites/pr.json', 'src/state.rs']) {
+    const { remote, root, request } = createPublishFixture();
+    const compared = git(root, 'rev-parse', 'HEAD');
+    commitFile(root, file, 'new');
+    git(root, 'push', '--quiet', 'origin', 'main');
+    git(root, 'checkout', '--quiet', '--detach', compared);
+
+    assert.throws(() => publish(request, fakeGitHub([]).run), /changed in main after this comparison/);
+    assert.deepEqual(remoteBranches(remote), ['main']);
+    directory = path.join(directory, 'next');
+    mkdirSync(directory);
+  }
+});
+
+test('a late retry does not replace a newer Showdown commit', { timeout }, () => {
+  const { showdown, candidate, remote, request } = createPublishFixture();
+  const newer = commitFile(showdown, 'sim/battle.ts', 'three');
+  rmSync(request.input, { recursive: true });
+  publish({ ...request, commit: newer, input: writeUpdate(newer) }, fakeGitHub([]).run);
+  const tip = git(remote, 'rev-parse', UPDATE_BRANCH);
+  rmSync(request.input, { recursive: true });
+  writeUpdate(candidate);
+
+  assert.throws(() => publish(request, fakeGitHub([]).run), /already has the newer Showdown commit/);
+  assert.equal(git(remote, 'rev-parse', UPDATE_BRANCH), tip);
+});
+
+test('publish writes a harmless report in the job summary', { timeout }, () => {
+  const { request } = createPublishFixture();
+  const report = '<img src=x> @octocat closes #1\n```\n';
+  writeFileSync(path.join(request.input, 'report.md'), report);
+  const summary = path.join(directory, 'summary.md');
+
+  publish({ ...request, summary, dryRun: true }, fakeGitHub([]).run);
+
+  assert.equal(readFileSync(summary, 'utf8'), `${neutralizeMarkdown(report)}\n`);
+});
+
+test('withoutRunnerControl hides the control variables of Actions', () => {
+  const kept = { PATH: 'bin', HOME: 'home', PARITY_BRIDGE: 'bridge', RUNNER_TEMP: 'temp' };
+  const hidden = ['GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'NODE_OPTIONS'];
+
+  const environment = withoutRunnerControl({ ...kept, ...Object.fromEntries(hidden.map((name) => [name, 'x'])) });
+
+  assert.deepEqual(environment, kept);
 });
 
 test('publish refuses to run from a commit that is not in main', { timeout }, () => {

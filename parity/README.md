@@ -377,13 +377,23 @@ before merging.
   workflows for a pull request created with `GITHUB_TOKEN`.
 - Each run replaces the content of the branch. Merge it, or move your changes to
   another branch, before the next run.
-- The executable for Linux x64 is an artifact of the workflow run. After
-  extracting it, restore its permission with `chmod +x parity`.
+- The executable for Linux x64 is an artifact of the workflow run. It contains a
+  Showdown commit that nobody has reviewed until the pull request is merged, so
+  treat it as untrusted code before that. After extracting it, restore its
+  permission with `chmod +x parity`.
 
 The repository must allow Actions to create pull requests: Settings > Actions >
 General > Workflow permissions > "Allow GitHub Actions to create and approve pull
 requests". Without it the workflow pushes the branch and fails with a message that
-names the setting. Enable it and run the workflow again.
+names the setting. Enable it and start a new run. Retrying an old one is refused
+when `parity/` or `src/` have changed in `main` since then, or when the branch
+already has a newer Showdown commit.
+
+The job that runs the new Showdown commit has no write permission and does not
+write the report of the job summary: the job that publishes does, after making its
+Markdown harmless. The comparison also hides the control variables of Actions from
+the processes that run Showdown. That is an extra precaution, not a barrier: code
+in the same job can find those files by other means.
 
 ### Run it locally
 
@@ -392,12 +402,13 @@ Build the bridge first. `--out` must not exist.
 ```bash
 node parity/src/update-showdown.ts check
 node parity/src/update-showdown.ts compare --commit <sha> --work <directory> --out <new directory>
-node parity/src/update-showdown.ts publish --input <new directory> --repository <owner>/<name> --dry-run
+node parity/src/update-showdown.ts publish --commit <sha> --input <new directory> --repository <owner>/<name> --dry-run
 ```
 
 `check` prints `candidate=<sha>`, or `candidate=` when there is nothing new.
 `publish --dry-run` validates the directory and prints the pull request without
-publishing anything. It needs `gh` with a session.
+publishing anything. It does not check `main` or the branch, which only matter when
+it publishes. It needs `gh` with a session.
 
 ## Add another format
 

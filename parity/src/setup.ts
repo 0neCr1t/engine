@@ -1,5 +1,5 @@
 import { execFileSync, execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -19,8 +19,15 @@ function download(commit: string, directory: string, repository: string): void {
   if (head !== commit) throw new Error(`the checkout is at ${head}, expected ${commit}`);
 }
 
-function remove(directory: string): void {
-  rmSync(directory, { recursive: true, force: true });
+function replaceDirectory(target: string, replacement: string, previous: string): void {
+  const isReplaced = existsSync(target);
+  if (isReplaced) renameSync(target, previous);
+  try {
+    renameSync(replacement, target);
+  } catch (error) {
+    if (isReplaced) renameSync(previous, target);
+    throw error;
+  }
 }
 
 export function setupShowdown(commit: string, out: string, repository = SHOWDOWN_REPOSITORY): void {
@@ -31,18 +38,19 @@ export function setupShowdown(commit: string, out: string, repository = SHOWDOWN
     throw new Error(`${out} is not empty and was not created by this command`);
   }
 
-  const partial = `${out}.partial`;
-  const previous = `${out}.previous`;
-  remove(partial);
-  mkdirSync(partial, { recursive: true });
-  download(commit, partial, repository);
-  execSync('npm ci --ignore-scripts --no-audit --no-fund', { cwd: partial, stdio: 'inherit' });
-  execFileSync('node', ['build'], { cwd: partial, stdio: 'inherit' });
-  writeFileSync(path.join(partial, MARKER), '');
-  remove(previous);
-  if (existsSync(out)) renameSync(out, previous);
-  renameSync(partial, out);
-  remove(previous);
+  mkdirSync(path.dirname(out), { recursive: true });
+  const temporary = mkdtempSync(`${out}.setup-`);
+  try {
+    const checkout = path.join(temporary, 'checkout');
+    mkdirSync(checkout);
+    download(commit, checkout, repository);
+    execSync('npm ci --ignore-scripts --no-audit --no-fund', { cwd: checkout, stdio: 'inherit' });
+    execFileSync('node', ['build'], { cwd: checkout, stdio: 'inherit' });
+    writeFileSync(path.join(checkout, MARKER), '');
+    replaceDirectory(out, checkout, path.join(temporary, 'previous'));
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
 }
 
 function main(): void {

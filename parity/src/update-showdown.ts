@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseBaseline } from './baseline.ts';
+import { formatBaseline, parseBaseline } from './baseline.ts';
 import type { Baseline } from './baseline.ts';
 import { InputError } from './types.ts';
 
@@ -67,14 +67,14 @@ export type RunGitHub = (args: string[], input?: string) => CommandResult;
 
 interface CommandOptions {
   cwd?: string;
-  env?: Record<string, string>;
+  env?: NodeJS.ProcessEnv;
   input?: string;
 }
 
 function runCommand(program: string, args: string[], options: CommandOptions = {}): CommandResult {
   const result = spawnSync(program, args, {
     cwd: options.cwd,
-    env: { ...process.env, ...options.env },
+    env: options.env,
     input: options.input,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -207,8 +207,15 @@ export function writeReport(before: Baseline, after: Baseline, illegal: IllegalB
   return limitLines(lines, MAX_BYTES[REPORT_FILE]);
 }
 
+export function withoutRunnerControl(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const isControl = (name: string) => /^(GITHUB_|ACTIONS_|NODE_OPTIONS$)/i.test(name);
+  return Object.fromEntries(Object.entries(environment).filter(([name]) => !isControl(name)));
+}
+
 const runNodeTool: RunTool = (script, args, env) =>
-  runCommand(process.execPath, [path.join(import.meta.dirname, script), ...args], { env });
+  runCommand(process.execPath, [path.join(import.meta.dirname, script), ...args], {
+    env: { ...withoutRunnerControl(process.env), ...env },
+  });
 
 function findIllegalBattles(
   battles: { id: string }[],
@@ -303,11 +310,11 @@ export function readUpdate(directory: string): Update {
     return readFileSync(file, 'utf8');
   };
   const commit = parseCommit(readText(COMMIT_FILE));
-  const baseline = readText(BASELINE_FILE);
-  if (parseBaseline(baseline).showdownCommit !== commit) {
+  const baseline = parseBaseline(readText(BASELINE_FILE));
+  if (baseline.showdownCommit !== commit) {
     throw new InputError(`${BASELINE_FILE} and ${COMMIT_FILE} name different commits`);
   }
-  return { commit, baseline, report: readText(REPORT_FILE) };
+  return { commit, baseline: formatBaseline(baseline), report: readText(REPORT_FILE) };
 }
 
 export function neutralizeMarkdown(markdown: string): string {
@@ -331,7 +338,7 @@ ${neutralizeMarkdown(update.report)}
 
 function createCommit(root: string, parents: string[], base: string, update: Update): { commit: string; tree: string } {
   const temporary = mkdtempSync(path.join(tmpdir(), 'parity-index-'));
-  const env = { ...BOT_IDENTITY, GIT_INDEX_FILE: path.join(temporary, 'index') };
+  const env = { ...process.env, ...BOT_IDENTITY, GIT_INDEX_FILE: path.join(temporary, 'index') };
   try {
     git(root, ['read-tree', base], { env });
     const files = [
@@ -350,22 +357,32 @@ function createCommit(root: string, parents: string[], base: string, update: Upd
   }
 }
 
-function pushBranch(root: string, update: Update): void {
-  const base = git(root, ['rev-parse', 'HEAD']);
+function pushBranch(root: string, update: Update, history: string): void {
+  const compared = git(root, ['rev-parse', 'HEAD']);
   git(root, ['fetch', '--quiet', 'origin', 'refs/heads/main:refs/remotes/origin/main']);
-  if (!isAncestor(root, base, 'refs/remotes/origin/main')) {
-    throw new InputError('publish only runs from a commit that is in main');
+  const base = git(root, ['rev-parse', 'refs/remotes/origin/main']);
+  if (!isAncestor(root, compared, base)) throw new InputError('publish only runs from a commit that is in main');
+  if (git(root, ['diff', '--name-only', compared, base, '--', 'parity', 'src']) !== '') {
+    throw new InputError('parity/ or src/ changed in main after this comparison; start a new run of the update');
   }
   const branch = `refs/heads/${UPDATE_BRANCH}`;
   const tip = git(root, ['ls-remote', 'origin', branch]).split('\t')[0];
-  if (tip !== '') git(root, ['fetch', '--quiet', 'origin', branch]);
+  if (tip !== '') {
+    git(root, ['fetch', '--quiet', 'origin', branch]);
+    const published = parseCommit(git(root, ['show', `${tip}:parity/${COMMIT_FILE}`]));
+    if (published !== update.commit && isAncestor(history, update.commit, published)) {
+      throw new InputError(`${UPDATE_BRANCH} already has the newer Showdown commit ${published}`);
+    }
+  }
   const { commit, tree } = createCommit(root, tip === '' ? [base] : [tip, base], base, update);
   if (tip !== '' && git(root, ['rev-parse', `${tip}^{tree}`]) === tree && isAncestor(root, base, tip)) return;
   git(root, ['push', '--quiet', 'origin', `${commit}:${branch}`]);
 }
 
 export interface PublishRequest {
+  commit: string;
   input: string;
+  summary?: string;
   repository: string;
   dryRun: boolean;
   root?: string;
@@ -379,12 +396,17 @@ export function publish(request: PublishRequest, runGitHub?: RunGitHub): string 
   }
   const gitHub = runGitHub ?? ((args, input) => runCommand('gh', args, { cwd: root, input }));
   const update = readUpdate(request.input);
+  if (update.commit !== parseCommit(request.commit)) {
+    throw new InputError(`the update is for ${update.commit}, not for ${request.commit}`);
+  }
+  if (request.summary) appendFileSync(request.summary, `${neutralizeMarkdown(update.report)}\n`);
   const pinned = parseCommit(git(root, ['show', `HEAD:parity/${COMMIT_FILE}`]));
   if (update.commit === pinned) throw new InputError(`${pinned} is already the pinned commit`);
   withUpstreamHistory(pinned, upstream ?? `${SHOWDOWN_URL}.git`, (history) => {
     if (!isAncestor(history, pinned, update.commit) || !isAncestor(history, update.commit, 'refs/heads/upstream')) {
       throw new InputError(`${update.commit} is not in the default branch of Showdown after ${pinned}`);
     }
+    if (!dryRun) pushBranch(root, update, history);
   });
 
   const pulls = `repos/${repository}/pulls`;
@@ -408,7 +430,6 @@ export function publish(request: PublishRequest, runGitHub?: RunGitHub): string 
     ].join('\n');
   }
 
-  pushBranch(root, update);
   if (existing) {
     const payload = JSON.stringify({ title: UPDATE_TITLE, body });
     const args = ['api', '--method', 'PATCH', `${pulls}/${existing.number}`, '--input', '-'];
@@ -426,7 +447,7 @@ export function publish(request: PublishRequest, runGitHub?: RunGitHub): string 
 const USAGE = `Usage:
   update-showdown.ts check
   update-showdown.ts compare --commit <sha> --out <new directory> --work <directory> [--bridge <file>]
-  update-showdown.ts publish --input <directory> [--repository <owner>/<name>] [--dry-run]`;
+  update-showdown.ts publish --commit <sha> --input <directory> [--repository <owner>/<name>] [--summary <file>] [--dry-run]`;
 
 function requireOption(value: string | undefined, name: string): string {
   if (!value) throw new InputError(`--${name} is required\n${USAGE}`);
@@ -455,9 +476,17 @@ export function main(argv: string[]): void {
   } else if (command === 'publish') {
     const { values } = parseArgs({
       args,
-      options: { input: { type: 'string' }, repository: { type: 'string' }, 'dry-run': { type: 'boolean', default: false } },
+      options: {
+        commit: { type: 'string' },
+        input: { type: 'string' },
+        repository: { type: 'string' },
+        summary: { type: 'string' },
+        'dry-run': { type: 'boolean', default: false },
+      },
     });
     const message = publish({
+      commit: requireOption(values.commit, 'commit'),
+      summary: values.summary,
       input: requireOption(values.input, 'input'),
       repository: requireOption(values.repository ?? process.env.GITHUB_REPOSITORY, 'repository'),
       dryRun: values['dry-run'],

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -37,6 +37,11 @@ function builtVersion(directory: string): string {
   return readFileSync(path.join(directory, 'built'), 'utf8');
 }
 
+function siblingsOf(directory: string): string[] {
+  const name = path.basename(directory);
+  return readdirSync(path.dirname(directory)).filter((entry) => entry.startsWith(`${name}.`)).sort();
+}
+
 test('installs the exact commit once and replaces it when the commit changes', { timeout }, () => {
   const out = path.join(root, 'exact');
 
@@ -47,18 +52,23 @@ test('installs the exact commit once and replaces it when the commit changes', {
 
   assert.equal(afterFirst, 'one');
   assert.equal(builtVersion(out), 'two');
-  assert.equal(existsSync(`${out}.partial`), false);
-  assert.equal(existsSync(`${out}.previous`), false);
+  assert.deepEqual(siblingsOf(out), []);
 });
 
-test('recovers from an interrupted run', { timeout }, () => {
-  const out = path.join(root, 'interrupted');
-  mkdirSync(path.join(`${out}.partial`, '.git'), { recursive: true });
-  writeFileSync(path.join(`${out}.partial`, '.git', 'index.lock'), '');
+test('keeps the folders beside the checkout that it did not create', { timeout }, () => {
+  const out = path.join(root, 'beside');
+  const foreign = ['partial', 'previous', 'setup-abc123'].map((suffix) => `${out}.${suffix}`);
+  for (const folder of foreign) {
+    mkdirSync(folder);
+    writeFileSync(path.join(folder, 'work.txt'), 'mine');
+  }
 
+  setupShowdown(first, out, repository);
   setupShowdown(second, out, repository);
 
   assert.equal(builtVersion(out), 'two');
+  assert.deepEqual(siblingsOf(out), foreign.map((folder) => path.basename(folder)));
+  for (const folder of foreign) assert.equal(readFileSync(path.join(folder, 'work.txt'), 'utf8'), 'mine');
 });
 
 test('a failed run keeps the previous checkout', { timeout }, () => {
@@ -68,6 +78,7 @@ test('a failed run keeps the previous checkout', { timeout }, () => {
   assert.throws(() => setupShowdown('0'.repeat(40), out, repository), /git fetch/);
 
   assert.equal(builtVersion(out), 'one');
+  assert.deepEqual(siblingsOf(out), []);
 });
 
 test('does not replace a folder that it did not create', () => {
