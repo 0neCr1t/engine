@@ -180,6 +180,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `healer_in_slot_one_cures_before_poison_damage` | `data/abilities.ts:1818-1828`, `data/mods/champions/abilities.ts:58-68` |
 | `wish_and_last_turn_grassy_terrain_heal_both_positions` | `data/moves.ts:20946-20964` |
 | `leech_seed_follows_the_original_sources_slot` | `data/moves.ts:10216-10248` |
+| `leech_seed_ignores_overcoat_but_not_grass_immunity`, `leech_seed_bypasses_powder_protection_but_not_grass` | `data/moves.ts:10216-10248` |
+| `armor_cannon_lowers_the_users_defenses_only_on_a_hit`, `armor_cannon_lowers_only_the_users_defenses_against_either_side` | `data/moves.ts:521-538` |
 | `last_perish_faint_wins_using_the_expiring_trick_room` | `data/moves.ts:13266-13277`, `sim/battle.ts:2677-2688` |
 | `terminal_poison_damage_skips_later_burn_damage` | `sim/battle.ts:576-585` |
 | `bad_dreams_damages_both_and_faint_runs_receiver` | `data/abilities.ts:321-334` |

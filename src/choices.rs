@@ -576,6 +576,14 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             base_power: 120.0,
             category: MoveCategory::Special,
             move_type: PokemonType::FIRE,
+            boost: Some(Boost {
+                target: MoveTarget::User,
+                boosts: StatBoosts {
+                    defense: -1,
+                    special_defense: -1,
+                    ..Default::default()
+                },
+            }),
             flags: Flags {
                 protect: true,
                 ..Default::default()
@@ -9502,7 +9510,6 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             accuracy: 90.0,
             move_type: PokemonType::GRASS,
             flags: Flags {
-                powder: true,
                 protect: true,
                 reflectable: true,
                 ..Default::default()

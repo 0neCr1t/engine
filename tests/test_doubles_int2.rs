@@ -369,6 +369,79 @@ mod doubles {
         }
     }
 
+    #[test]
+    fn leech_seed_bypasses_powder_protection_but_not_grass() {
+        for (ability, item, types, hit) in [
+            (
+                Abilities::OVERCOAT,
+                Items::NONE,
+                (PokemonType::BUG, PokemonType::STEEL),
+                90.0,
+            ),
+            (
+                Abilities::OVERCOAT,
+                Items::NONE,
+                (PokemonType::GRASS, PokemonType::TYPELESS),
+                0.0,
+            ),
+            #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+            (
+                Abilities::NONE,
+                Items::SAFETYGOGGLES,
+                (PokemonType::NORMAL, PokemonType::TYPELESS),
+                90.0,
+            ),
+        ] {
+            let mut state = battle();
+            let target = &mut state.side_two.pokemon[P0];
+            target.ability = ability;
+            target.item = item;
+            target.types = types;
+            set_move(&mut state, A, P0, Choices::LEECHSEED);
+
+            let branches = simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]);
+            let mass: f32 = branches
+                .iter()
+                .filter(|(_, after)| {
+                    after
+                        .side_two
+                        .volatile_statuses
+                        .contains(&PokemonVolatileStatus::LEECHSEED)
+                })
+                .map(|(branch, _)| branch.percentage)
+                .sum();
+            assert!(
+                (mass - hit).abs() < 1e-3,
+                "{:?} {:?} {:?}: {}",
+                ability,
+                item,
+                types,
+                mass
+            );
+        }
+    }
+
+    #[cfg(any(feature = "gen9", feature = "champions"))]
+    #[test]
+    fn armor_cannon_lowers_only_the_users_defenses_against_either_side() {
+        for target in [SlotTarget::Foe(0), SlotTarget::Own(1)] {
+            let mut state = battle();
+            set_move(&mut state, A, P0, Choices::ARMORCANNON);
+
+            let branches = simulate(&state, [action(target), PASS], [PASS, PASS]);
+            assert!(!branches.is_empty());
+            for (_, mut after) in branches {
+                assert_eq!(after.side_one.defense_boost, -1);
+                assert_eq!(after.side_one.special_defense_boost, -1);
+                assert_eq!(after.side_two.defense_boost, 0);
+                assert_eq!(after.side_two.special_defense_boost, 0);
+                after.side_one.swap_slots();
+                assert_eq!(after.side_one.defense_boost, 0);
+                assert_eq!(after.side_one.special_defense_boost, 0);
+            }
+        }
+    }
+
     #[cfg(not(feature = "gen4"))]
     #[test]
     fn eject_button_and_red_card_act_after_the_hit() {

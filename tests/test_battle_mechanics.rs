@@ -17813,6 +17813,97 @@ fn test_overcoat_vs_powder_move() {
 }
 
 #[test]
+fn leech_seed_ignores_overcoat_but_not_grass_immunity() {
+    for (types, expected_hit) in [
+        ((PokemonType::BUG, PokemonType::STEEL), 90.0),
+        ((PokemonType::GRASS, PokemonType::TYPELESS), 0.0),
+    ] {
+        let mut state = State::default();
+        let target = state.side_two.get_active();
+        target.ability = Abilities::OVERCOAT;
+        target.types = types;
+
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::LEECHSEED,
+            Choices::SPLASH,
+        );
+        let before = format!("{state:?}");
+        let seed = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::LEECHSEED,
+        });
+        let mut hit = 0.0;
+        for branch in branches {
+            state.apply_instructions(&branch.instruction_list);
+            if branch.instruction_list.contains(&seed) {
+                hit += branch.percentage;
+            }
+            state.reverse_instructions(&branch.instruction_list);
+            assert_eq!(format!("{state:?}"), before);
+        }
+        assert!((hit - expected_hit).abs() < 1e-3);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn armor_cannon_lowers_the_users_defenses_only_on_a_hit() {
+    let expected = [
+        BoostInstruction {
+            side_ref: SideReference::SideOne,
+            stat: PokemonBoostableStat::Defense,
+            amount: -1,
+        },
+        BoostInstruction {
+            side_ref: SideReference::SideOne,
+            stat: PokemonBoostableStat::SpecialDefense,
+            amount: -1,
+        },
+    ];
+    for (reply, should_hit) in [(Choices::SPLASH, true), (Choices::PROTECT, false)] {
+        let mut state = State::default();
+        state.side_two.get_active().hp = 200;
+        state.side_two.get_active().maxhp = 200;
+        state.side_one.accuracy_boost = -1;
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::ARMORCANNON,
+            reply,
+        );
+
+        let before = format!("{state:?}");
+        let mut hit_seen = false;
+        let mut miss_seen = false;
+        for branch in branches {
+            let hit = branch.instruction_list.iter().any(|instruction| {
+                matches!(instruction, Instruction::Damage(hit) if hit.side_ref == SideReference::SideTwo)
+            });
+            let boosts: Vec<_> = branch
+                .instruction_list
+                .iter()
+                .filter_map(|instruction| match instruction {
+                    Instruction::Boost(boost) => Some(boost),
+                    _ => None,
+                })
+                .collect();
+            if hit {
+                assert_eq!(boosts, expected.iter().collect::<Vec<_>>());
+            } else {
+                assert!(boosts.is_empty());
+            }
+            hit_seen |= hit;
+            miss_seen |= !hit;
+            state.apply_instructions(&branch.instruction_list);
+            state.reverse_instructions(&branch.instruction_list);
+            assert_eq!(format!("{state:?}"), before);
+        }
+        assert_eq!(hit_seen, should_hit);
+        assert!(miss_seen);
+    }
+}
+
+#[test]
 fn test_overcoat_vs_weather_damage() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::OVERCOAT;
