@@ -83,11 +83,31 @@ node parity/src/cli.ts generate --out battles.json --count 100 --seed 1
 | `--id-prefix <prefix>` | Start of every id, `battle` by default |
 | `--max-turns <n>` | `maxTurns` of every battle |
 | `--coverage <file>` | Report of what the teams cover, and the reason for what they do not |
+| `--isolate <file>` | List of items, abilities and moves that appear only in a battle of their own |
 
 The same options and Showdown commit give the same file. With the other options
 equal, the battles of a shorter file are the first ones of a longer file. The
 coverage says which moves, items and abilities are present in a team. It does not
 say that a battle uses them.
+
+`--isolate` is for elements that the engine does not define. One of them in
+either team makes the engine reject the state, so the decisions of that battle
+cannot be compared. The file has the names as Showdown writes them, and every key
+is optional:
+
+```json
+{"items": ["Light Clay"], "abilities": ["Special Order"], "moves": []}
+```
+
+- Each listed element has one short battle, and no other battle contains it. A
+  Mega Stone is also left out of the other battles when its Mega Evolution has a
+  listed ability.
+- These battles come first and are part of `--count`, which cannot be smaller
+  than the list.
+- Their `maxTurns` is 1. It is 2 for an ability that comes from a Mega Evolution:
+  `decisions` makes it evolve in the first turn, and the second one shows the
+  ability to the engine.
+- In the coverage, the other elements of these battles do not count as present.
 
 ### Exit codes
 
@@ -239,8 +259,20 @@ node parity/src/cli.ts update-baseline --battles parity/suites/pr.json --baselin
 This command generates the fixed suite:
 
 ```bash
-node parity/src/cli.ts generate --out parity/suites/pr.json --count 200 --seed 1 --id-prefix pr
+node parity/src/cli.ts generate --out parity/suites/pr.json --count 219 --seed 1 --id-prefix pr --isolate parity/suites/isolated.json
 ```
+
+It has one battle for each element of [suites/isolated.json](suites/isolated.json),
+the legal items, abilities and moves that the engine rejects, and then 200 normal
+battles. `generate` does not ask the engine, so the list is kept by hand:
+
+- When the engine adds an element, remove its name. `generate.test.ts` prints the
+  names that the bridge already accepts, and fails when it accepts all of them.
+- When a report has an `engine-error` with `state: invalid` and an element that
+  is not in the list, add its name.
+
+After changing the list, generate the suite again with `--count` equal to 200
+plus the length of the list.
 
 Its hash covers the content of the battles, not line endings or indentation. A
 suite with other battles has another hash, and then the cases of the baseline no

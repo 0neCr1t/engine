@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { startBridge } from '../src/bridge.ts';
+import { choose } from '../src/choices.ts';
+import { startBattle } from '../src/compare.ts';
 import { generate } from '../src/generate.ts';
 import { showdown } from '../src/showdown.ts';
 import { InputError } from '../src/types.ts';
@@ -10,6 +13,11 @@ import type { BattlesFile, PokemonSet } from '../src/types.ts';
 
 const FORMAT = 'gen9championsvgc2026regmd';
 const PR_SUITE = join(import.meta.dirname, '../suites/pr.json');
+const PR_ISOLATED = join(import.meta.dirname, '../suites/isolated.json');
+const ENGINE_STATES = join(import.meta.dirname, '../../data/doubles_champions_vgc.txt');
+const BRIDGE =
+  process.env.PARITY_BRIDGE ??
+  join(import.meta.dirname, '../bridge/target/release', process.platform === 'win32' ? 'parity-bridge.exe' : 'parity-bridge');
 const FULL_COUNT = '30';
 const SLOW = { timeout: 120_000 };
 const RAIN_ABILITIES = ['Drizzle', 'Dry Skin', 'Hydration', 'Rain Dish', 'Swift Swim'];
@@ -35,19 +43,35 @@ function assertLegal({ battles }: BattlesFile) {
   }
 }
 
-function presentIds(file: BattlesFile): Record<string, Set<string>> {
-  const { Dex, toID } = showdown();
+type Names = { moves: string[]; items: string[]; abilities: string[] };
+const KINDS = ['moves', 'items', 'abilities'] as const;
+
+function namesIn(set: PokemonSet): Names {
+  const { Dex } = showdown();
   const dex = Dex.forFormat(Dex.formats.get(FORMAT));
-  const sets: PokemonSet[] = file.battles.flatMap((battle) => battle.teams.flat());
-  const megaAbilities = sets
-    .map((set) => dex.items.get(set.item).megaStone?.[set.species])
-    .filter((mega) => mega !== undefined)
-    .map((mega) => dex.species.get(mega).abilities[0]);
-  return {
-    moves: new Set(sets.flatMap((set) => set.moves.map(toID))),
-    items: new Set(sets.map((set) => toID(set.item))),
-    abilities: new Set([...sets.map((set) => set.ability), ...megaAbilities].map(toID)),
-  };
+  const mega = dex.items.get(set.item).megaStone?.[set.species];
+  return { moves: set.moves, items: [set.item], abilities: [set.ability, ...(mega ? [dex.species.get(mega).abilities[0]] : [])] };
+}
+
+function presentIds(file: BattlesFile): Record<string, Set<string>> {
+  const sets = file.battles.flatMap((battle) => battle.teams.flat()).map(namesIn);
+  return Object.fromEntries(KINDS.map((kind) => [kind, new Set(sets.flatMap((names) => names[kind]).map(showdown().toID))]));
+}
+
+const listed = (names: Names): string[] => KINDS.flatMap((kind) => names[kind].map((name) => `${kind}: ${name}`));
+
+function writeList(name: string, list: unknown): string {
+  const path = join(directory, name);
+  writeFileSync(path, typeof list === 'string' ? list : JSON.stringify(list));
+  return path;
+}
+
+function assertIsolated({ battles }: BattlesFile, list: Names) {
+  const isolated = listed(list);
+  const found = battles.map((battle) =>
+    battle.teams.flat().flatMap((set) => listed(namesIn(set)).filter((element) => isolated.includes(element))),
+  );
+  assert.deepEqual(found, battles.map((_, index) => isolated.slice(index, index + 1)));
 }
 
 before(async () => {
@@ -146,11 +170,77 @@ test('options reach the battles', SLOW, async () => {
   assertLegal(file);
 });
 
-test('the pull request suite is legal and small', SLOW, () => {
+test('each isolated element is only in its own short battle', SLOW, async () => {
+  const list = { moves: ['Protect'], items: ['Garchompite', 'Leftovers'], abilities: ['Drizzle'] };
+  const isolate = writeList('list.json', list);
+
+  const { file, coverage } = await run('isolated', '--count', '40', '--seed', '1', '--max-turns', '9', '--isolate', isolate);
+  const short = await run('isolated-short', '--count', '6', '--seed', '1', '--max-turns', '9', '--isolate', isolate);
+
+  assertIsolated(file, list);
+  assertLegal(file);
+  assert.deepEqual(file.battles.map(({ maxTurns }) => maxTurns), [1, 1, 1, 1, ...new Array(36).fill(9)]);
+  assert.deepEqual(short.file.battles, file.battles.slice(0, 6));
+  assert.ok(coverage.uncovered.every((gap: any) => gap.reason === 'no legal species'));
+});
+
+test('companions of an isolated element do not count as covered', SLOW, async () => {
+  const isolate = writeList('companions.json', { items: ['Leftovers'] });
+
+  const { coverage } = await run('companions', '--count', '1', '--seed', '1', '--isolate', isolate);
+
+  assert.deepEqual(KINDS.map((kind) => coverage.presentInTeam[kind].present), [0, 1, 0]);
+});
+
+test('an isolated ability of a Mega Evolution appears in its battle', SLOW, async () => {
+  const list = { moves: [], items: [], abilities: ['Special Order'] };
+
+  const { file } = await run('mega', '--count', '3', '--seed', '1', '--isolate', writeList('mega.json', list));
+
+  assertIsolated(file, list);
+  const [battle] = file.battles;
+  assert.equal(battle.maxTurns, 2);
+  const opening = startBattle(battle);
+  for (const decision of battle.decisions!) {
+    assert.equal(choose(opening, decision), null);
+    opening.commitChoices();
+  }
+  assert.equal(opening.sides[0].pokemon.find((pokemon: any) => pokemon.name === battle.teams[0][0].name).baseAbility, 'specialorder');
+});
+
+test('the pull request suite is legal, small and isolates the elements of its list', SLOW, () => {
   const text = readFileSync(PR_SUITE, 'utf8');
 
   assert.ok(Buffer.byteLength(text) < 2_000_000);
-  assertLegal(JSON.parse(text));
+  const file: BattlesFile = JSON.parse(text);
+  assertLegal(file);
+  assertIsolated(file, JSON.parse(readFileSync(PR_ISOLATED, 'utf8')));
+});
+
+test('the engine still rejects elements of the isolated list', SLOW, async () => {
+  const list: Names = JSON.parse(readFileSync(PR_ISOLATED, 'utf8'));
+  const state = readFileSync(ENGINE_STATES, 'utf8').split(/\r?\n/)[0];
+  const none = 'none;none';
+  const fields = { moves: 22, items: 10, abilities: 8 };
+  const accepted: string[] = [];
+
+  const bridge = await startBridge(BRIDGE);
+  try {
+    assert.equal((await bridge.ask(state, none, none, false)).kind, 'ok');
+    for (const kind of KINDS) {
+      for (const name of list[kind]) {
+        const values = state.split(',');
+        values[fields[kind]] = `${showdown().toID(name).toUpperCase()}${kind === 'moves' ? ';false;32' : ''}`;
+        if ((await bridge.ask(values.join(), none, none, false)).kind === 'ok') accepted.push(`${kind}: ${name}`);
+      }
+    }
+  } finally {
+    await bridge.close();
+  }
+
+  const advice = `the engine accepts these elements, so parity/suites/isolated.json can be reduced: ${accepted.join(', ')}`;
+  if (accepted.length > 0) console.error(advice);
+  assert.ok(accepted.length === 0 || accepted.length < listed(list).length, advice);
 });
 
 test('wrong arguments are input errors that name the argument', SLOW, async () => {
@@ -171,6 +261,22 @@ test('wrong arguments are input errors that name the argument', SLOW, async () =
     [[...valid, '--unknown'], /--unknown/],
     [[...valid, 'extra'], /extra/],
     [['--out', join(directory, 'missing', 'x.json'), '--count', '1', '--seed', '1'], /--out: ENOENT/],
+    [[...valid, '--isolate', join(directory, 'missing.json')], /--isolate: ENOENT/],
+    ...Object.entries({
+      'is not valid JSON': '{',
+      'unknown key "species"': { species: ['Pikachu'] },
+      'items: must be a list of names': { items: 'Leftovers' },
+      'moves: must be a list of names': { moves: [7] },
+      'items: "Leftover" is not legal': { items: ['Leftover'] },
+      'items: "Soul Dew" is not legal': { items: ['Soul Dew'] },
+      'items: "Leftovers" is repeated': { items: ['Leftovers', 'Leftovers'] },
+      'moves: no legal Pokemon can have "Spore"': { moves: ['Spore'] },
+      'items: no legal Pokemon can have "Tatsugirinite"': { items: ['Tatsugirinite'], abilities: ['Special Order'] },
+      '--count must be at least 3': { items: ['Leftovers', 'Life Orb', 'Shell Bell'] },
+    }).map(([message, list], index): [string[], RegExp] => [
+      [...valid, '--count', '2', '--isolate', writeList(`wrong-${index}.json`, list)],
+      new RegExp(message),
+    ]),
   ];
 
   for (const [argv, message] of cases) {
