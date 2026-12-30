@@ -31,13 +31,18 @@ function fail(path: string, problem: string): never {
   throw new InputError(`baseline: ${path}: ${problem}`);
 }
 
+function isShortText(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 1000 && !/\p{C}/u.test(value);
+}
+
 function readKnownSignature(value: unknown, signature: string): KnownSignature {
+  if (!isShortText(signature)) fail('signatures', 'a signature is empty, too long or has control characters');
   const path = `signatures[${JSON.stringify(signature)}]`;
   const { issue, note } = readObject(value, `baseline: ${path}`, ['issue'], ['note']);
   if (issue !== null && !(Number.isSafeInteger(issue) && (issue as number) > 0)) {
     fail(`${path}.issue`, 'must be a positive integer or null');
   }
-  if (note !== undefined && typeof note !== 'string') fail(`${path}.note`, 'must be a string');
+  if (note !== undefined && !isShortText(note)) fail(`${path}.note`, 'must be a short text without control characters');
   return note === undefined ? { issue: issue as number | null } : { issue: issue as number | null, note };
 }
 

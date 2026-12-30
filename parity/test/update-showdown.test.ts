@@ -5,18 +5,18 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { formatBaseline } from '../src/baseline.ts';
+import type { Baseline } from '../src/baseline.ts';
 import {
   compare,
   findCandidate,
   neutralizeMarkdown,
-  parseBaseline,
   parseCommit,
   publish,
   readUpdate,
   UPDATE_BRANCH,
   UPDATE_TITLE,
   writeReport,
-  type Baseline,
   type CommandResult,
   type RunGitHub,
   type RunTool,
@@ -57,19 +57,15 @@ function createRepository(name: string): string {
 }
 
 function baselineOf(showdownCommit: string, cases: Record<string, string[]> = {}): Baseline {
-  const signatures = Object.fromEntries(Object.values(cases).flat().map((signature) => [signature, { issue: null }]));
-  return { schemaVersion: 1, showdownCommit, suiteHash: 'a'.repeat(64), signatures, cases };
-}
-
-function toText(baseline: Baseline): string {
-  return `${JSON.stringify(baseline, null, 2)}\n`;
+  const signatures = new Map(Object.values(cases).flat().map((signature) => [signature, { issue: null }]));
+  return { showdownCommit, suiteHash: 'a'.repeat(64), signatures, cases: new Map(Object.entries(cases)) };
 }
 
 function writeUpdate(commit: string, report = '# Report\n'): string {
   const input = path.join(directory, 'update');
   mkdirSync(input);
   writeFileSync(path.join(input, 'SHOWDOWN_COMMIT'), `${commit}\n`);
-  writeFileSync(path.join(input, 'baseline.json'), toText(baselineOf(commit)));
+  writeFileSync(path.join(input, 'baseline.json'), formatBaseline(baselineOf(commit)));
   writeFileSync(path.join(input, 'report.md'), report);
   return input;
 }
@@ -84,7 +80,7 @@ function createPublishFixture() {
   git(remote, 'init', '--quiet', '--bare', '--initial-branch=main');
   const root = createRepository('engine');
   commitFile(root, 'parity/SHOWDOWN_COMMIT', `${pinned}\n`);
-  commitFile(root, 'parity/baseline.json', toText(baselineOf(pinned)));
+  commitFile(root, 'parity/baseline.json', formatBaseline(baselineOf(pinned)));
   git(root, 'remote', 'add', 'origin', remote);
   git(root, 'push', '--quiet', 'origin', 'main');
 
@@ -175,7 +171,7 @@ test('compare writes the new commit, its baseline and the differences', () => {
   const suite = JSON.stringify({ schemaVersion: 1, battles: [{ id: 'one' }, { id: 'two' }, { id: 'three' }] });
   mkdirSync(path.join(parityDirectory, 'suites'), { recursive: true });
   writeFileSync(path.join(parityDirectory, 'SHOWDOWN_COMMIT'), `${pinned}\r\n`);
-  writeFileSync(path.join(parityDirectory, 'baseline.json'), toText(baselineOf(pinned)));
+  writeFileSync(path.join(parityDirectory, 'baseline.json'), formatBaseline(baselineOf(pinned)));
   writeFileSync(path.join(parityDirectory, 'suites/pr.json'), suite);
   const workDirectory = path.join(directory, 'work');
   const results: Record<string, Baseline> = {
@@ -192,7 +188,7 @@ test('compare writes the new commit, its baseline and the differences', () => {
       return isIllegal ? { ...OK, status: 2, stderr: 'battle "three": teams[0]:\n  Garchomp is banned\n' } : OK;
     }
     comparedBattles.push(battles.map(({ id }: { id: string }) => id));
-    writeFileSync(option('--baseline'), toText(results[path.basename(env?.SHOWDOWN_ROOT ?? '')]));
+    writeFileSync(option('--baseline'), formatBaseline(results[path.basename(env?.SHOWDOWN_ROOT ?? '')]));
     return OK;
   };
   const output = path.join(directory, 'output');
@@ -201,7 +197,7 @@ test('compare writes the new commit, its baseline and the differences', () => {
 
   const update = readUpdate(output);
   assert.equal(update.commit, candidate);
-  assert.equal(update.baseline, toText(results.candidate));
+  assert.equal(update.baseline, formatBaseline(results.candidate));
   assert.deepEqual(comparedBattles, [['one', 'two'], ['one', 'two']]);
   assert.match(update.report, /- battle "three": teams\[0\]: Garchomp is banned/);
   assert.match(update.report, /appear\n\n- outcome: moves\n  known signature; cases: one#2\n- outcome: new\n  new signature; cases: one#2/);
@@ -215,7 +211,7 @@ test('compare stops when the comparator fails', () => {
   const parityDirectory = path.join(directory, 'parity');
   mkdirSync(path.join(parityDirectory, 'suites'), { recursive: true });
   writeFileSync(path.join(parityDirectory, 'SHOWDOWN_COMMIT'), '1'.repeat(40));
-  writeFileSync(path.join(parityDirectory, 'baseline.json'), toText(baselineOf('1'.repeat(40))));
+  writeFileSync(path.join(parityDirectory, 'baseline.json'), formatBaseline(baselineOf('1'.repeat(40))));
   writeFileSync(path.join(parityDirectory, 'suites/pr.json'), '{"schemaVersion":1,"battles":[{"id":"one"}]}');
   const request = {
     commit: '2'.repeat(40),
@@ -239,30 +235,6 @@ test('writeReport stays under the size that publish accepts', () => {
 
   assert.ok(Buffer.byteLength(report) <= 30 * 1024);
   assert.match(report, /The rest of the report is omitted/);
-});
-
-test('parseBaseline rejects data outside its schema', () => {
-  const valid = baselineOf('1'.repeat(40), { 'one#1': ['outcome: x'] });
-  const invalid: unknown[] = [
-    [],
-    { ...valid, extra: 1 },
-    { ...valid, schemaVersion: 2 },
-    { ...valid, showdownCommit: 'main' },
-    { ...valid, suiteHash: 'x' },
-    { ...valid, signatures: { 'outcome: x': { issue: '1' } } },
-    { ...valid, signatures: { 'outcome: x': { issue: -1 } } },
-    { ...valid, signatures: { 'outcome: x': { issue: null, url: 'x' } } },
-    { ...valid, signatures: { 'outcome: x': { issue: null }, 'a\nb': { issue: null } } },
-    { ...valid, cases: { '../one#1': ['outcome: x'] } },
-    { ...valid, cases: { 'one#1': [] } },
-    { ...valid, cases: { 'one#1': ['toString'] } },
-  ];
-
-  assert.deepEqual(parseBaseline(JSON.stringify(valid)), valid);
-  assert.throws(() => parseBaseline('{'), /not valid JSON/);
-  for (const value of invalid) assert.throws(() => parseBaseline(JSON.stringify(value)), /baseline\.json/);
-  const withPrototype = JSON.stringify(valid).replace('"signatures":{', '"signatures":{"__proto__":{"issue":"1"},');
-  assert.throws(() => parseBaseline(withPrototype), /baseline\.json/);
 });
 
 test('readUpdate rejects a manipulated artifact', () => {

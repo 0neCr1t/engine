@@ -3,6 +3,8 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, w
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { parseBaseline } from './baseline.ts';
+import type { Baseline } from './baseline.ts';
 import { InputError } from './types.ts';
 
 export const UPDATE_BRANCH = 'automation/parity-showdown-update';
@@ -47,14 +49,6 @@ export interface CommandResult {
   status: number | null;
   stdout: string;
   stderr: string;
-}
-
-export interface Baseline {
-  schemaVersion: 1;
-  showdownCommit: string;
-  suiteHash: string;
-  signatures: Record<string, { issue: number | null; note?: string }>;
-  cases: Record<string, string[]>;
 }
 
 export interface IllegalBattle {
@@ -146,60 +140,10 @@ export function findCandidate(pinned: string, upstream = `${SHOWDOWN_URL}.git`):
   });
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function hasOnlyKeys(value: Record<string, unknown>, required: string[], optional: string[] = []): boolean {
-  const keys = Object.keys(value);
-  return required.every((key) => keys.includes(key)) && keys.every((key) => [...required, ...optional].includes(key));
-}
-
-function isShortText(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= 1000 && !/\p{C}/u.test(value);
-}
-
-export function parseBaseline(text: string): Baseline {
-  const fail = (reason: string): never => {
-    throw new InputError(`${BASELINE_FILE}: ${reason}`);
-  };
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return fail('is not valid JSON');
-  }
-  if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'showdownCommit', 'suiteHash', 'signatures', 'cases'])) {
-    return fail('has missing or unknown keys');
-  }
-  const { schemaVersion, showdownCommit, suiteHash, signatures, cases } = value;
-  if (schemaVersion !== 1) return fail('schemaVersion is not 1');
-  if (typeof showdownCommit !== 'string' || !/^[0-9a-f]{40}$/.test(showdownCommit)) {
-    return fail('showdownCommit is not a commit');
-  }
-  if (typeof suiteHash !== 'string' || !/^[0-9a-f]{64}$/.test(suiteHash)) return fail('suiteHash is not a SHA-256 hash');
-  if (!isRecord(signatures) || !isRecord(cases)) return fail('signatures and cases must be objects');
-  for (const [signature, entry] of Object.entries(signatures)) {
-    if (!isShortText(signature)) return fail('a signature is empty, too long or has control characters');
-    if (!isRecord(entry) || !hasOnlyKeys(entry, ['issue'], ['note'])) return fail('a signature has missing or unknown keys');
-    const isIssue = entry.issue === null || (Number.isSafeInteger(entry.issue) && Number(entry.issue) > 0);
-    if (!isIssue) return fail('an issue is neither null nor a positive integer');
-    if (entry.note !== undefined && !isShortText(entry.note)) return fail('a note is empty, too long or has control characters');
-  }
-  for (const [name, found] of Object.entries(cases)) {
-    if (!/^[A-Za-z0-9._-]{1,64}#\d{1,4}$/.test(name)) return fail('a case is not named <battle id>#<decision>');
-    const isKnown = (signature: unknown) => typeof signature === 'string' && Object.hasOwn(signatures, signature);
-    if (!Array.isArray(found) || found.length === 0 || !found.every(isKnown)) {
-      return fail('a case does not list known signatures');
-    }
-  }
-  return value as unknown as Baseline;
-}
-
 function casesOnlyIn(baseline: Baseline, other: Baseline): Map<string, string[]> {
   const difference = new Map<string, string[]>();
-  for (const [name, signatures] of Object.entries(baseline.cases)) {
-    const others = Object.hasOwn(other.cases, name) ? other.cases[name] : [];
+  for (const [name, signatures] of baseline.cases) {
+    const others = other.cases.get(name) ?? [];
     for (const signature of signatures) {
       if (others.includes(signature)) continue;
       difference.set(signature, [...(difference.get(signature) ?? []), name]);
@@ -231,7 +175,7 @@ function limitLines(lines: string[], maxBytes: number): string {
 }
 
 export function writeReport(before: Baseline, after: Baseline, illegal: IllegalBattle[]): string {
-  const remaining = new Set(Object.values(after.cases).flat());
+  const remaining = new Set([...after.cases.values()].flat());
   const lines = [
     '# Showdown parity update',
     '',
@@ -251,7 +195,7 @@ export function writeReport(before: Baseline, after: Baseline, illegal: IllegalB
     '## Divergences that appear',
     '',
     ...describeCases(casesOnlyIn(after, before), (signature) =>
-      Object.hasOwn(before.signatures, signature) ? 'known signature' : 'new signature',
+      before.signatures.has(signature) ? 'known signature' : 'new signature',
     ),
     '',
     '## Divergences that disappear',
