@@ -174,6 +174,38 @@ fn typed_redirection_includes_allies_and_gen4_only_redirects() {
 }
 
 #[test]
+fn trick_room_reverses_redirector_speed_order() {
+    for active in [false, true] {
+        let mut state = battle();
+        moves(
+            &mut state,
+            [Choices::WATERGUN, Choices::NONE],
+            [Choices::NONE; 2],
+        );
+        state.trick_room.active = active;
+        state.trick_room.turns_remaining = if active { 3 } else { 0 };
+        state.side_two.pokemon[P0].ability = Abilities::STORMDRAIN;
+        state.side_two.pokemon[P0].speed = 150;
+        state.side_two.pokemon[P1].ability = Abilities::STORMDRAIN;
+        state.side_two.pokemon[P1].speed = 70;
+        let branches = simulate(&state, [action(Foe(0)), PASS], [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            if cfg!(feature = "gen4") {
+                assert_eq!(after.side_two.pokemon[P0].hp < 200, !active);
+                assert_eq!(after.side_two.pokemon[P1].hp < 200, active);
+            } else {
+                assert_eq!(after.side_two.special_attack_boost, i8::from(!active));
+                assert_eq!(
+                    after.side_two.slot_b.as_ref().unwrap().special_attack_boost,
+                    i8::from(active)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn equal_speed_redirectors_share_probability() {
     let mut state = battle();
     moves(

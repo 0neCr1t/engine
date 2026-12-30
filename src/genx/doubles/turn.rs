@@ -719,7 +719,7 @@ fn redirectors(
                 0
             };
         let speed = with_focus(state, &position, |state| {
-            get_effective_speed(state, &position.side)
+            focused_action_speed(state, &position.side)
         });
         let key = (priority, speed);
         if best_key.is_none_or(|previous| key > previous) {
