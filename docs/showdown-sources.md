@@ -615,7 +615,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `rockruff_dusk_is_read_and_written_back` | `data/pokedex.ts:14108-14121` |
-| `every_gen9_species_is_in_the_enum` | `tests/fixtures/gen9_species.txt` lists the gen9 species of `data/pokedex.ts` without `isNonstandard` |
+| `every_gen9_species_is_in_the_enum` | `tests/fixtures/gen9_species.txt` lists the gen9 species of `data/pokedex.ts` that `data/formats-data.ts` does not mark as `isNonstandard` |
 
 ## tests/test_speed_tie.rs
 
