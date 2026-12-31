@@ -31,6 +31,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `calculate_damage` | `data/mods/gen1/moves.ts:561-565,716-720,898-902`, `data/mods/gen1/scripts.ts:775-787`, `data/moves.ts:18472-18474` |
 
+## src/gen1/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
+
 ## src/gen2/damage_calc.rs
 
 | Function | Sources |
@@ -466,6 +472,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_seismic_toss_breaks_a_weak_substitute_without_hurting_its_owner` | `data/mods/gen1/moves.ts:716-720,835-895` |
 | `test_fixed_damage_misses_a_digging_target` | `data/mods/gen1/conditions.ts:318-327` |
 | `test_counter_returns_twice_the_seismic_toss_damage` | `data/mods/gen1/moves.ts:146-230`, `sim/battle.ts:2164-2169` |
+| `test_cannot_use_move_after_waking_when_only_a_chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
+| `test_sleep_can_end_on_the_first_turn` | `data/mods/gen1/conditions.ts:62-82` |
+| `test_sleep_lasts_one_to_seven_turns_with_equal_chance` | `data/mods/gen1/conditions.ts:62-82` |
+| `test_foe_acts_once_when_a_sleeping_pokemon_selects_a_missable_move` | `data/mods/gen1/conditions.ts:70-78` |
+| `test_confused_sleeping_pokemon_does_not_hit_itself` | `data/mods/gen1/conditions.ts:70-78,144-145` |
+| `test_rest_loses_two_turns` | `data/mods/gen1/moves.ts:690-692`, `data/mods/gen1/conditions.ts:71-82` |
 
 ## tests/test_gen2.rs
 
@@ -479,6 +491,17 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | File level | `sim/battle.ts:443-472`, `data/moves.ts:1351-1367,9727-9743,13977-13979,20275-20288`, `data/mods/gen1/moves.ts:82-90` |
+
+## tests/test_pending_branches.rs
+
+| Function | Sources |
+| --- | --- |
+| `full_paralysis_keeps_its_chance_after_a_paralyzed_foe_without_effect` | `data/conditions.ts:40-45`, `data/mods/gen1/conditions.ts:37-50`, `data/mods/gen2/conditions.ts:20-25`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
+| `full_paralysis_keeps_its_chance_after_a_sleeping_foe` | `data/mods/gen1/conditions.ts:37-50,71-78`, `data/mods/gen2/conditions.ts:20-25`, `data/mods/gen4/conditions.ts:15-20` |
+| `full_paralysis_keeps_its_chance_after_a_frozen_foe` | `data/mods/gen1/conditions.ts:37-50,94-98` |
+| `seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn` | `data/mods/gen1/conditions.ts:37-50,145-164`, `data/mods/gen1/moves.ts:716-720` |
+| `trick_room_from_both_sides_stays_active_when_the_first_is_fully_paralyzed` | `data/moves.ts:19956-19975`, `data/conditions.ts:40-45`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
+| `charge_beam_keeps_its_boost_chance_when_the_foe_triggers_the_ability_of_its_user` | `data/moves.ts:2321-2341`, `data/abilities.ts:2344-2352,4647-4655` |
 
 ## tests/test_gen3.rs
 

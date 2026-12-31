@@ -3338,7 +3338,12 @@ fn test_earlier_gen_nothing_happens_if_destinybond_is_used_while_already_having_
 }
 
 #[test]
-#[cfg(any(feature = "gen7", feature = "gen8", feature = "gen9",))]
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_later_gen_destinybond_cannot_be_used_twice_in_a_row() {
     let mut state = State::default();
     state.side_one.get_active().speed = 150;
@@ -6107,7 +6112,7 @@ fn test_weatherball_with_megasol() {
 }
 
 #[test]
-#[cfg(any(feature = "gen9"))]
+#[cfg(any(feature = "gen9", feature = "champions"))]
 fn test_terrainpulse_gen9() {
     let mut state = State::default();
     state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
@@ -6207,7 +6212,7 @@ fn test_rising_voltage_requires_active_electric_terrain_and_grounded_target() {
 }
 
 #[test]
-#[cfg(feature = "gen9")]
+#[cfg(any(feature = "gen9", feature = "champions"))]
 fn test_rising_voltage_terrain_boost_is_independent_of_users_grounding() {
     for (ability, expected_damage) in [(Abilities::NONE, 142), (Abilities::LEVITATE, 110)] {
         let mut state = State::default();
@@ -10209,7 +10214,7 @@ fn test_healing_wish_activates_if_only_statused() {
 }
 
 #[test]
-#[cfg(any(feature = "gen8", feature = "gen9"))]
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 fn test_healing_wish_does_not_consume_on_healthy_pkmn() {
     let mut state = State::default();
     state.side_one.side_conditions.healing_wish = 1;
@@ -15304,7 +15309,7 @@ fn test_snowscape() {
 }
 
 #[test]
-#[cfg(any(feature = "gen8", feature = "gen9"))]
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 fn test_sandspit() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::SANDSPIT;
@@ -15393,7 +15398,7 @@ fn test_toxicdebris_when_max_kayers_already_hit() {
 }
 
 #[test]
-#[cfg(any(feature = "gen8", feature = "gen9"))]
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 fn test_sandspit_does_not_activate_on_miss() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::SANDSPIT;
@@ -16600,7 +16605,12 @@ fn test_contact_multi_hit_move_versus_rockyhelmet() {
 }
 
 #[test]
-#[cfg(any(feature = "gen7", feature = "gen8", feature = "gen9"))]
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_souldew_20_percent_boost_on_dragon_move() {
     let mut state = State::default();
     state.side_one.get_active().id = PokemonName::LATIOS;
@@ -18664,7 +18674,13 @@ fn test_oblivious_versus_intimidate() {
 }
 
 #[test]
-#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8", feature = "gen9"))]
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_drizzle() {
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::DRIZZLE;
@@ -19402,7 +19418,13 @@ fn test_drought() {
 }
 
 #[test]
-#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8", feature = "gen9"))]
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_drought() {
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::DROUGHT;
@@ -21787,7 +21809,13 @@ fn test_taunt_into_glare() {
 }
 
 #[test]
-#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8", feature = "gen9"))]
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_glare_into_electric_type() {
     let mut state = State::default();
     state.side_two.get_active().types.1 = PokemonType::ELECTRIC;
@@ -22255,7 +22283,7 @@ fn test_transistor_higher_boost_before_gen8() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
-#[cfg(any(feature = "gen9"))]
+#[cfg(any(feature = "gen9", feature = "champions"))]
 #[test]
 fn test_wickedblow_gen9() {
     let mut state = State::default();

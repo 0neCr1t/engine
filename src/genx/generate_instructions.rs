@@ -8530,16 +8530,13 @@ fn handle_both_moves(
     );
     after_move_finish(state, state_instructions_vec);
 
-    let mut i = 0;
-    let vec_len = state_instructions_vec.len();
     second_move_side_choice.first_move = false;
     if second_move_side_choice.move_id == Choices::PURSUIT
         && first_move_side_choice.category == MoveCategory::Switch
     {
         *first_move_side_choice = Choice::default();
     }
-    while i < vec_len {
-        let state_instruction = state_instructions_vec.remove(0);
+    for state_instruction in std::mem::take(state_instructions_vec) {
         generate_instructions_from_move(
             state,
             &mut second_move_side_choice.clone(),
@@ -8550,7 +8547,6 @@ fn handle_both_moves(
             branch_on_damage,
         );
         after_move_finish(state, state_instructions_vec);
-        i += 1;
     }
 }
 
