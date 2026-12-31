@@ -12,7 +12,7 @@ use super::generate_instructions::{
 };
 #[cfg(feature = "doubles")]
 use super::items::{ability_shield_active, activate_mirror_herb, has_ability_shield};
-use super::items::{get_choice_move_disable_instructions, Items};
+use super::items::{change_held_item, get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
@@ -551,6 +551,26 @@ pub(crate) fn quarkdrive_volatile_from_side(side: &Side) -> PokemonVolatileStatu
         PokemonBoostableStat::SpecialDefense => PokemonVolatileStatus::QUARKDRIVESPD,
         PokemonBoostableStat::Speed => PokemonVolatileStatus::QUARKDRIVESPE,
         _ => panic!("Invalid stat for quarkdrive"),
+    }
+}
+
+pub(super) fn remove_unburden(
+    side: &mut Side,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::UNBURDEN)
+    {
+        side.volatile_statuses
+            .remove(&PokemonVolatileStatus::UNBURDEN);
+        ins.instruction_list.push(Instruction::RemoveVolatileStatus(
+            RemoveVolatileStatusInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::UNBURDEN,
+            },
+        ));
     }
 }
 
@@ -2159,13 +2179,7 @@ fn apply_intimidate_to_focused_foe(
                 if diff > 0 {
                     foe_gained_boosts.push((PokemonBoostableStat::Speed, diff));
                 }
-                let consume = Instruction::ChangeItem(ChangeItemInstruction {
-                    side_ref: foe_side_ref,
-                    current_item: Items::ADRENALINEORB,
-                    new_item: Items::NONE,
-                });
-                state.apply_one_instruction(&consume);
-                instructions.instruction_list.push(consume);
+                change_held_item(state, foe_side_ref, Items::NONE, instructions);
             }
         }
     }
@@ -2321,6 +2335,7 @@ fn transform_into(
         new_original: Some(original),
     };
     let starts_ability = transform.starts_ability();
+    let had_unburden = transform.old.ability == Abilities::UNBURDEN;
     let disabled_move = side.disabled_move();
     push_and_apply(
         state,
@@ -2328,6 +2343,9 @@ fn transform_into(
         Instruction::Transform(Box::new(transform)),
     );
     let side = state.get_side(side_ref);
+    if had_unburden {
+        remove_unburden(side, *side_ref, instructions);
+    }
     copy_boosts(side, side_ref, target_boosts, instructions);
     if !cfg!(any(feature = "gen4", feature = "gen5")) {
         copy_crit_volatiles(side, side_ref, target_volatiles, instructions);
@@ -3492,22 +3510,9 @@ pub fn ability_after_damage_hit(
                 && defending_pkmn.item_can_be_removed()
                 && active_pkmn.item == Items::NONE
             {
-                instructions.instruction_list.push(Instruction::ChangeItem(
-                    ChangeItemInstruction {
-                        side_ref: *side_ref,
-                        current_item: active_pkmn.item,
-                        new_item: defending_pkmn.item,
-                    },
-                ));
-                active_pkmn.item = defending_pkmn.item;
-                instructions.instruction_list.push(Instruction::ChangeItem(
-                    ChangeItemInstruction {
-                        side_ref: side_ref.get_other_side(),
-                        current_item: defending_pkmn.item,
-                        new_item: Items::NONE,
-                    },
-                ));
-                defending_pkmn.item = Items::NONE;
+                let item = defending_pkmn.item;
+                change_held_item(state, *side_ref, item, instructions);
+                change_held_item(state, side_ref.get_other_side(), Items::NONE, instructions);
             }
         }
         Abilities::MOXIE | Abilities::CHILLINGNEIGH | Abilities::ASONEGLASTRIER => {
@@ -3561,7 +3566,11 @@ pub fn ability_after_damage_hit(
                         side_ref: *side_ref,
                         ability_change: Abilities::MUMMY as i16 - attacking_pkmn.ability as i16,
                     }));
+                let had_unburden = attacking_pkmn.ability == Abilities::UNBURDEN;
                 attacking_pkmn.ability = Abilities::MUMMY;
+                if had_unburden {
+                    remove_unburden(attacking_side, *side_ref, instructions);
+                }
             }
         }
         Abilities::GULPMISSILE => {
@@ -4398,16 +4407,12 @@ pub fn ability_on_switch_in(
                             &side_ref.get_other_side(),
                             instructions,
                         ) {
-                            let adrenaline_orb_item_instruction =
-                                Instruction::ChangeItem(ChangeItemInstruction {
-                                    side_ref: side_ref.get_other_side(),
-                                    current_item: Items::ADRENALINEORB,
-                                    new_item: Items::NONE,
-                                });
-                            state.apply_one_instruction(&adrenaline_orb_item_instruction);
-                            instructions
-                                .instruction_list
-                                .push(adrenaline_orb_item_instruction)
+                            change_held_item(
+                                state,
+                                side_ref.get_other_side(),
+                                Items::NONE,
+                                instructions,
+                            );
                         }
                     }
                 }

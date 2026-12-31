@@ -3,8 +3,8 @@ use super::abilities::{
     ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
     ability_on_side_condition_start, ability_on_switch_in, effective_ability_at,
     effective_ability_focused, foe_side_magic_bounce_active, ignores_target_ability_with,
-    magic_bounce_reflect, neutralizing_gas_on_end, order_up_boost_stat, slot_volatiles,
-    veil_blocks_volatile,
+    magic_bounce_reflect, neutralizing_gas_on_end, order_up_boost_stat, remove_unburden,
+    slot_volatiles, veil_blocks_volatile,
 };
 use super::abilities::{ignores_target_ability, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
@@ -20,7 +20,7 @@ use super::generate_instructions::{
 use super::generate_instructions::{
     apply_boost_focused, damage_after_survival, doubles_active_is_grounded, Gen4FocusSash,
 };
-use super::items::{get_choice_move_disable_instructions, Items};
+use super::items::{change_held_item, get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
@@ -30,11 +30,11 @@ use crate::choices::{FlingEffect, VolatileStatus, MOVES};
 #[cfg(feature = "doubles")]
 use crate::instruction::ChangeAbilityInstruction;
 use crate::instruction::{
-    ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
-    ChangeSideConditionInstruction, ChangeStatusInstruction, ChangeSubsituteHealthInstruction,
-    ChangeType, ChangeWishInstruction, DamageInstruction, HealInstruction, Instruction,
-    RemoveVolatileStatusInstruction, SetFutureSightInstruction, SetSleepTurnsInstruction,
-    StateInstructions, ToggleTrickRoomInstruction,
+    ApplyVolatileStatusInstruction, BoostInstruction, ChangeSideConditionInstruction,
+    ChangeStatusInstruction, ChangeSubsituteHealthInstruction, ChangeType, ChangeWishInstruction,
+    DamageInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    SetFutureSightInstruction, SetSleepTurnsInstruction, StateInstructions,
+    ToggleTrickRoomInstruction,
 };
 use crate::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
@@ -882,13 +882,12 @@ pub fn choice_after_damage_hit(
                 && defender_active.item != Items::NONE
                 && !hit_sub
             {
-                let instruction = Instruction::ChangeItem(ChangeItemInstruction {
-                    side_ref: attacking_side_ref.get_other_side(),
-                    current_item: defender_active.item,
-                    new_item: Items::NONE,
-                });
-                instructions.instruction_list.push(instruction);
-                defender_active.item = Items::NONE;
+                change_held_item(
+                    state,
+                    attacking_side_ref.get_other_side(),
+                    Items::NONE,
+                    instructions,
+                );
             }
         }
         Choices::THIEF => {
@@ -900,22 +899,13 @@ pub fn choice_after_damage_hit(
                 && !hit_sub
             {
                 let defender_item = defender_active.item;
-
-                let instruction = Instruction::ChangeItem(ChangeItemInstruction {
-                    side_ref: attacking_side_ref.get_other_side(),
-                    current_item: defender_item,
-                    new_item: Items::NONE,
-                });
-                instructions.instruction_list.push(instruction);
-                defender_active.item = Items::NONE;
-
-                let instruction = Instruction::ChangeItem(ChangeItemInstruction {
-                    side_ref: *attacking_side_ref,
-                    current_item: Items::NONE,
-                    new_item: defender_item,
-                });
-                instructions.instruction_list.push(instruction);
-                attacker_active.item = defender_item;
+                change_held_item(
+                    state,
+                    attacking_side_ref.get_other_side(),
+                    Items::NONE,
+                    instructions,
+                );
+                change_held_item(state, *attacking_side_ref, defender_item, instructions);
             }
         }
         Choices::CLEARSMOG => {
@@ -1082,25 +1072,24 @@ pub fn choice_before_move(
         }
         _ => {}
     }
-    let attacking_side = state.get_side(attacking_side_ref);
-    let attacker = attacking_side.get_active();
     if choice.flags.charge
-        && attacker.item == Items::POWERHERB
+        && state
+            .get_side_immutable(attacking_side_ref)
+            .get_active_immutable()
+            .item
+            == Items::POWERHERB
         && choice.move_id != Choices::SKYDROP
     {
-        let instruction = Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: *attacking_side_ref,
-            current_item: Items::POWERHERB,
-            new_item: Items::NONE,
-        });
-        attacker.item = Items::NONE;
         choice.flags.charge = false;
-        instructions.instruction_list.push(instruction);
+        change_held_item(state, *attacking_side_ref, Items::NONE, instructions);
     }
     if let Some(choice_volatile_status) = &choice.volatile_status {
         if choice_volatile_status.volatile_status == PokemonVolatileStatus::LOCKEDMOVE
             && choice_volatile_status.target == MoveTarget::User
         {
+            let attacker = state
+                .get_side_immutable(attacking_side_ref)
+                .get_active_immutable();
             let ins =
                 get_choice_move_disable_instructions(attacker, attacking_side_ref, &choice.move_id);
             for i in ins {
@@ -1652,24 +1641,13 @@ pub fn choice_special_effect(
             if attacker_item == defender_item || !removable || defender_has_sub {
                 return;
             }
-            let change_attacker_item_instruction = Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: *attacking_side_ref,
-                current_item: attacker_item,
-                new_item: defender_item,
-            });
-            let change_defender_item_instruction = Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: attacking_side_ref.get_other_side(),
-                current_item: defender_item,
-                new_item: attacker_item,
-            });
-            attacker.item = defender_item;
-            defender.item = attacker_item;
-            instructions
-                .instruction_list
-                .push(change_attacker_item_instruction);
-            instructions
-                .instruction_list
-                .push(change_defender_item_instruction);
+            change_held_item(state, *attacking_side_ref, defender_item, instructions);
+            change_held_item(
+                state,
+                attacking_side_ref.get_other_side(),
+                attacker_item,
+                instructions,
+            );
         }
         Choices::SUNNYDAY => {
             if state.weather.weather_type != Weather::SUN
@@ -1999,6 +1977,9 @@ fn set_ability_focused(
             ability_change: new_ability as i16 - old_ability as i16,
         }));
     active.ability = new_ability;
+    if old_ability == Abilities::UNBURDEN {
+        remove_unburden(state.get_side(side_ref), *side_ref, instructions);
+    }
     old_ability
 }
 
@@ -2291,15 +2272,7 @@ fn choice_before_move_doubles(
         Items::WHITEHERB => choice.fling_effect = FlingEffect::WhiteHerb,
         _ => {}
     }
-    push_and_apply(
-        state,
-        instructions,
-        Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: *attacking_side_ref,
-            current_item: item,
-            new_item: Items::NONE,
-        }),
-    );
+    change_held_item(state, *attacking_side_ref, Items::NONE, instructions);
 }
 
 #[cfg(feature = "doubles")]
@@ -2589,15 +2562,7 @@ pub(super) fn run_beat_up_doubles(
                         ] {
                             apply_boost_focused(state, &stat, &2, &def_ref, &def_ref, instructions);
                         }
-                        push_and_apply(
-                            state,
-                            instructions,
-                            Instruction::ChangeItem(ChangeItemInstruction {
-                                side_ref: def_ref,
-                                current_item: Items::WEAKNESSPOLICY,
-                                new_item: Items::NONE,
-                            }),
-                        );
+                        change_held_item(state, def_ref, Items::NONE, instructions);
                         crate::engine::items::item_consumed(
                             state,
                             &BattlePosition {
@@ -2979,22 +2944,8 @@ fn choice_special_effect_doubles(
             if item == Items::NONE || defender.item != Items::NONE || attacker.item_is_permanent() {
                 return true;
             }
-            attacker.item = Items::NONE;
-            defender.item = item;
-            instructions
-                .instruction_list
-                .push(Instruction::ChangeItem(ChangeItemInstruction {
-                    side_ref: *attacking_side_ref,
-                    current_item: item,
-                    new_item: Items::NONE,
-                }));
-            instructions
-                .instruction_list
-                .push(Instruction::ChangeItem(ChangeItemInstruction {
-                    side_ref: def_ref,
-                    current_item: Items::NONE,
-                    new_item: item,
-                }));
+            change_held_item(state, *attacking_side_ref, Items::NONE, instructions);
+            change_held_item(state, def_ref, item, instructions);
             true
         }
         Choices::HEALBELL | Choices::AROMATHERAPY => {
