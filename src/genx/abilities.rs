@@ -2791,83 +2791,32 @@ pub fn ability_on_switch_in_at_branches(
 }
 
 #[cfg(feature = "doubles")]
-fn trace_candidates(state: &State, trace_user: &BattlePosition) -> Vec<Option<Abilities>> {
-    if effective_ability_at(state, trace_user) == Abilities::TRACE
-        && !has_ability_shield(state, trace_user)
+pub(crate) fn trace_candidates(
+    state: &State,
+    trace_user: &BattlePosition,
+) -> Vec<Option<Abilities>> {
+    if effective_ability_at(state, trace_user) != Abilities::TRACE
+        || has_ability_shield(state, trace_user)
     {
-        let foe_side = state.get_side_immutable(&trace_user.side.get_other_side());
-        let living_foes: Vec<Abilities> = (0..2)
-            .filter_map(|slot| {
-                if !foe_side.slot_alive(slot) {
-                    return None;
-                }
-                Some(foe_side.pokemon[foe_side.active_index_of(slot)?].ability)
-            })
-            .collect();
-        #[cfg(feature = "gen4")]
-        let traced: Vec<Option<Abilities>> = living_foes
-            .into_iter()
-            .map(|ab| (!ability_no_trace(ab)).then_some(ab))
-            .collect();
-        #[cfg(not(feature = "gen4"))]
-        let traced: Vec<Option<Abilities>> = if living_foes.contains(&Abilities::NOABILITY) {
-            Vec::new()
-        } else {
-            living_foes
-                .into_iter()
-                .filter(|ab| !ability_no_trace(*ab))
-                .map(Some)
-                .collect()
-        };
-        return traced;
+        return Vec::new();
     }
-
-    Vec::new()
-}
-
-#[cfg(feature = "doubles")]
-pub(crate) fn retry_trace_at(
-    state: &mut State,
-    position: &BattlePosition,
-    base: &StateInstructions,
-) -> Vec<StateInstructions> {
-    let candidates = trace_candidates(state, position);
-    if candidates.is_empty() || candidates.iter().all(Option::is_none) {
-        return vec![base.clone()];
+    let foe_side = state.get_side_immutable(&trace_user.side.get_other_side());
+    let living_foes: Vec<Abilities> = (0..2)
+        .filter_map(|slot| {
+            if !foe_side.slot_alive(slot) {
+                return None;
+            }
+            Some(foe_side.pokemon[foe_side.active_index_of(slot)?].ability)
+        })
+        .collect();
+    if living_foes.contains(&Abilities::NOABILITY) {
+        return Vec::new();
     }
-    let mut branches = Vec::with_capacity(candidates.len());
-    let weight = base.percentage / candidates.len() as f32;
-    for candidate in candidates {
-        let mut branch = base.clone();
-        branch.percentage = weight;
-        let start = branch.instruction_list.len();
-        if let Some(ability) = candidate {
-            super::doubles::focus::focused(state, &mut branch, position, |state, branch| {
-                push_and_apply(
-                    state,
-                    branch,
-                    Instruction::ChangeAbility(ChangeAbilityInstruction {
-                        side_ref: position.side,
-                        ability_change: ability as i16 - Abilities::TRACE as i16,
-                    }),
-                );
-                ability_on_switch_in_doubles_dispatch(
-                    state,
-                    &position.side,
-                    ability,
-                    branch,
-                    None,
-                    None,
-                );
-            });
-        }
-        for instruction in branch.instruction_list[start..].iter().rev() {
-            state.reverse_one_instruction(instruction);
-        }
-        branches.push(branch);
-    }
-    combine_duplicate_instructions(&mut branches);
-    branches
+    living_foes
+        .into_iter()
+        .filter(|ab| !ability_no_trace(*ab))
+        .map(Some)
+        .collect()
 }
 
 #[cfg(feature = "doubles")]

@@ -172,6 +172,15 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `preview_trace_branches_over_both_leads` | `sim/battle-actions.ts:230-244`, `sim/battle.ts:2758-2771` |
+| `waiting_trace_copies_an_eligible_switch_in_ability` | `data/abilities.ts:5130-5163`, `data/mods/gen4/abilities.ts:555-567`, `sim/battle.ts:2943-2944` |
+| `entering_trace_copies_an_ability_that_a_foe_copies_on_the_same_entry` | `data/abilities.ts:5144-5156`, `sim/battle.ts:2943-2944` |
+| `trace_copies_on_a_forced_entry` | `data/abilities.ts:5144-5156`, `sim/battle-actions.ts:208-228` |
+| `trace_users_on_both_sides_copy_after_a_forced_entry` | `data/abilities.ts:5144-5156`, `sim/battle-actions.ts:208-212`, `sim/battle.ts:2943-2944` |
+| `waiting_trace_users_copy_in_speed_order_and_split_ties` | `sim/battle.ts:480-486`, `sim/pokemon.ts:577-579,662-670` |
+| `waiting_trace_splits_over_two_copyable_entrants` | `data/abilities.ts:5150-5157` |
+| `waiting_trace_without_a_copy_does_not_repeat_pastel_veil` | `data/abilities.ts:3191-3207,5147-5153` |
+| `entering_imposter_that_copies_trace_copies_an_ability` | `sim/pokemon.ts:1373`, `data/abilities.ts:5131-5146` |
+| `waiting_trace_copies_a_foe_that_faints_to_entry_hazards_from_gen5` | `data/abilities.ts:5144-5156`, `sim/battle.ts:2943-2944,2989-2990` |
 | `simultaneous_replacements_install_both_before_weather` | `sim/battle-actions.ts:230-244`, `data/abilities.ts:1078,1088` |
 | `gen4_weather_priority_overrides_intimidate_speed` | `data/mods/gen4/abilities.ts:103,234` |
 | File level | `data/abilities.ts:1708-1718`, `data/items.ts:2607-2627`, `data/abilities.ts:1250-1266`, `sim/battle.ts:2945-2952`, `data/mods/champions/abilities.ts:26-34` |
