@@ -269,6 +269,19 @@ act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning an
 
 These notes apply to gen4 and later unless they name another generation.
 
+- **Ability suppression:** Gastro Acid and an active Neutralizing Gas suppress
+  every ability that does not have the `cantsuppress` flag, and
+  `effective_ability_focused` answers it for singles and doubles. In singles the
+  gas holder still suppresses while its own move makes it faint. When the gas
+  leaves, the foe's entry ability runs again, except Intrepid Sword and Dauntless
+  Shield from gen9 and Embody Aspect, which act once and the state does not
+  record it. A restarted Slow Start counts from its switch-in value, so it lasts
+  one turn longer than in Showdown. A holder that faints from residual damage
+  restarts the foe's ability after the last residual.
+  **Not covered in singles:** a Trace holder does not copy after the gas leaves,
+  Ability Shield does not exist (#213), moves that Gorilla Tactics already
+  disabled stay disabled, effective Speed (#113), trapping abilities (#403) and
+  boosts kept in a volatile status such as Flash Fire or Protosynthesis (#217).
 - **Shed Skin** always cures in singles, starting in gen3. The game cures one
   time in three. Singles schedules the cure after poison and burn damage so the
   holder still takes that damage.

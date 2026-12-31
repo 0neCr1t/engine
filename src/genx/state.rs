@@ -1,6 +1,6 @@
 #[cfg(feature = "doubles")]
 use super::abilities::weather_suppressed;
-use super::abilities::Abilities;
+use super::abilities::{effective_ability_focused, Abilities};
 use super::items::Items;
 use crate::choices::{Choice, Choices, MoveCategory};
 use crate::define_enum_with_from_str;
@@ -879,19 +879,27 @@ impl Pokemon {
     }
 
     pub fn item_can_be_removed(&self) -> bool {
-        if self.ability == Abilities::STICKYHOLD {
+        self.item_can_be_removed_with(self.ability)
+    }
+
+    pub(crate) fn item_can_be_removed_with(&self, ability: Abilities) -> bool {
+        if ability == Abilities::STICKYHOLD {
             return false;
         }
         !self.item_is_permanent()
     }
 
     pub fn is_grounded(&self) -> bool {
+        self.is_grounded_with(self.ability)
+    }
+
+    pub(crate) fn is_grounded_with(&self, ability: Abilities) -> bool {
         if self.item == Items::IRONBALL {
             return true;
         }
         if self.has_type(&PokemonType::FLYING)
-            || self.ability == Abilities::LEVITATE
-            || self.ability == Abilities::EELEVATE
+            || ability == Abilities::LEVITATE
+            || ability == Abilities::EELEVATE
             || self.item == Items::AIRBALLOON
         {
             return false;
@@ -902,6 +910,7 @@ impl Pokemon {
     pub fn volatile_status_can_be_applied(
         &self,
         volatile_status: &PokemonVolatileStatus,
+        ability: Abilities,
         active_volatiles: &VolatileStatusBitset,
         first_move: bool,
     ) -> bool {
@@ -931,7 +940,7 @@ impl Pokemon {
             }
             PokemonVolatileStatus::SUBSTITUTE => self.hp > self.maxhp / 4,
             PokemonVolatileStatus::FLINCH => {
-                if !first_move || [Abilities::INNERFOCUS].contains(&self.ability) {
+                if !first_move || [Abilities::INNERFOCUS].contains(&ability) {
                     return false;
                 }
                 true
@@ -944,7 +953,7 @@ impl Pokemon {
             | PokemonVolatileStatus::ENCORE
             | PokemonVolatileStatus::DISABLE
             | PokemonVolatileStatus::HEALBLOCK
-            | PokemonVolatileStatus::ATTRACT => self.ability != Abilities::AROMAVEIL,
+            | PokemonVolatileStatus::ATTRACT => ability != Abilities::AROMAVEIL,
             _ => true,
         }
     }
@@ -1160,12 +1169,25 @@ impl Side {
         }
     }
 
+    #[cfg(feature = "gen4")]
+    fn simple_is_active(&self) -> bool {
+        #[cfg(feature = "doubles")]
+        let gastro_acid_applies = self.slot_b.is_none();
+        #[cfg(not(feature = "doubles"))]
+        let gastro_acid_applies = true;
+        self.get_active_immutable().ability == Abilities::SIMPLE
+            && !(gastro_acid_applies
+                && self
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::GASTROACID))
+    }
+
     pub fn calculate_boosted_stat(&self, stat: PokemonBoostableStat) -> i16 {
         let active = self.get_active_immutable();
         match stat {
             PokemonBoostableStat::Attack => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.attack_boost * 2).min(6).max(-6)
                 } else {
                     self.attack_boost
@@ -1178,7 +1200,7 @@ impl Side {
             }
             PokemonBoostableStat::Defense => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.defense_boost * 2).min(6).max(-6)
                 } else {
                     self.defense_boost
@@ -1190,7 +1212,7 @@ impl Side {
             }
             PokemonBoostableStat::SpecialAttack => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.special_attack_boost * 2).min(6).max(-6)
                 } else {
                     self.special_attack_boost
@@ -1202,7 +1224,7 @@ impl Side {
             }
             PokemonBoostableStat::SpecialDefense => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.special_defense_boost * 2).min(6).max(-6)
                 } else {
                     self.special_defense_boost
@@ -1214,7 +1236,7 @@ impl Side {
             }
             PokemonBoostableStat::Speed => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.speed_boost * 2).min(6).max(-6)
                 } else {
                     self.speed_boost
@@ -1670,6 +1692,19 @@ impl State {
         }
     }
 
+    fn singles_weather_is_suppressed(&self) -> bool {
+        [SideReference::SideOne, SideReference::SideTwo]
+            .iter()
+            .any(|side_ref| {
+                matches!(
+                    self.get_side_immutable(side_ref)
+                        .get_active_immutable()
+                        .ability,
+                    Abilities::AIRLOCK | Abilities::CLOUDNINE
+                ) && effective_ability_focused(self, side_ref) != Abilities::NONE
+            })
+    }
+
     pub fn get_weather(&self) -> Weather {
         if self.weather.turns_remaining == 0 {
             return Weather::NONE;
@@ -1682,13 +1717,7 @@ impl State {
                 self.weather.weather_type
             };
         }
-        let s1_active = self.side_one.get_active_immutable();
-        let s2_active = self.side_two.get_active_immutable();
-        if s1_active.ability == Abilities::AIRLOCK
-            || s1_active.ability == Abilities::CLOUDNINE
-            || s2_active.ability == Abilities::AIRLOCK
-            || s2_active.ability == Abilities::CLOUDNINE
-        {
+        if self.singles_weather_is_suppressed() {
             Weather::NONE
         } else {
             self.weather.weather_type
@@ -1700,13 +1729,7 @@ impl State {
         if is_doubles_state(self) {
             return &self.weather.weather_type == weather && !weather_suppressed(self);
         }
-        let s1_active = self.side_one.get_active_immutable();
-        let s2_active = self.side_two.get_active_immutable();
-        &self.weather.weather_type == weather
-            && s1_active.ability != Abilities::AIRLOCK
-            && s1_active.ability != Abilities::CLOUDNINE
-            && s2_active.ability != Abilities::AIRLOCK
-            && s2_active.ability != Abilities::CLOUDNINE
+        &self.weather.weather_type == weather && !self.singles_weather_is_suppressed()
     }
 
     pub(crate) fn hail_or_snow_is_active(&self) -> bool {

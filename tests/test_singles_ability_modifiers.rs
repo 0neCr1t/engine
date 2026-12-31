@@ -3,21 +3,18 @@
 use poke_engine::choices::Choices;
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
-#[cfg(any(feature = "gen5", feature = "gen6"))]
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
-#[cfg(not(feature = "gen4"))]
-use poke_engine::instruction::BoostInstruction;
 #[cfg(feature = "gen4")]
 use poke_engine::instruction::ChangeStatusInstruction;
 use poke_engine::instruction::{
-    DamageInstruction, HealInstruction, Instruction, StateInstructions,
+    ApplyVolatileStatusInstruction, BoostInstruction, DamageInstruction, HealInstruction,
+    Instruction, StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
-#[cfg(not(feature = "gen4"))]
-use poke_engine::state::PokemonBoostableStat;
 use poke_engine::state::{
-    PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType, SideReference, State,
+    PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
+    SideReference, State,
 };
 
 fn singles_state(
@@ -52,9 +49,25 @@ fn singles_state(
 }
 
 fn run_turn(state: &mut State) -> Vec<StateInstructions> {
-    let before = format!("{:?}", state);
     let choice = MoveChoice::Move(PokemonMoveIndex::M0);
-    let branches = generate_instructions_from_move_pair(state, &choice, &choice, false);
+    run_choices(state, &choice, &choice)
+}
+
+fn switch_side_one(state: &mut State) -> Vec<StateInstructions> {
+    run_choices(
+        state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    )
+}
+
+fn run_choices(
+    state: &mut State,
+    side_one: &MoveChoice,
+    side_two: &MoveChoice,
+) -> Vec<StateInstructions> {
+    let before = format!("{:?}", state);
+    let branches = generate_instructions_from_move_pair(state, side_one, side_two, false);
     assert_eq!(format!("{:?}", state), before);
     for branch in &branches {
         state.apply_instructions(&branch.instruction_list);
@@ -475,4 +488,376 @@ fn fainted_self_ko_user_does_not_apply_field_abilities_or_count_for_supreme_over
     normal_overlord.side_one.pokemon[PokemonIndex::P1].id = PokemonName::MEW;
     normal_overlord.side_one.pokemon[PokemonIndex::P1].hp = 0;
     assert_eq!(run_turn(&mut normal_overlord), certain(vec![hit_foe(69)]));
+}
+
+#[test]
+fn neutralizing_gas_suppresses_abilities_on_either_side() {
+    for (attack, defender_ability) in [
+        (Choices::TACKLE, Abilities::MULTISCALE),
+        (Choices::EARTHQUAKE, Abilities::LEVITATE),
+        (Choices::SURF, Abilities::WATERABSORB),
+        (Choices::TOXIC, Abilities::IMMUNITY),
+        (Choices::TACKLE, Abilities::STATIC),
+        (Choices::PERISHSONG, Abilities::SOUNDPROOF),
+    ] {
+        let mut plain = singles_state(attack, Abilities::NEUTRALIZINGGAS, Abilities::NONE);
+        let mut suppressed = singles_state(attack, Abilities::NEUTRALIZINGGAS, defender_ability);
+        assert_eq!(
+            run_turn(&mut suppressed),
+            run_turn(&mut plain),
+            "{defender_ability:?}"
+        );
+    }
+
+    let mut plain = singles_state(Choices::TACKLE, Abilities::NONE, Abilities::NEUTRALIZINGGAS);
+    let mut huge_power = singles_state(
+        Choices::TACKLE,
+        Abilities::HUGEPOWER,
+        Abilities::NEUTRALIZINGGAS,
+    );
+    assert_eq!(run_turn(&mut huge_power), run_turn(&mut plain));
+}
+
+#[test]
+fn neutralizing_gas_suppresses_priority_grounding_items_and_weather_abilities() {
+    let mut prankster = singles_state(
+        Choices::TACKLE,
+        Abilities::NEUTRALIZINGGAS,
+        Abilities::PRANKSTER,
+    );
+    let defender = prankster.side_two.get_active();
+    defender.hp = 20;
+    defender.replace_move(PokemonMoveIndex::M0, Choices::SWORDSDANCE);
+    assert_eq!(run_turn(&mut prankster), certain(vec![hit_foe(20)]));
+
+    let mut plain = singles_state(Choices::SPLASH, Abilities::NEUTRALIZINGGAS, Abilities::NONE);
+    let mut cloud_nine = singles_state(
+        Choices::SPLASH,
+        Abilities::NEUTRALIZINGGAS,
+        Abilities::CLOUDNINE,
+    );
+    for state in [&mut plain, &mut cloud_nine] {
+        state.weather.weather_type = Weather::SAND;
+        state.weather.turns_remaining = 5;
+    }
+    assert_eq!(run_turn(&mut cloud_nine), run_turn(&mut plain));
+
+    for (switching_ability, spikes, stealth_rock) in
+        [(Abilities::MAGICGUARD, 0, 1), (Abilities::LEVITATE, 1, 0)]
+    {
+        let mut plain = singles_state(Choices::SPLASH, Abilities::NONE, Abilities::NEUTRALIZINGGAS);
+        let mut suppressed =
+            singles_state(Choices::SPLASH, Abilities::NONE, Abilities::NEUTRALIZINGGAS);
+        for state in [&mut plain, &mut suppressed] {
+            state.side_one.side_conditions.spikes = spikes;
+            state.side_one.side_conditions.stealth_rock = stealth_rock;
+        }
+        suppressed.side_one.pokemon[PokemonIndex::P1].ability = switching_ability;
+        assert_eq!(
+            switch_side_one(&mut suppressed),
+            switch_side_one(&mut plain),
+            "{switching_ability:?}"
+        );
+    }
+}
+
+#[test]
+fn neutralizing_gas_holder_still_suppresses_while_its_self_ko_move_hits() {
+    let mut state = singles_state(
+        Choices::EXPLOSION,
+        Abilities::NEUTRALIZINGGAS,
+        Abilities::STURDY,
+    );
+    let defender = state.side_two.get_active();
+    defender.hp = 100;
+    defender.maxhp = 100;
+
+    assert_eq!(
+        run_turn(&mut state),
+        certain(vec![hit_self(400), hit_foe(100)])
+    );
+}
+
+#[test]
+fn gastro_acid_suppresses_huge_power_flash_fire_and_poison_heal() {
+    let mut plain = singles_state(Choices::TACKLE, Abilities::NONE, Abilities::NONE);
+    let mut huge_power = singles_state(Choices::TACKLE, Abilities::HUGEPOWER, Abilities::NONE);
+    huge_power
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GASTROACID);
+    assert_eq!(run_turn(&mut huge_power), run_turn(&mut plain));
+
+    let mut plain = singles_state(Choices::EMBER, Abilities::NONE, Abilities::NONE);
+    let mut flash_fire = singles_state(Choices::EMBER, Abilities::NONE, Abilities::FLASHFIRE);
+    flash_fire
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GASTROACID);
+    assert_eq!(run_turn(&mut flash_fire), run_turn(&mut plain));
+
+    let mut poison_heal = singles_state(Choices::SPLASH, Abilities::POISONHEAL, Abilities::NONE);
+    poison_heal.side_one.get_active().status = PokemonStatus::POISON;
+    poison_heal
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GASTROACID);
+    assert_eq!(run_turn(&mut poison_heal), certain(vec![hit_self(50)]));
+}
+
+#[test]
+fn gastro_acid_suppresses_sticky_hold_against_magician() {
+    let mut plain = singles_state(Choices::TACKLE, Abilities::MAGICIAN, Abilities::NONE);
+    let mut sticky_hold =
+        singles_state(Choices::TACKLE, Abilities::MAGICIAN, Abilities::STICKYHOLD);
+    for state in [&mut plain, &mut sticky_hold] {
+        state.side_two.get_active().item = Items::SILKSCARF;
+    }
+    sticky_hold
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GASTROACID);
+
+    let branches = run_turn(&mut sticky_hold);
+    assert_eq!(branches, run_turn(&mut plain));
+    assert!(matches!(
+        branches[0].instruction_list[1],
+        Instruction::ChangeItem(_)
+    ));
+}
+
+#[test]
+fn poison_heal_and_magic_guard_take_poison_damage_under_neutralizing_gas() {
+    for ability in [Abilities::POISONHEAL, Abilities::MAGICGUARD] {
+        let mut state = singles_state(Choices::SPLASH, ability, Abilities::NEUTRALIZINGGAS);
+        state.side_one.get_active().status = PokemonStatus::POISON;
+        assert_eq!(
+            run_turn(&mut state),
+            certain(vec![hit_self(50)]),
+            "{ability:?}"
+        );
+    }
+}
+
+#[test]
+fn abilities_that_cannot_be_suppressed_stay_active_under_neutralizing_gas() {
+    let mut plain = singles_state(Choices::TACKLE, Abilities::NONE, Abilities::DISGUISE);
+    let mut gassed = singles_state(
+        Choices::TACKLE,
+        Abilities::NEUTRALIZINGGAS,
+        Abilities::DISGUISE,
+    );
+    for state in [&mut plain, &mut gassed] {
+        state.side_two.get_active().id = PokemonName::MIMIKYU;
+    }
+    let branches = run_turn(&mut gassed);
+    assert_eq!(branches, run_turn(&mut plain));
+    assert!(matches!(
+        branches[0].instruction_list[0],
+        Instruction::FormeChange(_)
+    ));
+
+    let mut comatose = singles_state(
+        Choices::TOXIC,
+        Abilities::NEUTRALIZINGGAS,
+        Abilities::COMATOSE,
+    );
+    assert_eq!(run_turn(&mut comatose), certain(vec![]));
+
+    let mut plain = singles_state(Choices::SPLASH, Abilities::ZEROTOHERO, Abilities::NONE);
+    let mut gassed = singles_state(
+        Choices::SPLASH,
+        Abilities::ZEROTOHERO,
+        Abilities::NEUTRALIZINGGAS,
+    );
+    for state in [&mut plain, &mut gassed] {
+        state.side_one.get_active().id = PokemonName::PALAFIN;
+    }
+    let branches = switch_side_one(&mut gassed);
+    assert_eq!(branches, switch_side_one(&mut plain));
+    assert!(matches!(
+        branches[0].instruction_list[0],
+        Instruction::FormeChange(_)
+    ));
+}
+
+#[test]
+fn gastro_acid_fails_against_abilities_that_cannot_be_suppressed() {
+    for ability in [
+        Abilities::MULTITYPE,
+        Abilities::STANCECHANGE,
+        Abilities::DISGUISE,
+        Abilities::ZEROTOHERO,
+    ] {
+        let mut state = singles_state(Choices::GASTROACID, Abilities::NONE, ability);
+        assert_eq!(run_turn(&mut state), certain(vec![]), "{ability:?}");
+    }
+}
+
+#[test]
+fn neutralizing_gas_switching_out_restarts_the_foes_entry_ability() {
+    let mut state = singles_state(
+        Choices::SPLASH,
+        Abilities::NEUTRALIZINGGAS,
+        Abilities::INTIMIDATE,
+    );
+    let attack_boost = |amount| {
+        Instruction::Boost(BoostInstruction {
+            side_ref: SideReference::SideOne,
+            stat: PokemonBoostableStat::Attack,
+            amount,
+        })
+    };
+
+    assert_eq!(
+        switch_side_one(&mut state),
+        certain(vec![
+            attack_boost(-1),
+            attack_boost(1),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+        ])
+    );
+}
+
+#[test]
+fn gastro_acid_on_the_neutralizing_gas_holder_restarts_the_foes_entry_ability() {
+    let mut state = singles_state(
+        Choices::GASTROACID,
+        Abilities::INTIMIDATE,
+        Abilities::NEUTRALIZINGGAS,
+    );
+
+    assert_eq!(
+        run_turn(&mut state),
+        certain(vec![
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                volatile_status: PokemonVolatileStatus::GASTROACID,
+            }),
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideTwo,
+                stat: PokemonBoostableStat::Attack,
+                amount: -1,
+            }),
+        ])
+    );
+}
+
+#[test]
+fn trace_does_not_copy_a_suppressed_neutralizing_gas() {
+    let mut state = singles_state(Choices::SPLASH, Abilities::NONE, Abilities::NEUTRALIZINGGAS);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GASTROACID);
+
+    assert_eq!(
+        switch_side_one(&mut state),
+        certain(vec![Instruction::Switch(SwitchInstruction {
+            side_ref: SideReference::SideOne,
+            previous_index: PokemonIndex::P0,
+            next_index: PokemonIndex::P1,
+        })])
+    );
+}
+
+#[test]
+fn neutralizing_gas_holder_fainting_restarts_the_foes_entry_ability() {
+    for (attack, holder_status) in [
+        (Choices::TACKLE, PokemonStatus::NONE),
+        (Choices::SPLASH, PokemonStatus::POISON),
+    ] {
+        let mut state = singles_state(attack, Abilities::DROUGHT, Abilities::NEUTRALIZINGGAS);
+        let holder = state.side_two.get_active();
+        holder.hp = 1;
+        holder.status = holder_status;
+
+        let branches = run_turn(&mut state);
+        assert_eq!(branches.len(), 1);
+        state.apply_instructions(&branches[0].instruction_list);
+        assert_eq!(state.side_two.get_active().hp, 0);
+        assert_eq!(state.weather.weather_type, Weather::SUN, "{attack:?}");
+    }
+
+    let mut download = singles_state(
+        Choices::TACKLE,
+        Abilities::DOWNLOAD,
+        Abilities::NEUTRALIZINGGAS,
+    );
+    download.side_two.get_active().hp = 1;
+    assert_eq!(run_turn(&mut download), certain(vec![hit_foe(1)]));
+}
+
+#[test]
+fn neutralizing_gas_holder_knocked_out_by_hazards_restarts_the_foes_entry_ability() {
+    let mut state = singles_state(Choices::SPLASH, Abilities::NONE, Abilities::DROUGHT);
+    let holder = &mut state.side_one.pokemon[PokemonIndex::P1];
+    holder.ability = Abilities::NEUTRALIZINGGAS;
+    holder.hp = 1;
+    state.side_one.side_conditions.stealth_rock = 1;
+
+    let branches = switch_side_one(&mut state);
+    assert_eq!(branches.len(), 1);
+    state.apply_instructions(&branches[0].instruction_list);
+    assert_eq!(state.side_one.get_active().hp, 0);
+    assert_eq!(state.weather.weather_type, Weather::SUN);
+}
+
+#[test]
+fn neutralizing_gas_leaving_does_not_reapply_an_active_entry_volatile() {
+    for (ability, volatile) in [
+        (Abilities::SLOWSTART, PokemonVolatileStatus::SLOWSTART),
+        (
+            Abilities::PROTOSYNTHESIS,
+            PokemonVolatileStatus::PROTOSYNTHESISATK,
+        ),
+        (Abilities::QUARKDRIVE, PokemonVolatileStatus::QUARKDRIVEATK),
+    ] {
+        let mut state = singles_state(Choices::SPLASH, Abilities::NEUTRALIZINGGAS, ability);
+        state.side_two.volatile_statuses.insert(volatile);
+
+        let branches = switch_side_one(&mut state);
+
+        assert!(
+            !branches[0]
+                .instruction_list
+                .iter()
+                .any(|instruction| matches!(instruction, Instruction::ApplyVolatileStatus(_))),
+            "{:?}",
+            ability
+        );
+    }
+}
+
+#[test]
+fn neutralizing_gas_entering_ends_slow_start_and_strong_weather() {
+    let mut slow_start = singles_state(Choices::SPLASH, Abilities::NONE, Abilities::SLOWSTART);
+    slow_start
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SLOWSTART);
+    slow_start.side_two.volatile_status_durations.slowstart = 3;
+
+    let mut primordial = singles_state(Choices::SPLASH, Abilities::NONE, Abilities::DESOLATELAND);
+    primordial.weather.weather_type = Weather::HARSHSUN;
+    primordial.weather.turns_remaining = -1;
+
+    for state in [&mut slow_start, &mut primordial] {
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        let branches = switch_side_one(state);
+        assert_eq!(branches.len(), 1);
+        state.apply_instructions(&branches[0].instruction_list);
+    }
+
+    assert!(!slow_start
+        .side_two
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::SLOWSTART));
+    assert_eq!(slow_start.side_two.volatile_status_durations.slowstart, 0);
+    assert_eq!(primordial.weather.weather_type, Weather::NONE);
 }
