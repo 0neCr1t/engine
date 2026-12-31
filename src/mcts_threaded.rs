@@ -5,6 +5,7 @@ use crate::engine::evaluate::evaluate;
 use crate::instruction::StateInstructions;
 use crate::mcts::{
     timed_iteration_limit, MctsResult, MctsSideResult, MCTS_MAX_ITERATIONS_PER_TREE,
+    NO_WEIGHT_ERROR,
 };
 use crate::state::State;
 use dashmap::DashMap;
@@ -90,7 +91,8 @@ pub struct SharedBranch {
 
 impl SharedBranch {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> *const Node {
-        if self.nodes.len() <= 1 || self.total_weight <= 0.0 {
+        assert!(self.total_weight > 0.0, "{}", NO_WEIGHT_ERROR);
+        if self.nodes.len() == 1 {
             return &self.nodes[0];
         }
         let mut threshold = rng.random_range(0.0..self.total_weight);
@@ -472,5 +474,21 @@ pub fn perform_mcts_shared_tree(
             })
             .collect(),
         iteration_count: root.times_visited.load(Ordering::Acquire),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "no outcome with a positive probability")]
+    fn sampling_without_branches_reports_the_missing_weight() {
+        let branch = SharedBranch {
+            nodes: Arc::new([]),
+            total_weight: 0.0,
+        };
+
+        branch.sample(&mut rng());
     }
 }

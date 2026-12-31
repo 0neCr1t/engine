@@ -41,8 +41,9 @@ use crate::engine::items::{
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
 use crate::instruction::{
     ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
-    ChangeWishInstruction, DecrementFutureSightInstruction, DecrementWishInstruction, Instruction,
-    RemoveVolatileStatusInstruction, SetFutureSightInstruction, SetSavedMoveTargetInstruction,
+    ChangeSubsituteHealthInstruction, ChangeWishInstruction, DecrementFutureSightInstruction,
+    DecrementWishInstruction, Instruction, RemoveVolatileStatusInstruction,
+    SetFutureSightInstruction, SetSavedMoveTargetInstruction,
     SetSecondMoveSwitchOutMoveInstruction, StateInstructions, ToggleTerastallizedInstruction,
 };
 use crate::state::{
@@ -561,6 +562,7 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
     };
     state.apply_instructions(&branch.ins.instruction_list);
     if acts(state, &position, actor) {
+        let previous_terrain = state.terrain.terrain_type;
         let mut mega_evolved = false;
         focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
             if actor.mega && can_mega(state, &position.side) {
@@ -577,6 +579,11 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
                 );
             }
         });
+        if mega_evolved && state.terrain.terrain_type != previous_terrain {
+            for holder in state.live_active_positions() {
+                activate_terrain_seed(state, &holder, &mut branch.ins);
+            }
+        }
         if cfg!(feature = "gen7") && mega_evolved {
             let updated = key(state, position, actor);
             branch.keys[index].priority = updated.priority;
@@ -719,7 +726,7 @@ fn redirectors(
                 0
             };
         let speed = with_focus(state, &position, |state| {
-            get_effective_speed(state, &position.side)
+            focused_action_speed(state, &position.side)
         });
         let key = (priority, speed);
         if best_key.is_none_or(|previous| key > previous) {
@@ -851,7 +858,7 @@ fn resolve_move_targets(
                     side: actor.side,
                     slot,
                 };
-                if target == actor && matches!(category, Normal | Any) {
+                if target == actor && matches!(category, Normal | Any | AdjacentAlly) {
                     return vec![set(Vec::new())];
                 }
                 if eligible_recipient(state, target) {
@@ -1084,6 +1091,35 @@ fn finalize_move_branch(
     impacts: &[(BattlePosition, DoublesImpact)],
 ) -> Vec<StateInstructions> {
     state.apply_instructions(&ins.instruction_list);
+    if choice.move_id == Choices::TIDYUP && !impacts.is_empty() {
+        for target in state.live_active_positions() {
+            focused(state, &mut ins, &target, |state, ins| {
+                let side = state.get_side_immutable(&target.side);
+                if side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::SUBSTITUTE)
+                {
+                    let health_change = -side.substitute_health;
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::ChangeSubstituteHealth(ChangeSubsituteHealthInstruction {
+                            side_ref: target.side,
+                            health_change,
+                        }),
+                    );
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                            side_ref: target.side,
+                            volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+                        }),
+                    );
+                }
+            });
+        }
+    }
     for (target, hit) in impacts {
         if choice.move_id == Choices::FEINT {
             let break_guards =
@@ -2370,8 +2406,14 @@ fn move_step(
     let others_pending = turn.actors.iter().enumerate().any(|(other, actor)| {
         branch.pending & bit(other) != 0
             && actor.as_ref().is_some_and(|actor| {
-                (!is_doubles_state(state) || actor.choice.move_id != Choices::NONE)
-                    && acts(state, &branch.actor_position(other), actor)
+                let position = branch.actor_position(other);
+                let recharging =
+                    slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+                        .is_some_and(|statuses| {
+                            statuses.contains(&PokemonVolatileStatus::MUSTRECHARGE)
+                        });
+                (!is_doubles_state(state) || actor.choice.move_id != Choices::NONE || recharging)
+                    && acts(state, &position, actor)
             })
     });
     let action_start = branch.ins.instruction_list.len();
@@ -2626,9 +2668,6 @@ fn finish_switch_phase(
             out.push(next.ins);
         } else {
             next.phase = Phase::Transformations;
-            if DYNAMIC_ORDER {
-                compute_keys(turn, state, &mut next);
-            }
             resolve(turn, state, next, out);
         }
     }
