@@ -240,6 +240,9 @@ Gen2:
   version, in short timed searches of one singles state with two threads.
 - Two threads can expand the same pair of moves. `entry().or_insert()` keeps the
   first result, and both threads use it.
+- Both versions stop with an explicit panic when the engine gives a pair of actions
+  no branch with a positive probability. That breaks the rule that the branches
+  add up to 100 %, so it is a bug of the engine and not a result to search.
 - Every virtual loss must be undone, also when a node is not expanded because the
   battle is over or neither side can act.
 

@@ -4717,6 +4717,10 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
     if choice.move_id == Choices::SLEEPTALK && attacker.status == PokemonStatus::SLEEP {
         let new_choices = attacker.get_sleep_talk_choices();
         state.reverse_instructions(&incoming_instructions.instruction_list);
+        if new_choices.is_empty() {
+            final_instructions.push(incoming_instructions);
+            return;
+        }
         let num_choices = new_choices.len() as f32;
         for mut new_choice in new_choices {
             new_choice.sleep_talk_move = true;
