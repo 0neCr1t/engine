@@ -9165,13 +9165,15 @@ pub(crate) fn team_preview_faint_unselected(
     state_instructions: &mut StateInstructions,
 ) {
     let mut pkmn_iter = state.get_side_immutable(&side_ref).pokemon.into_iter();
-    while let Some(_) = pkmn_iter.next() {
+    while let Some(pkmn) = pkmn_iter.next() {
         if !selected.contains(&pkmn_iter.pokemon_index) {
             state_instructions
                 .instruction_list
                 .push(Instruction::TeamPreviewFaintIndex(
                     side_ref,
                     pkmn_iter.pokemon_index,
+                    pkmn.id,
+                    pkmn.hp,
                 ));
         }
     }

@@ -187,6 +187,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `cancel_pivot` | `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `run_mega_evolutions`, priority and Speed of the moves on a Mega Evolution turn | `sim/battle-queue.ts:258,275`, `sim/battle.ts:2929-2941,2996-3001`, `data/mods/champions/scripts.ts:2` |
 | `run_move`, pivot after the damage to its user | `sim/battle-actions.ts:1370-1372`, `sim/pokemon.ts:1603-1608`, `sim/battle.ts:2924-2958` |
+| `team_preview_faint_unselected` | `sim/side.ts:1042`, `sim/battle.ts:2618,2821-2828` |
 
 ## src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
 
@@ -248,6 +249,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `leech_seed_ignores_overcoat_but_not_grass_immunity` | `data/moves.ts:10209-10243` |
 | `armor_cannon_lowers_the_users_defenses_only_on_a_hit` | `data/moves.ts:524-541` |
 | `test_unseenfist`, `test_champions_protect_breakers_deal_full_damage_without_protection`, `test_champions_protect_breakers_deal_a_quarter_through_a_shield`, `test_champions_protect_breakers_leave_moves_without_contact_unchanged`, `test_champions_protect_breakers_damage_rolls_match_showdown` | `data/mods/champions/abilities.ts:83,126-133`, `data/abilities.ts:3283-3290`, `data/mods/champions/scripts.ts:471-478`, `sim/battle.ts:1324-1333` |
+
+## tests/test_bss_mechanics.rs
+
+| Function | Sources |
+| --- | --- |
+| `bss_preview_unselected_do_not_boost_last_respects_or_supreme_overlord` | `data/moves.ts:10103`, `data/abilities.ts:4743-4766`, `sim/battle.ts:2618,2821-2828`, `sim/side.ts:1042` |
 
 ## tests/test_confusion.rs
 
@@ -621,6 +628,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `round_and_echoed_voice_sound_mechanics_in_doubles` | `data/moves.ts:4409,15502` |
 | `fling_bestow_and_trick_on_ally_and_foe` | `data/moves.ts:1237,5739,19872` |
 | `fling_starts_unburden_after_the_hit` | `data/moves.ts:5739-5789`, `data/abilities.ts:5247-5264` |
+| `fling_uses_the_items_available_in_each_generation` | `data/moves.ts:5739-5789`, `sim/dex-items.ts:146-150`, `data/items.ts:5061-5072,5834-5845,7867-7878` |
+| `klutz_blocks_fling_from_gen5_and_embargo_in_every_generation` | `sim/pokemon.ts:900-907`, `data/mods/gen4/moves.ts:491-519` |
+| `flung_mental_herb_cures_the_target` | `data/items.ts:3909-3946` |
 | `fling_uses_the_held_item_damage_modifier_before_removal` | `data/moves.ts:5739-5789`, `data/mods/gen4/items.ts:242-264` |
 | `fling_keeps_the_item_only_when_it_has_no_target` | `data/moves.ts:5739-5789`, `sim/battle-actions.ts:578-582` |
 | `flung_shell_bell_does_not_heal_the_user` | `sim/battle-actions.ts:606,1030`, `data/items.ts:5683-5687` |
@@ -652,6 +662,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `test_vgc_preview_entry_abilities_run_by_speed` | `data/abilities.ts:2194-2207`, `data/mods/gen4/abilities.ts:103-110,234-236` |
+| `vgc_preview_unselected_do_not_boost_last_respects_or_supreme_overlord` | `data/moves.ts:10103`, `data/abilities.ts:4743-4766`, `sim/battle.ts:2618,2821-2828`, `sim/side.ts:1042` |
 | `test_tackle_damages_only_the_ally` | `sim/battle-actions.ts:334-348` |
 | `test_ground_move_has_no_effect_on_flying_ally` | `sim/battle-actions.ts:339,720-730` |
 | `test_thunder_wave_fails_on_ground_ally` | `data/moves.ts:19598-19611`, `sim/battle-actions.ts:339,720-730` |
