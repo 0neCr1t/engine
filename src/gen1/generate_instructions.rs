@@ -17,13 +17,14 @@ use crate::instruction::{
     ToggleDamageDealtHitSubstituteInstruction,
 };
 use crate::state::{
-    PartialTrapLock, PokemonBoostableStat, PokemonIndex, PokemonSideCondition, PokemonStatus,
-    PokemonType, Side, SideMovesFirst, SideReference, State,
+    PartialTrapLock, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
+    PokemonStatus, PokemonType, Side, SideMovesFirst, SideReference, State,
 };
 use std::cmp;
 
 pub const MAX_SLEEP_TURNS: i8 = 7;
 const PARTIAL_TRAP_END_CHANCES: [f32; 4] = [3.0 / 8.0, 3.0 / 5.0, 1.0 / 2.0, 1.0];
+const PP_AFTER_UNDERFLOW: i8 = 63;
 
 fn chance_to_wake_up(turns_asleep: i8) -> f32 {
     1.0 / cmp::max(MAX_SLEEP_TURNS - turns_asleep, 1) as f32
@@ -1092,6 +1093,27 @@ fn generate_instructions_from_existing_status_conditions(
     confusion_ended
 }
 
+fn must_recharge(state: &State, side_ref: &SideReference) -> bool {
+    state
+        .get_side_immutable(side_ref)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::MUSTRECHARGE)
+}
+
+fn recharging_move(state: &State, side_ref: &SideReference) -> Option<Choice> {
+    let active = state.get_side_immutable(side_ref).get_active_immutable();
+    let mut moves = active.moves.into_iter();
+    while let Some(known_move) = moves.next() {
+        if known_move.choice.flags.recharge {
+            let mut choice = known_move.choice.clone();
+            choice.move_index = moves.pokemon_move_index;
+            choice.first_move = false;
+            return Some(choice);
+        }
+    }
+    None
+}
+
 pub fn generate_instructions_from_move(
     state: &mut State,
     choice: &mut Choice,
@@ -1122,13 +1144,11 @@ pub fn generate_instructions_from_move(
     }
 
     if choice.move_id == Choices::NONE {
+        let started_recharging = must_recharge(state, &attacking_side);
         state.apply_instructions(&incoming_instructions.instruction_list);
-        let must_recharge = state
-            .get_side(&attacking_side)
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::MUSTRECHARGE);
+        let still_recharging = must_recharge(state, &attacking_side);
         state.reverse_instructions(&incoming_instructions.instruction_list);
-        if must_recharge {
+        if still_recharging {
             incoming_instructions
                 .instruction_list
                 .push(Instruction::RemoveVolatileStatus(
@@ -1137,7 +1157,14 @@ pub fn generate_instructions_from_move(
                         volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
                     },
                 ));
+        } else if started_recharging {
+            if let Some(repeated_choice) = recharging_move(state, &attacking_side) {
+                *choice = repeated_choice;
+            }
         }
+    }
+
+    if choice.move_id == Choices::NONE {
         final_instructions.push(incoming_instructions);
         return;
     }
@@ -1199,8 +1226,13 @@ pub fn generate_instructions_from_move(
     let repeats_partial_trap = state.partial_trap_lock(&attacking_side).is_some();
     let attacker_side = state.get_side(&attacking_side);
     let active = attacker_side.get_active();
-    if active.moves[&choice.move_index].pp < 10 && !repeats_partial_trap {
-        let pp_decrement_amount = 1;
+    let used_move = &mut active.moves[&choice.move_index];
+    if used_move.pp < 10 && !repeats_partial_trap {
+        let pp_decrement_amount = if used_move.pp == 0 && !used_move.choice.flags.charge {
+            -PP_AFTER_UNDERFLOW
+        } else {
+            1
+        };
         incoming_instructions
             .instruction_list
             .push(Instruction::DecrementPP(DecrementPPInstruction {
@@ -1208,7 +1240,7 @@ pub fn generate_instructions_from_move(
                 move_index: choice.move_index,
                 amount: pp_decrement_amount,
             }));
-        active.moves[&choice.move_index].pp -= pp_decrement_amount;
+        used_move.pp -= pp_decrement_amount;
     }
 
     let attacker_started_asleep = state
@@ -1724,6 +1756,7 @@ pub fn add_end_of_turn_instructions(
         let side = state.get_side(side_ref);
         let active_pkmn = side.get_active();
         if active_pkmn.hp == 0 {
+            set_partial_trap_lock(state, *side_ref, None, incoming_instructions);
             continue;
         }
 
@@ -1841,6 +1874,16 @@ fn handle_both_moves(
     }
 }
 
+fn forced_move_index(
+    state: &State,
+    side_ref: &SideReference,
+    chosen_index: PokemonMoveIndex,
+) -> PokemonMoveIndex {
+    state
+        .partial_trap_lock(side_ref)
+        .map_or(chosen_index, |lock| lock.move_index)
+}
+
 pub fn generate_instructions_from_move_pair(
     state: &mut State,
     side_one_move: &MoveChoice,
@@ -1855,8 +1898,11 @@ pub fn generate_instructions_from_move_pair(
             side_one_choice.category = MoveCategory::Switch;
         }
         MoveChoice::Move(move_index) => {
-            side_one_choice = state.side_one.get_active().moves[move_index].choice.clone();
-            side_one_choice.move_index = *move_index;
+            let move_index = forced_move_index(state, &SideReference::SideOne, *move_index);
+            side_one_choice = state.side_one.get_active().moves[&move_index]
+                .choice
+                .clone();
+            side_one_choice.move_index = move_index;
         }
         MoveChoice::None => {
             side_one_choice = Choice::default();
@@ -1871,8 +1917,11 @@ pub fn generate_instructions_from_move_pair(
             side_two_choice.category = MoveCategory::Switch;
         }
         MoveChoice::Move(move_index) => {
-            side_two_choice = state.side_two.get_active().moves[move_index].choice.clone();
-            side_two_choice.move_index = *move_index;
+            let move_index = forced_move_index(state, &SideReference::SideTwo, *move_index);
+            side_two_choice = state.side_two.get_active().moves[&move_index]
+                .choice
+                .clone();
+            side_two_choice.move_index = move_index;
         }
         MoveChoice::None => {
             side_two_choice = Choice::default();

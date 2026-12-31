@@ -61,7 +61,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
 | `start_partial_trap`, `repeat_partial_trap`, `PARTIAL_TRAP_END_CHANCES` | `data/mods/gen1/conditions.ts:191-274`, `data/mods/gen1/scripts.ts:203-212,712-716,794-797` |
 | `traps_without_damage` | `data/mods/gen1/scripts.ts:789-792` |
-| `end_broken_partial_trap` | `sim/battle.ts:1675-1697` |
+| `end_broken_partial_trap` | `sim/battle.ts:1675-1697,2629` |
+| `recharging_move` | `data/mods/gen1/moves.ts:69-81,937-942`, `sim/side.ts:1187-1194` |
+| `forced_move_index` | `sim/side.ts:683-700` |
+| `PP_AFTER_UNDERFLOW` | `data/mods/gen1/scripts.ts:28-51` |
 | `generate_instructions_from_existing_status_conditions` | `data/mods/gen1/conditions.ts:37-50,145-164` |
 | `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
 
@@ -324,11 +327,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `the_target_can_switch_and_the_user_can_only_repeat_the_move_or_switch`, `a_sleeping_target_keeps_its_moves_and_loses_a_sleep_turn`, `a_charged_move_waits_until_the_trap_ends` | `sim/pokemon.ts:1104-1123`, `sim/side.ts:683-709`, `data/mods/gen1/conditions.ts:70-78,199-203` |
 | `normal_trapping_moves_hold_a_ghost_without_damage`, `a_target_out_of_reach_is_not_trapped` | `data/mods/gen1/scripts.ts:389-397,789-792` |
 | `a_new_target_needs_another_hit_and_another_pp` | `data/mods/gen1/conditions.ts:242-246`, `data/mods/gen1/scripts.ts:203-212` |
-| `a_user_that_leaves_holds_the_target_until_the_end_of_the_turn`, `a_faint_from_residuals_ends_the_trap` | `data/mods/gen1/scripts.ts:163-187`, `sim/side.ts:1156-1192`, `sim/battle.ts:1675-1697` |
+| `a_user_that_leaves_holds_the_target_until_the_end_of_the_turn`, `a_faint_from_residuals_ends_the_trap` | `data/mods/gen1/scripts.ts:163-187`, `sim/side.ts:1156-1192`, `sim/battle.ts:1675-1697,2629` |
 | `full_paralysis_and_confusion_break_the_lock` | `data/mods/gen1/conditions.ts:37-50,145-164` |
 | `knocking_the_target_out_ends_the_lock` | `data/mods/gen1/conditions.ts:247-251` |
 | `a_target_that_cannot_act_still_takes_its_residual_damage` | `data/mods/gen1/scripts.ts:163-187`, `data/mods/gen1/conditions.ts:108-121` |
-| `trapping_moves_cancel_the_recharge_even_when_they_miss` | `data/mods/gen1/moves.ts:930-943` |
+| `a_trapping_move_that_hits_replaces_the_recharge_turn`, `a_slower_trapping_move_frees_the_foe_that_just_used_hyper_beam` | `data/mods/gen1/moves.ts:930-943` |
+| `a_faster_trapping_move_that_misses_makes_the_foe_repeat_hyper_beam` | `data/mods/gen1/moves.ts:930-943`, `sim/side.ts:1187-1194`, `data/mods/gen1/scripts.ts:28-51` |
+| `a_new_target_after_the_last_pp_wraps_the_pp_to_63` | `data/mods/gen1/scripts.ts:28-51,203-212` |
+| `a_locked_user_repeats_the_move_whatever_the_caller_sends` | `sim/side.ts:683-700` |
 | `a_substitute_takes_the_damage_and_does_not_stop_the_trap` | `data/mods/gen1/scripts.ts:712-716`, `data/mods/gen1/moves.ts:848-895` |
 
 ## tests/doubles_common/mod.rs

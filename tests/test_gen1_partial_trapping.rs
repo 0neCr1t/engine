@@ -394,6 +394,22 @@ fn a_new_target_needs_another_hit_and_another_pp() {
 }
 
 #[test]
+fn a_new_target_after_the_last_pp_wraps_the_pp_to_63() {
+    let mut state = trapped_battle(3);
+    state.side_one.get_active().moves.m0.pp = 0;
+
+    let branches = resolve(&mut state, TRAP, SWITCH);
+
+    for branch in &branches {
+        state.apply_instructions(&branch.instruction_list);
+        let reloaded = State::deserialize(&state.serialize());
+        assert_eq!(reloaded.side_one.get_active_immutable().moves.m0.pp, 63);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(state.side_one.get_active_immutable().moves.m0.pp, 0);
+    }
+}
+
+#[test]
 fn a_user_that_leaves_holds_the_target_until_the_end_of_the_turn() {
     let mut state = trapped_battle(1);
 
@@ -472,6 +488,11 @@ fn a_faint_from_residuals_ends_the_trap() {
         user_faints.apply_instructions(&branch.instruction_list);
         assert_eq!(user_faints.side_one.get_active_immutable().hp, 0);
         assert!(user_faints.side_two.volatile_statuses.is_empty());
+        assert!(user_faints
+            .side_one
+            .volatile_status_durations
+            .partial_trap_lock
+            .is_none());
         user_faints.reverse_instructions(&branch.instruction_list);
     }
 }
@@ -497,20 +518,112 @@ fn a_target_that_cannot_act_still_takes_its_residual_damage() {
     );
 }
 
-#[test]
-fn trapping_moves_cancel_the_recharge_even_when_they_miss() {
+fn recharging_battle(hyper_beam_pp: i8) -> State {
     let mut state = battle(Choices::WRAP);
+    let foe = state.side_two.get_active();
+    foe.id = PokemonName::SNORLAX;
+    foe.speed = 100;
+    foe.replace_move(PokemonMoveIndex::M1, Choices::HYPERBEAM);
+    foe.moves.m1.pp = hyper_beam_pp;
     state.side_two.volatile_statuses.insert(V::MUSTRECHARGE);
+    state
+}
+
+#[test]
+fn a_trapping_move_that_hits_replaces_the_recharge_turn() {
+    let mut state = recharging_battle(7);
+    assert_eq!(state.get_all_options().1, vec![NONE]);
 
     let branches = resolve(&mut state, TRAP, NONE);
-
-    assert_eq!(branches.len(), 3);
-    for branch in &branches {
-        assert_eq!(branch.instruction_list[0], remove(SideTwo, V::MUSTRECHARGE));
-    }
-    assert_eq!(branches[0].instruction_list.len(), 1);
     apply_branch(&mut state, &branches, is_locked);
+
+    assert!(!state.side_two.volatile_statuses.contains(&V::MUSTRECHARGE));
+    assert_eq!(state.side_one.get_active_immutable().hp, 400);
+    assert_eq!(state.side_two.get_active_immutable().moves.m1.pp, 7);
     assert_eq!(state.get_all_options().1, vec![NONE, SWITCH]);
+}
+
+#[test]
+fn a_faster_trapping_move_that_misses_makes_the_foe_repeat_hyper_beam() {
+    for (pp, spent, left) in [(7, 1, 6), (0, -63, 63)] {
+        let mut state = recharging_battle(pp);
+        let start = [
+            remove(SideTwo, V::MUSTRECHARGE),
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: SideTwo,
+                move_index: PokemonMoveIndex::M1,
+                amount: spent,
+            }),
+        ];
+
+        let branches = resolve(&mut state, TRAP, NONE);
+
+        let misses: Vec<_> = branches
+            .iter()
+            .filter(|branch| branch.instruction_list.starts_with(&start))
+            .collect();
+        let total: f32 = misses.iter().map(|branch| branch.percentage).sum();
+        assert!((total - 15.0).abs() < 0.001, "{:?}", branches);
+        assert!((misses[0].percentage - 1.5).abs() < 0.001);
+        assert_eq!(misses[0].instruction_list, start);
+        for branch in &misses[1..] {
+            assert!(matches!(
+                branch.instruction_list[2..],
+                [
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: SideOne,
+                        ..
+                    }),
+                    ..
+                ]
+            ));
+            state.apply_instructions(&branch.instruction_list);
+            let user_survives = state.side_one.get_active_immutable().hp > 0;
+            assert_eq!(
+                state.side_two.volatile_statuses.contains(&V::MUSTRECHARGE),
+                user_survives
+            );
+            assert_eq!(state.side_two.get_active_immutable().moves.m1.pp, left);
+            state.reverse_instructions(&branch.instruction_list);
+        }
+    }
+}
+
+#[test]
+fn a_slower_trapping_move_frees_the_foe_that_just_used_hyper_beam() {
+    let mut state = recharging_battle(8);
+    state.side_two.volatile_statuses.remove(&V::MUSTRECHARGE);
+    state.side_two.get_active().speed = 300;
+    state.side_one.get_active().defense = 400;
+
+    let branches = resolve(&mut state, TRAP, AGILITY);
+
+    for branch in &branches {
+        state.apply_instructions(&branch.instruction_list);
+        assert!(!state.side_two.volatile_statuses.contains(&V::MUSTRECHARGE));
+        assert!(state.side_one.get_active_immutable().hp > 0);
+        assert_eq!(state.side_two.get_active_immutable().moves.m1.pp, 7);
+        if !is_locked(&state) {
+            assert!(state.get_all_options().1.contains(&AGILITY));
+        }
+        state.reverse_instructions(&branch.instruction_list);
+    }
+}
+
+#[test]
+fn a_locked_user_repeats_the_move_whatever_the_caller_sends() {
+    for other_move in [Choices::HYPERBEAM, Choices::EXPLOSION, Choices::QUICKATTACK] {
+        let mut state = trapped_battle(2);
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M1, other_move);
+        state.side_two.get_active().status = PokemonStatus::SLEEP;
+        state.side_two.get_active().speed = 300;
+
+        let expected = resolve(&mut state, TRAP, TACKLE);
+        assert_eq!(resolve(&mut state, AGILITY, TACKLE), expected);
+    }
 }
 
 #[test]
