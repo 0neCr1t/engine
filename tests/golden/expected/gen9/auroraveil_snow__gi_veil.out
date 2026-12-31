@@ -1,0 +1,20 @@
+Index: 0
+StateInstruction: 
+	Percentage: 95.83333
+	Instructions:
+		Damage SideOne: 191
+		Boost SideTwo Defense: -1
+		Boost SideTwo SpecialDefense: -1
+		ChangeSideCondition SideOne AuroraVeil: 5
+		DecrementWeatherTurnsRemaining
+		ChangeSideCondition SideOne AuroraVeil: -1
+
+Index: 1
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		Damage SideOne: 220
+		Boost SideTwo Defense: -1
+		Boost SideTwo SpecialDefense: -1
+		DecrementWeatherTurnsRemaining
+
