@@ -117,7 +117,9 @@ PP" row in
   the weather.
 - In gen2 and gen3 a mid-turn KO cancels pending moves and delays the end of
   turn until all fainted actives have been replaced. The battle state records
-  the interruption, including when a replacement faints to entry hazards.
+  the interruption, including when a replacement faints to entry hazards. In
+  gen3 a Pokémon that faints as it switches in also cancels the pending switch of
+  the foe; gen2 completes it.
 
 ### Battle rules
 
@@ -158,6 +160,33 @@ PP" row in
 - If no normal roll can knock out, the branches are average and critical damage.
 - Gen1 always branches on the critical hit, unless normal damage already knocks
   the target out or the move deals fixed damage.
+
+### Early-generation accuracy and stats
+
+- Gen1 and gen2 apply their separate accuracy and evasion multipliers on a
+  256-point scale when either stage is active. Gen1 floors after each multiplier.
+  Gen2 floors after both and treats a threshold of 255 as guaranteed. With
+  neutral stages, both continue using the move's percentage directly.
+- Gen3 applies the two stage ratios separately. Compound Eyes and Hustle then
+  modify integer thresholds with Showdown's fixed-point rounding. Its accuracy
+  roll is an integer from 0 to 99, so the hit probability uses the ceiling of
+  a fractional threshold.
+- Moves with guaranteed accuracy and the first turn of charging moves bypass
+  stages. Double Team and Minimize give one evasion stage in gen1 through gen3.
+  Sweet Scent lowers evasion one stage in gen2 and gen3.
+- Boosted stats in gen1 and gen2 use wide intermediates and cap at 999. In gen1,
+  Showdown can recalculate a stat above 999 after a drop. The engine still caps
+  that value because its state stores stages and does not store the previously
+  calculated stat. Gen1 shortens a raise by one stage when the current stat,
+  including any active burn or paralysis penalty, is already capped. Gen2 skips
+  a raise at the cap, and Belly Drum checks Attack before each two-stage increment.
+- Screens double Defense or Special Defense before damage in gen1 and gen2.
+  Gen2 also modifies the relevant stats for Thick Club, Light Ball and Metal
+  Powder. When either damage stat reaches 256, both are divided by four and
+  reduced to eight bits, with a minimum of one.
+- Gen2 high-critical-hit moves add two stages and Focus Energy adds one. The
+  critical thresholds are 17, 32, 64, 85 and 128 out of 256. A critical hit
+  doubles the base damage before applying the minimum of one and adding two.
 
 ### Multi-hit moves
 
@@ -250,14 +279,18 @@ types, would change the damage.
   screens, so they deal double damage by mistake.
 - Last Respects and Supreme Overlord count the Pokémon that have `0` HP and a
   species other than `NONE`. They do not count unselected team-preview slots or
-  a Pokémon that was revived.
+  a Pokémon that was revived, while Showdown counts every faint. Last Respects
+  counts at each use. Supreme Overlord counts when the ability starts and keeps
+  that number in the [`FALLEN` volatiles](doubles.md#state-text). A suppressed
+  start records zero. Doubles recalculates the count when Neutralizing Gas ends
+  and the ability starts again.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.
 
 ### Known issue: dragging moves
 
-From gen2, if the first Pokémon to move uses a move that drags the foe out, such
+From gen3, if the first Pokémon to move uses a move that drags the foe out, such
 as Dragon Tail, the second one loses its turn even when that move misses. Doubles
 handles this correctly.
 
@@ -267,6 +300,20 @@ handles this correctly.
 act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning and
 `Choice.switch_id` names the Pokémon that comes in.
 
+`apply_gen1_to_gen3_modifiers` changes values of gen1 to gen3 after the table is
+built, and building the table panics if it inserts a move twice.
+`tests/test_move_data.rs` compares base power, accuracy, priority, drain, recoil,
+flags, boosts, status and secondary effects of every move of gen1 to gen3 with
+the fixtures `tests/fixtures/gen1_move_data.txt` to `gen3_move_data.txt`, and
+lists each accepted difference. A move that never misses, `true` in the fixtures,
+has infinite accuracy in the table if it aims at the opponent. Other such moves
+may use 100. The fixtures hold Pokémon Showdown data, distributed under its
+[MIT license](../data/showdown-license.txt). Do not edit them by hand: run
+`node build` in a checkout of commit
+`7aa073fb2e466ad984fa24619312f87e42543a46`, and then
+`node scripts/generate-move-data.mjs /path/to/pokemon-showdown` from the root of
+this repository.
+
 ## Abilities and items
 
 These notes apply to gen4 and later unless they name another generation.
@@ -274,15 +321,15 @@ These notes apply to gen4 and later unless they name another generation.
 - **Shed Skin** always cures in singles, starting in gen3. The game cures one
   time in three. Singles schedules the cure after poison and burn damage so the
   holder still takes that damage.
-- **Disguise and Ice Face** change forme before the accuracy check, so a move
-  that misses also breaks them.
-- **Ice Face** turns the move into a status move. This removes the damage and
-  keeps the secondary effects; setting the power to 0 would remove both.
+- **Disguise and Ice Face** flag the move before it lands. The first hit that
+  reaches the holder deals no damage and changes its forme, and the other effects
+  of the move still apply. A miss, an immunity, Protect or a Substitute leaves
+  them intact. Unlike the game, the delayed hit of Future Sight and Doom Desire
+  and the confusion self-hit ignore Disguise.
 - **Reactions to a damaging hit** are secondary effects that the engine adds to
-  the move. Abilities skip status moves, which include absorbed hits and a failed
-  Fake Out or First Impression. Absorb Bulb and Cell Battery only skip
-  status moves without power, because a move that Ice Face stops becomes a
-  status move and keeps its power.
+  the move. Abilities, Absorb Bulb and Cell Battery skip status moves, which
+  include absorbed hits and a failed Fake Out or First Impression. A hit that
+  Disguise or Ice Face blocks keeps its category and still sets them off.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that
@@ -297,6 +344,12 @@ These notes apply to gen4 and later unless they name another generation.
   so a Pokémon that wakes up or thaws during the turn keeps its berry.
 - **Taunt and Encore**, from gen5, count the moves that the Pokémon tries to use
   and end on the third. The game ends them at the end of a turn.
+- **Choice lock:** the `disabled` flags of the other moves hold it, and they
+  follow the held item. A Choice item that leaves its holder enables them,
+  unless a rampage or Gorilla Tactics also holds them. A new Choice item locks
+  the next move, but gen3 and gen4 keep an existing lock and lock a Trick or
+  Thief user that receives one into that move. During Embargo the flags stay and
+  the options ignore them. The engine has no Fling in singles.
 - **Truant:** the `TRUANT` volatile means that the holder loafs on its next
   attempt to move, and the engine checks it before sleep and freeze (#639). From
   gen5 it starts with any move that the holder tries, also one that misses, hits
@@ -378,6 +431,8 @@ Gen2:
 - If the foe recharges while the first Pokémon uses Baton Pass, the foe takes its
   damage before the recipient comes in, so Leech Seed heals the user of the move.
 - A second Protect in a row always fails.
+- Roar and Whirlwind fail unless the foe has already acted, also when Sleep Talk
+  calls them.
 - The state does not record who used Mean Look or Spider Web. The target stays
   trapped until the foe's active Pokémon leaves the field other than by Baton
   Pass, which hands the trap on as in Showdown.

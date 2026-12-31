@@ -1,6 +1,8 @@
 use super::abilities::Abilities;
 use super::generate_instructions::add_remove_status_instructions;
-use super::items::{get_choice_move_disable_instructions, Items};
+use super::items::{
+    get_choice_move_disable_instructions, lock_received_choice_item, release_choice_lock, Items,
+};
 use super::state::{PokemonVolatileStatus, Weather};
 use crate::choices::{Boost, Choice, Choices, Heal, MoveCategory, MoveTarget, StatBoosts};
 use crate::instruction::{
@@ -56,6 +58,7 @@ pub fn modify_choice(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -128,7 +131,7 @@ pub fn modify_choice(
         }
         Choices::THUNDER => {
             if state.weather_is_active(&Weather::RAIN) {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             } else if state.weather_is_active(&Weather::SUN) {
                 attacker_choice.accuracy = 50.0;
             }
@@ -197,13 +200,20 @@ pub fn choice_after_damage_hit(
                 && defender_active.item != Items::NONE
                 && !hit_sub
             {
+                let defender_item = defender_active.item;
                 let instruction = Instruction::ChangeItem(ChangeItemInstruction {
                     side_ref: attacking_side_ref.get_other_side(),
-                    current_item: defender_active.item,
+                    current_item: defender_item,
                     new_item: Items::NONE,
                 });
                 instructions.instruction_list.push(instruction);
                 defender_active.item = Items::NONE;
+                release_choice_lock(
+                    state,
+                    &attacking_side_ref.get_other_side(),
+                    defender_item,
+                    instructions,
+                );
             }
         }
         Choices::THIEF => {
@@ -231,6 +241,14 @@ pub fn choice_after_damage_hit(
                 });
                 instructions.instruction_list.push(instruction);
                 attacker_active.item = defender_item;
+
+                release_choice_lock(
+                    state,
+                    &attacking_side_ref.get_other_side(),
+                    defender_item,
+                    instructions,
+                );
+                lock_received_choice_item(state, attacking_side_ref, choice, instructions);
             }
         }
         _ => {}
@@ -658,6 +676,14 @@ pub fn choice_special_effect(
             instructions
                 .instruction_list
                 .push(change_defender_item_instruction);
+            release_choice_lock(state, attacking_side_ref, attacker_item, instructions);
+            release_choice_lock(
+                state,
+                &attacking_side_ref.get_other_side(),
+                defender_item,
+                instructions,
+            );
+            lock_received_choice_item(state, attacking_side_ref, choice, instructions);
         }
         Choices::SUNNYDAY => {
             if state.weather.weather_type != Weather::SUN {

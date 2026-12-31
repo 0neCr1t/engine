@@ -44,7 +44,7 @@ in older states and states waiting to replace Pokémon that fainted to residuals
 | 0–5 | Pokémon | See [Pokémon](#pokémon). |
 | 6 | `active_index` | 0–5. |
 | 7 | side conditions | See below. |
-| 8 | volatile statuses | Names separated by `:`. Empty when there are none. |
+| 8 | volatile statuses | Names separated by `:`. Empty when there are none. `FALLEN0` to `FALLEN5` hold the Supreme Overlord count described in [State text](doubles.md#state-text). |
 | 9 | volatile durations | `confusion;encore;lockedmove;slowstart;taunt;yawn`, then optional parts described in [State text](doubles.md#state-text). `confusion` counts the attempts to move made while confused. Gen1 can add a [partial trap lock](#partial-trap-lock). |
 | 10 | `substitute_health` | |
 | 11–17 | boosts | Attack, Defense, Special Attack, Special Defense, Speed, accuracy, evasion. |

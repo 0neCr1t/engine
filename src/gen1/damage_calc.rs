@@ -1,7 +1,7 @@
 use super::state::PokemonVolatileStatus;
 use crate::choices::{Choice, Choices, MoveCategory};
 use crate::state::{
-    Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType, Side, SideReference, State,
+    Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType, SideReference, State,
 };
 
 #[rustfmt::skip]
@@ -99,31 +99,17 @@ fn burn_modifier(
     1.0
 }
 
-fn volatile_status_modifier(defending_side: &Side, choice: &Choice) -> f32 {
-    if defending_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::REFLECT)
-        && choice.category == MoveCategory::Physical
-    {
-        0.5
-    } else if defending_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::LIGHTSCREEN)
-        && choice.category == MoveCategory::Special
-    {
-        0.5
-    } else {
-        1.0
-    }
-}
-
 fn common_pkmn_damage_calc(
     attacker: &Pokemon,
-    attacking_stat: i16,
+    mut attacking_stat: i16,
     defender: &Pokemon,
-    defending_stat: i16,
+    mut defending_stat: i16,
     choice: &Choice,
 ) -> f32 {
+    if attacking_stat >= 256 || defending_stat >= 256 {
+        attacking_stat = ((attacking_stat / 4) & 255).max(1);
+        defending_stat = ((defending_stat / 4) & 255).max(1);
+    }
     let mut damage: f32;
     damage = 2.0 * attacker.level as f32;
     damage = damage.floor() / 5.0;
@@ -174,7 +160,13 @@ pub fn calculate_damage(
         return Some((0, 0));
     }
 
-    let (attacking_stat, defending_stat, boosted_attacking_stat, boosted_defending_stat);
+    let (
+        attacking_stat,
+        defending_stat,
+        boosted_attacking_stat,
+        mut boosted_defending_stat,
+        screen,
+    );
     if choice.category == MoveCategory::Physical {
         attacking_stat = attacker.attack;
         boosted_attacking_stat =
@@ -182,6 +174,7 @@ pub fn calculate_damage(
         defending_stat = defender.defense;
         boosted_defending_stat =
             defending_side.calculate_boosted_stat(PokemonBoostableStat::Defense);
+        screen = PokemonVolatileStatus::REFLECT;
     } else {
         attacking_stat = attacker.special_attack;
         boosted_attacking_stat =
@@ -189,6 +182,10 @@ pub fn calculate_damage(
         defending_stat = defender.special_attack;
         boosted_defending_stat =
             defending_side.calculate_boosted_stat(PokemonBoostableStat::SpecialAttack);
+        screen = PokemonVolatileStatus::LIGHTSCREEN;
+    }
+    if defending_side.volatile_statuses.contains(&screen) {
+        boosted_defending_stat *= 2;
     }
 
     let mut damage = common_pkmn_damage_calc(
@@ -204,8 +201,6 @@ pub fn calculate_damage(
     {
         damage *= burn_modifier(&choice.category, &attacker.status);
     }
-    damage *= volatile_status_modifier(defending_side, &choice);
-
     let mut crit_damage =
         common_pkmn_damage_calc(attacker, attacking_stat, defender, defending_stat, choice);
     crit_damage *= (2.0 * attacker.level as f32 + 5.0) / (attacker.level as f32 + 5.0);
