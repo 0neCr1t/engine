@@ -385,13 +385,31 @@ mod budget_tests {
     fn single_option_timed_mcts_stops_after_a_short_batch() {
         let mut state = State::default();
         let before = state.serialize();
-        let (mut one, two) = get_all_side_options(&state);
+        let (mut one, mut two) = get_all_side_options(&state);
         one.truncate(1);
+        two.truncate(1);
         let budget = Duration::from_secs(60);
         let single = perform_mcts(&mut state, one.clone(), two.clone(), budget, 0);
         let shared = perform_mcts_shared_tree(&mut state, one, two, budget, 0, 2);
         assert_eq!(single.iteration_count, 1000);
         assert!((1000..=1001).contains(&shared.iteration_count));
+        assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn timed_mcts_keeps_its_budget_while_one_side_chooses() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let budget = Duration::from_millis(500);
+        for (side_one_count, side_two_count) in [(1, 5), (5, 1)] {
+            let (mut one, mut two) = get_all_side_options(&state);
+            one.truncate(side_one_count);
+            two.truncate(side_two_count);
+            let single = perform_mcts(&mut state, one.clone(), two.clone(), budget, 0);
+            let shared = perform_mcts_shared_tree(&mut state, one, two, budget, 0, 2);
+            assert!(single.iteration_count > 1001, "{}", single.iteration_count);
+            assert!(shared.iteration_count > 1001, "{}", shared.iteration_count);
+        }
         assert_eq!(state.serialize(), before);
     }
 

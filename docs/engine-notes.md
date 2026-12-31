@@ -534,6 +534,15 @@ Gen2:
 
 - The score of a node is `1 / (1 + exp(-0.0125 * x))`, where `x` is the change in
   evaluation since the root. A lead of 200 points gives 0.92.
+- The single-threaded version adds scores in `f64` and narrows them only in the
+  result. From a total of about 4 million, an `f32` would round each addition by
+  up to 0.25 and bias the average of long searches. The threaded version adds
+  integers scaled by 400.
+- `perform_mcts_with_seed` and `perform_mcts_shared_tree_with_seed` take an
+  optional seed. With one thread, the same seed, state and number of iterations
+  repeat the result. A timed search runs a varying number of iterations, and with
+  several threads the seed fixes the random stream of each thread but not how
+  they interleave.
 - The single-threaded version keeps every node in one `Vec`, with the root first,
   and refers to nodes by index. The child map gives the range of indices of each
   expanded pair of moves. Nodes are only added during a search, so an index stays

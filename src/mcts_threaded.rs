@@ -4,13 +4,12 @@ use crate::decision::{
 use crate::engine::evaluate::evaluate;
 use crate::instruction::StateInstructions;
 use crate::mcts::{
-    timed_iteration_limit, MctsResult, MctsSideResult, MCTS_MAX_ITERATIONS_PER_TREE,
+    search_rng, timed_iteration_limit, MctsResult, MctsSideResult, MCTS_MAX_ITERATIONS_PER_TREE,
     NO_WEIGHT_ERROR,
 };
 use crate::state::State;
 use dashmap::DashMap;
 use rand::prelude::*;
-use rand::rng;
 use std::sync::atomic::{AtomicI8, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -379,8 +378,9 @@ fn run_mcts_loop(
     started_iterations: Arc<AtomicU32>,
     start_time: Instant,
     search_limit: SearchLimit,
+    seed: Option<u64>,
 ) {
-    let mut rng = rng();
+    let mut rng = search_rng(seed);
     let mut path = Vec::with_capacity(16);
     match search_limit {
         SearchLimit::Time(max_time, max_iterations) => {
@@ -421,11 +421,34 @@ pub fn perform_mcts_shared_tree(
     max_iterations: u32,
     worker_count: usize,
 ) -> MctsResult {
+    perform_mcts_shared_tree_with_seed(
+        state,
+        side_one_options,
+        side_two_options,
+        max_time,
+        max_iterations,
+        worker_count,
+        None,
+    )
+}
+
+pub fn perform_mcts_shared_tree_with_seed(
+    state: &mut State,
+    side_one_options: Vec<SideAction>,
+    side_two_options: Vec<SideAction>,
+    max_time: Duration,
+    max_iterations: u32,
+    worker_count: usize,
+    seed: Option<u64>,
+) -> MctsResult {
     let start_time = Instant::now();
     let search_limit = if max_iterations > 0 {
         SearchLimit::Iterations(max_iterations)
     } else {
-        SearchLimit::Time(max_time, timed_iteration_limit(side_one_options.len()))
+        SearchLimit::Time(
+            max_time,
+            timed_iteration_limit(side_one_options.len(), side_two_options.len()),
+        )
     };
     let root_eval = evaluate(state);
     let root = Node::new_root(side_one_options, side_two_options);
@@ -434,7 +457,8 @@ pub fn perform_mcts_shared_tree(
     let children: Arc<ChildMap> = Arc::new(DashMap::with_capacity(1 << 16));
 
     thread::scope(|scope| {
-        for _ in 0..worker_count {
+        for worker in 0..worker_count {
+            let worker_seed = seed.map(|seed| seed.wrapping_add(worker as u64));
             let root = root.clone();
             let started_iterations = started_iterations.clone();
             let children = children.clone();
@@ -448,6 +472,7 @@ pub fn perform_mcts_shared_tree(
                     started_iterations,
                     start_time,
                     search_limit,
+                    worker_seed,
                 );
             });
         }
@@ -480,6 +505,7 @@ pub fn perform_mcts_shared_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rand::rng;
 
     #[test]
     #[should_panic(expected = "no outcome with a positive probability")]

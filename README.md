@@ -117,7 +117,7 @@ evaluation: -9.944763
 poke-engine monte-carlo-tree-search --state <state-string> --time-to-search-ms <time>
 ```
 Search through the state using [Monte Carlo Tree Search](https://en.wikipedia.org/wiki/Monte_Carlo_tree_search) for the given amount of time.
-If side one has at most one option, a timed search stops after about 1,000 iterations or when the time runs out, whichever comes first.
+If neither side has more than one option, a timed search stops after about 1,000 iterations or when the time runs out, whichever comes first.
 
 e.g.
 ```shell
