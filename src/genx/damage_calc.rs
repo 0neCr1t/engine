@@ -1,9 +1,9 @@
 #[cfg(feature = "doubles")]
 use super::abilities::{
     aura_base_power_modifier, effective_ability_focused, effective_move_user_ability,
-    effective_partner_ability, ignores_target_ability_with,
+    effective_partner_ability,
 };
-use super::abilities::{ignores_target_ability, Abilities};
+use super::abilities::{ignores_target_ability_with, move_modifier_abilities, Abilities};
 #[cfg(all(feature = "doubles", feature = "champions"))]
 use super::doubles::targets::{move_target_category, MoveTargetCategory};
 #[cfg(feature = "champions")]
@@ -11,7 +11,7 @@ use super::generate_instructions::active_shield;
 #[cfg(feature = "doubles")]
 use super::items::Items;
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
-#[cfg(any(feature = "doubles", feature = "champions", test))]
+#[cfg(any(feature = "doubles", feature = "champions"))]
 use crate::choices::MOVES;
 use crate::choices::{Choice, Choices, MoveCategory};
 #[cfg(feature = "doubles")]
@@ -204,11 +204,11 @@ fn stab_modifier(attacking_move_type: &PokemonType, active_pkmn: &Pokemon) -> f3
     1.0
 }
 
-fn burn_modifier(choice: &Choice, attacker: &Pokemon) -> f32 {
+fn burn_modifier(choice: &Choice, attacker: &Pokemon, attacker_ability: Abilities) -> f32 {
     #[cfg(not(any(feature = "gen4", feature = "gen5")))]
     if attacker.status == PokemonStatus::BURN
         && choice.category == MoveCategory::Physical
-        && attacker.ability != Abilities::GUTS
+        && attacker_ability != Abilities::GUTS
         && choice.move_id != Choices::FACADE
     {
         return 0.5;
@@ -217,7 +217,7 @@ fn burn_modifier(choice: &Choice, attacker: &Pokemon) -> f32 {
     #[cfg(any(feature = "gen4", feature = "gen5"))]
     if attacker.status == PokemonStatus::BURN
         && choice.category == MoveCategory::Physical
-        && attacker.ability != Abilities::GUTS
+        && attacker_ability != Abilities::GUTS
     {
         return 0.5;
     }
@@ -228,7 +228,9 @@ fn burn_modifier(choice: &Choice, attacker: &Pokemon) -> f32 {
 fn terrain_modifier(
     terrain: &Terrain,
     attacker: &Pokemon,
+    attacker_ability: Abilities,
     defender: &Pokemon,
+    defender_ability: Abilities,
     choice: &Choice,
 ) -> f32 {
     #[cfg(any(feature = "champions", feature = "gen9", feature = "gen8"))]
@@ -239,14 +241,17 @@ fn terrain_modifier(
 
     match terrain {
         Terrain::ELECTRICTERRAIN => {
-            if choice.move_type == PokemonType::ELECTRIC && attacker.is_grounded() {
+            if choice.move_type == PokemonType::ELECTRIC
+                && attacker.is_grounded_with(attacker_ability)
+            {
                 terrain_boost
             } else {
                 1.0
             }
         }
         Terrain::GRASSYTERRAIN => {
-            if choice.move_type == PokemonType::GRASS && attacker.is_grounded() {
+            if choice.move_type == PokemonType::GRASS && attacker.is_grounded_with(attacker_ability)
+            {
                 terrain_boost
             } else if choice.move_id == Choices::EARTHQUAKE {
                 0.5
@@ -255,14 +260,18 @@ fn terrain_modifier(
             }
         }
         Terrain::MISTYTERRAIN => {
-            if choice.move_type == PokemonType::DRAGON && defender.is_grounded() {
+            if choice.move_type == PokemonType::DRAGON
+                && defender.is_grounded_with(defender_ability)
+            {
                 0.5
             } else {
                 1.0
             }
         }
         Terrain::PSYCHICTERRAIN => {
-            if choice.move_type == PokemonType::PSYCHIC && attacker.is_grounded() {
+            if choice.move_type == PokemonType::PSYCHIC
+                && attacker.is_grounded_with(attacker_ability)
+            {
                 terrain_boost
             } else {
                 1.0
@@ -378,14 +387,14 @@ fn get_defending_types(
 }
 
 pub(crate) fn type_chart_immunity(
-    attacking_side: &Side,
+    attacking_ability: Abilities,
     defending_side: &Side,
     choice: &Choice,
 ) -> bool {
     let defending_types = get_defending_types(
         defending_side,
         defending_side.get_active_immutable(),
-        attacking_side.get_active_immutable().ability,
+        attacking_ability,
         choice,
     );
     _type_effectiveness_modifier(&choice.move_type, &defending_types) == 0.0
@@ -585,10 +594,12 @@ fn get_attacking_and_defending_stats(
 fn common_pkmn_damage_calc(
     attacking_side: &Side,
     attacker: &Pokemon,
+    attacker_ability: Abilities,
     attacking_stat: i16,
     crit_attacking_stat: i16,
     defending_side: &Side,
     defender: &Pokemon,
+    defender_ability: Abilities,
     defending_stat: i16,
     crit_defending_stat: i16,
     weather: &Weather,
@@ -615,7 +626,7 @@ fn common_pkmn_damage_calc(
         damage_modifier *= 2.0;
     } else {
         let defending_types =
-            get_defending_types(&defending_side, defender, attacker.ability, choice);
+            get_defending_types(&defending_side, defender, attacker_ability, choice);
         damage_modifier *= if *weather == Weather::DELTASTREAM {
             strong_winds_type_effectiveness_modifier(&choice.move_type, &defending_types)
         } else {
@@ -623,18 +634,25 @@ fn common_pkmn_damage_calc(
         };
     }
 
-    if attacker.ability != Abilities::CLOUDNINE
-        && attacker.ability != Abilities::AIRLOCK
-        && defender.ability != Abilities::CLOUDNINE
-        && defender.ability != Abilities::AIRLOCK
+    if attacker_ability != Abilities::CLOUDNINE
+        && attacker_ability != Abilities::AIRLOCK
+        && defender_ability != Abilities::CLOUDNINE
+        && defender_ability != Abilities::AIRLOCK
     {
         damage_modifier *= weather_modifier(&choice.move_type, weather);
     }
 
     damage_modifier *= stab_modifier(&choice.move_type, &attacker);
-    damage_modifier *= burn_modifier(&choice, &attacker);
+    damage_modifier *= burn_modifier(&choice, &attacker, attacker_ability);
     damage_modifier *= volatile_status_modifier(&choice, attacking_side, defending_side);
-    damage_modifier *= terrain_modifier(terrain, attacker, defender, &choice);
+    damage_modifier *= terrain_modifier(
+        terrain,
+        attacker,
+        attacker_ability,
+        defender,
+        defender_ability,
+        &choice,
+    );
 
     damage = damage * damage_modifier;
     crit_damage = crit_damage * damage_modifier;
@@ -667,6 +685,7 @@ pub fn calculate_damage(
     }
     let weather = state.get_weather();
     let terrain = &state.terrain.terrain_type;
+    let (attacker_ability, defender_ability) = move_modifier_abilities(state, attacking_side);
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
     if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
         return None;
@@ -676,7 +695,7 @@ pub fn calculate_damage(
     let attacker = attacking_side.get_active_immutable();
     let defender = defending_side.get_active_immutable();
 
-    let effective_weather = if attacker.ability == Abilities::MEGASOL {
+    let effective_weather = if attacker_ability == Abilities::MEGASOL {
         Weather::SUN
     } else {
         weather
@@ -690,25 +709,27 @@ pub fn calculate_damage(
             defending_side,
             &choice,
             effective_weather,
-            attacker.ability == Abilities::UNAWARE,
-            defender.ability == Abilities::UNAWARE
-                && !ignores_target_ability(attacker, choice, &defender.ability),
+            attacker_ability == Abilities::UNAWARE,
+            defender_ability == Abilities::UNAWARE
+                && !ignores_target_ability_with(attacker_ability, choice, &defender_ability),
         );
 
     let (mut damage, mut crit_damage) = common_pkmn_damage_calc(
         attacking_side,
         attacker,
+        attacker_ability,
         attacking_stat,
         crit_attacking_stat,
         defending_side,
         defender,
+        defender_ability,
         defending_stat,
         crit_defending_stat,
         &effective_weather,
         terrain,
         choice,
     );
-    if attacker.ability != Abilities::INFILTRATOR {
+    if attacker_ability != Abilities::INFILTRATOR {
         if defending_side.side_conditions.aurora_veil > 0 {
             damage *= 0.5
         } else if defending_side.side_conditions.reflect > 0
@@ -723,7 +744,7 @@ pub fn calculate_damage(
     }
 
     crit_damage *= CRIT_MULTIPLIER;
-    if attacker.ability == Abilities::SNIPER {
+    if attacker_ability == Abilities::SNIPER {
         crit_damage *= 1.5;
     }
 
@@ -743,9 +764,9 @@ pub fn calculate_damage(
     }
 
     #[cfg(feature = "champions")]
-    if defender.ability == Abilities::AURAGUARD
-        && !ignores_target_ability(attacker, choice, &defender.ability)
-        && aura_guard_contact(choice, attacker.ability)
+    if defender_ability == Abilities::AURAGUARD
+        && !ignores_target_ability_with(attacker_ability, choice, &defender_ability)
+        && aura_guard_contact(choice, attacker_ability)
     {
         let halve = |damage: f32| {
             if damage > 0.0 {
@@ -760,7 +781,7 @@ pub fn calculate_damage(
 
     #[cfg(feature = "champions")]
     if matches!(
-        attacker.ability,
+        attacker_ability,
         Abilities::UNSEENFIST | Abilities::PIERCINGDRILL
     ) && !choice.flags.protect
         && MOVES
