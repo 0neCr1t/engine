@@ -5,11 +5,13 @@ use poke_engine::decision::{
     generate_instructions_from_side_actions, root_get_all_side_options, side_action_to_string,
     SideAction,
 };
-#[cfg(all(feature = "doubles", not(feature = "gen4")))]
+#[cfg(feature = "doubles")]
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::PokemonVolatileStatus as V;
 use poke_engine::pokemon::PokemonName;
+#[cfg(feature = "doubles")]
+use poke_engine::state::PokemonType;
 use poke_engine::state::{
     pokemon_index_iter, LastUsedMove, PokemonIndex::*, PokemonMoveIndex, PokemonMoveIndex::*,
     PokemonStatus, Side, SideReference, State,
@@ -1206,6 +1208,235 @@ mod doubles {
                     .volatile_statuses
                     .contains(&V::SOLARBEAM));
             }
+        }
+    }
+
+    #[test]
+    fn a_finished_rampage_frees_both_slots() {
+        for slot in 0..2 {
+            let mut state = double_battle();
+            teach(&mut state.side_one, slot, M1, Choices::OUTRAGE);
+            for _ in 0..3 {
+                play(&mut state, &joint(slot, "outrage"), "splash;splash");
+            }
+            let side = focused(&state, A, slot);
+            assert!(!side.volatile_statuses.contains(&V::LOCKEDMOVE));
+            assert!(side.volatile_statuses.contains(&V::CONFUSION));
+            let options = texts(&state, A);
+            for action in ["splash", "switch eevee"] {
+                assert!(options.contains(&joint(slot, action)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_protected_rampage_locks_only_from_gen4_protect() {
+        let mut state = double_battle();
+        teach(&mut state.side_one, 0, M1, Choices::OUTRAGE);
+        teach(&mut state.side_two, 0, M1, Choices::PROTECT);
+        teach(&mut state.side_two, 1, M1, Choices::PROTECT);
+        play(&mut state, "outrage;splash", "protect;protect");
+        assert!(!state.side_one.volatile_statuses.contains(&V::LOCKEDMOVE));
+        assert!(texts(&state, A).contains(&"splash;splash".to_string()));
+
+        play(&mut state, "outrage;splash", "splash;splash");
+        play(&mut state, "outrage;splash", "protect;protect");
+        assert_eq!(
+            state.side_one.volatile_statuses.contains(&V::LOCKEDMOVE),
+            cfg!(feature = "gen4")
+        );
+        assert!(!state.side_one.volatile_statuses.contains(&V::CONFUSION));
+    }
+
+    #[test]
+    fn sleep_talk_and_yawn_end_a_rampage_in_both_slots() {
+        for slot in 0..2 {
+            for move_id in [
+                Choices::OUTRAGE,
+                #[cfg(not(any(
+                    feature = "gen4",
+                    feature = "gen5",
+                    feature = "gen6",
+                    feature = "gen7",
+                    feature = "gen8"
+                )))]
+                Choices::RAGINGFURY,
+            ] {
+                let mut state = double_battle();
+                teach(&mut state.side_one, slot, M0, Choices::SLEEPTALK);
+                teach(&mut state.side_one, slot, M1, move_id);
+                let sleeper = &mut state.side_one.pokemon.pkmn[slot];
+                sleeper.replace_move(M2, Choices::NONE);
+                sleeper.replace_move(M3, Choices::NONE);
+                sleeper.status = PokemonStatus::SLEEP;
+                sleeper.rest_turns = 2;
+                play(&mut state, &joint(slot, "sleeptalk"), "splash;splash");
+                let side = focused(&state, A, slot);
+                assert!(!side.volatile_statuses.contains(&V::LOCKEDMOVE));
+                assert!(!side.volatile_statuses.contains(&V::CONFUSION));
+                let called = format!("{move_id:?}").to_lowercase();
+                assert!(texts(&state, A).contains(&joint(slot, &called)));
+            }
+
+            let mut state = double_battle();
+            teach(&mut state.side_one, slot, M1, Choices::OUTRAGE);
+            teach(&mut state.side_two, 0, M1, Choices::YAWN);
+            play(
+                &mut state,
+                &joint(slot, "outrage"),
+                &format!("yawn,{slot};splash"),
+            );
+            play(&mut state, &joint(slot, "outrage"), "splash;splash");
+            let side = focused(&state, A, slot);
+            assert_eq!(side.get_active_immutable().status, PokemonStatus::SLEEP);
+            assert!(!side.volatile_statuses.contains(&V::LOCKEDMOVE));
+            assert!(texts(&state, A).contains(&joint(slot, "switch eevee")));
+            play(&mut state, &joint(slot, "splash"), "splash;splash");
+            assert!(!focused(&state, A, slot)
+                .volatile_statuses
+                .contains(&V::CONFUSION));
+        }
+    }
+
+    #[cfg(not(feature = "gen4"))]
+    #[test]
+    fn a_rampage_without_a_target_ends() {
+        for slot in 0..2 {
+            let mut state = double_battle();
+            teach(&mut state.side_one, slot, M1, Choices::OUTRAGE);
+            for foe in 0..2 {
+                teach(&mut state.side_two, foe, M1, Choices::MEMENTO);
+                state.side_two.pokemon.pkmn[foe].speed = 300;
+            }
+            play(&mut state, &joint(slot, "outrage"), "splash;splash");
+            let memento = format!("memento,{slot};memento,{slot}");
+            play(&mut state, &joint(slot, "outrage"), &memento);
+            assert!(state.side_two.pokemon[P0].hp == 0 && state.side_two.pokemon[P1].hp == 0);
+            let side = focused(&state, A, slot);
+            assert!(!side.volatile_statuses.contains(&V::LOCKEDMOVE));
+            assert!(!side.volatile_statuses.contains(&V::CONFUSION));
+        }
+    }
+
+    #[cfg(not(any(
+        feature = "gen4",
+        feature = "gen5",
+        feature = "gen6",
+        feature = "gen7",
+        feature = "gen8"
+    )))]
+    #[test]
+    fn a_rampage_aimed_at_a_commanding_ally_ends() {
+        let mut state = double_battle();
+        teach(&mut state.side_one, 0, M1, Choices::OUTRAGE);
+        play(&mut state, "outrage;splash", "splash;splash");
+        state.side_two.volatile_statuses.insert(V::COMMANDED);
+        let partner = state.side_two.slot_b.as_mut().unwrap();
+        partner.volatile_statuses.insert(V::COMMANDING);
+        let ended: f32 = outcomes(&mut state, "outrage;splash", "splash")
+            .iter()
+            .filter(|(_, after)| !after.side_one.volatile_statuses.contains(&V::LOCKEDMOVE))
+            .map(|(percentage, _)| percentage)
+            .sum();
+        assert_eq!(
+            ended,
+            if cfg!(feature = "champions") {
+                0.0
+            } else {
+                50.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_nullified_rampage_ends_its_lock() {
+        for slot in 0..2 {
+            let mut state = double_battle();
+            teach(&mut state.side_one, slot, M1, Choices::OUTRAGE);
+            play(&mut state, &joint(slot, "outrage"), "splash;splash");
+            for target in 0..2 {
+                state.side_two.pokemon.pkmn[target].ability = Abilities::WONDERGUARD;
+            }
+            for (_, after) in outcomes(&mut state, &joint(slot, "outrage"), "splash;splash") {
+                let side = focused(&after, A, slot);
+                assert!(!side.volatile_statuses.contains(&V::LOCKEDMOVE));
+                assert!(!side.volatile_statuses.contains(&V::CONFUSION));
+            }
+        }
+    }
+
+    #[test]
+    fn a_rampage_into_immune_foes_ends_its_lock() {
+        for slot in 0..2 {
+            for previous_turns in 0..2 {
+                let mut state = double_battle();
+                teach(&mut state.side_one, slot, M1, Choices::THRASH);
+                for _ in 0..previous_turns {
+                    play(&mut state, &joint(slot, "thrash"), "splash;splash");
+                }
+                for target in 0..2 {
+                    state.side_two.pokemon.pkmn[target].types.0 = PokemonType::GHOST;
+                }
+                play(&mut state, &joint(slot, "thrash"), "splash;splash");
+                let side = focused(&state, A, slot);
+                assert!(!side.volatile_statuses.contains(&V::LOCKEDMOVE));
+                assert!(!side.volatile_statuses.contains(&V::CONFUSION));
+                assert!(texts(&state, A).contains(&joint(slot, "splash")));
+            }
+        }
+    }
+
+    #[test]
+    fn a_paralyzed_slot_loses_its_rampage_without_fatigue() {
+        for slot in 0..2 {
+            let mut state = double_battle();
+            teach(&mut state.side_one, slot, M1, Choices::OUTRAGE);
+            play(&mut state, &joint(slot, "outrage"), "splash;splash");
+            state.side_one.pokemon.pkmn[slot].status = PokemonStatus::PARALYZE;
+            let foe_hp =
+                |state: &State| state.side_two.pokemon[P0].hp + state.side_two.pokemon[P1].hp;
+            let before = foe_hp(&state);
+            let mut stopped = 0;
+            for (_, after) in outcomes(&mut state, &joint(slot, "outrage"), "splash;splash") {
+                let side = focused(&after, A, slot);
+                let hit = foe_hp(&after) < before;
+                assert_eq!(side.volatile_statuses.contains(&V::LOCKEDMOVE), hit);
+                assert!(!side.volatile_statuses.contains(&V::CONFUSION));
+                stopped += usize::from(!hit);
+            }
+            assert!(stopped > 0);
+        }
+    }
+
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+    #[test]
+    fn a_dancer_copy_of_a_rampage_does_not_lock_the_dancer() {
+        let mut state = double_battle();
+        teach(&mut state.side_one, 0, M1, Choices::PETALDANCE);
+        teach(&mut state.side_two, 0, M1, Choices::TACKLE);
+        state.side_two.pokemon.pkmn[0].ability = Abilities::DANCER;
+        for (_, after) in outcomes(&mut state, "petaldance;splash", "splash;splash") {
+            assert!(after.side_one.volatile_statuses.contains(&V::LOCKEDMOVE));
+            assert!(after.side_one.pokemon.pkmn[0].hp + after.side_one.pokemon.pkmn[1].hp < 1000);
+            assert!(!after.side_two.volatile_statuses.contains(&V::LOCKEDMOVE));
+            let options = texts(&after, B);
+            assert!(options.contains(&"switch eevee;splash".to_string()));
+            assert!(options.iter().any(|text| text.starts_with("tackle")));
+        }
+    }
+
+    #[test]
+    fn a_locked_slot_keeps_its_move_after_a_slow_pivot() {
+        for slot in 0..2 {
+            let mut state = double_battle();
+            teach(&mut state.side_one, slot, M1, Choices::OUTRAGE);
+            play(&mut state, &joint(slot, "outrage"), "splash;splash");
+            with_slot(&mut state, A, slot, |side| side.slow_uturn_move = true);
+            state.side_two.pokemon[P0].hp = 0;
+            let options = texts(&state, A);
+            assert!(options
+                .iter()
+                .all(|option| option.split(';').nth(slot) == Some("outrage")),);
         }
     }
 

@@ -3258,18 +3258,6 @@ fn test_outrage_locking() {
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
-            Instruction::DisableMove(DisableMoveInstruction {
-                side_ref: SideReference::SideOne,
-                move_index: PokemonMoveIndex::M1,
-            }),
-            Instruction::DisableMove(DisableMoveInstruction {
-                side_ref: SideReference::SideOne,
-                move_index: PokemonMoveIndex::M2,
-            }),
-            Instruction::DisableMove(DisableMoveInstruction {
-                side_ref: SideReference::SideOne,
-                move_index: PokemonMoveIndex::M3,
-            }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 94,
@@ -3325,6 +3313,18 @@ fn test_outrage_fatigue_causing_confusion() {
             Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
                 side_ref: SideReference::SideOne,
                 volatile_status: PokemonVolatileStatus::CONFUSION,
+            }),
+            Instruction::EnableMove(EnableMoveInstruction {
+                side_ref: SideReference::SideOne,
+                move_index: PokemonMoveIndex::M1,
+            }),
+            Instruction::EnableMove(EnableMoveInstruction {
+                side_ref: SideReference::SideOne,
+                move_index: PokemonMoveIndex::M2,
+            }),
+            Instruction::EnableMove(EnableMoveInstruction {
+                side_ref: SideReference::SideOne,
+                move_index: PokemonMoveIndex::M3,
             }),
         ],
     }];

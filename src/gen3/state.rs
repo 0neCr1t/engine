@@ -504,6 +504,9 @@ impl State {
                 encored,
                 taunted,
             );
+            if let Some(mv_index) = self.side_one.rampage_move_index() {
+                s1_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if self.side_two.force_trapped {
@@ -529,6 +532,9 @@ impl State {
                 encored,
                 taunted,
             );
+            if let Some(mv_index) = self.side_two.rampage_move_index() {
+                s2_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if s1_options.len() == 0 {
@@ -599,7 +605,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_one_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_one.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_one
+            .active_is_charging_move()
+            .or_else(|| self.side_one.rampage_move_index())
+        {
             side_one_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
@@ -627,7 +637,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_two_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_two.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_two
+            .active_is_charging_move()
+            .or_else(|| self.side_two.rampage_move_index())
+        {
             side_two_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self

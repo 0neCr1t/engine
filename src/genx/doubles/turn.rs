@@ -25,7 +25,7 @@ use crate::engine::generate_instructions::{
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
     doubles_entry_hazards, doubles_hit_secondaries, doubles_move_is_locked, doubles_move_type,
-    finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
+    end_interrupted_rampage, finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
     generate_instructions_from_move, generate_instructions_from_move_impl,
     generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
     mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
@@ -1535,6 +1535,15 @@ fn run_target_set(
         targets.apparent.as_slice()
     };
     let auxiliary = auxiliary();
+    if !field_or_side
+        && recipients
+            .iter()
+            .all(|target| state.active_at(target).is_none() || is_commanding(state, target))
+    {
+        focused(state, &mut ins, &actor, |state, ins| {
+            end_interrupted_rampage(state, actor.side, ins)
+        });
+    }
     state.reverse_instructions(&ins.instruction_list);
     let smart = is_smart_target(&choice, &targets);
     choice.spread_hit = targets.apparent.len() > 1 && !smart;
@@ -1938,6 +1947,9 @@ fn execute_ready_move(
     let mut outcomes = Vec::new();
     for mut choice in choices {
         choice.sleep_talk_move = sleeping && choice.move_id != Choices::SLEEPTALK;
+        if external && !locked && choice.move_id.is_rampage() {
+            choice.volatile_status = None;
+        }
         let selected = if bypasses_redirection(state, actor, &choice) {
             original_target
                 .and_then(|(side, occupant)| {

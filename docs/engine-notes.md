@@ -29,7 +29,8 @@ move, must call it too.
 Singles spends PP only when the move has fewer than 10 left, which avoids an
 extra instruction on most turns. A move with 10 PP or more never loses any, so a
 singles search cannot see PP stalling from a full move. In gen4 and later,
-Transform always spends PP. Doubles spends exact PP: see the "Pressure and move
+Transform always spends PP. A locked turn of Outrage and similar moves spends no
+PP, as in Showdown. Doubles spends exact PP: see the "Pressure and move
 PP" row in
 [Multi-target moves, damage and protection](doubles.md#multi-target-moves-damage-and-protection).
 
@@ -200,6 +201,14 @@ types, would change the damage.
   the game it lasts three to five. The state counts the attempts but not the
   cause, so the second attempt can end it too early.
 - Outrage and similar moves always last three turns. The game picks two or three.
+- The `LOCKEDMOVE` volatile alone holds the user to such a move: the options
+  offer only that move and no switch, and no move flag changes. With two of these
+  moves in the set, the one that started the lock is recorded as the last used
+  move. The lock ends at once when the user cannot move or misses, when the
+  target is immune or an ability nullifies the move, and from gen5 when a shield
+  stops it. A user that ends the turn asleep also loses it. Confusion follows
+  only if the third turn was reached.
+  Showdown ends a stopped lock, and confuses, at the end of the turn.
 - Raging Bull doubles its power against Reflect or Aurora Veil instead of
   ignoring them, and removes the screens after the hit. In singles the result is
   right for a normal hit. Critical hits and users with Infiltrator already ignore
