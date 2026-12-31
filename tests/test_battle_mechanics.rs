@@ -16223,6 +16223,220 @@ fn test_pursuit_into_non_switch() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
+fn state_after_pivot_into_pursuit(pivot: Choices, pivot_hp: i16) -> State {
+    let mut state = State::default();
+    state.side_one.get_active().hp = pivot_hp;
+    state.side_one.get_active().speed = 150;
+    state.side_two.get_active().status = PokemonStatus::BURN;
+
+    let vec_of_instructions =
+        set_moves_on_pkmn_and_call_generate_instructions(&mut state, pivot, Choices::PURSUIT);
+    assert_eq!(1, vec_of_instructions.len());
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+
+    assert!(state.side_one.force_switch);
+    assert_eq!(
+        Choices::PURSUIT,
+        state.side_two.switch_out_move_second_saved_move
+    );
+    state
+}
+
+#[test]
+fn test_pursuit_knocking_out_uturn_user_ends_the_turn_before_the_replacement() {
+    let mut state = state_after_pivot_into_pursuit(Choices::UTURN, 1);
+    let (side_one_options, side_two_options) = state.get_all_options();
+    assert_eq!(5, side_one_options.len());
+    assert_eq!(
+        vec![MoveChoice::Move(PokemonMoveIndex::M0)],
+        side_two_options
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 1,
+            }),
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::SetSideTwoMoveSecondSwitchOutMove(SetSecondMoveSwitchOutMoveInstruction {
+                new_choice: Choices::NONE,
+                previous_choice: Choices::PURSUIT,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    for switch in &side_one_options {
+        let vec_of_instructions =
+            generate_instructions_with_state_assertion(&mut state, switch, &side_two_options[0]);
+        assert_eq!(expected_instructions, vec_of_instructions);
+    }
+
+    state.apply_instructions(&expected_instructions[0].instruction_list);
+    assert!(!state.side_one.force_switch);
+    assert_eq!(
+        (side_one_options, vec![MoveChoice::None]),
+        state.get_all_options()
+    );
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    );
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![Instruction::Switch(SwitchInstruction {
+            side_ref: SideReference::SideOne,
+            previous_index: PokemonIndex::P0,
+            next_index: PokemonIndex::P1,
+        })],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_pursuit_knocking_out_side_two_uturn_user_ends_the_turn() {
+    let mut state = state_after_pivot_into_pursuit(Choices::UTURN, 1);
+    std::mem::swap(&mut state.side_one, &mut state.side_two);
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Switch(PokemonIndex::P1),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 1,
+            }),
+            Instruction::ToggleSideTwoForceSwitch,
+            Instruction::SetSideOneMoveSecondSwitchOutMove(SetSecondMoveSwitchOutMoveInstruction {
+                new_choice: Choices::NONE,
+                previous_choice: Choices::PURSUIT,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_uturn_user_surviving_pursuit_switches_before_the_end_of_the_turn() {
+    let mut state = state_after_pivot_into_pursuit(Choices::UTURN, 100);
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 31,
+            }),
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_baton_pass_completes_before_pursuit_hits_the_replacement() {
+    let mut state = state_after_pivot_into_pursuit(Choices::BATONPASS, 1);
+    state.side_one.attack_boost = 2;
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+                side_ref: SideReference::SideOne,
+            }),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 15,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+    assert_eq!(2, state.side_one.attack_boost);
+}
+
+#[test]
+fn test_side_two_baton_pass_completes_before_pursuit_hits_the_replacement() {
+    let mut state = state_after_pivot_into_pursuit(Choices::BATONPASS, 1);
+    std::mem::swap(&mut state.side_one, &mut state.side_two);
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Switch(PokemonIndex::P1),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::ToggleSideTwoForceSwitch,
+            Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+                side_ref: SideReference::SideTwo,
+            }),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideTwo,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 15,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
 #[test]
 fn test_clangoroussoul_missing() {
     let mut state = State::default();

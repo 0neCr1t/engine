@@ -5224,13 +5224,13 @@ fn moves_first(
             SideMovesFirst::SideTwo
         };
     } else if side_one_choice.category == MoveCategory::Switch {
-        return if side_two_choice.move_id != Choices::PURSUIT {
+        return if side_two_choice.move_id != Choices::PURSUIT || state.side_one.baton_passing {
             SideMovesFirst::SideOne
         } else {
             SideMovesFirst::SideTwo
         };
     } else if side_two_choice.category == MoveCategory::Switch {
-        return if side_one_choice.move_id == Choices::PURSUIT {
+        return if side_one_choice.move_id == Choices::PURSUIT && !state.side_two.baton_passing {
             SideMovesFirst::SideOne
         } else {
             SideMovesFirst::SideTwo
@@ -8533,6 +8533,11 @@ fn handle_both_moves(
     let mut i = 0;
     let vec_len = state_instructions_vec.len();
     second_move_side_choice.first_move = false;
+    if second_move_side_choice.move_id == Choices::PURSUIT
+        && first_move_side_choice.category == MoveCategory::Switch
+    {
+        *first_move_side_choice = Choice::default();
+    }
     while i < vec_len {
         let state_instruction = state_instructions_vec.remove(0);
         generate_instructions_from_move(
@@ -8924,6 +8929,7 @@ pub fn generate_instructions_from_move_pair(
 
     if side_one_choice.move_id == Choices::PURSUIT
         && side_two_choice.category == MoveCategory::Switch
+        && !state.side_two.baton_passing
     {
         get_instructions_from_pursuit_hitting_switching_target(
             state,
@@ -8940,6 +8946,7 @@ pub fn generate_instructions_from_move_pair(
         return state_instructions_vec;
     } else if side_two_choice.move_id == Choices::PURSUIT
         && side_one_choice.category == MoveCategory::Switch
+        && !state.side_one.baton_passing
     {
         get_instructions_from_pursuit_hitting_switching_target(
             state,
@@ -9105,6 +9112,31 @@ pub fn generate_instructions_from_move_pair(
     expand_random_volatile_durations(state_instructions_vec)
 }
 
+fn cancel_pivot(
+    state: &mut State,
+    pivoting_side_ref: SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let clear_saved_move = SetSecondMoveSwitchOutMoveInstruction {
+        new_choice: Choices::NONE,
+        previous_choice: state
+            .get_side_immutable(&pivoting_side_ref.get_other_side())
+            .switch_out_move_second_saved_move,
+    };
+    let instructions = match pivoting_side_ref {
+        SideReference::SideOne => vec![
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::SetSideTwoMoveSecondSwitchOutMove(clear_saved_move),
+        ],
+        SideReference::SideTwo => vec![
+            Instruction::ToggleSideTwoForceSwitch,
+            Instruction::SetSideOneMoveSecondSwitchOutMove(clear_saved_move),
+        ],
+    };
+    state.apply_instructions(&instructions);
+    incoming_instructions.instruction_list.extend(instructions);
+}
+
 fn get_instructions_from_pursuit_hitting_switching_target(
     state: &mut State,
     pursuiting_side_ref: SideReference,
@@ -9160,6 +9192,8 @@ fn get_instructions_from_pursuit_hitting_switching_target(
                 switching_side_ref,
                 &mut state_instruction,
             );
+        } else if state.get_side(&switching_side_ref).force_switch {
+            cancel_pivot(state, switching_side_ref, &mut state_instruction);
         }
         state.reverse_instructions(&state_instruction.instruction_list);
         after_move_finish(state, state_instructions_vec);
