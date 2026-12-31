@@ -1,6 +1,5 @@
 #![allow(unused_variables)]
 use super::generate_instructions::{add_remove_status_instructions, apply_boost_instruction};
-use super::state::PokemonVolatileStatus;
 use crate::choices::{Choice, Choices, MoveCategory};
 use crate::define_enum_with_from_str;
 use crate::instruction::{
@@ -220,12 +219,7 @@ pub fn release_choice_lock(
     instructions: &mut StateInstructions,
 ) {
     let side = state.get_side_immutable(side_ref);
-    if lost_item != Items::CHOICEBAND
-        || side.get_active_immutable().item == Items::CHOICEBAND
-        || side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
-    {
+    if lost_item != Items::CHOICEBAND || side.get_active_immutable().item == Items::CHOICEBAND {
         return;
     }
     state.re_enable_disabled_moves(side_ref, &mut instructions.instruction_list);

@@ -538,7 +538,7 @@ fn test_reflect_and_lightscreen_set_volatiles_instead_of_sideconditions() {
 }
 
 #[test]
-fn test_lightscreen_halves_special_damage_as_volatile() {
+fn test_light_screen_doubles_special_defense_as_volatile() {
     let mut state = State::default();
     state
         .side_two
@@ -555,7 +555,7 @@ fn test_lightscreen_halves_special_damage_as_volatile() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 15,
+            damage_amount: 16,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -2300,4 +2300,94 @@ fn test_replacing_both_fainted_pokemon_takes_no_residual() {
         ]),
         branches
     );
+}
+
+fn recharge_side_one() -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+    })
+}
+
+fn state_recharging_against_a_dying_poisoned_foe() -> State {
+    let mut state = State::default();
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::MUSTRECHARGE);
+    state.side_one.get_active().speed = 50;
+    poison(&mut state.side_two);
+    state.side_two.get_active().hp = 3;
+    state
+}
+
+#[test]
+fn test_recharge_waits_when_the_foe_faints_before_it() {
+    let mut state = state_recharging_against_a_dying_poisoned_foe();
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+
+    let knockout = generate_with_choices(
+        &mut state,
+        &MoveChoice::None,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+    assert_eq!(
+        single_branch(vec![Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideTwo,
+            damage_amount: 3,
+        })]),
+        knockout
+    );
+    state.apply_instructions(&knockout[0].instruction_list);
+
+    let replacement = generate_with_choices(
+        &mut state,
+        &MoveChoice::None,
+        &MoveChoice::Switch(PokemonIndex::P1),
+    );
+    assert_eq!(
+        single_branch(vec![switch_to_first_reserve(SideReference::SideTwo)]),
+        replacement
+    );
+    state.apply_instructions(&replacement[0].instruction_list);
+
+    assert_eq!(
+        single_branch(vec![recharge_side_one()]),
+        generate_with_choices(&mut state, &MoveChoice::None, &MoveChoice::None)
+    );
+}
+
+#[test]
+fn test_flinch_cancels_the_recharge_even_if_the_foe_faints_afterwards() {
+    let mut state = state_recharging_against_a_dying_poisoned_foe();
+    state.side_one.get_active().hp = 500;
+    state.side_one.get_active().maxhp = 500;
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::HEADBUTT);
+    let flinch = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::FLINCH,
+    });
+
+    let branches = generate_with_choices(
+        &mut state,
+        &MoveChoice::None,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+    assert!(branches
+        .iter()
+        .any(|branch| branch.instruction_list.contains(&flinch)));
+    for branch in &branches {
+        assert_eq!(
+            branch.instruction_list.contains(&flinch),
+            branch.instruction_list.contains(&recharge_side_one()),
+            "{:?}",
+            branch
+        );
+    }
 }
