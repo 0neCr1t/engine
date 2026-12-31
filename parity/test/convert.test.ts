@@ -66,7 +66,7 @@ test('a two-turn move keeps the volatile with its own name and the last target',
   assert.equal(slotField(text, 0, 0, DURATIONS).split(';')[7], '2');
 });
 
-test('Supreme Overlord: the count comes from the ability and is missing if it never started', () => {
+test('Supreme Overlord: the count comes from the ability state even under Neutralizing Gas', () => {
   const lead = pokemon('Kingambit', ['irondefense'], { ability: 'Supreme Overlord' });
   const played = start(lead);
   assert.match(slotField(textOf(played), 0, 0, VOLATILES), /FALLEN0/);
@@ -78,7 +78,23 @@ test('Supreme Overlord: the count comes from the ability and is missing if it ne
   assert.match(slotField(textOf(played), 0, 0, VOLATILES), /FALLEN0/);
   const gas = pokemon('Weezing', ['irondefense'], { ability: 'Neutralizing Gas' });
   const gassed = play(battleInput([lead, partner], [gas, partner]), []);
-  assert.doesNotMatch(slotField(textOf(gassed), 0, 0, VOLATILES), /FALLEN/);
+  assert.match(slotField(textOf(gassed), 0, 0, VOLATILES), /FALLEN0/);
+});
+
+test('Supreme Overlord: a later Neutralizing Gas entry preserves the zero count', () => {
+  const lead = pokemon('Kingambit', ['irondefense'], { ability: 'Supreme Overlord' });
+  const gas = pokemon('Weezing', ['irondefense'], { ability: 'Neutralizing Gas' });
+  const played = play(battleInput([partner, lead], [wall, partner, gas]), [[quiet, 'switch 3, move 1']]);
+  const kingambit = played.battle.sides[0].active[1];
+  assert.equal(kingambit.ignoringAbility(), true);
+  assert.equal(kingambit.abilityState.fallen, undefined);
+  assert.match(slotField(textOf(played), 0, 1, VOLATILES), /FALLEN0/);
+});
+
+test('Supreme Overlord: team preview has no active count', () => {
+  const lead = pokemon('Kingambit', ['irondefense'], { ability: 'Supreme Overlord' });
+  const preview = play(battleInput([lead, partner], [wall, partner]), [], []);
+  assert.equal(slotField(textOf(preview), 0, 0, VOLATILES), '');
 });
 
 test('Slow Start: the elapsed turns come from the ability', () => {

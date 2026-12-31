@@ -207,7 +207,7 @@ function volatileNames(pokemon: any, pending: any): string[] {
   if (slowStartTurns(pokemon)) names.add('SLOWSTART');
   if (pokemon.ability === 'supremeoverlord') {
     const { fallen } = pokemon.abilityState;
-    if (fallen !== undefined || pokemon.volatiles.gastroacid || !pokemon.ignoringAbility()) names.add(`FALLEN${fallen ?? 0}`);
+    if (pokemon.isActive) names.add(`FALLEN${fallen ?? 0}`);
   }
   if (pokemon.transformed) names.add('TRANSFORMED');
   else if (pokemon.types.join() !== pokemon.species.types.join()) names.add('TYPECHANGE');

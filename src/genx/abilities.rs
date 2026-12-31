@@ -590,9 +590,11 @@ fn fainted_teammates(side: &Side) -> usize {
 pub(crate) fn record_supreme_overlord_fallen(
     side: &mut Side,
     side_ref: SideReference,
+    started: bool,
     ins: &mut StateInstructions,
 ) {
-    let status = PokemonVolatileStatus::FALLEN[fainted_teammates(side)];
+    let fallen = if started { fainted_teammates(side) } else { 0 };
+    let status = PokemonVolatileStatus::FALLEN[fallen];
     if side.volatile_statuses.contains(&status) {
         return;
     }
@@ -2579,6 +2581,12 @@ fn ability_on_switch_in_doubles(
         },
         excluded_gas,
     );
+    if active_ability == Abilities::NONE && excluded_gas.is_none() {
+        let side = state.get_side(side_ref);
+        if side.get_active_immutable().ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(side, *side_ref, false, instructions);
+        }
+    }
     ability_on_switch_in_doubles_dispatch(
         state,
         side_ref,
@@ -3219,7 +3227,7 @@ fn ability_on_switch_in_common(
             }
         }
         Abilities::SUPREMEOVERLORD => {
-            record_supreme_overlord_fallen(attacking_side, *side_ref, instructions);
+            record_supreme_overlord_fallen(attacking_side, *side_ref, true, instructions);
         }
         _ => {}
     }
@@ -4376,6 +4384,9 @@ pub fn ability_on_switch_in(
     let active_pkmn = attacking_side.get_active();
     let defending_pkmn = defending_side.get_active_immutable();
     if usable_ability(defending_pkmn) == Abilities::NEUTRALIZINGGAS {
+        if active_pkmn.ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(attacking_side, *side_ref, false, instructions);
+        }
         return;
     }
 

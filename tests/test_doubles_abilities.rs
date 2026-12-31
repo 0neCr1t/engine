@@ -18,6 +18,8 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
 };
+#[cfg(any(feature = "gen9", feature = "champions"))]
+use poke_engine::instruction::ChangeItemInstruction;
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, DamageInstruction, DecrementPPInstruction, Instruction,
     RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
@@ -1731,8 +1733,16 @@ fn use_move(target: SlotTarget) -> SlotChoice {
 
 fn turn(state: &mut State, side_one: [SlotChoice; 2]) -> StateInstructions {
     let idle = [use_move(SlotTarget::None), use_move(SlotTarget::None)];
+    play_turn(state, side_one, idle)
+}
+
+fn play_turn(
+    state: &mut State,
+    side_one: [SlotChoice; 2],
+    side_two: [SlotChoice; 2],
+) -> StateInstructions {
     let before = state.serialize();
-    let mut branches = generate_instructions_from_side_actions(state, &side_one, &idle, false);
+    let mut branches = generate_instructions_from_side_actions(state, &side_one, &side_two, false);
     assert_eq!(before, state.serialize());
     assert_eq!(branches.len(), 1);
     let branch = branches.remove(0);
@@ -1822,7 +1832,10 @@ fn test_supreme_overlord_keeps_its_count_when_a_partner_faints_before_it_moves()
         .side_one
         .volatile_statuses
         .remove(&PokemonVolatileStatus::FALLEN0);
-    assert!(kowtow_damage(&state) > unboosted);
+    let legacy_text = state.serialize();
+    let legacy = State::try_deserialize(&legacy_text).unwrap();
+    assert_eq!(legacy.serialize(), legacy_text);
+    assert!(kowtow_damage(&legacy) > unboosted);
     state
         .side_one
         .volatile_statuses
@@ -1895,16 +1908,175 @@ fn test_supreme_overlord_counts_when_the_ability_is_gained() {
         .insert(PokemonVolatileStatus::FALLEN0);
     state.side_one.pokemon[PokemonIndex::P3].id = PokemonName::MEW;
 
-    turn(
+    for (ability, expected_count) in [
+        (Abilities::NONE, PokemonVolatileStatus::FALLEN1),
+        (Abilities::NEUTRALIZINGGAS, PokemonVolatileStatus::FALLEN0),
+    ] {
+        let mut state = state.clone();
+        state.side_two.pokemon[PokemonIndex::P0].ability = ability;
+        turn(
+            &mut state,
+            [use_move(SlotTarget::None), use_move(SlotTarget::Own(0))],
+        );
+        let partner = state.side_one.slot_b.as_ref().unwrap();
+        assert!(partner.volatile_statuses.contains(&expected_count));
+        assert!(!state
+            .side_one
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::FALLEN0));
+    }
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_supreme_overlord_tricked_ability_shield_does_not_restart_the_count() {
+    let mut state = overlord_state();
+    let unboosted = kowtow_damage(&state);
+    state.side_one.pokemon.pkmn.swap(0, 2);
+    state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+    state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::NEUTRALIZINGGAS;
+    let trickster = &mut state.side_two.pokemon[PokemonIndex::P1];
+    trickster.id = PokemonName::MEOWSCARADA;
+    trickster.item = Items::ABILITYSHIELD;
+    trickster.replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    let idle = SlotChoice::NONE;
+    let one = SideReference::SideOne;
+    let two = SideReference::SideTwo;
+    let swap_one = Instruction::SwapSlots(one);
+    let swap_two = Instruction::SwapSlots(two);
+
+    let entry = play_turn(
         &mut state,
-        [use_move(SlotTarget::None), use_move(SlotTarget::Own(0))],
+        [
+            slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None),
+            idle,
+        ],
+        [idle, use_move(SlotTarget::Foe(1))],
     );
-    let partner = state.side_one.slot_b.as_ref().unwrap();
-    assert!(partner
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::FALLEN1));
-    assert!(!state
+    assert_eq!(
+        entry.instruction_list,
+        vec![
+            switched(PokemonIndex::P0, PokemonIndex::P2),
+            recorded(PokemonVolatileStatus::FALLEN0),
+            swap_two.clone(),
+            spend_pp(two),
+            swap_one.clone(),
+            damage(one, 1),
+            swap_one.clone(),
+            swap_two.clone(),
+        ]
+    );
+    let replacement = play_turn(
+        &mut state,
+        [
+            idle,
+            slot(MoveChoice::Switch(PokemonIndex::P0), SlotTarget::None),
+        ],
+        [idle, idle],
+    );
+    assert_eq!(
+        replacement.instruction_list,
+        vec![
+            swap_one.clone(),
+            switched(PokemonIndex::P1, PokemonIndex::P0),
+            swap_one,
+        ]
+    );
+
+    state.side_two.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::TRICK);
+    let trick = play_turn(
+        &mut state,
+        [idle, idle],
+        [idle, use_move(SlotTarget::Foe(0))],
+    );
+    assert_eq!(
+        trick.instruction_list,
+        vec![
+            swap_two.clone(),
+            spend_pp(two),
+            Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: two,
+                current_item: Items::ABILITYSHIELD,
+                new_item: Items::NONE,
+            }),
+            Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: one,
+                current_item: Items::NONE,
+                new_item: Items::ABILITYSHIELD,
+            }),
+            swap_two,
+        ]
+    );
+    assert_eq!(kowtow_damage(&state), unboosted);
+    let attack = play_turn(
+        &mut state,
+        [use_move(SlotTarget::Foe(0)), idle],
+        [idle, idle],
+    );
+    assert_eq!(
+        attack.instruction_list,
+        vec![spend_pp(one), damage(two, 120)]
+    );
+}
+
+#[test]
+fn test_supreme_overlord_keeps_its_count_until_neutralizing_gas_leaves() {
+    let mut state = overlord_state();
+    let one = SideReference::SideOne;
+    let two = SideReference::SideTwo;
+    let swap_one = Instruction::SwapSlots(one);
+    let swap_two = Instruction::SwapSlots(two);
+    state.apply_one_instruction(&swap_one);
+    state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+    state.side_one.pokemon[PokemonIndex::P2].hp = 0;
+    state.side_one.pokemon[PokemonIndex::P2].id = PokemonName::NONE;
+    state
         .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
         .volatile_statuses
-        .contains(&PokemonVolatileStatus::FALLEN0));
+        .insert(PokemonVolatileStatus::FALLEN0);
+    state.side_two.pokemon[PokemonIndex::P2] =
+        make_pkmn(PokemonName::WEEZING, Abilities::NEUTRALIZINGGAS, 200);
+    state.side_two.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    let idle = SlotChoice::NONE;
+    let switch = |index| slot(MoveChoice::Switch(index), SlotTarget::None);
+    let switch_foe = |previous_index, next_index| {
+        Instruction::Switch(SwitchInstruction {
+            side_ref: two,
+            previous_index,
+            next_index,
+        })
+    };
+
+    let entry = play_turn(
+        &mut state,
+        [idle, idle],
+        [switch(PokemonIndex::P2), use_move(SlotTarget::Foe(0))],
+    );
+    assert_eq!(
+        entry.instruction_list,
+        vec![
+            switch_foe(PokemonIndex::P0, PokemonIndex::P2),
+            swap_two.clone(),
+            spend_pp(two),
+            damage(one, 1),
+            swap_two,
+        ]
+    );
+    let exit = play_turn(&mut state, [idle, idle], [switch(PokemonIndex::P0), idle]);
+    assert_eq!(
+        exit.instruction_list,
+        vec![
+            swap_one.clone(),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: one,
+                volatile_status: PokemonVolatileStatus::FALLEN0,
+            }),
+            recorded(PokemonVolatileStatus::FALLEN1),
+            switch_foe(PokemonIndex::P2, PokemonIndex::P0),
+            swap_one,
+        ]
+    );
 }

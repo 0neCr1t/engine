@@ -252,7 +252,9 @@ types, would change the damage.
   species other than `NONE`. They do not count unselected team-preview slots or
   a Pokémon that was revived, while Showdown counts every faint. Last Respects
   counts at each use. Supreme Overlord counts when the ability starts and keeps
-  that number in the [`FALLEN` volatiles](doubles.md#state-text).
+  that number in the [`FALLEN` volatiles](doubles.md#state-text). A suppressed
+  start records zero. Doubles recalculates the count when Neutralizing Gas ends
+  and the ability starts again.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.

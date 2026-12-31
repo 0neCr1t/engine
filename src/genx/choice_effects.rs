@@ -1979,7 +1979,12 @@ pub(crate) fn trigger_ability_start_focused(
     if matches!(
         ability,
         Abilities::NONE | Abilities::NOABILITY | Abilities::IMPOSTER
-    ) {
+    ) && state
+        .get_side_immutable(side_ref)
+        .get_active_immutable()
+        .ability
+        != Abilities::SUPREMEOVERLORD
+    {
         return;
     }
     ability_on_switch_in(state, side_ref, instructions);

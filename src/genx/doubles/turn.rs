@@ -3087,7 +3087,12 @@ fn record_missing_fallen_counts(state: &mut State, ins: &mut StateInstructions) 
             continue;
         }
         focused(state, ins, &position, |state, ins| {
-            record_supreme_overlord_fallen(state.get_side(&position.side), position.side, ins);
+            record_supreme_overlord_fallen(
+                state.get_side(&position.side),
+                position.side,
+                true,
+                ins,
+            );
         });
     }
 }

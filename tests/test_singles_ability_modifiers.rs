@@ -488,13 +488,18 @@ fn supreme_overlord_keeps_the_count_it_had_when_it_switched_in() {
     state.side_one.pokemon[PokemonIndex::P2].id = PokemonName::MEW;
     state.side_one.pokemon[PokemonIndex::P2].hp = 0;
     let switch = |state: &mut State, index| {
+        let before = format!("{state:?}");
         let branches = generate_instructions_from_move_pair(
             state,
             &MoveChoice::Switch(index),
             &MoveChoice::Move(PokemonMoveIndex::M0),
             false,
         );
-        state.apply_instructions(&branches[0].instruction_list);
+        let instructions = &branches[0].instruction_list;
+        state.apply_instructions(instructions);
+        state.reverse_instructions(instructions);
+        assert_eq!(format!("{state:?}"), before);
+        state.apply_instructions(instructions);
         branches
     };
     let switched = |previous_index, next_index| {
@@ -526,6 +531,19 @@ fn supreme_overlord_keeps_the_count_it_had_when_it_switched_in() {
                 volatile_status: PokemonVolatileStatus::FALLEN1,
             }),
             switched(PokemonIndex::P1, PokemonIndex::P0),
+        ])
+    );
+
+    state.side_one.pokemon[PokemonIndex::P2].hp = 0;
+    state.side_two.get_active().ability = Abilities::NEUTRALIZINGGAS;
+    assert_eq!(
+        switch(&mut state, PokemonIndex::P1),
+        certain(vec![
+            switched(PokemonIndex::P0, PokemonIndex::P1),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::FALLEN0,
+            }),
         ])
     );
 }

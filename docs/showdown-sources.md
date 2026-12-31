@@ -139,7 +139,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
-| `supreme_overlord_fallen`, `record_supreme_overlord_fallen` | `data/abilities.ts:4741-4766`, `sim/battle.ts:2618` |
+| `supreme_overlord_fallen`, `record_supreme_overlord_fallen` | `data/abilities.ts:2906-2960,4741-4766`, `sim/battle.ts:629,1035-1046,2618`, `sim/pokemon.ts:879-899` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
 | `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
@@ -463,6 +463,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_imposter_revert_recalculates_ditto_stats_with_nature` | `sim/pokemon.ts:1291-1375` |
 | `test_supreme_overlord_keeps_its_count_when_a_partner_faints_before_it_moves`, `test_supreme_overlord_counts_again_each_time_it_enters` | `data/abilities.ts:4741-4766`, `sim/battle.ts:2618` |
 | `test_supreme_overlord_counts_when_the_ability_is_gained` | `data/abilities.ts:4741-4750`, `sim/pokemon.ts:1944-1968`, `sim/battle.ts:1340-1370` |
+| `test_supreme_overlord_tricked_ability_shield_does_not_restart_the_count` | `data/moves.ts:19872-19914`, `data/items.ts:2-21`, `data/abilities.ts:4741-4766`, `sim/battle.ts:629`, `sim/pokemon.ts:879-899,1891-1910` |
+| `test_supreme_overlord_keeps_its_count_until_neutralizing_gas_leaves` | `data/abilities.ts:2906-2960,4741-4766`, `sim/pokemon.ts:879-899` |
 
 ## tests/test_doubles_bugfix.rs
 
