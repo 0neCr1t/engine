@@ -25,11 +25,7 @@ use std::cmp;
 pub const MAX_SLEEP_TURNS: i8 = 7;
 
 fn chance_to_wake_up(turns_asleep: i8) -> f32 {
-    if turns_asleep == 0 {
-        0.0
-    } else {
-        1.0 / (1 + MAX_SLEEP_TURNS - turns_asleep) as f32
-    }
+    1.0 / cmp::max(MAX_SLEEP_TURNS - turns_asleep, 1) as f32
 }
 
 fn reset_damage_dealt(
@@ -860,19 +856,6 @@ fn generate_instructions_from_existing_status_conditions(
                         }));
                     final_instructions.push(incoming_instructions.clone());
                     incoming_instructions.update_percentage(0.0);
-                } else if chance_to_wake == 0.0 {
-                    let mut still_asleep_instruction = incoming_instructions.clone();
-                    still_asleep_instruction.update_percentage(1.0);
-                    still_asleep_instruction
-                        .instruction_list
-                        .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                            side_ref: *attacking_side_ref,
-                            pokemon_index: current_active_index,
-                            new_turns: current_sleep_turns + 1,
-                            previous_turns: current_sleep_turns,
-                        }));
-                    final_instructions.push(still_asleep_instruction);
-                    incoming_instructions.update_percentage(0.0);
                 } else {
                     let mut still_asleep_instruction = incoming_instructions.clone();
                     still_asleep_instruction.update_percentage(1.0 - chance_to_wake);
@@ -908,6 +891,7 @@ fn generate_instructions_from_existing_status_conditions(
                     final_instructions.push(incoming_instructions.clone());
                     incoming_instructions.update_percentage(0.0);
                 }
+                return;
             }
             1 => {
                 attacker_active.status = PokemonStatus::NONE;
@@ -1087,16 +1071,18 @@ pub fn generate_instructions_from_move(
         active.moves[&choice.move_index].pp -= pp_decrement_amount;
     }
 
+    let attacker_started_asleep = state
+        .get_side_immutable(&attacking_side)
+        .get_active_immutable()
+        .status
+        == PokemonStatus::SLEEP;
     generate_instructions_from_existing_status_conditions(
         state,
         &attacking_side,
         &mut incoming_instructions,
         &mut final_instructions,
     );
-    let attacker = state
-        .get_side_immutable(&attacking_side)
-        .get_active_immutable();
-    if attacker.status == PokemonStatus::SLEEP {
+    if attacker_started_asleep {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         if incoming_instructions.percentage > 0.0 {
             final_instructions.push(incoming_instructions);
@@ -1651,8 +1637,8 @@ pub fn generate_instructions_from_move_pair(
 
             handle_both_moves(
                 state,
-                &mut side_one_choice,
-                &mut side_two_choice,
+                &mut side_one_choice.clone(),
+                &mut side_two_choice.clone(),
                 SideReference::SideOne,
                 side_one_moves_first_instruction,
                 &mut state_instructions_vec,

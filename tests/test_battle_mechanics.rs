@@ -16865,6 +16865,32 @@ fn test_absorbbulb() {
 }
 
 #[test]
+fn test_status_orbs_do_not_overwrite_existing_status() {
+    for ability in [Abilities::LEAFGUARD, Abilities::SHIELDSDOWN] {
+        for orb in [Items::FLAMEORB, Items::TOXICORB] {
+            let mut state = State::default();
+            let active = state.side_one.get_active();
+            active.ability = ability;
+            active.item = orb;
+            active.status = PokemonStatus::PARALYZE;
+            active.hp = active.maxhp / 2;
+
+            let instructions = generate_instructions_with_state_assertion(
+                &mut state,
+                &MoveChoice::None,
+                &MoveChoice::None,
+            );
+
+            let expected_instructions = vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![],
+            }];
+            assert_eq!(expected_instructions, instructions);
+        }
+    }
+}
+
+#[test]
 fn test_leafguard() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::LEAFGUARD;
@@ -16881,6 +16907,118 @@ fn test_leafguard() {
         instruction_list: vec![],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_inactive_leafguard_and_shields_down_do_not_replace_a_status() {
+    for ability in [Abilities::LEAFGUARD, Abilities::SHIELDSDOWN] {
+        for (status_move, existing_status) in [
+            (Choices::THUNDERWAVE, PokemonStatus::SLEEP),
+            (Choices::TOXIC, PokemonStatus::PARALYZE),
+            (Choices::WILLOWISP, PokemonStatus::PARALYZE),
+            (Choices::YAWN, PokemonStatus::PARALYZE),
+        ] {
+            let mut state = State::default();
+            let target = state.side_two.get_active();
+            target.ability = ability;
+            target.status = existing_status;
+            target.hp = target.maxhp / 2;
+            state
+                .side_one
+                .get_active()
+                .replace_move(PokemonMoveIndex::M0, status_move);
+
+            let instructions = generate_instructions_with_state_assertion(
+                &mut state,
+                &MoveChoice::Move(PokemonMoveIndex::M0),
+                &MoveChoice::None,
+            );
+
+            let expected_instructions = vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![],
+            }];
+            assert_eq!(expected_instructions, instructions);
+        }
+    }
+}
+
+#[test]
+fn test_inactive_leafguard_and_shields_down_keep_other_status_immunities() {
+    let substitute: fn(&mut State) = |state| {
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        state.side_two.substitute_health = 25;
+    };
+    let safeguard: fn(&mut State) = |state| state.side_two.side_conditions.safeguard = 5;
+    let protections: [(Choices, fn(&mut State)); 7] = [
+        (Choices::WILLOWISP, |state| {
+            state.side_two.get_active().types.0 = PokemonType::FIRE
+        }),
+        (Choices::TOXIC, |state| {
+            state.side_two.get_active().types.0 = PokemonType::STEEL
+        }),
+        (Choices::THUNDERWAVE, |state| {
+            state.terrain.terrain_type = Terrain::MISTYTERRAIN
+        }),
+        (Choices::TOXIC, substitute),
+        (Choices::YAWN, substitute),
+        (Choices::TOXIC, safeguard),
+        (Choices::YAWN, safeguard),
+    ];
+    for ability in [Abilities::LEAFGUARD, Abilities::SHIELDSDOWN] {
+        for (status_move, protect) in protections {
+            let mut state = State::default();
+            let target = state.side_two.get_active();
+            target.ability = ability;
+            target.hp = target.maxhp / 2;
+            protect(&mut state);
+
+            let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                status_move,
+                Choices::SPLASH,
+            );
+
+            let expected_instructions = vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![],
+            }];
+            assert_eq!(expected_instructions, vec_of_instructions);
+        }
+    }
+}
+
+#[test]
+fn test_leafguard_blocks_status_in_sun_and_harsh_sun() {
+    for weather in [Weather::SUN, Weather::HARSHSUN] {
+        for (status_move, orb) in [
+            (Choices::THUNDERWAVE, Items::NONE),
+            (Choices::TOXIC, Items::NONE),
+            (Choices::WILLOWISP, Items::NONE),
+            (Choices::SPLASH, Items::FLAMEORB),
+            (Choices::SPLASH, Items::TOXICORB),
+        ] {
+            let mut state = State::default();
+            state.side_two.get_active().ability = Abilities::LEAFGUARD;
+            state.side_two.get_active().item = orb;
+            state.weather.weather_type = weather;
+
+            let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                status_move,
+                Choices::SPLASH,
+            );
+
+            let expected_instructions = vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![],
+            }];
+            assert_eq!(expected_instructions, vec_of_instructions);
+        }
+    }
 }
 
 #[test]
