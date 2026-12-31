@@ -59,6 +59,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `cannot_use_move`, `generate_instructions_from_move` after a knockout | `sim/battle.ts:2652-2655` |
 | `end_of_turn_triggered` | `sim/battle.ts:2652-2655,2922` |
 | `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
+| `start_partial_trap`, `repeat_partial_trap`, `PARTIAL_TRAP_END_CHANCES` | `data/mods/gen1/conditions.ts:191-274`, `data/mods/gen1/scripts.ts:203-212,712-716,794-797` |
+| `traps_without_damage` | `data/mods/gen1/scripts.ts:789-792` |
+| `end_broken_partial_trap` | `sim/battle.ts:1675-1697,2629` |
+| `recharging_move` | `data/mods/gen1/moves.ts:69-81,937-942`, `sim/side.ts:1187-1194` |
+| `forced_move_index` | `sim/side.ts:683-700` |
+| `PP_AFTER_UNDERFLOW` | `data/mods/gen1/scripts.ts:28-51` |
+| `generate_instructions_from_existing_status_conditions` | `data/mods/gen1/conditions.ts:37-50,145-164` |
 | `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
 
 ## src/gen1/state.rs
@@ -66,6 +73,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `Pokemon::volatile_status_can_be_applied` | `data/mods/gen1/moves.ts:835-847`, `data/moves.ts:10218` |
+| `Side::immobilized_by_partial_trap`, `State::partial_trap_lock` | `data/mods/gen1/conditions.ts:191-216,242-268`, `sim/pokemon.ts:1104-1123`, `sim/side.ts:683-709` |
+
+## src/gen1/choice_effects.rs
+
+| Function | Sources |
+| --- | --- |
+| `choice_special_effect` for Bind, Clamp, Fire Spin and Wrap | `data/mods/gen1/moves.ts:69-81,115-128,315-328,930-943` |
 
 ## src/gen2/damage_calc.rs
 
@@ -317,6 +331,24 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `two_turn_moves_lock_the_user_until_they_hit` | `data/mods/gen1/moves.ts:235-249,329-342,625-638,726-749,761-772`, `data/mods/gen7/moves.ts:233-246`, `data/moves.ts:3588-3631,14785-14810,16629-16683,17228-17263` |
+
+## tests/test_gen1_partial_trapping.rs
+
+| Function | Sources |
+| --- | --- |
+| `a_hit_locks_the_user_and_cancels_the_action_of_a_slower_target`, `a_faster_target_still_acts_on_the_first_turn_only`, `repeated_uses_never_miss_and_keep_the_damage_and_the_pp`, `the_trap_lasts_two_to_five_uses_with_the_odds_of_showdown` | `data/mods/gen1/conditions.ts:191-274`, `data/mods/gen1/scripts.ts:203-212,794-797` |
+| `the_target_can_switch_and_the_user_can_only_repeat_the_move_or_switch`, `a_sleeping_target_keeps_its_moves_and_loses_a_sleep_turn`, `a_charged_move_waits_until_the_trap_ends` | `sim/pokemon.ts:1104-1123`, `sim/side.ts:683-709`, `data/mods/gen1/conditions.ts:70-78,199-203` |
+| `normal_trapping_moves_hold_a_ghost_without_damage`, `a_target_out_of_reach_is_not_trapped` | `data/mods/gen1/scripts.ts:389-397,789-792` |
+| `a_new_target_needs_another_hit_and_another_pp` | `data/mods/gen1/conditions.ts:242-246`, `data/mods/gen1/scripts.ts:203-212` |
+| `a_user_that_leaves_holds_the_target_until_the_end_of_the_turn`, `a_faint_from_residuals_ends_the_trap` | `data/mods/gen1/scripts.ts:163-187`, `sim/side.ts:1156-1192`, `sim/battle.ts:1675-1697,2629` |
+| `full_paralysis_and_confusion_break_the_lock` | `data/mods/gen1/conditions.ts:37-50,145-164` |
+| `knocking_the_target_out_ends_the_lock` | `data/mods/gen1/conditions.ts:247-251` |
+| `a_target_that_cannot_act_still_takes_its_residual_damage` | `data/mods/gen1/scripts.ts:163-187`, `data/mods/gen1/conditions.ts:108-121` |
+| `a_trapping_move_that_hits_replaces_the_recharge_turn`, `a_slower_trapping_move_frees_the_foe_that_just_used_hyper_beam` | `data/mods/gen1/moves.ts:930-943` |
+| `a_faster_trapping_move_that_misses_makes_the_foe_repeat_hyper_beam` | `data/mods/gen1/moves.ts:930-943`, `sim/side.ts:1187-1194`, `data/mods/gen1/scripts.ts:28-51` |
+| `a_new_target_after_the_last_pp_wraps_the_pp_to_63` | `data/mods/gen1/scripts.ts:28-51,203-212` |
+| `a_locked_user_repeats_the_move_whatever_the_caller_sends` | `sim/side.ts:683-700` |
+| `a_substitute_takes_the_damage_and_does_not_stop_the_trap` | `data/mods/gen1/scripts.ts:712-716`, `data/mods/gen1/moves.ts:848-895` |
 
 ## tests/doubles_common/mod.rs
 

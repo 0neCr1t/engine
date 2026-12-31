@@ -3,6 +3,8 @@ use crate::engine::items::Items;
 use crate::engine::state::{PokemonVolatileStatus, Terrain, Weather};
 #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
 use crate::pokemon::PokemonName;
+#[cfg(feature = "gen1")]
+use crate::state::PartialTrapLock;
 use crate::state::{
     LastUsedMove, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
     PokemonStatus, PokemonType, SideReference,
@@ -99,6 +101,8 @@ pub enum Instruction {
     ToggleTeamPreview,
     #[cfg(any(feature = "gen2", feature = "gen3"))]
     ToggleEndOfTurnPending,
+    #[cfg(feature = "gen1")]
+    ChangePartialTrapLock(ChangePartialTrapLockInstruction),
     #[cfg(feature = "doubles")]
     ChangeSideOneDamageReceived([u16; 2]),
     #[cfg(feature = "doubles")]
@@ -381,6 +385,14 @@ impl fmt::Debug for Instruction {
             }
             #[cfg(any(feature = "gen2", feature = "gen3"))]
             Instruction::ToggleEndOfTurnPending => write!(f, "ToggleEndOfTurnPending"),
+            #[cfg(feature = "gen1")]
+            Instruction::ChangePartialTrapLock(c) => {
+                write!(
+                    f,
+                    "ChangePartialTrapLock {:?}: slot and uses {}, damage {}",
+                    c.side_ref, c.slot_and_uses_change, c.damage_change
+                )
+            }
             #[cfg(feature = "doubles")]
             Instruction::ChangeSideOneDamageReceived(change) => {
                 write!(f, "ChangeDamageReceived SideOne {:?}", change)
@@ -465,6 +477,31 @@ pub struct SetSleepTurnsInstruction {
     pub pokemon_index: PokemonIndex,
     pub new_turns: i8,
     pub previous_turns: i8,
+}
+
+#[cfg(feature = "gen1")]
+#[derive(Debug, PartialEq, Clone)]
+pub struct ChangePartialTrapLockInstruction {
+    pub side_ref: SideReference,
+    pub slot_and_uses_change: i8,
+    pub damage_change: i16,
+}
+
+#[cfg(feature = "gen1")]
+impl ChangePartialTrapLockInstruction {
+    pub fn between(
+        side_ref: SideReference,
+        previous_lock: Option<PartialTrapLock>,
+        new_lock: Option<PartialTrapLock>,
+    ) -> ChangePartialTrapLockInstruction {
+        let (previous_slot_and_uses, previous_damage) = PartialTrapLock::pack(previous_lock);
+        let (new_slot_and_uses, new_damage) = PartialTrapLock::pack(new_lock);
+        ChangePartialTrapLockInstruction {
+            side_ref,
+            slot_and_uses_change: new_slot_and_uses - previous_slot_and_uses,
+            damage_change: new_damage - previous_damage,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Clone)]
