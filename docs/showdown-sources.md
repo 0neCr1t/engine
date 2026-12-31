@@ -43,6 +43,18 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
 
+## src/gen2/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_switch` | `sim/pokemon.ts:1267-1288,1548-1552,2070-2080`, `data/mods/gen4/conditions.ts:102-105` |
+
+## src/gen2/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `Side::trapped` | `data/moves.ts:11511-11513,17483-17485`, `data/conditions.ts:208-221` |
+
 ## src/gen3/generate_instructions.rs
 
 | Function | Sources |
@@ -478,6 +490,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_crit_keeps_stat_stages_only_when_attack_stage_is_higher` | `data/mods/gen2/scripts.ts:586-600` |
 | `test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages` | `data/mods/gen2/scripts.ts:35-40,46-54,586-600` |
+| `test_mean_look_and_spider_web_remove_the_switches_of_the_target` | `data/moves.ts:11511-11513,17483-17485`, `data/conditions.ts:208-217` |
+| `test_switching_out_the_trapper_frees_the_target` | `sim/battle-actions.ts:130-134`, `sim/pokemon.ts:1548-1552,2070-2080` |
+| `test_replacing_a_fainted_trapper_frees_the_target` | `sim/battle.ts:2629`, `sim/pokemon.ts:1548-1552` |
+| `test_roaring_out_the_trapper_frees_the_target` | `sim/battle-actions.ts:130-134`, `sim/pokemon.ts:1548-1552` |
+| `test_baton_pass_by_the_trapper_keeps_the_target_trapped` | `sim/pokemon.ts:1267-1288`, `data/mods/gen4/conditions.ts:102-105` |
+| `test_trapped_pokemon_can_still_baton_pass_out` | `data/conditions.ts:208-217` |
 
 ## tests/test_speed_tie.rs
 
