@@ -19,6 +19,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `before_move` | `data/mods/gen2/scripts.ts:199-203`, `data/mods/gen3/scripts.ts:391-401`, `data/mods/gen4/moves.ts:1040-1056`, `sim/battle.ts:1324-1332` |
 
+## src/gen1/generate_instructions.rs, src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_move_pair` | `sim/battle.ts:443-472`, `sim/battle-queue.ts:424-428` |
+
 ## src/gen1/damage_calc.rs
 
 | Function | Sources |
@@ -459,6 +465,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_crit_keeps_stat_stages_only_when_attack_stage_is_higher` | `data/mods/gen2/scripts.ts:586-600` |
 | `test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages` | `data/mods/gen2/scripts.ts:35-40,46-54,586-600` |
+
+## tests/test_speed_tie.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `sim/battle.ts:443-472`, `data/moves.ts:1351-1367,9727-9743,13977-13979,20275-20288`, `data/mods/gen1/moves.ts:82-90` |
 
 ## tests/test_gen3.rs
 
