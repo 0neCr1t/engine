@@ -1,6 +1,6 @@
 Index: 0
 StateInstruction: 
-	Percentage: 14.999999
+	Percentage: 100
 	Instructions:
 		FormeChange SideOne 960
 		ChangeAttack SideOne: 265
@@ -12,22 +12,5 @@ StateInstruction:
 		ChangeBaseAbility SideOne: 109
 		ChangeType SideOne: (DARK, TYPELESS) -> (DARK, GHOST)
 		ToggleMegaEvolved SideOne
-		Damage SideTwo: 240
-
-Index: 1
-StateInstruction: 
-	Percentage: 85
-	Instructions:
-		FormeChange SideOne 960
-		ChangeAttack SideOne: 265
-		ChangeDefense SideOne: 77
-		ChangeSpecialAttack SideOne: 107
-		ChangeSpecialDefense SideOne: 77
-		ChangeSpeed SideOne: 259
-		ChangeAbility SideOne: 109
-		ChangeBaseAbility SideOne: 109
-		ChangeType SideOne: (DARK, TYPELESS) -> (DARK, GHOST)
-		ToggleMegaEvolved SideOne
-		ChangeStatus SideTwo-P0: NONE -> BURN
 		Damage SideTwo: 240
 

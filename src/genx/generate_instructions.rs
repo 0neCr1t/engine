@@ -176,6 +176,19 @@ pub const SALT_CURE_DAMAGE_DIVISOR: f32 = 8.0;
 #[cfg(feature = "champions")]
 pub const SALT_CURE_DAMAGE_DIVISOR: f32 = 16.0;
 
+const MEGA_EVOLUTION_CHANGES_MOVE_ORDER: bool = cfg!(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+));
+
+const MEGA_EVOLUTION_UPDATES_EVERY_SPEED: bool = cfg!(any(
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+));
+
 pub const SIDE_CONDITION_DURATION: i8 = 5;
 pub const TAILWIND_DURATION: i8 = 4;
 
@@ -5448,10 +5461,15 @@ fn moves_first(
     state: &State,
     side_one_choice: &Choice,
     side_two_choice: &Choice,
+    mega_speeds: (Option<i16>, Option<i16>),
     incoming_instructions: &mut StateInstructions,
 ) -> SideMovesFirst {
-    let side_one_effective_speed = get_effective_speed(&state, &SideReference::SideOne);
-    let side_two_effective_speed = get_effective_speed(&state, &SideReference::SideTwo);
+    let side_one_effective_speed = mega_speeds
+        .0
+        .unwrap_or_else(|| get_effective_speed(&state, &SideReference::SideOne));
+    let side_two_effective_speed = mega_speeds
+        .1
+        .unwrap_or_else(|| get_effective_speed(&state, &SideReference::SideTwo));
 
     if side_one_choice.category == MoveCategory::Switch
         && side_two_choice.category == MoveCategory::Switch
@@ -8808,27 +8826,38 @@ fn run_mega_evolutions(
     s1_mega: bool,
     s2_mega: bool,
     incoming_instructions: &mut StateInstructions,
-) {
-    match (s1_mega, s2_mega) {
+) -> (Option<i16>, Option<i16>) {
+    let mut evolve = |state: &mut State, side_ref: SideReference| {
+        mega_evolve(state, side_ref, incoming_instructions);
+        Some(get_effective_speed(state, &side_ref))
+    };
+    let evolved_speeds = match (s1_mega, s2_mega) {
         (true, true) => {
             let s1_speed = get_effective_speed(state, &SideReference::SideOne);
             let s2_speed = get_effective_speed(state, &SideReference::SideTwo);
 
             if s1_speed > s2_speed {
-                mega_evolve(state, SideReference::SideOne, incoming_instructions);
-                mega_evolve(state, SideReference::SideTwo, incoming_instructions);
+                let s1_evolved = evolve(state, SideReference::SideOne);
+                (s1_evolved, evolve(state, SideReference::SideTwo))
             } else {
-                mega_evolve(state, SideReference::SideTwo, incoming_instructions);
-                mega_evolve(state, SideReference::SideOne, incoming_instructions);
+                let s2_evolved = evolve(state, SideReference::SideTwo);
+                (evolve(state, SideReference::SideOne), s2_evolved)
             }
         }
-        (true, false) => {
-            mega_evolve(state, SideReference::SideOne, incoming_instructions);
-        }
-        (false, true) => {
-            mega_evolve(state, SideReference::SideTwo, incoming_instructions);
-        }
-        (false, false) => {}
+        (true, false) => (evolve(state, SideReference::SideOne), None),
+        (false, true) => (None, evolve(state, SideReference::SideTwo)),
+        (false, false) => (None, None),
+    };
+
+    if !MEGA_EVOLUTION_CHANGES_MOVE_ORDER {
+        (None, None)
+    } else if MEGA_EVOLUTION_UPDATES_EVERY_SPEED && (s1_mega || s2_mega) {
+        (
+            Some(get_effective_speed(state, &SideReference::SideOne)),
+            Some(get_effective_speed(state, &SideReference::SideTwo)),
+        )
+    } else {
+        evolved_speeds
     }
 }
 
@@ -9247,10 +9276,17 @@ pub fn generate_instructions_from_move_pair(
             ));
     }
 
-    run_mega_evolutions(state, s1_mega, s2_mega, &mut incoming_instructions);
-
-    modify_choice_priority(&state, &SideReference::SideOne, &mut side_one_choice);
-    modify_choice_priority(&state, &SideReference::SideTwo, &mut side_two_choice);
+    let mut set_move_priorities = |state: &State| {
+        modify_choice_priority(state, &SideReference::SideOne, &mut side_one_choice);
+        modify_choice_priority(state, &SideReference::SideTwo, &mut side_two_choice);
+    };
+    if !MEGA_EVOLUTION_CHANGES_MOVE_ORDER {
+        set_move_priorities(state);
+    }
+    let mega_speeds = run_mega_evolutions(state, s1_mega, s2_mega, &mut incoming_instructions);
+    if MEGA_EVOLUTION_CHANGES_MOVE_ORDER {
+        set_move_priorities(state);
+    }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
 
@@ -9258,6 +9294,7 @@ pub fn generate_instructions_from_move_pair(
         &state,
         &side_one_choice,
         &side_two_choice,
+        mega_speeds,
         &mut incoming_instructions,
     ) {
         SideMovesFirst::SideOne => {
@@ -14548,6 +14585,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14569,6 +14607,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14593,6 +14632,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14617,6 +14657,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14637,6 +14678,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14658,6 +14700,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14681,6 +14724,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14700,6 +14744,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14721,6 +14766,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14783,6 +14829,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14802,6 +14849,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14821,6 +14869,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14840,6 +14889,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14860,6 +14910,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14882,6 +14933,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )
@@ -14903,6 +14955,7 @@ mod tests {
                 &state,
                 &side_one_choice,
                 &side_two_choice,
+                (None, None),
                 &mut StateInstructions::default()
             )
         )

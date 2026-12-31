@@ -20719,6 +20719,384 @@ fn test_mega_evolving_with_ability_activate() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+fn set_mega_order_pokemon(
+    side: &mut Side,
+    id: PokemonName,
+    item: Items,
+    speed: i16,
+    move_choice: Choices,
+) {
+    let pokemon = side.get_active();
+    pokemon.id = id;
+    pokemon.item = item;
+    pokemon.speed = speed;
+    pokemon.replace_move(PokemonMoveIndex::M0, move_choice);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+fn assert_reversible(state: &mut State, instructions: &Vec<Instruction>) {
+    let before = format!("{:?}", state);
+    state.apply_instructions(instructions);
+    state.reverse_instructions(instructions);
+    assert_eq!(before, format!("{:?}", state));
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+fn boosts_and_status_changes_in_order(
+    state: &mut State,
+    side_one_move: &MoveChoice,
+    side_two_move: &MoveChoice,
+) -> Vec<Instruction> {
+    let branches = generate_instructions_with_state_assertion(state, side_one_move, side_two_move);
+    let branch = branches
+        .iter()
+        .max_by(|first, second| first.percentage.total_cmp(&second.percentage))
+        .unwrap();
+    assert_reversible(state, &branch.instruction_list);
+    branch
+        .instruction_list
+        .iter()
+        .filter(|instruction| {
+            matches!(
+                instruction,
+                Instruction::Boost(_) | Instruction::ChangeStatus(_)
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+fn boost_instruction(
+    side_ref: SideReference,
+    stat: PokemonBoostableStat,
+    amount: i8,
+) -> Instruction {
+    Instruction::Boost(BoostInstruction {
+        side_ref,
+        stat,
+        amount,
+    })
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_mega_speed_decides_the_move_order_after_gen6() {
+    let mut state = State::default();
+    set_mega_order_pokemon(
+        &mut state.side_one,
+        PokemonName::MANECTRIC,
+        Items::MANECTITE,
+        246,
+        Choices::NASTYPLOT,
+    );
+    let manectric = state.side_one.get_active();
+    manectric.ability = Abilities::STATIC;
+    manectric.base_ability = Abilities::STATIC;
+    manectric.types = (PokemonType::ELECTRIC, PokemonType::TYPELESS);
+    set_mega_order_pokemon(
+        &mut state.side_two,
+        PokemonName::SNORLAX,
+        Items::NONE,
+        286,
+        Choices::SWORDSDANCE,
+    );
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let nasty_plot = boost_instruction(
+        SideReference::SideOne,
+        PokemonBoostableStat::SpecialAttack,
+        2,
+    );
+    let swords_dance = boost_instruction(SideReference::SideTwo, PokemonBoostableStat::Attack, 2);
+    let mut instruction_list = vec![
+        Instruction::FormeChange(FormeChangeInstruction {
+            side_ref: SideReference::SideOne,
+            name_change: PokemonName::MANECTRICMEGA as i16 - PokemonName::MANECTRIC as i16,
+        }),
+        Instruction::ChangeAttack(ChangeStatInstruction {
+            side_ref: SideReference::SideOne,
+            amount: 107,
+        }),
+        Instruction::ChangeDefense(ChangeStatInstruction {
+            side_ref: SideReference::SideOne,
+            amount: 117,
+        }),
+        Instruction::ChangeSpecialAttack(ChangeStatInstruction {
+            side_ref: SideReference::SideOne,
+            amount: 227,
+        }),
+        Instruction::ChangeSpecialDefense(ChangeStatInstruction {
+            side_ref: SideReference::SideOne,
+            amount: 117,
+        }),
+        Instruction::ChangeSpeed(ChangeStatInstruction {
+            side_ref: SideReference::SideOne,
+            amount: 81,
+        }),
+        Instruction::ChangeAbility(ChangeAbilityInstruction {
+            side_ref: SideReference::SideOne,
+            ability_change: Abilities::INTIMIDATE as i16 - Abilities::STATIC as i16,
+        }),
+        Instruction::ChangeBaseAbility(ChangeAbilityInstruction {
+            side_ref: SideReference::SideOne,
+            ability_change: Abilities::INTIMIDATE as i16 - Abilities::STATIC as i16,
+        }),
+        Instruction::ToggleMegaEvolved(ToggleMegaEvolvedInstruction {
+            side_ref: SideReference::SideOne,
+        }),
+        boost_instruction(SideReference::SideTwo, PokemonBoostableStat::Attack, -1),
+    ];
+    instruction_list.extend(if cfg!(feature = "gen6") {
+        [swords_dance, nasty_plot]
+    } else {
+        [nasty_plot, swords_dance]
+    });
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list,
+        }],
+        vec_of_instructions
+    );
+    assert_reversible(&mut state, &vec_of_instructions[0].instruction_list);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_mega_that_loses_speed_moves_by_its_new_speed_after_gen6() {
+    let mut state = State::default();
+    set_mega_order_pokemon(
+        &mut state.side_one,
+        PokemonName::CAMERUPT,
+        Items::CAMERUPTITE,
+        137,
+        Choices::SWORDSDANCE,
+    );
+    set_mega_order_pokemon(
+        &mut state.side_two,
+        PokemonName::SNORLAX,
+        Items::NONE,
+        120,
+        Choices::NASTYPLOT,
+    );
+
+    let effects = boosts_and_status_changes_in_order(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let mut expected = vec![
+        boost_instruction(
+            SideReference::SideTwo,
+            PokemonBoostableStat::SpecialAttack,
+            2,
+        ),
+        boost_instruction(SideReference::SideOne, PokemonBoostableStat::Attack, 2),
+    ];
+    if cfg!(feature = "gen6") {
+        expected.reverse();
+    }
+    assert_eq!(expected, effects);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_two_mega_evolutions_order_moves_by_both_new_speeds_after_gen6() {
+    let mut state = State::default();
+    set_mega_order_pokemon(
+        &mut state.side_one,
+        PokemonName::MANECTRIC,
+        Items::MANECTITE,
+        246,
+        Choices::NASTYPLOT,
+    );
+    set_mega_order_pokemon(
+        &mut state.side_two,
+        PokemonName::HOUNDOOM,
+        Items::HOUNDOOMINITE,
+        340,
+        Choices::SWORDSDANCE,
+    );
+
+    let effects = boosts_and_status_changes_in_order(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+    );
+
+    let nasty_plot = boost_instruction(
+        SideReference::SideOne,
+        PokemonBoostableStat::SpecialAttack,
+        2,
+    );
+    let swords_dance = boost_instruction(SideReference::SideTwo, PokemonBoostableStat::Attack, 2);
+    let intimidate = boost_instruction(SideReference::SideTwo, PokemonBoostableStat::Attack, -1);
+    let expected = if cfg!(feature = "gen6") {
+        vec![intimidate, swords_dance, nasty_plot]
+    } else {
+        vec![intimidate, nasty_plot, swords_dance]
+    };
+    assert_eq!(expected, effects);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_mega_weather_speeds_up_the_other_side_from_gen8() {
+    let mut state = State::default();
+    set_mega_order_pokemon(
+        &mut state.side_one,
+        PokemonName::CHARIZARD,
+        Items::CHARIZARDITEY,
+        250,
+        Choices::SWORDSDANCE,
+    );
+    set_mega_order_pokemon(
+        &mut state.side_two,
+        PokemonName::VENUSAUR,
+        Items::NONE,
+        150,
+        Choices::NASTYPLOT,
+    );
+    state.side_two.get_active().ability = Abilities::CHLOROPHYLL;
+
+    let effects = boosts_and_status_changes_in_order(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let mut expected = vec![
+        boost_instruction(SideReference::SideOne, PokemonBoostableStat::Attack, 2),
+        boost_instruction(
+            SideReference::SideTwo,
+            PokemonBoostableStat::SpecialAttack,
+            2,
+        ),
+    ];
+    if !cfg!(any(feature = "gen6", feature = "gen7")) {
+        expected.reverse();
+    }
+    assert_eq!(expected, effects);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_first_mega_keeps_its_speed_when_the_second_changes_the_weather_before_gen8() {
+    let mut state = State::default();
+    state.weather.weather_type = Weather::RAIN;
+    state.weather.turns_remaining = 5;
+    set_mega_order_pokemon(
+        &mut state.side_one,
+        PokemonName::SWAMPERT,
+        Items::SWAMPERTITE,
+        340,
+        Choices::SWORDSDANCE,
+    );
+    set_mega_order_pokemon(
+        &mut state.side_two,
+        PokemonName::CHARIZARD,
+        Items::CHARIZARDITEY,
+        100,
+        Choices::NASTYPLOT,
+    );
+
+    let effects = boosts_and_status_changes_in_order(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+    );
+
+    let mut expected = vec![
+        boost_instruction(SideReference::SideOne, PokemonBoostableStat::Attack, 2),
+        boost_instruction(
+            SideReference::SideTwo,
+            PokemonBoostableStat::SpecialAttack,
+            2,
+        ),
+    ];
+    if !cfg!(any(feature = "gen6", feature = "gen7")) {
+        expected.reverse();
+    }
+    assert_eq!(expected, effects);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+fn mega_will_o_wisp_order(id: PokemonName, item: Items, ability: Abilities) -> Vec<Instruction> {
+    let mut state = State::default();
+    set_mega_order_pokemon(&mut state.side_one, id, item, 60, Choices::WILLOWISP);
+    let attacker = state.side_one.get_active();
+    attacker.ability = ability;
+    attacker.base_ability = ability;
+    set_mega_order_pokemon(
+        &mut state.side_two,
+        PokemonName::JOLTEON,
+        Items::NONE,
+        300,
+        Choices::NASTYPLOT,
+    );
+
+    boosts_and_status_changes_in_order(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    )
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+fn burn_and_nasty_plot() -> (Instruction, Instruction) {
+    (
+        Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::NONE,
+            new_status: PokemonStatus::BURN,
+        }),
+        boost_instruction(
+            SideReference::SideTwo,
+            PokemonBoostableStat::SpecialAttack,
+            2,
+        ),
+    )
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_mega_that_gains_prankster_has_no_priority_that_turn_in_gen6() {
+    let effects =
+        mega_will_o_wisp_order(PokemonName::BANETTE, Items::BANETTITE, Abilities::INSOMNIA);
+
+    let (burn, nasty_plot) = burn_and_nasty_plot();
+    let expected = if cfg!(feature = "gen6") {
+        vec![nasty_plot, burn]
+    } else {
+        vec![burn, nasty_plot]
+    };
+    assert_eq!(expected, effects);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn test_mega_that_loses_prankster_keeps_priority_that_turn_in_gen6() {
+    let effects =
+        mega_will_o_wisp_order(PokemonName::SABLEYE, Items::SABLENITE, Abilities::PRANKSTER);
+
+    let (burn, nasty_plot) = burn_and_nasty_plot();
+    let expected = if cfg!(feature = "gen6") {
+        vec![burn, nasty_plot]
+    } else {
+        vec![nasty_plot, burn]
+    };
+    assert_eq!(expected, effects);
+}
+
 #[test]
 fn test_substitute_versus_intimidate() {
     let mut state = State::default();
