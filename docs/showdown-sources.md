@@ -19,6 +19,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `before_move` | `data/mods/gen2/scripts.ts:199-203`, `data/mods/gen3/scripts.ts:391-401`, `data/mods/gen4/moves.ts:1040-1056`, `sim/battle.ts:1324-1332` |
 
+## src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_move`, Sleep Talk without a move to call | `data/moves.ts:16883-16900`, `data/mods/gen2/moves.ts:650-663`, `data/mods/gen3/moves.ts:559-578` |
+
 ## src/gen1/generate_instructions.rs, src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
 
 | Function | Sources |
@@ -42,6 +48,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
+
+## src/gen1/state.rs and src/gen2/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `active_is_charging_move` | `data/conditions.ts:287-323`, `data/mods/gen1/conditions.ts:305-317`, `sim/pokemon.ts:1105-1108` |
 
 ## src/gen3/generate_instructions.rs
 
@@ -127,6 +139,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `protect_blocks_move_specific_effects` | `data/mods/gen4/moves.ts:1040-1056`, `data/moves.ts:4801,12744,13141,14707,16004,18479,19880` |
 | `move_specific_effects_still_resolve_without_protect` | `data/mods/gen4/moves.ts:1103-1120`, `data/moves.ts:4790-4804,12735-12746,13133-13149,15995-16006,18468-18481,19872-19904` |
+
+## tests/test_gen1_gen2_two_turn_moves.rs
+
+| Function | Sources |
+| --- | --- |
+| `two_turn_moves_lock_the_user_until_they_hit` | `data/mods/gen1/moves.ts:235-249,329-342,625-638,726-749,761-772`, `data/mods/gen7/moves.ts:233-246`, `data/moves.ts:3588-3631,14785-14810,16629-16683,17228-17263` |
 
 ## tests/doubles_common/mod.rs
 
@@ -343,6 +361,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `slot_shields_use_the_correct_status_filter_and_contact_effect` | `data/moves.ts:985,2023,9912,12878,16409,17539`, `data/mods/gen7/moves.ts:496` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |
 | `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:468` |
+| `ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target` | `sim/battle.ts:2489-2496`, `data/moves.ts:137,302,591,2593` |
 | `ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place` | `data/moves.ts:302`, `sim/battle.ts:1621` |
 | `ally_switch_streak_follows_the_user_and_resets_after_a_failed_roll` | `data/moves.ts:330-346` |
 | `after_you_and_quash_change_the_order_of_pending_actions` | `data/moves.ts:195,14459` |
@@ -507,6 +526,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn` | `data/mods/gen1/conditions.ts:37-50,145-164`, `data/mods/gen1/moves.ts:716-720` |
 | `trick_room_from_both_sides_stays_active_when_the_first_is_fully_paralyzed` | `data/moves.ts:19956-19975`, `data/conditions.ts:40-45`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
 | `charge_beam_keeps_its_boost_chance_when_the_foe_triggers_the_ability_of_its_user` | `data/moves.ts:2321-2341`, `data/abilities.ts:2344-2352,4647-4655` |
+
+## tests/test_sleep_talk.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `data/moves.ts:16870-16906`, `data/mods/gen2/moves.ts:647-664`, `data/mods/gen3/moves.ts:557-579`, `data/conditions.ts:47-82`, `data/mods/gen2/conditions.ts:27-56`, `data/mods/gen3/conditions.ts:2-42`, `data/mods/gen4/conditions.ts:22-54`, `data/mods/champions/conditions.ts:11-30` |
 
 ## tests/test_gen3.rs
 
