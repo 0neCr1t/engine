@@ -361,6 +361,8 @@ These notes apply to gen4 and later unless they name another generation.
   and lock a Trick or Thief user that receives one into that move. During
   Embargo the flags stay and the options ignore them. The engine has no Fling in
   singles.
+- **Later abilities and items:** gen3 loads state text that names one it does not
+  have, such as Dry Skin, Choice Specs or Focus Sash, and gives it no effect.
 - **Truant:** the `TRUANT` volatile means that the holder loafs on its next
   attempt to move. From gen5 it starts with any move that the holder tries, also
   one that misses, hits an immunity, or is stopped by full paralysis or a flinch,

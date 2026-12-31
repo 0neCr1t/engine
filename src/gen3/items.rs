@@ -275,7 +275,7 @@ fn sitrus_berry(
     instructions: &mut StateInstructions,
 ) {
     let active_pkmn = attacking_side.get_active();
-    let heal_amount = cmp::min(active_pkmn.maxhp / 4, active_pkmn.maxhp - active_pkmn.hp);
+    let heal_amount = cmp::min(30, active_pkmn.maxhp - active_pkmn.hp);
     instructions
         .instruction_list
         .push(Instruction::Heal(HealInstruction {
@@ -460,11 +460,6 @@ pub fn item_modify_attack_being_used(
         }
         Items::CHOICEBAND => {
             if attacking_choice.category == MoveCategory::Physical {
-                attacking_choice.base_power *= 1.5;
-            }
-        }
-        Items::CHOICESPECS => {
-            if attacking_choice.category == MoveCategory::Special {
                 attacking_choice.base_power *= 1.5;
             }
         }
