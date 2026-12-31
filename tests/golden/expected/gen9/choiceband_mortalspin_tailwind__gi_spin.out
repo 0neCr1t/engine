@@ -1,0 +1,76 @@
+Index: 0
+StateInstruction: 
+	Percentage: 4.7916675
+	Instructions:
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 36
+		ChangeSideCondition SideOne Stealthrock: -1
+		ChangeSideCondition SideOne Spikes: -2
+		ChangeSideCondition SideTwo Tailwind: -1
+
+Index: 1
+StateInstruction: 
+	Percentage: 0.20833337
+	Instructions:
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 53
+		ChangeSideCondition SideOne Stealthrock: -1
+		ChangeSideCondition SideOne Spikes: -2
+		ChangeSideCondition SideTwo Tailwind: -1
+
+Index: 2
+StateInstruction: 
+	Percentage: 79.66145
+	Instructions:
+		Damage SideOne: 133
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 36
+		ChangeSideCondition SideOne Stealthrock: -1
+		ChangeSideCondition SideOne Spikes: -2
+		ChangeSideCondition SideTwo Tailwind: -1
+
+Index: 3
+StateInstruction: 
+	Percentage: 3.4635417
+	Instructions:
+		Damage SideOne: 133
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 53
+		ChangeSideCondition SideOne Stealthrock: -1
+		ChangeSideCondition SideOne Spikes: -2
+		ChangeSideCondition SideTwo Tailwind: -1
+
+Index: 4
+StateInstruction: 
+	Percentage: 11.380208
+	Instructions:
+		Damage SideOne: 199
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 36
+		ChangeSideCondition SideOne Stealthrock: -1
+		ChangeSideCondition SideOne Spikes: -2
+		ChangeSideCondition SideTwo Tailwind: -1
+
+Index: 5
+StateInstruction: 
+	Percentage: 0.4947917
+	Instructions:
+		Damage SideOne: 199
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 53
+		ChangeSideCondition SideOne Stealthrock: -1
+		ChangeSideCondition SideOne Spikes: -2
+		ChangeSideCondition SideTwo Tailwind: -1
+

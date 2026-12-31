@@ -1,0 +1,188 @@
+Index: 0
+StateInstruction: 
+	Percentage: 4.3125005
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideOne: 38
+
+Index: 1
+StateInstruction: 
+	Percentage: 0.47916675
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideOne: 38
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideOne: 20
+
+Index: 2
+StateInstruction: 
+	Percentage: 0.18750003
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideOne: 58
+
+Index: 3
+StateInstruction: 
+	Percentage: 0.020833338
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideOne: 58
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideOne: 20
+
+Index: 4
+StateInstruction: 
+	Percentage: 71.695305
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 41
+		Damage SideOne: 38
+
+Index: 5
+StateInstruction: 
+	Percentage: 7.9661455
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 41
+		Damage SideOne: 38
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideOne: 20
+
+Index: 6
+StateInstruction: 
+	Percentage: 3.1171875
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 41
+		Damage SideOne: 58
+
+Index: 7
+StateInstruction: 
+	Percentage: 0.3463542
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 41
+		Damage SideOne: 58
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideOne: 20
+
+Index: 8
+StateInstruction: 
+	Percentage: 10.242187
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 61
+		Damage SideOne: 38
+
+Index: 9
+StateInstruction: 
+	Percentage: 1.1380209
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 61
+		Damage SideOne: 38
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideOne: 20
+
+Index: 10
+StateInstruction: 
+	Percentage: 0.4453125
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 61
+		Damage SideOne: 58
+
+Index: 11
+StateInstruction: 
+	Percentage: 0.049479168
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 61
+		Damage SideOne: 58
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideOne: 20
+

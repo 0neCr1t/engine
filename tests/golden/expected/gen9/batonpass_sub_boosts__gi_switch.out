@@ -1,0 +1,10 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		ToggleSideOneForceSwitch
+		ToggleBatonPassing SideOne
+		RemoveVolatileStatus SideOne: NONE
+		Switch SideOne: P0 -> P1
+		Damage SideOne: 12
+

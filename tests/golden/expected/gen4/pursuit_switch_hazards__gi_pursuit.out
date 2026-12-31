@@ -1,0 +1,17 @@
+Index: 0
+StateInstruction: 
+	Percentage: 11.71875
+	Instructions:
+		Damage SideTwo: 176
+		Switch SideTwo: P0 -> P1
+		Damage SideTwo: 6
+		DecrementWeatherTurnsRemaining
+		Damage SideTwo: 6
+
+Index: 1
+StateInstruction: 
+	Percentage: 88.28125
+	Instructions:
+		Damage SideTwo: 180
+		DecrementWeatherTurnsRemaining
+
