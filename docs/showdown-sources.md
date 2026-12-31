@@ -388,6 +388,15 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `preview_trace_branches_over_both_leads` | `sim/battle-actions.ts:230-244`, `sim/battle.ts:2758-2771` |
+| `waiting_trace_copies_an_eligible_switch_in_ability` | `data/abilities.ts:5130-5163`, `data/mods/gen4/abilities.ts:555-567`, `sim/battle.ts:2943-2944` |
+| `entering_trace_copies_an_ability_that_a_foe_copies_on_the_same_entry` | `data/abilities.ts:5144-5156`, `sim/battle.ts:2943-2944` |
+| `trace_copies_on_a_forced_entry` | `data/abilities.ts:5144-5156`, `sim/battle-actions.ts:208-228` |
+| `trace_users_on_both_sides_copy_after_a_forced_entry` | `data/abilities.ts:5144-5156`, `sim/battle-actions.ts:208-212`, `sim/battle.ts:2943-2944` |
+| `waiting_trace_users_copy_in_speed_order_and_split_ties` | `sim/battle.ts:480-486`, `sim/pokemon.ts:577-579,662-670` |
+| `waiting_trace_splits_over_two_copyable_entrants` | `data/abilities.ts:5150-5157` |
+| `waiting_trace_without_a_copy_does_not_repeat_pastel_veil` | `data/abilities.ts:3191-3207,5147-5153` |
+| `entering_imposter_that_copies_trace_copies_an_ability` | `sim/pokemon.ts:1373`, `data/abilities.ts:5131-5146` |
+| `waiting_trace_copies_a_foe_that_faints_to_entry_hazards_from_gen5` | `data/abilities.ts:5144-5156`, `sim/battle.ts:2943-2944,2989-2990` |
 | `simultaneous_replacements_install_both_before_weather` | `sim/battle-actions.ts:230-244`, `data/abilities.ts:1078,1088` |
 | `switch_in_weather_does_not_reorder_mega_evolutions` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
 | `gen4_weather_priority_overrides_intimidate_speed` | `data/mods/gen4/abilities.ts:103,234` |
@@ -588,6 +597,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `make_it_rain_drops_spa_once_across_two_targets` | `data/moves.ts:10941`, `data/mods/champions/moves.ts:599` |
 | `round_and_echoed_voice_sound_mechanics_in_doubles` | `data/moves.ts:4409,15502` |
 | `fling_bestow_and_trick_on_ally_and_foe` | `data/moves.ts:1237,5739,19872` |
+| `fling_uses_the_held_item_damage_modifier_before_removal` | `data/moves.ts:5739-5789`, `data/mods/gen4/items.ts:242-264` |
+| `fling_keeps_the_item_only_when_it_has_no_target` | `data/moves.ts:5739-5789`, `sim/battle-actions.ts:578-582` |
+| `flung_shell_bell_does_not_heal_the_user` | `sim/battle-actions.ts:606,1030`, `data/items.ts:5683-5687` |
+| `flung_life_orb_does_not_recoil_against_a_substitute` | `data/mods/gen4/items.ts:242-264`, `data/items.ts:3433-3437` |
+| `fling_consumes_the_item_when_accuracy_misses` | `data/moves.ts:5776-5788` |
+| `fling_consumes_the_item_when_destiny_bond_faints_the_user` | `sim/battle-actions.ts:1030-1039` |
+| `fling_keeps_the_item_when_gulp_missile_faints_the_user` | `data/moves.ts:5779-5787`, `sim/pokemon.ts:1890-1891` |
+| `fling_at_a_commanding_ally_keeps_the_item_only_in_champions` | `data/mods/champions/scripts.ts:199-201`, `sim/battle-actions.ts:688-696` |
 | `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
 | `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
 | `stench_and_toxic_chain_ignore_status_moves` | `data/abilities.ts:4613-4627,5102-5110` |
