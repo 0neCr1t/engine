@@ -3182,26 +3182,10 @@ pub(crate) fn generate_doubles_hit(
         && defender
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && (!choice.flags.sound
-            || (choice.move_id == Choices::HOWL && !cfg!(feature = "champions")))
+        && !choice.flags.bypasssub
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
-        && !champions_stalwart(state, &side_ref)
-        && !(cfg!(feature = "gen4") && choice.move_id == Choices::TRANSFORM)
-        && !matches!(
-            choice.move_id,
-            Choices::HELPINGHAND
-                | Choices::AROMATICMIST
-                | Choices::COACHING
-                | Choices::DRAGONCHEER
-                | Choices::INSTRUCT
-                | Choices::AFTERYOU
-                | Choices::LIFEDEW
-                | Choices::JUNGLEHEALING
-                | Choices::SKILLSWAP
-                | Choices::ROLEPLAY
-                | Choices::BESTOW
-        );
+        && !champions_stalwart(state, &side_ref);
     let absorbed = damaging_attempt
         && choice.category == MoveCategory::Status
         && matches!(
@@ -3306,6 +3290,10 @@ pub(crate) fn generate_doubles_hit(
             side_ref
         };
         let side = state.get_side_immutable(&target);
+        let substituted = cfg!(feature = "gen4")
+            && side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SUBSTITUTE);
         let stats = [
             PokemonBoostableStat::Attack,
             PokemonBoostableStat::Defense,
@@ -3318,7 +3306,7 @@ pub(crate) fn generate_doubles_hit(
         .iter()
         .filter(|stat| side.get_boost_from_boost_enum(stat) < 6)
         .collect::<Vec<_>>();
-        if stats.is_empty() {
+        if substituted || stats.is_empty() {
             out.push(DoublesHit::no_impact(ins));
         } else {
             let weight = 1.0 / stats.len() as f32;
@@ -3616,7 +3604,7 @@ fn apply_doubles_protection(
                 slot: 0,
             },
         );
-    let punishes = choice.flags.contact && !guard && !pads;
+    let punishes = choice.flags.contact && !guard && !pads && !field_fails_move(state, choice);
     stop_at_shield(choice, shield.filter(|_| punishes));
     true
 }
@@ -3829,7 +3817,7 @@ fn run_doubles_hit_rolls(
             if boost.is_some() || gen4_sash == Gen4FocusSash::Activated {
                 state.apply_instructions(&hit.instruction_list);
                 if let Some(boost) = boost {
-                    get_instructions_from_boosts(state, boost, &side_ref, &mut hit);
+                    apply_doubles_boosts(state, &choice, boost, &side_ref, &mut hit);
                 }
                 gen4_sash.finish(state, foe_ref, &mut hit);
                 state.reverse_instructions(&hit.instruction_list);
@@ -3855,6 +3843,29 @@ fn run_doubles_hit_rolls(
         }
     }
     out
+}
+
+#[cfg(feature = "doubles")]
+fn apply_doubles_boosts(
+    state: &mut State,
+    choice: &Choice,
+    boost: &Boost,
+    side_ref: &SideReference,
+    ins: &mut StateInstructions,
+) {
+    let foe_ref = side_ref.get_other_side();
+    let ignores_substitute = choice.flags.bypasssub
+        && state
+            .get_side(&foe_ref)
+            .volatile_statuses
+            .remove_with_check(&PokemonVolatileStatus::SUBSTITUTE);
+    get_instructions_from_boosts(state, boost, side_ref, ins);
+    if ignores_substitute {
+        state
+            .get_side(&foe_ref)
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -4285,7 +4296,7 @@ fn psychic_terrain_blocks(
                 state,
                 &defending_side_ref,
             ))
-        && choice.target == MoveTarget::Opponent
+        && choice.aims_at_opponent()
         && choice.priority > 0
 }
 
@@ -4623,8 +4634,15 @@ fn apply_protect(state: &State, choice: &mut Choice, attacking_side: &SideRefere
 
 fn fails_before_shield(state: &State, choice: &Choice, defender: &Side) -> bool {
     match choice.move_id {
-        Choices::SUCKERPUNCH | Choices::STEELROLLER => choice.base_power == 0.0,
+        Choices::SUCKERPUNCH => choice.base_power == 0.0,
         Choices::COUNTER | Choices::COMEUPPANCE => defender.damage_dealt.damage == 0,
+        _ => field_fails_move(state, choice),
+    }
+}
+
+fn field_fails_move(state: &State, choice: &Choice) -> bool {
+    match choice.move_id {
+        Choices::STEELROLLER => choice.base_power == 0.0,
         _ => weather_modifier(&choice.move_type, &state.get_weather()) == 0.0,
     }
 }
@@ -5493,6 +5511,7 @@ fn generate_instructions_for_attempted_move<const STRUGGLE: bool>(
 
     if !STRUGGLE {
         let pressure = choice.target == MoveTarget::Opponent
+            && choice.move_id != Choices::STICKYWEB
             && ability_unless_singles_suppressed(state, &attacking_side.get_other_side())
                 == Abilities::PRESSURE;
         let attacker_side = state.get_side(&attacking_side);

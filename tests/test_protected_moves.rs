@@ -813,3 +813,91 @@ fn protect_stops_forced_switches_before_gen6() {
         }
     }
 }
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn punch(
+    attack: Choices,
+    item: Items,
+    ability: Abilities,
+    defender_ability: Abilities,
+    reply: Choices,
+) -> Vec<StateInstructions> {
+    let mut state = State::default();
+    let attacker = state.side_one.get_active();
+    attacker.ability = ability;
+    attacker.item = item;
+    attacker.replace_move(PokemonMoveIndex::M0, attack);
+    let defender = state.side_two.get_active();
+    defender.ability = defender_ability;
+    defender.replace_move(PokemonMoveIndex::M0, reply);
+    run_turn(&mut state)
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn punching_glove_stops_unseen_fist_from_piercing_protect() {
+    let (mach_punch, tackle) = if cfg!(feature = "champions") {
+        (15, 12)
+    } else {
+        (64, 48)
+    };
+    for (attack, item, effects) in [
+        (Choices::MACHPUNCH, Items::PUNCHINGGLOVE, vec![]),
+        (
+            Choices::MACHPUNCH,
+            Items::NONE,
+            vec![damage(SideTwo, mach_punch)],
+        ),
+        (
+            Choices::TACKLE,
+            Items::PUNCHINGGLOVE,
+            vec![damage(SideTwo, tackle)],
+        ),
+    ] {
+        let branches = punch(
+            attack,
+            item,
+            Abilities::UNSEENFIST,
+            Abilities::NONE,
+            Choices::PROTECT,
+        );
+
+        assert_eq!(
+            branches,
+            shielded(PokemonVolatileStatus::PROTECT, effects),
+            "{attack:?} with {item:?}"
+        );
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn punching_glove_removes_contact_before_any_ability_reads_it() {
+    let gloved = |ability, defender_ability| {
+        punch(
+            Choices::MACHPUNCH,
+            Items::PUNCHINGGLOVE,
+            ability,
+            defender_ability,
+            Choices::SPLASH,
+        )
+    };
+    let plain = gloved(Abilities::NONE, Abilities::NONE);
+    for (ability, defender_ability) in [
+        (Abilities::TOUGHCLAWS, Abilities::NONE),
+        (Abilities::POISONTOUCH, Abilities::NONE),
+        (Abilities::NONE, Abilities::FLUFFY),
+        (Abilities::NONE, Abilities::STATIC),
+        (Abilities::NONE, Abilities::FLAMEBODY),
+        (Abilities::NONE, Abilities::POISONPOINT),
+        (Abilities::NONE, Abilities::EFFECTSPORE),
+        (Abilities::NONE, Abilities::GOOEY),
+        (Abilities::NONE, Abilities::TANGLINGHAIR),
+    ] {
+        assert_eq!(
+            gloved(ability, defender_ability),
+            plain,
+            "{ability:?} into {defender_ability:?}"
+        );
+    }
+}
