@@ -3131,6 +3131,7 @@ mod slots {
     pub const DOUBLES_SIDE_FIELDS: usize = 55;
     const MAX_STREAK: i8 = 64;
     const MAX_SINGLES_TOXIC_COUNT: i8 = 100;
+    const MAX_DURATION_FIELDS: usize = if cfg!(feature = "doubles") { 8 } else { 6 };
     const MAX_TAUNT_DURATION: i8 = if cfg!(feature = "gen3") { 1 } else { 2 };
 
     #[cfg(feature = "doubles")]
@@ -3517,6 +3518,7 @@ mod slots {
                 "Perish Song counter",
                 || self.volatile_statuses.serialize(),
             )?;
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
             check(
                 PokemonVolatileStatus::FALLEN
                     .iter()
@@ -3695,16 +3697,17 @@ mod slots {
             let side_conditions = SideConditions::try_deserialize(conditions)?;
             let protect = side_conditions.protect.to_string();
             let toxic_count = side_conditions.toxic_count.to_string();
-            let slot_a_target = if has_slot_b {
+            let tokens = once(fields[6])
+                .chain(fields[8..SINGLES_SIDE_FIELDS].iter().copied())
+                .chain([protect.as_str(), toxic_count.as_str()]);
+            #[cfg(feature = "doubles")]
+            let tokens = tokens.chain(once(if has_slot_b {
                 fields[DOUBLES_SIDE_FIELDS - 1]
             } else {
                 "none"
-            };
-            let slot_a = ActiveSlot::decode(
-                &mut once(fields[6])
-                    .chain(fields[8..SINGLES_SIDE_FIELDS].iter().copied())
-                    .chain([protect.as_str(), toxic_count.as_str(), slot_a_target]),
-            )?;
+            }));
+            let mut tokens = tokens;
+            let slot_a = ActiveSlot::decode(&mut tokens)?;
             slot_a.validate_common()?;
             #[cfg(feature = "doubles")]
             let mut slot_a = slot_a;
@@ -4065,11 +4068,13 @@ mod slots {
             let (serialized, partial_trap_lock) = Self::split_partial_trap_lock(serialized)?;
             let (serialized, timed) = Self::split_timed(serialized)?;
             let count = serialized.split(';').count();
-            if !(6..=8).contains(&count) {
+            if !(6..=MAX_DURATION_FIELDS).contains(&count) {
                 return Err(invalid("volatile durations", serialized));
             }
             let v: Vec<i8> = parse_all(serialized, ';', count, "volatile durations")?;
+            #[cfg(feature = "doubles")]
             let target = v.get(7).copied().unwrap_or_default();
+            #[cfg(feature = "doubles")]
             if !(-2..=2).contains(&target) {
                 return Err(invalid("last move target", serialized));
             }

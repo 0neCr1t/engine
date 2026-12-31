@@ -43,6 +43,17 @@ fn malformed_text_is_an_error() {
     }
 }
 
+#[cfg(not(feature = "doubles"))]
+#[test]
+fn doubles_duration_fields_are_errors_without_doubles() {
+    let valid = State::default().serialize();
+    for extra in [";0", ";0;1"] {
+        let text = valid.replacen("=0;0;0;0;0;0=", &format!("=0;0;0;0;0;0{}=", extra), 1);
+        assert_ne!(text, valid);
+        assert!(State::try_deserialize(&text).is_err(), "{}", text);
+    }
+}
+
 #[test]
 fn out_of_range_values_are_errors() {
     let cases: [(&str, fn(&mut State)); 9] = [
