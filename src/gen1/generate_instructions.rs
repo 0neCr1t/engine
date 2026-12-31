@@ -1,6 +1,6 @@
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_special_effect,
-    modify_choice,
+    is_partial_trapping_move, modify_choice,
 };
 use super::damage_calc::{calculate_damage, has_fixed_damage, DamageRolls};
 use super::state::{MoveChoice, PokemonVolatileStatus};
@@ -17,12 +17,14 @@ use crate::instruction::{
     ToggleDamageDealtHitSubstituteInstruction,
 };
 use crate::state::{
-    PokemonBoostableStat, PokemonIndex, PokemonSideCondition, PokemonStatus, PokemonType, Side,
-    SideMovesFirst, SideReference, State,
+    PartialTrapLock, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
+    PokemonStatus, PokemonType, Side, SideMovesFirst, SideReference, State,
 };
 use std::cmp;
 
 pub const MAX_SLEEP_TURNS: i8 = 7;
+const PARTIAL_TRAP_END_CHANCES: [f32; 4] = [3.0 / 8.0, 3.0 / 5.0, 1.0 / 2.0, 1.0];
+const PP_AFTER_UNDERFLOW: i8 = 63;
 
 fn chance_to_wake_up(turns_asleep: i8) -> f32 {
     1.0 / cmp::max(MAX_SLEEP_TURNS - turns_asleep, 1) as f32
@@ -143,6 +145,9 @@ pub fn generate_instructions_from_switch(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
     );
+    for side_ref in [switching_side_ref, switching_side_ref.get_other_side()] {
+        set_partial_trap_lock(state, side_ref, None, incoming_instructions);
+    }
     state.reset_toxic(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
@@ -165,6 +170,84 @@ pub fn generate_instructions_from_switch(
         .push(switch_instruction);
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
+}
+
+fn set_partial_trap_lock(
+    state: &mut State,
+    side_ref: SideReference,
+    new_lock: Option<PartialTrapLock>,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let change = state
+        .get_side_immutable(&side_ref)
+        .partial_trap_lock_change(side_ref, new_lock);
+    if let Some(instruction) = change {
+        state.apply_one_instruction(&instruction);
+        incoming_instructions.instruction_list.push(instruction);
+    }
+}
+
+fn start_partial_trap(
+    state: &mut State,
+    choice: &Choice,
+    damage: i16,
+    attacking_side_ref: SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let target_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    if is_partial_trapping_move(choice.move_id) && target_side.get_active_immutable().hp > 0 {
+        let lock = PartialTrapLock {
+            move_index: choice.move_index,
+            uses: 1,
+            damage,
+        };
+        set_partial_trap_lock(state, attacking_side_ref, Some(lock), incoming_instructions);
+    }
+}
+
+fn repeat_partial_trap(
+    state: &mut State,
+    choice: &Choice,
+    lock: PartialTrapLock,
+    attacking_side_ref: SideReference,
+    mut incoming_instructions: StateInstructions,
+    final_instructions: &mut Vec<StateInstructions>,
+) {
+    generate_instructions_from_damage(
+        state,
+        choice,
+        lock.damage,
+        &attacking_side_ref,
+        false,
+        &mut incoming_instructions,
+    );
+    let (attacking_side, target_side) = state.get_both_sides_immutable(&attacking_side_ref);
+    let chance_to_end = if target_side.get_active_immutable().hp == 0 {
+        1.0
+    } else {
+        PARTIAL_TRAP_END_CHANCES[lock.uses as usize - 1]
+    };
+    let mut trap_ended = incoming_instructions.clone();
+    trap_ended.update_percentage(chance_to_end);
+    trap_ended
+        .instruction_list
+        .extend(attacking_side.partial_trap_lock_change(attacking_side_ref, None));
+    state.reverse_instructions(&incoming_instructions.instruction_list);
+    final_instructions.push(trap_ended);
+
+    if chance_to_end < 1.0 {
+        let next_lock = PartialTrapLock {
+            uses: lock.uses + 1,
+            ..lock
+        };
+        incoming_instructions.update_percentage(1.0 - chance_to_end);
+        incoming_instructions.instruction_list.extend(
+            state
+                .get_side_immutable(&attacking_side_ref)
+                .partial_trap_lock_change(attacking_side_ref, Some(next_lock)),
+        );
+        final_instructions.push(incoming_instructions);
+    }
 }
 
 fn get_instructions_from_volatile_statuses(
@@ -772,6 +855,20 @@ fn move_has_no_effect(state: &State, choice: &Choice, attacking_side_ref: &SideR
     false
 }
 
+fn traps_without_damage(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> bool {
+    let target_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    is_partial_trapping_move(choice.move_id)
+        && choice.move_type == PokemonType::NORMAL
+        && target_side
+            .get_active_immutable()
+            .has_type(&PokemonType::GHOST)
+        && !target_side.is_semi_invulnerable()
+}
+
 fn cannot_use_move(state: &State, attacking_side_ref: &SideReference) -> bool {
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     if defending_side.get_active_immutable().hp == 0 {
@@ -975,6 +1072,9 @@ fn generate_instructions_from_existing_status_conditions(
         hit_yourself_instruction
             .instruction_list
             .push(damage_instruction);
+        hit_yourself_instruction
+            .instruction_list
+            .extend(attacking_side.partial_trap_lock_change(*attacking_side_ref, None));
 
         final_instructions.push(hit_yourself_instruction);
 
@@ -985,11 +1085,35 @@ fn generate_instructions_from_existing_status_conditions(
         for attempt in std::iter::once(&mut *incoming_instructions).chain(&mut confusion_ended) {
             let mut fully_paralyzed_instruction = attempt.clone();
             fully_paralyzed_instruction.update_percentage(0.25);
+            fully_paralyzed_instruction
+                .instruction_list
+                .extend(attacking_side.partial_trap_lock_change(*attacking_side_ref, None));
             final_instructions.push(fully_paralyzed_instruction);
             attempt.update_percentage(0.75);
         }
     }
     confusion_ended
+}
+
+fn must_recharge(state: &State, side_ref: &SideReference) -> bool {
+    state
+        .get_side_immutable(side_ref)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::MUSTRECHARGE)
+}
+
+fn recharging_move(state: &State, side_ref: &SideReference) -> Option<Choice> {
+    let active = state.get_side_immutable(side_ref).get_active_immutable();
+    let mut moves = active.moves.into_iter();
+    while let Some(known_move) = moves.next() {
+        if known_move.choice.flags.recharge {
+            let mut choice = known_move.choice.clone();
+            choice.move_index = moves.pokemon_move_index;
+            choice.first_move = false;
+            return Some(choice);
+        }
+    }
+    None
 }
 
 pub fn generate_instructions_from_move(
@@ -1022,11 +1146,11 @@ pub fn generate_instructions_from_move(
     }
 
     if choice.move_id == Choices::NONE {
-        if state
-            .get_side(&attacking_side)
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::MUSTRECHARGE)
-        {
+        let started_recharging = must_recharge(state, &attacking_side);
+        state.apply_instructions(&incoming_instructions.instruction_list);
+        let still_recharging = must_recharge(state, &attacking_side);
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        if still_recharging {
             incoming_instructions
                 .instruction_list
                 .push(Instruction::RemoveVolatileStatus(
@@ -1035,7 +1159,14 @@ pub fn generate_instructions_from_move(
                         volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
                     },
                 ));
+        } else if started_recharging {
+            if let Some(repeated_choice) = recharging_move(state, &attacking_side) {
+                *choice = repeated_choice;
+            }
         }
+    }
+
+    if choice.move_id == Choices::NONE {
         final_instructions.push(incoming_instructions);
         return;
     }
@@ -1047,6 +1178,15 @@ pub fn generate_instructions_from_move(
         .get_active_immutable()
         .hp
         == 0
+    {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        final_instructions.push(incoming_instructions);
+        return;
+    }
+
+    if state
+        .get_side_immutable(&attacking_side)
+        .immobilized_by_partial_trap()
     {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
@@ -1085,10 +1225,16 @@ pub fn generate_instructions_from_move(
         return;
     }
 
+    let repeats_partial_trap = state.partial_trap_lock(&attacking_side).is_some();
     let attacker_side = state.get_side(&attacking_side);
     let active = attacker_side.get_active();
-    if active.moves[&choice.move_index].pp < 10 {
-        let pp_decrement_amount = 1;
+    let used_move = &mut active.moves[&choice.move_index];
+    if used_move.pp < 10 && !repeats_partial_trap {
+        let pp_decrement_amount = if used_move.pp == 0 && !used_move.choice.flags.charge {
+            -PP_AFTER_UNDERFLOW
+        } else {
+            1
+        };
         incoming_instructions
             .instruction_list
             .push(Instruction::DecrementPP(DecrementPPInstruction {
@@ -1096,7 +1242,7 @@ pub fn generate_instructions_from_move(
                 move_index: choice.move_index,
                 amount: pp_decrement_amount,
             }));
-        active.moves[&choice.move_index].pp -= pp_decrement_amount;
+        used_move.pp -= pp_decrement_amount;
     }
 
     let attacker_started_asleep = state
@@ -1149,6 +1295,17 @@ fn generate_instructions_after_status_checks(
     mut incoming_instructions: StateInstructions,
     mut final_instructions: &mut Vec<StateInstructions>,
 ) {
+    if let Some(lock) = state.partial_trap_lock(&attacking_side) {
+        repeat_partial_trap(
+            state,
+            choice,
+            lock,
+            attacking_side,
+            incoming_instructions,
+            final_instructions,
+        );
+        return;
+    }
     if move_has_no_effect(state, &choice, &attacking_side) {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
@@ -1166,7 +1323,7 @@ fn generate_instructions_after_status_checks(
         state,
         &choice,
         &attacking_side,
-        damage,
+        damage.filter(|_| !traps_without_damage(state, choice, &attacking_side)),
         &mut incoming_instructions,
         &mut final_instructions,
     );
@@ -1242,6 +1399,13 @@ fn generate_instructions_after_status_checks(
                     &mut incoming_instructions,
                 );
             }
+            start_partial_trap(
+                state,
+                choice,
+                average_damage,
+                attacking_side,
+                &mut incoming_instructions,
+            );
             if let Some(status) = &choice.status {
                 get_instructions_from_status_effects(
                     state,
@@ -1308,6 +1472,13 @@ fn generate_instructions_after_status_checks(
                         &mut crit_instructions,
                     );
                 }
+                start_partial_trap(
+                    state,
+                    choice,
+                    average_crit_damage,
+                    attacking_side,
+                    &mut crit_instructions,
+                );
                 if let Some(status) = &choice.status {
                     get_instructions_from_status_effects(
                         state,
@@ -1587,9 +1758,12 @@ pub fn add_end_of_turn_instructions(
         let side = state.get_side(side_ref);
         let active_pkmn = side.get_active();
         if active_pkmn.hp == 0 {
+            set_partial_trap_lock(state, *side_ref, None, incoming_instructions);
             continue;
         }
 
+        end_broken_partial_trap(state, *side_ref, incoming_instructions);
+        let side = state.get_side(side_ref);
         if side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::FLINCH)
@@ -1608,6 +1782,36 @@ pub fn add_end_of_turn_instructions(
     }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
+}
+
+fn end_broken_partial_trap(
+    state: &mut State,
+    side_ref: SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let (side, foe_side) = state.get_both_sides(&side_ref);
+    let foe_fainted = foe_side.get_active().hp == 0;
+    let foe_is_locked = foe_side
+        .volatile_status_durations
+        .partial_trap_lock
+        .is_some();
+    if (foe_fainted || !foe_is_locked)
+        && side
+            .volatile_statuses
+            .remove_with_check(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+    {
+        incoming_instructions
+            .instruction_list
+            .push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::PARTIALLYTRAPPED,
+                },
+            ));
+    }
+    if foe_fainted {
+        set_partial_trap_lock(state, side_ref, None, incoming_instructions);
+    }
 }
 
 fn end_of_turn_triggered(
@@ -1672,6 +1876,16 @@ fn handle_both_moves(
     }
 }
 
+fn forced_move_index(
+    state: &State,
+    side_ref: &SideReference,
+    chosen_index: PokemonMoveIndex,
+) -> PokemonMoveIndex {
+    state
+        .partial_trap_lock(side_ref)
+        .map_or(chosen_index, |lock| lock.move_index)
+}
+
 pub fn generate_instructions_from_move_pair(
     state: &mut State,
     side_one_move: &MoveChoice,
@@ -1686,8 +1900,11 @@ pub fn generate_instructions_from_move_pair(
             side_one_choice.category = MoveCategory::Switch;
         }
         MoveChoice::Move(move_index) => {
-            side_one_choice = state.side_one.get_active().moves[move_index].choice.clone();
-            side_one_choice.move_index = *move_index;
+            let move_index = forced_move_index(state, &SideReference::SideOne, *move_index);
+            side_one_choice = state.side_one.get_active().moves[&move_index]
+                .choice
+                .clone();
+            side_one_choice.move_index = move_index;
         }
         MoveChoice::None => {
             side_one_choice = Choice::default();
@@ -1702,8 +1919,11 @@ pub fn generate_instructions_from_move_pair(
             side_two_choice.category = MoveCategory::Switch;
         }
         MoveChoice::Move(move_index) => {
-            side_two_choice = state.side_two.get_active().moves[move_index].choice.clone();
-            side_two_choice.move_index = *move_index;
+            let move_index = forced_move_index(state, &SideReference::SideTwo, *move_index);
+            side_two_choice = state.side_two.get_active().moves[&move_index]
+                .choice
+                .clone();
+            side_two_choice.move_index = move_index;
         }
         MoveChoice::None => {
             side_two_choice = Choice::default();
