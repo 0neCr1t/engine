@@ -1680,34 +1680,32 @@ pub fn generate_instructions_from_move(
         return;
     }
 
-    if attacker_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::TRUANT)
+    state.apply_instructions(&incoming_instructions.instruction_list);
+
+    let attacker_side = state.get_side_immutable(&attacking_side);
+    if attacker_side.get_active_immutable().hp > 0
+        && attacker_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::TRUANT)
     {
+        let mut ended_volatiles = Vec::new();
         if attacker_side.get_active_immutable().ability != Abilities::TRUANT {
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::RemoveVolatileStatus(
-                    RemoveVolatileStatusInstruction {
-                        side_ref: attacking_side,
-                        volatile_status: PokemonVolatileStatus::TRUANT,
-                    },
-                ));
+            ended_volatiles.push(PokemonVolatileStatus::TRUANT);
         }
         if choice.flags.charge {
-            let volatile_status = charge_choice_to_volatile(&choice.move_id);
-            if attacker_side.volatile_statuses.contains(&volatile_status) {
-                incoming_instructions
-                    .instruction_list
-                    .push(Instruction::RemoveVolatileStatus(
-                        RemoveVolatileStatusInstruction {
-                            side_ref: attacking_side,
-                            volatile_status,
-                        },
-                    ));
+            let charge_volatile = charge_choice_to_volatile(&choice.move_id);
+            if attacker_side.volatile_statuses.contains(&charge_volatile) {
+                ended_volatiles.push(charge_volatile);
             }
         }
-        state.apply_instructions(&incoming_instructions.instruction_list);
+        for volatile_status in ended_volatiles {
+            let instruction = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: attacking_side,
+                volatile_status,
+            });
+            state.apply_one_instruction(&instruction);
+            incoming_instructions.instruction_list.push(instruction);
+        }
         end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         if let Some(woken_up) = status_before_move(
             state,
@@ -1726,11 +1724,10 @@ pub fn generate_instructions_from_move(
     }
 
     if !choice.first_move && defender_choice.flags.drag {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
         return;
     }
-
-    state.apply_instructions(&incoming_instructions.instruction_list);
 
     let side = state.get_side(&attacking_side);
     if side

@@ -2458,3 +2458,53 @@ fn test_truant_rest_turn_still_rolls_to_thaw_a_frozen_holder() {
         );
     }
 }
+
+#[test]
+fn test_fainted_truant_holder_does_not_roll_to_thaw() {
+    let mut state = truant_state(Choices::BULKUP, Choices::POUND);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::FREEZE;
+    holder.hp = 1;
+    state.side_two.get_active().speed = 200;
+
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 1,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
+        }],
+        generate_reversible_instructions(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+}
+
+#[test]
+fn test_pokemon_dragged_in_before_a_truant_rest_does_not_roll_to_thaw() {
+    let mut state = truant_state(Choices::ROAR, Choices::ROAR);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::FREEZE;
+    state.side_two.get_active().speed = 200;
+
+    let branches = generate_reversible_instructions(&mut state, FIRST_MOVE, FIRST_MOVE);
+
+    assert!(branches
+        .iter()
+        .all(|branch| branch.instruction_list.contains(&remove_volatile(
+            SideReference::SideOne,
+            PokemonVolatileStatus::TRUANT
+        ))));
+    assert!(!branches.iter().any(|branch| branch
+        .instruction_list
+        .contains(&status_ends(PokemonStatus::FREEZE))));
+}

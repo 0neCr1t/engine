@@ -5170,9 +5170,10 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
             .get_side_immutable(&attacking_side.get_other_side())
             .force_switch;
 
+    let attacker_side = state.get_side_immutable(&attacking_side);
     if !waits_for_pivot
-        && state
-            .get_side_immutable(&attacking_side)
+        && attacker_side.get_active_immutable().hp > 0
+        && attacker_side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::TRUANT)
     {

@@ -26500,6 +26500,31 @@ fn test_truant_rest_turn_still_rolls_to_thaw_a_frozen_holder() {
 
 #[test]
 #[cfg(feature = "gen4")]
+fn test_fainted_truant_holder_does_not_roll_to_thaw() {
+    let mut state = truant_state(Choices::BULKUP, Choices::TACKLE);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::FREEZE;
+    holder.hp = 1;
+    state.side_two.get_active().speed = 200;
+
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 1,
+            })],
+        }],
+        generate_instructions_with_state_assertion(&mut state, &FIRST_MOVE, &FIRST_MOVE)
+    );
+}
+
+#[test]
+#[cfg(feature = "gen4")]
 fn test_truant_copied_by_transform_acts_before_it_loafs() {
     let bulk_up = MoveChoice::Move(PokemonMoveIndex::M1);
     let boosted = Instruction::Boost(BoostInstruction {
