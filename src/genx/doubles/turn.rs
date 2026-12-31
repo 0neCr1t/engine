@@ -41,8 +41,9 @@ use crate::engine::items::{
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
 use crate::instruction::{
     ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
-    ChangeWishInstruction, DecrementFutureSightInstruction, DecrementWishInstruction, Instruction,
-    RemoveVolatileStatusInstruction, SetFutureSightInstruction, SetSavedMoveTargetInstruction,
+    ChangeSubsituteHealthInstruction, ChangeWishInstruction, DecrementFutureSightInstruction,
+    DecrementWishInstruction, Instruction, RemoveVolatileStatusInstruction,
+    SetFutureSightInstruction, SetSavedMoveTargetInstruction,
     SetSecondMoveSwitchOutMoveInstruction, StateInstructions, ToggleTerastallizedInstruction,
 };
 use crate::state::{
@@ -1096,12 +1097,10 @@ fn finalize_move_branch(
                     push_and_apply(
                         state,
                         ins,
-                        Instruction::ChangeSubstituteHealth(
-                            crate::instruction::ChangeSubsituteHealthInstruction {
-                                side_ref: target.side,
-                                health_change,
-                            },
-                        ),
+                        Instruction::ChangeSubstituteHealth(ChangeSubsituteHealthInstruction {
+                            side_ref: target.side,
+                            health_change,
+                        }),
                     );
                     push_and_apply(
                         state,
