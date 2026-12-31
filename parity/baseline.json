@@ -126,9 +126,6 @@
     "outcome: Aqua Jet: hp": {
       "issue": null
     },
-    "outcome: Armor Cannon: boosts": {
-      "issue": 54
-    },
     "outcome: Attract: +ATTRACT": {
       "issue": 354
     },
@@ -309,9 +306,6 @@
     "outcome: Electroweb: hp": {
       "issue": 158
     },
-    "outcome: Endure: hp": {
-      "issue": 40
-    },
     "outcome: Energy Ball: hp": {
       "issue": null
     },
@@ -330,9 +324,6 @@
     "outcome: Feather Dance: boosts": {
       "issue": 124
     },
-    "outcome: Feint: hp": {
-      "issue": 66
-    },
     "outcome: Fell Stinger: boosts": {
       "issue": 168
     },
@@ -343,10 +334,7 @@
       "issue": 164
     },
     "outcome: Final Gambit: hp": {
-      "issue": 66
-    },
-    "outcome: Fire Blast: hp": {
-      "issue": 40
+      "issue": 194
     },
     "outcome: Fire Spin: hp": {
       "issue": null
@@ -377,9 +365,6 @@
     },
     "outcome: Focus Punch: hp": {
       "issue": 219
-    },
-    "outcome: Focus Sash: hp": {
-      "issue": 40
     },
     "outcome: Forecast: species": {
       "issue": 170
@@ -450,9 +435,6 @@
     "outcome: Horn Drill: hp": {
       "issue": 164
     },
-    "outcome: Horn Leech: boosts": {
-      "issue": 54
-    },
     "outcome: Howl: boosts": {
       "issue": 147
     },
@@ -510,9 +492,6 @@
     "outcome: Iron Defense: action": {
       "issue": 167
     },
-    "outcome: Iron Tail: hp": {
-      "issue": 66
-    },
     "outcome: Knock Off: hp": {
       "issue": 136
     },
@@ -561,9 +540,6 @@
     "outcome: Magnet Rise: stealthrock": {
       "issue": 122
     },
-    "outcome: Matcha Gotcha: hp": {
-      "issue": null
-    },
     "outcome: Mega Evolution of Absol: ability": {
       "issue": 62
     },
@@ -609,9 +585,6 @@
     "outcome: Mirror Herb: boosts": {
       "issue": 71
     },
-    "outcome: Moonblast: hp": {
-      "issue": null
-    },
     "outcome: Moonlight: hp": {
       "issue": null
     },
@@ -632,9 +605,6 @@
     },
     "outcome: NORMALGEM: item": {
       "issue": 174
-    },
-    "outcome: Night Shade: hp": {
-      "issue": null
     },
     "outcome: Nuzzle: action": {
       "issue": 167
@@ -861,9 +831,6 @@
     "outcome: Stone Axe: hp": {
       "issue": null
     },
-    "outcome: Sturdy: hp": {
-      "issue": 40
-    },
     "outcome: Substitute: -SUBSTITUTE": {
       "issue": 371
     },
@@ -893,6 +860,9 @@
     },
     "outcome: Thrash: moveLock": {
       "issue": 44
+    },
+    "outcome: Thunder Punch: hp": {
+      "issue": 268
     },
     "outcome: Thunder: hp": {
       "issue": null
@@ -984,6 +954,9 @@
     "outcome: cannot move: flinch: action": {
       "issue": null
     },
+    "outcome: cannot move: paralysis: hp": {
+      "issue": 268
+    },
     "outcome: cannot move: recharge: action": {
       "issue": 347
     },
@@ -994,13 +967,10 @@
       "issue": 292
     },
     "outcome: confusion: +CONFUSION": {
-      "issue": 38
-    },
-    "outcome: confusion: -CONFUSION": {
-      "issue": 38
+      "issue": 268
     },
     "outcome: confusion: CONFUSION turns": {
-      "issue": 38
+      "issue": 268
     },
     "outcome: confusion: action": {
       "issue": 167
@@ -1164,9 +1134,6 @@
     "probability: Fiery Dance: boost": {
       "issue": 164
     },
-    "probability: Iron Tail: unboost": {
-      "issue": null
-    },
     "probability: Poison Fang: status": {
       "issue": null
     },
@@ -1196,6 +1163,9 @@
     },
     "probability: accuracy modified by Wide Lens": {
       "issue": 197
+    },
+    "probability: accuracy of Acrobatics": {
+      "issue": 170
     },
     "probability: accuracy of Blizzard": {
       "issue": 170
@@ -1282,7 +1252,7 @@
       "issue": null
     },
     "probability: confusion": {
-      "issue": 38
+      "issue": 268
     },
     "probability: critical hit of Air Slash": {
       "issue": 116
@@ -1303,6 +1273,9 @@
       "issue": 116
     },
     "probability: critical hit of Flamethrower": {
+      "issue": 116
+    },
+    "probability: critical hit of Hammer Arm": {
       "issue": 116
     },
     "probability: critical hit of Head Smash": {
@@ -1356,9 +1329,6 @@
     "probability: only in the engine: Belch: hp": {
       "issue": 154
     },
-    "probability: only in the engine: Blizzard: hp": {
-      "issue": 39
-    },
     "probability: only in the engine: Brick Break: auroraveil": {
       "issue": 152
     },
@@ -1373,9 +1343,6 @@
     },
     "probability: only in the engine: Focus Blast: boosts": {
       "issue": 167
-    },
-    "probability: only in the engine: Ice Shard: hp": {
-      "issue": 38
     },
     "probability: only in the engine: Misty Explosion: hp": {
       "issue": 118
@@ -1404,6 +1371,9 @@
     "probability: only in the engine: Seed Sower: terrain": {
       "issue": 70
     },
+    "probability: only in the engine: Smack Down: +SMACKDOWN": {
+      "issue": 326
+    },
     "probability: only in the engine: Snap Trap: action": {
       "issue": 106
     },
@@ -1412,6 +1382,9 @@
     },
     "probability: only in the engine: Stealth Rock: stealthrock": {
       "issue": 111
+    },
+    "probability: only in the engine: Swagger: boosts": {
+      "issue": 158
     },
     "probability: only in the engine: Torch Song: boosts": {
       "issue": 307
@@ -1424,6 +1397,9 @@
     },
     "probability: only in the engine: cannot move: paralysis: action": {
       "issue": 118
+    },
+    "probability: only in the engine: confusion: -CONFUSION": {
+      "issue": 688
     },
     "probability: only in the engine: flinch by Snore: action": {
       "issue": 153
@@ -1442,6 +1418,9 @@
     },
     "probability: only in the engine: unseen effect on SUPERSWEETSYRUP: boosts": {
       "issue": 158
+    },
+    "probability: only in the engine: unseen effect on THERMALEXCHANGE: boosts": {
+      "issue": 50
     },
     "probability: target of Drill Peck": {
       "issue": 53
@@ -1592,11 +1571,7 @@
       "outcome: Cursed Body: -DISABLE"
     ],
     "pr-0020#7": [
-      "outcome: Feint: hp",
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0020#9": [
-      "outcome: Feint: hp"
     ],
     "pr-0021#6": [
       "probability: accuracy of Iron Tail"
@@ -1614,12 +1589,10 @@
     ],
     "pr-0022#14": [
       "outcome: Eerie Impulse: boosts",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0022#15": [
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0022#2": [
       "engine-error: state: Lock-On is not represented"
@@ -1639,21 +1612,14 @@
     ],
     "pr-0023#14": [
       "outcome: Smack Down: +SMACKDOWN",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0023#15": [
-      "outcome: bad poison: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "probability: confusion"
+      "outcome: bad poison: hp"
     ],
     "pr-0023#16": [
       "outcome: Smack Down: +SMACKDOWN",
-      "outcome: bad poison: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "probability: confusion"
+      "outcome: bad poison: hp"
     ],
     "pr-0023#2": [
       "outcome: Guard Split: stats"
@@ -1715,7 +1681,6 @@
       "outcome: Anger Point: boosts",
       "outcome: Bounce: hp",
       "outcome: Skill Swap without the move: ability",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: action",
       "outcome: confusion: hp"
     ],
@@ -1746,26 +1711,19 @@
     ],
     "pr-0025#7": [
       "options: extra target of a charging move",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0025#8": [
       "options: extra move blocked by Torment",
       "outcome: Skill Swap without the move: ability",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "probability: confusion"
     ],
     "pr-0026#1": [
-      "outcome: Endure: hp",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0026#10": [
       "outcome: critical hits of a multi-hit move: hp",
       "outcome: trapped: +TRAPPED"
-    ],
-    "pr-0026#2": [
-      "outcome: Endure: hp"
     ],
     "pr-0026#3": [
       "outcome: pending move: savedMove"
@@ -1808,12 +1766,9 @@
     ],
     "pr-0028#2": [
       "outcome: Mega Evolution: weight",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0028#4": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "outcome: critical hits of a multi-hit move: hp",
       "probability: confusion"
@@ -1825,15 +1780,10 @@
       "engine-error: action: slot N cannot mega evolve"
     ],
     "pr-0029#10": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0029#11": [
       "outcome: Solar Beam: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
@@ -1841,7 +1791,6 @@
       "probability: accuracy of Hurricane"
     ],
     "pr-0029#9": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0030#2": [
@@ -1901,7 +1850,6 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0032#7": [
-      "outcome: Endure: hp",
       "outcome: critical hits of a multi-hit move: hp",
       "probability: critical hits of a multi-hit move"
     ],
@@ -1928,7 +1876,6 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0034#8": [
-      "outcome: Endure: hp",
       "outcome: MIRRORHERB: item",
       "outcome: Mirror Herb: boosts"
     ],
@@ -1937,9 +1884,6 @@
     ],
     "pr-0035#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0035#14": [
-      "outcome: Focus Sash: hp"
     ],
     "pr-0035#3": [
       "outcome: no visible cause: hp",
@@ -2293,12 +2237,10 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0052#1": [
-      "outcome: Horn Leech: boosts",
       "outcome: Shadow Claw: hp",
       "outcome: drain: hp"
     ],
     "pr-0052#10": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0052#3": [
@@ -2324,28 +2266,20 @@
     ],
     "pr-0053#11": [
       "outcome: burn: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0053#12": [
       "outcome: burn: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
     "pr-0053#14": [
       "outcome: cannot move: Focus Punch: action",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
     "pr-0053#15": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0053#2": [
       "outcome: Psych Up: boosts"
@@ -2398,8 +2332,6 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0055#5": [
-      "outcome: confusion: -CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0055#7": [
@@ -2484,31 +2416,22 @@
     ],
     "pr-0060#10": [
       "options: extra target of a charging move",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0060#11": [
-      "outcome: Moonblast: hp",
       "outcome: bad poison: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "outcome: critical hits of a multi-hit move: hp",
       "probability: confusion"
     ],
     "pr-0060#12": [
       "outcome: bad poison: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "probability: confusion"
     ],
     "pr-0060#13": [
       "options: extra target of a charging move",
-      "outcome: Solar Beam: hp",
       "outcome: bad poison: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "probability: confusion"
     ],
     "pr-0060#15": [
@@ -2585,12 +2508,9 @@
     ],
     "pr-0064#2": [
       "outcome: Horn Drill: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0064#3": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
@@ -2599,13 +2519,11 @@
       "outcome: Mega Evolution: weight",
       "probability: accuracy of Horn Drill"
     ],
-    "pr-0064#6": [
-      "outcome: Focus Sash: hp"
-    ],
     "pr-0064#7": [
+      "outcome: Clanging Scales: hp",
       "outcome: Horn Drill: hp",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp"
+      "outcome: confusion: hp",
+      "outcome: no visible cause: hp"
     ],
     "pr-0065#12": [
       "outcome: Cursed Body: -DISABLE",
@@ -2770,11 +2688,6 @@
     "pr-0072#16": [
       "outcome: no visible cause: ability"
     ],
-    "pr-0073#10": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "probability: confusion"
-    ],
     "pr-0073#4": [
       "outcome: Mega Evolution: weight"
     ],
@@ -2783,17 +2696,11 @@
       "probability: accuracy of Swagger"
     ],
     "pr-0073#7": [
-      "outcome: Grassy Terrain: hp",
-      "outcome: confusion: CONFUSION turns"
+      "outcome: Grassy Terrain: hp"
     ],
     "pr-0073#8": [
       "outcome: Grassy Terrain: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns"
-    ],
-    "pr-0073#9": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns"
+      "probability: only in the engine: cannot move: freeze: action"
     ],
     "pr-0074#1": [
       "outcome: Mega Evolution: weight",
@@ -2805,13 +2712,6 @@
     "pr-0074#4": [
       "outcome: Steel Beam: hp",
       "outcome: steelbeam: hp"
-    ],
-    "pr-0074#6": [
-      "outcome: Fire Blast: hp"
-    ],
-    "pr-0074#8": [
-      "outcome: Final Gambit: hp",
-      "outcome: Night Shade: hp"
     ],
     "pr-0074#9": [
       "probability: faint by the damage roll"
@@ -2893,43 +2793,34 @@
     ],
     "pr-0079#7": [
       "outcome: Triple Axel: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0079#8": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0079#9": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0080#10": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0080#11": [
       "outcome: Kowtow Cleave: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0080#12": [
       "outcome: Dual Wingbeat: hp",
       "outcome: Kowtow Cleave: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "outcome: critical hits of a multi-hit move: hp",
+      "probability: cannot move: paralysis",
       "probability: confusion"
     ],
     "pr-0080#13": [
+      "outcome: Nuzzle: hp",
       "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "outcome: critical hits of a multi-hit move: hp",
       "probability: confusion"
@@ -2937,8 +2828,9 @@
     "pr-0080#14": [
       "outcome: Cross Poison: hp",
       "outcome: Fake Tears: boosts",
+      "outcome: cannot move: paralysis: hp",
       "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
+      "outcome: no visible cause: hp",
       "probability: confusion"
     ],
     "pr-0080#2": [
@@ -2969,11 +2861,9 @@
     ],
     "pr-0081#12": [
       "options: extra switch blocked by ingrain",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0081#13": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: no visible cause: stats"
     ],
     "pr-0081#14": [
@@ -3014,7 +2904,7 @@
       "engine-error: state: Fairy Lock is not represented"
     ],
     "pr-0083#14": [
-      "probability: only in the engine: Blizzard: hp"
+      "probability: accuracy of Acrobatics"
     ],
     "pr-0083#4": [
       "outcome: Mega Evolution: weight"
@@ -3058,7 +2948,6 @@
       "probability: cannot move: sleep"
     ],
     "pr-0086#13": [
-      "outcome: Endure: hp",
       "outcome: Icy Wind: hp"
     ],
     "pr-0086#14": [
@@ -3076,9 +2965,6 @@
     ],
     "pr-0087#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0087#11": [
-      "outcome: Focus Sash: hp"
     ],
     "pr-0087#2": [
       "outcome: critical hits of a multi-hit move: hp"
@@ -3111,10 +2997,7 @@
       "probability: critical hit of Power Whip"
     ],
     "pr-0089#11": [
-      "probability: only in the engine: Blizzard: hp"
-    ],
-    "pr-0089#12": [
-      "probability: only in the engine: Blizzard: hp"
+      "probability: critical hit of Hammer Arm"
     ],
     "pr-0089#15": [
       "probability: critical hit of Power Whip"
@@ -3151,26 +3034,18 @@
     ],
     "pr-0090#12": [
       "options: extra move blocked by Last Resort",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0090#13": [
       "options: extra move blocked by Last Resort",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0090#14": [
       "options: extra move blocked by Last Resort",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0090#15": [
       "options: extra move blocked by Last Resort",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0090#4": [
@@ -3309,7 +3184,6 @@
     ],
     "pr-0095#14": [
       "outcome: Shell Bell: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0095#3": [
@@ -3343,11 +3217,9 @@
       "outcome: Mummy: ability"
     ],
     "pr-0097#10": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0097#11": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0097#12": [
@@ -3444,8 +3316,6 @@
       "probability: critical hits of a multi-hit move"
     ],
     "pr-0103#1": [
-      "outcome: confusion: -CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0103#10": [
@@ -3463,6 +3333,7 @@
     "pr-0103#16": [
       "outcome: Barb Barrage: hp",
       "outcome: Flip Turn: hp",
+      "outcome: Guard Swap: boosts",
       "outcome: bad poison: hp"
     ],
     "pr-0103#17": [
@@ -3531,39 +3402,27 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0106#13": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0106#14": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
-    ],
-    "pr-0106#15": [
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0106#2": [
       "options: extra target of a charging move",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0106#5": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0106#6": [
       "options: extra target of a charging move",
       "outcome: burn: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp"
+      "outcome: confusion: hp",
+      "probability: only in the engine: Belch: hp"
     ],
     "pr-0106#9": [
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp"
+      "outcome: confusion: hp",
+      "probability: only in the engine: Belch: hp"
     ],
     "pr-0107#1": [
       "outcome: Mega Evolution: weight",
@@ -3598,9 +3457,6 @@
     "pr-0108#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0109#1": [
-      "outcome: Armor Cannon: boosts"
-    ],
     "pr-0109#11": [
       "engine-error: state: Wonder Room is not represented"
     ],
@@ -3609,12 +3465,6 @@
     ],
     "pr-0109#4": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0109#6": [
-      "outcome: Armor Cannon: boosts"
-    ],
-    "pr-0109#8": [
-      "outcome: Armor Cannon: boosts"
     ],
     "pr-0109#9": [
       "engine-error: state: Wonder Room is not represented"
@@ -3683,9 +3533,6 @@
       "outcome: Mega Evolution of Garchomp: ability",
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0113#10": [
-      "outcome: Endure: hp"
-    ],
     "pr-0113#11": [
       "outcome: Bone Rush: hp"
     ],
@@ -3711,10 +3558,7 @@
       "engine-error: state: Wonder Room is not represented"
     ],
     "pr-0114#11": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0114#13": [
       "options: extra target of a charging move"
@@ -3731,11 +3575,9 @@
     ],
     "pr-0114#7": [
       "outcome: Steel Beam: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0114#8": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0114#9": [
@@ -3747,12 +3589,9 @@
     ],
     "pr-0115#10": [
       "outcome: cannot move: Focus Punch: action",
-      "outcome: confusion: -CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0115#11": [
-      "outcome: confusion: -CONFUSION",
       "probability: faint by the damage roll"
     ],
     "pr-0115#16": [
@@ -3772,8 +3611,6 @@
     ],
     "pr-0115#5": [
       "outcome: Substitute: -SUBSTITUTE",
-      "outcome: confusion: -CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "outcome: no visible cause: stats"
     ],
@@ -3785,8 +3622,6 @@
       "outcome: trapped: -TRAPPED"
     ],
     "pr-0115#8": [
-      "outcome: confusion: -CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0116#1": [
@@ -3923,7 +3758,6 @@
     ],
     "pr-0124#15": [
       "outcome: Mega Evolution: weight",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0124#3": [
@@ -3932,9 +3766,6 @@
     ],
     "pr-0124#4": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0124#5": [
-      "outcome: Endure: hp"
     ],
     "pr-0124#9": [
       "outcome: Focus Blast: hp",
@@ -3954,13 +3785,10 @@
       "outcome: lockedmove ended by fatigue: moveLock"
     ],
     "pr-0125#14": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0125#15": [
       "outcome: Snore: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0125#4": [
@@ -3970,7 +3798,6 @@
       "outcome: Nuzzle: hp"
     ],
     "pr-0125#9": [
-      "outcome: Focus Sash: hp",
       "probability: only in the engine: flinch by Snore: action"
     ],
     "pr-0126#1": [
@@ -4008,9 +3835,6 @@
     "pr-0128#11": [
       "options: extra target of a charging move"
     ],
-    "pr-0128#13": [
-      "outcome: confusion: -CONFUSION"
-    ],
     "pr-0128#4": [
       "options: extra target of a charging move",
       "outcome: Mega Evolution: weight"
@@ -4034,14 +3858,8 @@
     ],
     "pr-0129#13": [
       "outcome: Iron Defense: action",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: accuracy of Swagger"
-    ],
-    "pr-0129#14": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "probability: confusion"
     ],
     "pr-0129#15": [
       "probability: critical hits of a multi-hit move"
@@ -4095,7 +3913,6 @@
     ],
     "pr-0131#12": [
       "outcome: bad poison: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0131#5": [
@@ -4135,7 +3952,6 @@
       "outcome: lockedmove ended by fatigue: moveLock"
     ],
     "pr-0133#5": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: poison: hp"
     ],
     "pr-0133#7": [
@@ -4144,12 +3960,6 @@
     ],
     "pr-0134#11": [
       "probability: faint by the damage roll"
-    ],
-    "pr-0134#12": [
-      "outcome: Endure: hp"
-    ],
-    "pr-0134#15": [
-      "outcome: Endure: hp"
     ],
     "pr-0134#4": [
       "outcome: Kowtow Cleave: hp",
@@ -4235,14 +4045,8 @@
     "pr-0138#7": [
       "engine-error: state: Wonder Room is not represented"
     ],
-    "pr-0139#1": [
-      "outcome: Focus Sash: hp"
-    ],
     "pr-0139#11": [
       "outcome: Smack Down: +SMACKDOWN"
-    ],
-    "pr-0139#13": [
-      "outcome: Endure: hp"
     ],
     "pr-0139#14": [
       "outcome: Smack Down: +SMACKDOWN"
@@ -4424,8 +4228,7 @@
       "outcome: cannot move: flinch: action"
     ],
     "pr-0148#5": [
-      "options: extra target of a charging move",
-      "outcome: Night Shade: hp"
+      "options: extra target of a charging move"
     ],
     "pr-0148#7": [
       "outcome: drain: hp"
@@ -4466,18 +4269,15 @@
     "pr-0150#13": [
       "outcome: Fickle Beam: hp",
       "outcome: Fire Spin: hp",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp"
+      "outcome: confusion: hp",
+      "probability: only in the engine: Swagger: boosts"
     ],
     "pr-0150#14": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0150#15": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
+      "outcome: no visible cause: hp",
       "probability: confusion"
     ],
     "pr-0150#2": [
@@ -4607,10 +4407,7 @@
       "outcome: bad poison: hp"
     ],
     "pr-0154#7": [
-      "outcome: Frost Breath: action",
-      "outcome: Matcha Gotcha: hp",
-      "outcome: bad poison: hp",
-      "outcome: burn: hp"
+      "outcome: Frost Breath: action"
     ],
     "pr-0154#9": [
       "outcome: bad poison: hp"
@@ -4676,24 +4473,17 @@
       "outcome: lockedmove ended by fatigue: moveLock"
     ],
     "pr-0156#6": [
-      "options: extra target of a charging move",
-      "outcome: confusion: CONFUSION turns"
+      "options: extra target of a charging move"
     ],
     "pr-0156#7": [
-      "outcome: Howl: boosts",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns"
+      "outcome: Howl: boosts"
     ],
     "pr-0156#8": [
       "options: extra target of a charging move",
-      "outcome: Defog: boosts",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "probability: confusion"
+      "outcome: Defog: boosts"
     ],
     "pr-0156#9": [
-      "outcome: Defog: boosts",
-      "outcome: confusion: CONFUSION turns"
+      "outcome: Defog: boosts"
     ],
     "pr-0157#1": [
       "outcome: Mega Evolution: weight"
@@ -4739,32 +4529,22 @@
       "probability: accuracy of Swagger"
     ],
     "pr-0160#10": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0160#3": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: accuracy of Swagger"
     ],
     "pr-0160#4": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
     "pr-0160#6": [
       "outcome: Earth Power: boosts",
       "outcome: Simple Beam: ability",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "probability: confusion"
     ],
     "pr-0160#8": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
@@ -4887,9 +4667,6 @@
     "pr-0167#11": [
       "engine-error: state: added type is not represented"
     ],
-    "pr-0167#3": [
-      "engine-error: state: added type is not represented"
-    ],
     "pr-0167#4": [
       "engine-error: state: added type is not represented"
     ],
@@ -4931,35 +4708,28 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0169#5": [
-      "outcome: confusion: -CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0169#6": [
       "options: extra target of a charging move",
       "outcome: Dynamic Punch: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
-      "probability: critical hits of a multi-hit move"
+      "probability: critical hits of a multi-hit move",
+      "probability: only in the engine: confusion: -CONFUSION"
     ],
     "pr-0169#7": [
       "options: extra target of a charging move",
       "outcome: Guillotine: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
     "pr-0169#8": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "probability: confusion"
     ],
     "pr-0169#9": [
       "options: extra target of a charging move",
       "options: missing target of a charging move",
-      "outcome: confusion: +CONFUSION",
-      "probability: only in the engine: Ice Shard: hp"
+      "probability: faint by the damage roll"
     ],
     "pr-0170#1": [
       "outcome: critical hits of a multi-hit move: hp",
@@ -4980,11 +4750,6 @@
     "pr-0170#2": [
       "outcome: Mega Evolution: weight",
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0170#4": [
-      "outcome: Iron Tail: hp",
-      "outcome: Slash: hp",
-      "probability: Iron Tail: unboost"
     ],
     "pr-0170#5": [
       "outcome: Simple Beam: ability"
@@ -5063,7 +4828,6 @@
     "pr-0173#13": [
       "outcome: Water Pulse: +CONFUSION",
       "outcome: Water Pulse: hp",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: only in the engine: cannot move: Focus Punch: action"
     ],
@@ -5088,9 +4852,6 @@
     ],
     "pr-0175#14": [
       "outcome: Recoil: hp"
-    ],
-    "pr-0175#4": [
-      "outcome: Sturdy: hp"
     ],
     "pr-0175#5": [
       "outcome: Mega Evolution: weight"
@@ -5127,9 +4888,6 @@
       "options: extra target of a charging move",
       "outcome: Stomping Tantrum: toxicspikes"
     ],
-    "pr-0177#1": [
-      "outcome: Focus Sash: hp"
-    ],
     "pr-0177#11": [
       "outcome: Mega Evolution: weight"
     ],
@@ -5147,7 +4905,6 @@
       "outcome: Horn Drill: hp"
     ],
     "pr-0178#13": [
-      "outcome: Armor Cannon: boosts",
       "outcome: no visible cause: futureSight",
       "probability: critical hit of Fire Blast"
     ],
@@ -5159,7 +4916,6 @@
     ],
     "pr-0178#3": [
       "options: extra target of a charging move",
-      "outcome: Armor Cannon: boosts",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0178#4": [
@@ -5198,12 +4954,10 @@
     ],
     "pr-0180#6": [
       "outcome: Mega Evolution: weight",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0180#7": [
       "outcome: Zen Headbutt: hp",
-      "outcome: confusion: +CONFUSION",
       "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
@@ -5326,8 +5080,7 @@
       "outcome: Recoil: hp"
     ],
     "pr-0187#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: confusion: CONFUSION turns"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0187#11": [
       "outcome: Steel Beam: hp",
@@ -5336,36 +5089,26 @@
     "pr-0187#2": [
       "outcome: Smack Down: +SMACKDOWN",
       "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
     "pr-0187#3": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: confusion"
+      "outcome: confusion: hp"
     ],
     "pr-0187#4": [
       "outcome: Smack Down: +SMACKDOWN",
       "outcome: Smack Down: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
-      "probability: confusion"
+      "probability: confusion",
+      "probability: only in the engine: Smack Down: +SMACKDOWN"
     ],
     "pr-0187#6": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: trapped: +TRAPPED",
-      "probability: only in the engine: Recoil: hp"
+      "outcome: trapped: +TRAPPED"
     ],
     "pr-0187#7": [
-      "outcome: confusion: +CONFUSION",
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0187#8": [
-      "outcome: Recoil: hp",
-      "outcome: Sturdy: hp",
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0187#9": [
@@ -5385,8 +5128,7 @@
       "options: extra move blocked by Last Resort"
     ],
     "pr-0189#11": [
-      "options: extra target of a charging move",
-      "outcome: Focus Sash: hp"
+      "options: extra target of a charging move"
     ],
     "pr-0189#14": [
       "options: extra target of a charging move"
@@ -5469,28 +5211,23 @@
       "options: extra switch blocked by octolock",
       "outcome: Leaf Storm: action"
     ],
-    "pr-0192#1": [
-      "outcome: Sturdy: hp"
-    ],
     "pr-0192#11": [
       "outcome: Soak: -TYPECHANGE"
     ],
     "pr-0192#3": [
-      "outcome: confusion: -CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0192#4": [
       "outcome: Defog: boosts",
       "outcome: Mega Evolution: weight",
+      "outcome: Thunder Punch: hp",
       "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
     "pr-0192#5": [
+      "outcome: Thunder Punch: hp",
       "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
@@ -5527,9 +5264,6 @@
     ],
     "pr-0194#7": [
       "options: extra target of a charging move"
-    ],
-    "pr-0195#14": [
-      "outcome: Focus Sash: hp"
     ],
     "pr-0195#2": [
       "options: extra switch blocked by ingrain",
@@ -5584,28 +5318,24 @@
     ],
     "pr-0198#2": [
       "outcome: Mega Evolution: weight",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: action",
       "outcome: confusion: hp"
     ],
     "pr-0198#3": [
       "outcome: Cursed Body: -DISABLE",
       "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
+      "probability: accuracy of Swagger",
       "probability: confusion"
     ],
     "pr-0198#5": [
       "outcome: Fling: hp",
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
       "probability: confusion"
     ],
     "pr-0198#6": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp"
+      "outcome: confusion: hp",
+      "probability: only in the engine: unseen effect on THERMALEXCHANGE: boosts"
     ],
     "pr-0198#9": [
       "outcome: Glaive Rush: -GLAIVERUSH"
@@ -5652,7 +5382,6 @@
       "outcome: Color Change: -TYPECHANGE"
     ],
     "pr-0201#13": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0201#15": [
@@ -5843,26 +5572,12 @@
     "pr-0211#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0211#10": [
-      "outcome: Endure: hp"
-    ],
     "pr-0211#11": [
       "outcome: Sheer Cold: hp",
       "outcome: no visible cause: hp"
     ],
     "pr-0211#13": [
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
-    ],
-    "pr-0211#14": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "probability: confusion"
-    ],
-    "pr-0211#15": [
-      "outcome: confusion: +CONFUSION",
-      "outcome: confusion: CONFUSION turns",
-      "probability: confusion"
     ],
     "pr-0211#2": [
       "outcome: Sludge Wave: status",
@@ -5898,19 +5613,16 @@
       "probability: faint by the damage roll"
     ],
     "pr-0212#5": [
-      "outcome: Electrify: +ELECTRIFY",
-      "outcome: Focus Sash: hp"
+      "outcome: Electrify: +ELECTRIFY"
     ],
     "pr-0212#6": [
       "outcome: Minimize: boosts"
     ],
     "pr-0212#7": [
       "outcome: Fell Stinger: boosts",
-      "outcome: Focus Sash: hp",
       "probability: accuracy of Parabolic Charge"
     ],
     "pr-0212#9": [
-      "outcome: Focus Sash: hp",
       "outcome: Recoil: hp",
       "outcome: Terrain Pulse: hp",
       "outcome: steelbeam: hp"
@@ -5933,7 +5645,6 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0214#10": [
-      "outcome: confusion: +CONFUSION",
       "outcome: confusion: CONFUSION turns",
       "outcome: critical hits of a multi-hit move: hp",
       "probability: confusion"
@@ -6020,9 +5731,9 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0219#2": [
+      "outcome: Dynamic Punch: hp",
       "outcome: Gyro Ball: hp",
       "outcome: SILKSCARF: item",
-      "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp"
     ],
     "pr-0219#4": [

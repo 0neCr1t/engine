@@ -541,21 +541,23 @@ pub fn choice_special_effect(
                 let target_hp = (attacking_side.get_active_immutable().hp
                     + defending_side.get_active_immutable().hp)
                     / 2;
+                let attacker_hp = cmp::min(target_hp, attacking_side.get_active_immutable().maxhp);
+                let defender_hp = cmp::min(target_hp, defending_side.get_active_immutable().maxhp);
                 instructions
                     .instruction_list
                     .push(Instruction::Damage(DamageInstruction {
                         side_ref: *attacking_side_ref,
-                        damage_amount: attacking_side.get_active_immutable().hp - target_hp,
+                        damage_amount: attacking_side.get_active_immutable().hp - attacker_hp,
                     }));
                 instructions
                     .instruction_list
                     .push(Instruction::Damage(DamageInstruction {
                         side_ref: attacking_side_ref.get_other_side(),
-                        damage_amount: defending_side.get_active_immutable().hp - target_hp,
+                        damage_amount: defending_side.get_active_immutable().hp - defender_hp,
                     }));
 
-                attacking_side.get_active().hp = target_hp;
-                defending_side.get_active().hp = target_hp;
+                attacking_side.get_active().hp = attacker_hp;
+                defending_side.get_active().hp = defender_hp;
             }
         }
         Choices::SUBSTITUTE => {
@@ -725,6 +727,13 @@ pub fn choice_special_effect(
         }
         _ => {}
     }
+}
+
+pub fn starts_charging(choice: &Choice, attacking_side: &Side) -> bool {
+    choice.flags.charge
+        && !attacking_side
+            .volatile_statuses
+            .contains(&charge_choice_to_volatile(&choice.move_id))
 }
 
 pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {

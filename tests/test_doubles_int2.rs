@@ -153,6 +153,209 @@ mod doubles {
     }
 
     #[test]
+    fn drain_punch_heals_from_damage_to_substitute() {
+        let mut state = battle();
+        state.side_one.pokemon[P0].hp = 100;
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        state.side_two.substitute_health = 21;
+        set_move(&mut state, A, P0, Choices::DRAINPUNCH);
+
+        let branches = simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            assert_eq!(after.side_one.pokemon[P0].hp, 111);
+            assert_eq!(after.side_two.pokemon[P0].hp, 200);
+            assert_eq!(after.side_two.substitute_health, 0);
+        }
+
+        let mut spread = battle();
+        spread.side_one.pokemon[P0].hp = 50;
+        spread
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        spread.side_two.substitute_health = 21;
+        spread.side_two.pokemon[P1].types = (PokemonType::FIRE, PokemonType::TYPELESS);
+        set_move(&mut spread, A, P0, Choices::MATCHAGOTCHA);
+
+        let branches = simulate(&spread, [action(SlotTarget::None), PASS], [PASS, PASS]);
+        assert!(!branches.is_empty());
+        let mut saw_hit_both = false;
+        for (_, after) in branches {
+            let sub_broken = after.side_two.substitute_health == 0;
+            let foe_b_damage = 200 - after.side_two.pokemon[P1].hp;
+            if sub_broken && foe_b_damage > 0 {
+                saw_hit_both = true;
+                let hp_heal = if cfg!(feature = "gen4") {
+                    (f32::from(foe_b_damage) * 0.5).floor() as i16
+                } else {
+                    (f32::from(foe_b_damage) * 0.5).round() as i16
+                };
+                assert_eq!(after.side_one.pokemon[P0].hp, 50 + 11 + hp_heal);
+            }
+        }
+        assert!(saw_hit_both);
+
+        let mut ooze = state.clone();
+        ooze.side_two.pokemon[P0].ability = Abilities::LIQUIDOOZE;
+        for (_, after) in simulate(&ooze, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 89);
+        }
+
+        let mut ooze_suppressed = ooze.clone();
+        ooze_suppressed.side_two.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
+        for (_, after) in simulate(
+            &ooze_suppressed,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+        ) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 111);
+        }
+
+        let mut recoil = state.clone();
+        set_move(&mut recoil, A, P0, Choices::DOUBLEEDGE);
+        for (_, after) in simulate(&recoil, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 93);
+        }
+
+        let mut shell_bell = state.clone();
+        shell_bell.side_one.pokemon[P0].item = Items::SHELLBELL;
+        set_move(&mut shell_bell, A, P0, Choices::TACKLE);
+        for (_, after) in simulate(
+            &shell_bell,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+        ) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 100);
+        }
+    }
+
+    #[test]
+    fn scrappy_and_minds_eye_hit_ghosts_in_doubles() {
+        for ability in [Abilities::SCRAPPY, Abilities::MINDSEYE] {
+            for attack in [Choices::FACADE, Choices::FAKEOUT, Choices::DRAINPUNCH] {
+                let mut state = battle();
+                state.side_one.pokemon[P0].ability = ability;
+                state.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::POISON);
+                set_move(&mut state, A, P0, attack);
+                let branches = simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]);
+                assert!(!branches.is_empty());
+                for (_, after) in branches {
+                    assert!(
+                        after.side_two.pokemon[P0].hp < 200,
+                        "{:?} {:?} should damage Ghost/Poison",
+                        ability,
+                        attack
+                    );
+                }
+            }
+
+            let mut spread = battle();
+            spread.side_one.pokemon[P0].ability = ability;
+            spread.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::POISON);
+            spread.side_two.pokemon[P1].types = (PokemonType::NORMAL, PokemonType::TYPELESS);
+            set_move(&mut spread, A, P0, Choices::HYPERVOICE);
+            let branches = simulate(&spread, [action(SlotTarget::None), PASS], [PASS, PASS]);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                assert!(after.side_two.pokemon[P0].hp < 200);
+                assert!(after.side_two.pokemon[P1].hp < 200);
+            }
+        }
+
+        for attack in [
+            Choices::FACADE,
+            Choices::FAKEOUT,
+            Choices::DRAINPUNCH,
+            Choices::HYPERVOICE,
+        ] {
+            let mut state = battle();
+            state.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::POISON);
+            set_move(&mut state, A, P0, attack);
+            let target = if attack == Choices::HYPERVOICE {
+                SlotTarget::None
+            } else {
+                SlotTarget::Foe(0)
+            };
+            let branches = simulate(&state, [action(target), PASS], [PASS, PASS]);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                assert_eq!(after.side_two.pokemon[P0].hp, 200);
+            }
+        }
+
+        let mut suppressed = battle();
+        suppressed.side_one.pokemon[P0].ability = Abilities::SCRAPPY;
+        suppressed.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::POISON);
+        suppressed.side_two.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
+        set_move(&mut suppressed, A, P0, Choices::FACADE);
+        for (_, after) in simulate(
+            &suppressed,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+        ) {
+            assert_eq!(after.side_two.pokemon[P0].hp, 200);
+        }
+
+        #[cfg(any(
+            feature = "gen9",
+            feature = "terastallization",
+            feature = "champions",
+            feature = "bss"
+        ))]
+        {
+            let mut shielded = suppressed.clone();
+            shielded.side_one.pokemon[P0].item = Items::ABILITYSHIELD;
+            for (_, after) in simulate(&shielded, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS])
+            {
+                assert!(after.side_two.pokemon[P0].hp < 200);
+            }
+        }
+
+        #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+        for (types, activates) in [
+            ((PokemonType::GHOST, PokemonType::ICE), true),
+            ((PokemonType::GHOST, PokemonType::TYPELESS), false),
+        ] {
+            let mut policy = battle();
+            policy.side_one.pokemon[P0].ability = Abilities::SCRAPPY;
+            policy.side_two.pokemon[P0].types = types;
+            policy.side_two.pokemon[P0].item = Items::WEAKNESSPOLICY;
+            set_move(&mut policy, A, P0, Choices::DRAINPUNCH);
+            for (_, after) in simulate(&policy, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+                assert!(after.side_two.pokemon[P0].hp < 200);
+                assert_eq!(
+                    after.side_two.pokemon[P0].item == Items::NONE,
+                    activates && after.side_two.pokemon[P0].hp > 0
+                );
+            }
+        }
+
+        let mut slot_one = battle();
+        slot_one.side_one.pokemon[P1].ability = Abilities::SCRAPPY;
+        slot_one.side_two.pokemon[P1].types = (PokemonType::GHOST, PokemonType::POISON);
+        set_move(&mut slot_one, A, P1, Choices::DRAINPUNCH);
+        for (_, after) in simulate(&slot_one, [PASS, action(SlotTarget::Foe(1))], [PASS, PASS]) {
+            assert!(after.side_two.pokemon[P1].hp < 200);
+        }
+
+        #[cfg(feature = "terastallization")]
+        {
+            let mut tera = battle();
+            tera.side_one.pokemon[P0].ability = Abilities::MINDSEYE;
+            tera.side_two.pokemon[P0].terastallized = true;
+            tera.side_two.pokemon[P0].tera_type = PokemonType::GHOST;
+            set_move(&mut tera, A, P0, Choices::FACADE);
+            for (_, after) in simulate(&tera, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+                assert!(after.side_two.pokemon[P0].hp < 200);
+            }
+        }
+    }
+
+    #[test]
     fn double_ko_is_terminal_for_search_in_every_generation() {
         let mut state = battle();
         for side in [&mut state.side_one, &mut state.side_two] {
@@ -366,6 +569,141 @@ mod doubles {
                 after.side_two.pokemon[P0].status,
                 poke_engine::state::PokemonStatus::NONE
             );
+        }
+    }
+
+    #[test]
+    fn leech_seed_bypasses_powder_protection_but_not_grass() {
+        for (ability, item, types, hit) in [
+            (
+                Abilities::OVERCOAT,
+                Items::NONE,
+                (PokemonType::BUG, PokemonType::STEEL),
+                90.0,
+            ),
+            (
+                Abilities::OVERCOAT,
+                Items::NONE,
+                (PokemonType::GRASS, PokemonType::TYPELESS),
+                0.0,
+            ),
+            #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+            (
+                Abilities::NONE,
+                Items::SAFETYGOGGLES,
+                (PokemonType::NORMAL, PokemonType::TYPELESS),
+                90.0,
+            ),
+        ] {
+            let mut state = battle();
+            let target = &mut state.side_two.pokemon[P0];
+            target.ability = ability;
+            target.item = item;
+            target.types = types;
+            set_move(&mut state, A, P0, Choices::LEECHSEED);
+            state.side_one.pokemon[P0].item = Items::BLUNDERPOLICY;
+
+            let branches = simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]);
+            assert!(
+                hit > 0.0
+                    || branches
+                        .iter()
+                        .all(|(_, after)| after.side_one.pokemon[P0].item == Items::BLUNDERPOLICY)
+            );
+            let mass: f32 = branches
+                .iter()
+                .filter(|(_, after)| {
+                    after
+                        .side_two
+                        .volatile_statuses
+                        .contains(&PokemonVolatileStatus::LEECHSEED)
+                })
+                .map(|(branch, _)| branch.percentage)
+                .sum();
+            assert!(
+                (mass - hit).abs() < 1e-3,
+                "{:?} {:?} {:?}: {}",
+                ability,
+                item,
+                types,
+                mass
+            );
+        }
+    }
+
+    #[cfg(any(feature = "gen9", feature = "champions"))]
+    #[test]
+    fn armor_cannon_lowers_only_the_users_defenses_against_either_side() {
+        for target in [SlotTarget::Foe(0), SlotTarget::Own(1)] {
+            let mut state = battle();
+            set_move(&mut state, A, P0, Choices::ARMORCANNON);
+
+            let branches = simulate(&state, [action(target), PASS], [PASS, PASS]);
+            assert!(!branches.is_empty());
+            for (_, mut after) in branches {
+                assert_eq!(after.side_one.defense_boost, -1);
+                assert_eq!(after.side_one.special_defense_boost, -1);
+                assert_eq!(after.side_two.defense_boost, 0);
+                assert_eq!(after.side_two.special_defense_boost, 0);
+                after.side_one.swap_slots();
+                assert_eq!(after.side_one.defense_boost, 0);
+                assert_eq!(after.side_one.special_defense_boost, 0);
+            }
+        }
+    }
+
+    #[cfg(any(feature = "gen9", feature = "champions"))]
+    #[test]
+    fn armor_cannon_keeps_the_users_defenses_when_it_is_blocked_or_misses() {
+        let shield = action(SlotTarget::None);
+        for (guard_side, guard_index, a, b) in [
+            (B, P0, [action(SlotTarget::Foe(0)), PASS], [shield, PASS]),
+            (A, P1, [action(SlotTarget::Own(1)), shield], [PASS, PASS]),
+        ] {
+            let mut state = battle();
+            set_move(&mut state, A, P0, Choices::ARMORCANNON);
+            set_move(&mut state, guard_side, guard_index, Choices::PROTECT);
+            for (_, after) in simulate(&state, a, b) {
+                assert_eq!(after.side_one.defense_boost, 0);
+                assert_eq!(after.side_one.special_defense_boost, 0);
+            }
+
+            state.side_one.accuracy_boost = -1;
+            let mut missed = 0.0;
+            for (ins, after) in simulate(&state, [a[0], PASS], [PASS, PASS]) {
+                let hit = !damage_to(&ins, guard_side).is_empty();
+                let drop = if hit { -1 } else { 0 };
+                assert_eq!(after.side_one.defense_boost, drop);
+                assert_eq!(after.side_one.special_defense_boost, drop);
+                if !hit {
+                    missed += ins.percentage;
+                }
+            }
+            assert!((missed - 25.0f32).abs() < 1e-3, "{}", missed);
+        }
+    }
+
+    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+    #[test]
+    fn spore_and_sleep_powder_stay_blocked_by_overcoat_and_safety_goggles() {
+        for attack in [Choices::SPORE, Choices::SLEEPPOWDER] {
+            for (ability, item) in [
+                (Abilities::OVERCOAT, Items::NONE),
+                (Abilities::NONE, Items::SAFETYGOGGLES),
+            ] {
+                let mut state = battle();
+                state.side_two.pokemon[P0].ability = ability;
+                state.side_two.pokemon[P0].item = item;
+                set_move(&mut state, A, P0, attack);
+
+                for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS])
+                {
+                    assert_eq!(
+                        after.side_two.pokemon[P0].status,
+                        poke_engine::state::PokemonStatus::NONE
+                    );
+                }
+            }
         }
     }
 

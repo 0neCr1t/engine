@@ -3,7 +3,7 @@ StateInstruction:
 	Percentage: 95.83333
 	Instructions:
 		ApplyVolatileStatus SideTwo: PROTECT
-		Damage SideTwo: 9
+		Damage SideTwo: 8
 		RemoveVolatileStatus SideTwo: PROTECT
 		ChangeSideCondition SideTwo Protect: 1
 
@@ -12,7 +12,7 @@ StateInstruction:
 	Percentage: 4.166667
 	Instructions:
 		ApplyVolatileStatus SideTwo: PROTECT
-		Damage SideTwo: 13
+		Damage SideTwo: 12
 		RemoveVolatileStatus SideTwo: PROTECT
 		ChangeSideCondition SideTwo Protect: 1
 

@@ -1,18 +1,20 @@
 #![cfg(feature = "doubles")]
 
-use poke_engine::choices::{Choices, MOVES};
+use poke_engine::choices::{Choices, MoveCategory, MOVES};
 use poke_engine::decision::{generate_instructions_from_side_actions, SideAction};
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::choice_effects::{
     beat_up_hit_powers, cure_team_doubles, expanding_force_is_spread, modify_choice,
 };
 use poke_engine::engine::doubles::ally::generate_instructions_against_ally;
+use poke_engine::engine::doubles::targets::{move_target_category, MoveTargetCategory};
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{
-    ChangeStatusInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+    ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeStatusInstruction,
+    DamageInstruction, DecrementPPInstruction, Instruction, StateInstructions,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -121,6 +123,102 @@ fn apply(state: &State, branch: &StateInstructions) -> State {
     let mut result = state.clone();
     result.apply_instructions(&branch.instruction_list);
     result
+}
+
+#[test]
+fn destiny_bond_only_faints_an_opposing_attacker() {
+    let pp = |side_ref| {
+        Instruction::DecrementPP(DecrementPPInstruction {
+            side_ref,
+            move_index: M0,
+            amount: 1,
+        })
+    };
+    let bonded = |side_ref| {
+        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref,
+            volatile_status: PokemonVolatileStatus::DESTINYBOND,
+        })
+    };
+    let damage = |side_ref, damage_amount| {
+        Instruction::Damage(DamageInstruction {
+            side_ref,
+            damage_amount,
+        })
+    };
+    let bond = action(SlotTarget::None);
+    let ally_slot_1 = action(SlotTarget::Own(1));
+    let foe_slot_1 = action(SlotTarget::Foe(1));
+    let ally_slot_0 = action(SlotTarget::Own(0));
+    for (attack, (side, index), (holder, held), (a, b), expected, attacker_hp) in [
+        (
+            Choices::EARTHQUAKE,
+            (A, P0),
+            (A, P1),
+            ([SPREAD, bond], [PASS, PASS]),
+            vec![
+                pp(A),
+                bonded(A),
+                pp(A),
+                damage(A, 1),
+                damage(B, 1),
+                damage(B, 1),
+            ],
+            200,
+        ),
+        (
+            Choices::DRAGONCLAW,
+            (A, P0),
+            (A, P1),
+            ([ally_slot_1, bond], [PASS, PASS]),
+            vec![pp(A), bonded(A), pp(A), damage(A, 1)],
+            200,
+        ),
+        (
+            Choices::DRAGONCLAW,
+            (A, P0),
+            (B, P1),
+            ([foe_slot_1, PASS], [PASS, bond]),
+            vec![pp(B), bonded(B), pp(A), damage(B, 1), damage(A, 200)],
+            0,
+        ),
+        (
+            Choices::DRAGONCLAW,
+            (B, P1),
+            (B, P0),
+            ([PASS, PASS], [bond, ally_slot_0]),
+            vec![pp(B), bonded(B), pp(B), damage(B, 1)],
+            200,
+        ),
+    ] {
+        let mut state = battle();
+        set_move(&mut state, side, index, attack);
+        set_move(&mut state, holder, held, Choices::DESTINYBOND);
+        let holding = &mut state.get_side(&holder).pokemon[held];
+        holding.hp = 1;
+        holding.speed = 180;
+        if attack == Choices::EARTHQUAKE {
+            state.side_two.pokemon[P0].hp = 1;
+            state.side_two.pokemon[P1].hp = 1;
+        }
+
+        let branches = simulate(&mut state, a, b, true);
+
+        assert_eq!(branches.len(), 1, "{attack:?} {side:?} {index:?}");
+        let effects: Vec<_> = branches[0]
+            .instruction_list
+            .iter()
+            .filter(|instruction| !matches!(instruction, Instruction::SwapSlots(_)))
+            .cloned()
+            .collect();
+        assert_eq!(effects, expected, "{attack:?} {side:?} {index:?}");
+        let mut end = apply(&state, &branches[0]);
+        assert_eq!(end.get_side(&holder).pokemon[held].hp, 0);
+        assert_eq!(end.get_side(&side).pokemon[index].hp, attacker_hp);
+        if attack == Choices::EARTHQUAKE {
+            assert_eq!(end.battle_is_over(), 1.0);
+        }
+    }
 }
 
 #[test]
@@ -550,6 +648,47 @@ fn life_dew_jungle_healing_and_howl_group_scopes_and_generations() {
         assert_eq!(ally_boost, 0);
     } else {
         assert_eq!(ally_boost, 1);
+        let mut with_substitute = howl.clone();
+        with_substitute
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        with_substitute.side_one.substitute_health = 20;
+        with_substitute.side_one.swap_slots();
+        with_substitute
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        with_substitute.side_one.substitute_health = 20;
+        with_substitute.side_one.swap_slots();
+        let branches = simulate(&mut with_substitute, [SPREAD, PASS], [PASS, PASS], false);
+        assert!(!branches.is_empty());
+        for branch in branches {
+            let after = apply(&with_substitute, &branch);
+            assert_eq!(after.side_one.attack_boost, 1);
+            assert_eq!(
+                after.side_one.slot_b.as_ref().unwrap().attack_boost,
+                i8::from(cfg!(feature = "champions")),
+            );
+        }
+
+        let mut from_slot_one = battle();
+        set_move(&mut from_slot_one, A, P1, Choices::HOWL);
+        from_slot_one
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        from_slot_one.side_one.substitute_health = 20;
+        let branches = simulate(&mut from_slot_one, [PASS, SPREAD], [PASS, PASS], false);
+        assert!(!branches.is_empty());
+        for branch in branches {
+            let after = apply(&from_slot_one, &branch);
+            assert_eq!(
+                after.side_one.attack_boost,
+                i8::from(cfg!(feature = "champions")),
+            );
+            assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 1);
+        }
         howl.side_one.pokemon[P1].ability = Abilities::SOUNDPROOF;
         let sp_out = simulate(&mut howl, [SPREAD, PASS], [PASS, PASS], false);
         let sp_after = apply(&howl, &sp_out[0]);
@@ -1094,6 +1233,85 @@ fn beat_up_gen4_typeless_bypasses_wonder_guard() {
 }
 
 #[test]
+fn focus_sash_protects_shedinja_in_the_second_foe_or_ally_slot_once() {
+    for (side, target) in [(B, SlotTarget::Foe(1)), (A, SlotTarget::Own(1))] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, Choices::KNOCKOFF);
+        let shedinja = &mut state.get_side(&side).pokemon[P1];
+        shedinja.id = PokemonName::SHEDINJA;
+        shedinja.ability = Abilities::WONDERGUARD;
+        shedinja.types = (PokemonType::BUG, PokemonType::GHOST);
+        shedinja.hp = 1;
+        shedinja.maxhp = 1;
+        shedinja.item = Items::FOCUSSASH;
+
+        let used_sash = Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: side,
+            current_item: Items::FOCUSSASH,
+            new_item: Items::NONE,
+        });
+        let damage = |damage_amount| {
+            Instruction::Damage(DamageInstruction {
+                side_ref: side,
+                damage_amount,
+            })
+        };
+        let hit_effects = |branch: &StateInstructions| {
+            branch
+                .instruction_list
+                .iter()
+                .filter(|i| matches!(i, Instruction::Damage(_) | Instruction::ChangeItem(_)))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let out = simulate(&mut state, [action(target), PASS], [PASS, PASS], false);
+        assert_eq!(out.len(), 1);
+        let expected = if cfg!(feature = "gen4") {
+            [damage(0), used_sash]
+        } else {
+            [used_sash, damage(0)]
+        };
+        assert_eq!(hit_effects(&out[0]), expected);
+        let mut after = apply(&state, &out[0]);
+        let shedinja = &after.get_side_immutable(&side).pokemon[P1];
+        assert_eq!(shedinja.hp, 1);
+        assert_eq!(shedinja.item, Items::NONE);
+
+        let out = simulate(&mut after, [action(target), PASS], [PASS, PASS], false);
+        assert_eq!(out.len(), 1);
+        assert_eq!(hit_effects(&out[0]), [damage(1)]);
+        assert_eq!(
+            apply(&after, &out[0]).get_side_immutable(&side).pokemon[P1].hp,
+            0
+        );
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "terastallization", feature = "champions"))]
+#[test]
+fn ability_shield_keeps_sturdy_against_mold_breaker() {
+    for (item, damage) in [(Items::NONE, 100), (Items::ABILITYSHIELD, 99)] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, Choices::SEISMICTOSS);
+        state.side_one.pokemon[P0].ability = Abilities::MOLDBREAKER;
+        state.side_one.pokemon[P0].level = 100;
+        let target = &mut state.side_two.pokemon[P0];
+        target.ability = Abilities::STURDY;
+        target.item = item;
+        target.hp = 100;
+        target.maxhp = 100;
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(apply(&state, &out[0]).side_two.pokemon[P0].hp, 100 - damage);
+    }
+}
+
+#[test]
 fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
     let mut state = battle();
     let incineroar = &mut state.side_one.pokemon[P0];
@@ -1131,7 +1349,10 @@ fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
     );
     let after = apply(&sash, &out[0]);
     assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
-    assert_eq!(after.side_two.pokemon[P0].hp, 0);
+    assert_eq!(
+        after.side_two.pokemon[P0].hp,
+        i16::from(cfg!(feature = "gen4"))
+    );
     assert_eq!(foe_damage(&out[0]), 2);
 
     let mut sturdy = sash.clone();
@@ -1144,7 +1365,10 @@ fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
         false,
     );
     assert_eq!(apply(&sturdy, &out[0]).side_two.pokemon[P0].hp, 0);
-    assert_eq!(foe_damage(&out[0]), 2);
+    assert_eq!(
+        foe_damage(&out[0]),
+        if cfg!(feature = "gen4") { 1 } else { 2 }
+    );
     sturdy.side_one.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
     let out = simulate(
         &mut sturdy,
@@ -2666,5 +2890,105 @@ fn dragon_cheer_crit_stages_follow_effective_abilities() {
             move_id,
             chance
         );
+    }
+}
+
+#[test]
+fn stench_and_toxic_chain_ignore_status_moves() {
+    for ability in [Abilities::STENCH, Abilities::TOXICCHAIN] {
+        let mut without_ability = battle();
+        set_move(&mut without_ability, A, P0, Choices::GROWL);
+        let mut state = without_ability.clone();
+        state.side_one.pokemon[P0].ability = ability;
+
+        let expected = simulate(&mut without_ability, [SPREAD, PASS], [PASS, PASS], false);
+
+        assert_eq!(
+            simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false),
+            expected
+        );
+    }
+}
+
+#[test]
+fn sheer_force_leaves_status_moves_unchanged_in_doubles() {
+    let instructions = |ability: Abilities, move_id: Choices| {
+        let mut state = battle();
+        set_move(&mut state, A, P0, move_id);
+        set_move(&mut state, A, P1, Choices::SPLASH);
+        state.use_last_used_move = true;
+        state.side_two.last_used_move = LastUsedMove::Move(M0);
+        state.side_one.pokemon[P0].ability = ability;
+        state.side_one.pokemon[P0].types.0 = PokemonType::GHOST;
+        state.side_one.pokemon[P0].hp = 120;
+        let target = match move_target_category(move_id) {
+            MoveTargetCategory::Normal
+            | MoveTargetCategory::AdjacentFoe
+            | MoveTargetCategory::Any => SlotTarget::Foe(0),
+            MoveTargetCategory::AdjacentAlly | MoveTargetCategory::AdjacentAllyOrSelf => {
+                SlotTarget::Own(1)
+            }
+            _ => SlotTarget::None,
+        };
+        generate_instructions_from_side_actions(
+            &mut state,
+            &[action(target), SPREAD],
+            &[PASS, PASS],
+            false,
+        )
+    };
+
+    let mut changed = Vec::new();
+    for (&move_id, choice) in MOVES.iter() {
+        let copies_user_ability = matches!(
+            move_id,
+            Choices::TRANSFORM
+                | Choices::ENTRAINMENT
+                | Choices::SKILLSWAP
+                | Choices::ROLEPLAY
+                | Choices::DOODLE
+        );
+        if choice.category != MoveCategory::Status || copies_user_ability {
+            continue;
+        }
+        if instructions(Abilities::NONE, move_id) != instructions(Abilities::SHEERFORCE, move_id) {
+            changed.push(move_id);
+        }
+    }
+    assert_eq!(changed, Vec::<Choices>::new());
+    assert!(instructions(Abilities::SHEERFORCE, Choices::HELPINGHAND)[0]
+        .instruction_list
+        .iter()
+        .any(|instruction| matches!(
+            instruction,
+            Instruction::ApplyVolatileStatus(effect)
+                if effect.volatile_status == PokemonVolatileStatus::HELPINGHAND
+        )));
+}
+
+#[test]
+fn sheer_force_attacks_with_secondaries_pay_no_life_orb_recoil_in_doubles() {
+    for move_id in [Choices::DIRECLAW, Choices::THROATCHOP] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, move_id);
+        state.side_one.pokemon[P0].ability = Abilities::SHEERFORCE;
+        state.side_one.pokemon[P0].item = Items::LIFEORB;
+
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+
+        assert_eq!(out.len(), 1, "{move_id:?}");
+        let after = apply(&state, &out[0]);
+        assert_eq!(after.side_one.pokemon[P0].hp, 200, "{move_id:?}");
+        assert!(after.side_two.pokemon[P0].hp < 200, "{:?}", move_id);
+        assert_eq!(after.side_two.pokemon[P0].status, PokemonStatus::NONE);
+        assert!(!after
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::THROATCHOP));
     }
 }

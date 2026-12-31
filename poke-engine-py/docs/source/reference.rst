@@ -210,7 +210,7 @@ and the range of each value.
    :type item: str
    :param nature: Nature
    :type nature: str
-   :param evs: Effort values
+   :param evs: Effort values (0-32 stat points per stat in Champions, defaulting to 11 each; 85 each in other generations)
    :type evs: tuple[int, int, int, int, int, int]
    :param attack: Attack stat
    :type attack: int

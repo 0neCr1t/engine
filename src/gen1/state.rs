@@ -4,6 +4,7 @@ use crate::instruction::{
     ChangeSideConditionInstruction, ChangeStatusInstruction, Instruction,
     RemoveVolatileStatusInstruction,
 };
+use crate::state::reset_confusion_duration;
 use crate::state::VolatileStatusBitset;
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
@@ -130,6 +131,7 @@ define_enum_with_from_str! {
         MUSTRECHARGE,
         NIGHTMARE,
         NORETREAT,
+        OBSTRUCT,
         OCTOLOCK,
         PARTIALLYTRAPPED,
         PERISH4,
@@ -281,7 +283,7 @@ impl Pokemon {
             return false;
         }
         match volatile_status {
-            PokemonVolatileStatus::LEECHSEED | PokemonVolatileStatus::CONFUSION => {
+            PokemonVolatileStatus::CONFUSION => {
                 if active_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
                     return false;
                 }
@@ -627,7 +629,11 @@ impl State {
         vec_to_add_to: &mut Vec<Instruction>,
     ) {
         let side = self.get_side(side_ref);
+        let confusion_duration = &mut side.volatile_status_durations.confusion;
         side.volatile_statuses.retain(&mut |pkmn_volatile_status| {
+            if *pkmn_volatile_status == PokemonVolatileStatus::CONFUSION {
+                reset_confusion_duration(confusion_duration, *side_ref, vec_to_add_to);
+            }
             vec_to_add_to.push(Instruction::RemoveVolatileStatus(
                 RemoveVolatileStatusInstruction {
                     side_ref: *side_ref,

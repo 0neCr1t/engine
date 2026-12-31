@@ -1,4 +1,5 @@
 #![allow(unused_variables)]
+use super::choice_effects::starts_charging;
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_focused, apply_boost_instruction, push_and_apply,
@@ -2920,10 +2921,7 @@ fn ability_on_switch_in_common(
     let active_pkmn = attacking_side.get_active();
     match active_ability {
         Abilities::ICEFACE => {
-            if active_pkmn.id == PokemonName::EISCUENOICE
-                && (state.weather_is_active(&Weather::HAIL)
-                    || state.weather_is_active(&Weather::SNOW))
-            {
+            if active_pkmn.id == PokemonName::EISCUENOICE && state.hail_or_snow_is_active() {
                 let active_pkmn = state.get_side(side_ref).get_active();
                 instructions.instruction_list.push(Instruction::FormeChange(
                     FormeChangeInstruction {
@@ -4155,8 +4153,7 @@ pub fn ability_end_of_turn(
             if state.weather_is_active(&Weather::HARSHSUN) || state.weather_is_active(&Weather::SUN)
             {
                 let active_pkmn = state.get_side(side_ref).get_active();
-                let damage_dealt =
-                    cmp::min(active_pkmn.maxhp / 8, active_pkmn.maxhp - active_pkmn.hp);
+                let damage_dealt = cmp::min(active_pkmn.maxhp / 8, active_pkmn.hp);
                 if damage_dealt > 0 {
                     instructions
                         .instruction_list
@@ -4169,7 +4166,7 @@ pub fn ability_end_of_turn(
             }
         }
         Abilities::ICEBODY => {
-            if state.weather_is_active(&Weather::HAIL) {
+            if state.hail_or_snow_is_active() {
                 let active_pkmn = state.get_side(side_ref).get_active();
                 let health_recovered =
                     cmp::min(active_pkmn.maxhp / 16, active_pkmn.maxhp - active_pkmn.hp);
@@ -4464,15 +4461,17 @@ pub fn ability_on_switch_in(
 }
 
 pub(crate) fn sheer_force_eligible(choice: &Choice) -> bool {
-    choice.secondaries.is_some()
-        || choice.volatile_status.as_ref().is_some_and(|vs| {
-            !matches!(
-                vs.volatile_status,
-                PokemonVolatileStatus::PARTIALLYTRAPPED
-                    | PokemonVolatileStatus::LOCKEDMOVE
-                    | PokemonVolatileStatus::SMACKDOWN
-            )
-        })
+    choice.category != MoveCategory::Status
+        && (choice.move_id == Choices::DIRECLAW
+            || choice.secondaries.is_some()
+            || choice.volatile_status.as_ref().is_some_and(|vs| {
+                matches!(
+                    vs.volatile_status,
+                    PokemonVolatileStatus::HEALBLOCK
+                        | PokemonVolatileStatus::SALTCURE
+                        | PokemonVolatileStatus::THROATCHOP
+                )
+            }))
 }
 
 #[cfg(feature = "doubles")]
@@ -4872,7 +4871,7 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::STENCH => {
+        Abilities::STENCH if attacker_choice.category != MoveCategory::Status => {
             let mut already_flinches = false;
             if let Some(secondaries) = &mut attacker_choice.secondaries {
                 for secondary in secondaries.iter() {
@@ -4999,9 +4998,6 @@ pub fn ability_modify_attack_being_used(
         Abilities::UNSEENFIST | Abilities::PIERCINGDRILL => {
             if attacker_choice.flags.contact {
                 attacker_choice.flags.protect = false;
-                if !is_doubles {
-                    attacker_choice.base_power *= 0.25;
-                }
             }
         }
         #[cfg(not(feature = "champions"))]
@@ -5028,7 +5024,7 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::TOXICCHAIN => {
-            if attacker_choice.target == MoveTarget::Opponent {
+            if attacker_choice.category != MoveCategory::Status {
                 attacker_choice.add_or_create_secondaries(Secondary {
                     chance: 30.0,
                     target: MoveTarget::Opponent,
@@ -5081,6 +5077,15 @@ pub fn ability_modify_attack_against(
     };
     if attacker_choice.target == MoveTarget::User {
         return;
+    }
+    if !is_doubles {
+        let is_reflected =
+            target_ability == Abilities::MAGICBOUNCE && attacker_choice.flags.reflectable;
+        if starts_charging(attacker_choice, attacking_side)
+            || !(attacker_choice.aims_at_opponent() || is_reflected)
+        {
+            return;
+        }
     }
     #[cfg(feature = "doubles")]
     if is_doubles {
@@ -5661,13 +5666,6 @@ pub fn ability_modify_attack_against(
         Abilities::GOODASGOLD => {
             if attacker_choice.category == MoveCategory::Status
                 && attacker_choice.target == MoveTarget::Opponent
-                && ![
-                    Choices::STEALTHROCK,
-                    Choices::STICKYWEB,
-                    Choices::TOXICSPIKES,
-                    Choices::SPIKES,
-                ]
-                .contains(&attacker_choice.move_id)
             {
                 attacker_choice.remove_all_effects();
             }
