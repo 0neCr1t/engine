@@ -8,6 +8,7 @@
 use poke_engine::choices::Choices;
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
+#[cfg(feature = "doubles")]
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus};
 use poke_engine::instruction::{
@@ -17,7 +18,7 @@ use poke_engine::instruction::{
     SwitchInstruction,
 };
 use poke_engine::state::{
-    PokemonBoostableStat, PokemonIndex,
+    LastUsedMove, PokemonBoostableStat, PokemonIndex,
     PokemonMoveIndex::{M0, M1},
     PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State,
 };
@@ -1202,5 +1203,38 @@ mod doubles {
             ],
             "gastro acid doubles",
         );
+    }
+}
+
+#[test]
+fn encored_move_keeps_the_prankster_boost_of_the_chosen_move() {
+    for (chosen, foe_type, paralyzes) in [
+        (Choices::CALMMIND, PokemonType::DARK, false),
+        (Choices::CALMMIND, PokemonType::NORMAL, true),
+        (Choices::TACKLE, PokemonType::DARK, true),
+    ] {
+        let mut state = singles(chosen, foe_type);
+        state
+            .side_one
+            .get_active()
+            .replace_move(M1, Choices::THUNDERWAVE);
+        state.side_one.last_used_move = LastUsedMove::Move(M1);
+        let foe = state.side_two.get_active();
+        foe.ability = Abilities::PRANKSTER;
+        foe.speed = 200;
+        foe.replace_move(M0, Choices::ENCORE);
+        let paralyzed = play(&mut state).iter().any(|branch| {
+            branch.instruction_list.iter().any(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::ChangeStatus(ChangeStatusInstruction {
+                        side_ref: SideReference::SideTwo,
+                        new_status: PokemonStatus::PARALYZE,
+                        ..
+                    })
+                )
+            })
+        });
+        assert_eq!(paralyzed, paralyzes, "{:?} against {:?}", chosen, foe_type);
     }
 }

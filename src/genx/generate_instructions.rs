@@ -4825,11 +4825,13 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
             match side.last_used_move {
                 LastUsedMove::Move(last_used_move) => {
                     if choice.move_index != last_used_move {
+                        let prankster_boosted = choice.prankster_boosted;
                         *choice = MOVES
                             .get(&side.get_active_immutable().moves[&last_used_move].id)
                             .unwrap()
                             .clone();
                         choice.move_index = last_used_move;
+                        choice.prankster_boosted = prankster_boosted;
                     }
                 }
                 _ => panic!("Encore should not be active when last used move is not a move"),
