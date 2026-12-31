@@ -23622,3 +23622,90 @@ fn test_pechaberry_cures_poison() {
 fn test_pechaberry_cures_toxic() {
     assert_status_cure_berry(Items::PECHABERRY, PokemonStatus::TOXIC);
 }
+
+#[test]
+fn test_sheer_force_leaves_moves_without_secondary_effects_unchanged() {
+    let instructions = |ability: Abilities, move_id: Choices| {
+        let mut state = State::default();
+        state.use_last_used_move = true;
+        state.side_two.last_used_move = LastUsedMove::Move(PokemonMoveIndex::M0);
+        let attacker = state.side_one.get_active();
+        attacker.ability = ability;
+        attacker.types.0 = PokemonType::GHOST;
+        attacker.speed = 200;
+        attacker.hp = 60;
+        set_moves_on_pkmn_and_call_generate_instructions(&mut state, move_id, Choices::SPLASH)
+    };
+
+    let mut changed = Vec::new();
+    for (&move_id, choice) in MOVES.iter() {
+        let attack_with_volatile = matches!(
+            move_id,
+            Choices::BIDE | Choices::FIRESPIN | Choices::OUTRAGE | Choices::SMACKDOWN
+        );
+        let copies_user_ability = matches!(
+            move_id,
+            Choices::TRANSFORM
+                | Choices::ENTRAINMENT
+                | Choices::SKILLSWAP
+                | Choices::ROLEPLAY
+                | Choices::DOODLE
+        );
+        if (choice.category != MoveCategory::Status && !attack_with_volatile) || copies_user_ability
+        {
+            continue;
+        }
+        if instructions(Abilities::NONE, move_id) != instructions(Abilities::SHEERFORCE, move_id) {
+            changed.push(move_id);
+        }
+    }
+    assert_eq!(changed, Vec::<Choices>::new());
+    assert!(instructions(Abilities::SHEERFORCE, Choices::TAUNT)[0]
+        .instruction_list
+        .contains(&Instruction::ApplyVolatileStatus(
+            ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                volatile_status: PokemonVolatileStatus::TAUNT,
+            }
+        )));
+}
+
+#[test]
+fn test_sheer_force_boosts_attacks_and_removes_their_secondary_effects() {
+    for (move_id, damage_amount) in [
+        (Choices::FIREPUNCH, 76),
+        (Choices::PSYCHICNOISE, 76),
+        (Choices::SALTCURE, 41),
+        (Choices::THROATCHOP, 82),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = Abilities::SHEERFORCE;
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, move_id);
+        state
+            .side_two
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+        let initial_state = format!("{state:?}");
+
+        let vec_of_instructions = generate_instructions_with_state_assertion(
+            &mut state,
+            &MoveChoice::Move(PokemonMoveIndex::M0),
+            &MoveChoice::Move(PokemonMoveIndex::M0),
+        );
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount,
+            })],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions, "{move_id:?}");
+        state.apply_instructions(&vec_of_instructions[0].instruction_list);
+        state.reverse_instructions(&vec_of_instructions[0].instruction_list);
+        assert_eq!(initial_state, format!("{state:?}"), "{move_id:?}");
+    }
+}

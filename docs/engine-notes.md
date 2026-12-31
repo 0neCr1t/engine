@@ -125,6 +125,11 @@ types, would change the damage.
 - Dire Claw uses three chained effects of 16.67, 20 and 25 % so that each status
   has the same total chance. Champions uses 10, 11.125 and 12.25 %. When the
   target is immune to one status, the others become too likely.
+- Sheer Force applies to physical and special moves with a secondary effect, as
+  `sheer_force_eligible` defines: a move with `secondaries`, Dire Claw, whose
+  effects are added when it runs, and Psychic Noise, Salt Cure and Throat Chop,
+  whose secondary effect is a volatile. Status moves and the other volatiles of
+  attacks, such as Bide or partial trapping, are not secondary effects.
 
 ### Move approximations
 
