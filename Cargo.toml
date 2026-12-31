@@ -5,6 +5,7 @@ authors = ["pmariglia <pmariglia@github.com>"]
 edition = "2018"
 license-file = "LICENSE"
 description = "A Pokemon battle engine that can be used to search through the state space of a Pokemon battle."
+exclude = ["parity"]
 
 [lib]
 name = "poke_engine"
