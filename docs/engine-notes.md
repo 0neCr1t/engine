@@ -112,6 +112,17 @@ Focus Sash at full HP and consumes it after the move if any hit needed it.
 The gen3 damage path applies Endure to lethal hits. Sturdy's immunity to
 one-hit knockout moves depends on support for those moves.
 
+### Shields and type immunity
+
+From gen7 a shield stops a move before type immunity is checked, so a contact
+move that would have no effect still takes the effect of Spiky Shield and
+similar moves. In gen6 and earlier the immunity comes first and the attacker is
+not punished. A move with crash damage takes the effect of the shield, then the
+crash. Psychic Terrain stops a priority move before any shield does.
+
+Singles ignore Quick Guard, Wide Guard, Crafty Shield and Mat Block: the side
+condition is set, blocks nothing and is never removed. Doubles implement them.
+
 ### Defense stat selection
 
 Psyshock, Psystrike and Secret Sword select the Defense stat inside the damage

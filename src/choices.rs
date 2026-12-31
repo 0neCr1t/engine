@@ -11516,7 +11516,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             },
             volatile_status: Some(VolatileStatus {
                 target: MoveTarget::User,
-                volatile_status: PokemonVolatileStatus::PROTECT,
+                volatile_status: PokemonVolatileStatus::OBSTRUCT,
             }),
             ..Default::default()
         },

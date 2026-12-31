@@ -121,8 +121,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
-| `apply_protect` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,13990,16433,17563` |
-| `finish_protected_move` | `sim/battle-actions.ts:618-651,709-719` |
+| `apply_protect`, `shield_blocks` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,13990,16433,17563` |
+| `stop_at_shield` | `data/moves.ts:1008,2046,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496-523` |
+| `target_is_immune_to_attack_type` | `sim/battle-actions.ts:618-662`, `sim/pokemon.ts:2258` |
+| `psychic_terrain_blocks` | `data/moves.ts:14100-14134` |
+| `finish_protected_move` | `sim/battle-actions.ts:618-651,709-719`, `data/moves.ts:8904-8919` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `damage_after_survival` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/abilities.ts:493-497`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
@@ -173,13 +176,18 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `protect_blocks_effects_that_depend_on_the_move_id` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458,4801,5321,12332,12649,12744,13141,13990,14707,15542,16004,18479,18659,19880` |
-| `contact_shields_block_the_move_and_only_punish_the_attacker` | `data/moves.ts:1009-1025,2047-2063,16433-16449,17563-17579` |
-| `status_moves_stop_at_spiky_shield_and_baneful_bunker_but_not_at_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,16433,17563` |
-| `growl_goes_through_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:2047,16433` |
+| `contact_shields_block_the_move_and_only_punish_the_attacker` | `data/moves.ts:1009-1025,2047-2063,9936-9954,12902-12920,16433-16449,17563-17579`, `data/mods/gen7/moves.ts:496-523` |
+| `status_moves_stop_at_spiky_shield_and_baneful_bunker_but_not_at_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,16433,17563` |
+| `growl_goes_through_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:2047,9937,12903,16433` |
+| `thunder_wave_and_screech_only_stop_at_shields_that_block_status` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,13990,15851,16433,17563,19598` |
 | `effects_that_depend_on_the_move_id_still_resolve_without_protect` | `data/moves.ts:3458,4801,5321,12332,12649,12744,13141,13990,14707,15542,16004,18479,18659,19880` |
 | `multi_hit_moves_still_hit_several_times_without_protect` | `sim/battle-actions.ts:920-1010` |
 | `spiky_shield_damages_the_attacker_once_per_move` | `sim/battle-actions.ts:618-651`, `data/moves.ts:17563-17579` |
 | `a_protected_high_jump_kick_still_crashes` | `data/moves.ts:8904-8919` |
+| `every_shield_shares_the_streak_of_protect`, `kings_shield_and_obstruct_fail_when_the_foe_switches` | `data/moves.ts:9922-9927,12888-12893`, `data/conditions.ts:443` |
+| `a_crash_move_takes_the_effect_of_the_shield_before_the_crash`, `an_attacker_that_faints_from_spiky_shield_does_not_crash` | `data/moves.ts:1008,2046,9936,12902,16432,17562,8904-8919`, `sim/battle-actions.ts:618-651` |
+| `contact_shields_punish_an_ineffective_attack_since_gen7`, `an_ineffective_crash_move_still_crashes_against_a_shield`, `scrappy_and_grounding_let_a_shield_punish_in_every_generation`, `an_ineffective_attack_without_contact_or_without_a_shield_has_no_effect` | `sim/battle-actions.ts:618-662`, `sim/pokemon.ts:2258`, `data/moves.ts:1008,2046,9936,12902,16432,17562` |
+| `psychic_terrain_stops_a_priority_move_before_the_shield` | `data/moves.ts:14100-14134,17562` |
 
 ## tests/test_gen1_gen2_two_turn_moves.rs
 
@@ -401,6 +409,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `protect_family_shares_per_slot_stall_and_a_failed_roll_spends_pp` | `data/conditions.ts:443`, `data/mods/gen4/conditions.ts:138`, `data/mods/gen5/conditions.ts:24` |
 | `protect_counts_a_recharging_ally_as_pending` | `sim/battle-queue.ts:315`, `sim/pokemon.ts:988`, `data/moves.ts:4823,13978,14505,20826` |
 | `slot_shields_use_the_correct_status_filter_and_contact_effect` | `data/moves.ts:985,2023,9912,12878,16409,17539`, `data/mods/gen7/moves.ts:496` |
+| `an_older_text_that_holds_protect_for_obstruct_still_lowers_defense` | `data/moves.ts:12902-12920` |
+| `a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles` | `data/moves.ts:8904-8919,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496` |
 | `a_protected_target_keeps_the_field_effects` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458-3485,12332,13990,14707-14722` |
 | `crafty_shield_stops_defog` | `data/moves.ts:3146,3458` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |

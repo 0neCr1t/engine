@@ -373,6 +373,20 @@ fn get_defending_types(
     defender_types
 }
 
+pub(crate) fn type_chart_immunity(
+    attacking_side: &Side,
+    defending_side: &Side,
+    choice: &Choice,
+) -> bool {
+    let defending_types = get_defending_types(
+        defending_side,
+        defending_side.get_active_immutable(),
+        attacking_side.get_active_immutable(),
+        choice,
+    );
+    _type_effectiveness_modifier(&choice.move_type, &defending_types) == 0.0
+}
+
 fn get_attacking_and_defending_stats(
     attacker: &Pokemon,
     defender: &Pokemon,
@@ -1468,6 +1482,7 @@ fn champions_bypass_protect(
         || vs.contains(&PokemonVolatileStatus::SPIKYSHIELD)
         || vs.contains(&PokemonVolatileStatus::BANEFULBUNKER)
         || vs.contains(&PokemonVolatileStatus::KINGSSHIELD)
+        || vs.contains(&PokemonVolatileStatus::OBSTRUCT)
         || vs.contains(&PokemonVolatileStatus::BURNINGBULWARK)
         || vs.contains(&PokemonVolatileStatus::SILKTRAP);
     let sc = &defending_side.side_conditions;

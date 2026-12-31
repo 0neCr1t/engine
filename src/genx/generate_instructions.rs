@@ -45,7 +45,8 @@ use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
 
 use super::damage_calc::calculate_futuresight_damage;
 use super::damage_calc::{
-    calculate_damage, is_semi_invulnerable, type_effectiveness_modifier, DamageRolls,
+    calculate_damage, is_semi_invulnerable, type_chart_immunity, type_effectiveness_modifier,
+    DamageRolls,
 };
 #[cfg(feature = "doubles")]
 use super::items::{
@@ -179,14 +180,19 @@ pub const SALT_CURE_DAMAGE_DIVISOR: f32 = 16.0;
 pub const SIDE_CONDITION_DURATION: i8 = 5;
 pub const TAILWIND_DURATION: i8 = 4;
 
-const PROTECT_VOLATILES: [PokemonVolatileStatus; 6] = [
+const PROTECT_VOLATILES: [PokemonVolatileStatus; 8] = [
     PokemonVolatileStatus::PROTECT,
+    PokemonVolatileStatus::KINGSSHIELD,
+    PokemonVolatileStatus::OBSTRUCT,
     PokemonVolatileStatus::BANEFULBUNKER,
     PokemonVolatileStatus::BURNINGBULWARK,
     PokemonVolatileStatus::SPIKYSHIELD,
     PokemonVolatileStatus::SILKTRAP,
     PokemonVolatileStatus::ENDURE,
 ];
+
+const TYPE_IMMUNITY_PRECEDES_PROTECT: bool =
+    cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"));
 
 #[cfg(feature = "doubles")]
 const MOVE_INDICES: [PokemonMoveIndex; 4] = [
@@ -2954,7 +2960,7 @@ pub(crate) fn generate_doubles_hit(
     let protected = ins.percentage > 0.0
         && recipient.targeted
         && !recipient.psychic_blocked
-        && !(immune && cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6")))
+        && !(immune && TYPE_IMMUNITY_PRECEDES_PROTECT)
         && apply_doubles_protection(state, side_ref, &mut choice, recipient.target_category);
     if protected {
         let mut blocked = Vec::new();
@@ -3143,8 +3149,7 @@ pub(crate) const DOUBLES_GUARDS: [PokemonSideCondition; 4] = [
     PokemonSideCondition::MatBlock,
 ];
 
-#[cfg(feature = "doubles")]
-const SLOT_SHIELDS: [(PokemonVolatileStatus, Choices, bool); 6] = [
+const SLOT_SHIELDS: [(PokemonVolatileStatus, Choices, bool); 7] = [
     (PokemonVolatileStatus::PROTECT, Choices::PROTECT, true),
     (
         PokemonVolatileStatus::SPIKYSHIELD,
@@ -3161,6 +3166,7 @@ const SLOT_SHIELDS: [(PokemonVolatileStatus, Choices, bool); 6] = [
         Choices::KINGSSHIELD,
         false,
     ),
+    (PokemonVolatileStatus::OBSTRUCT, Choices::OBSTRUCT, false),
     (PokemonVolatileStatus::SILKTRAP, Choices::SILKTRAP, false),
     (
         PokemonVolatileStatus::BURNINGBULWARK,
@@ -3172,7 +3178,7 @@ const SLOT_SHIELDS: [(PokemonVolatileStatus, Choices, bool); 6] = [
 #[cfg(feature = "doubles")]
 pub(crate) fn protection_volatile(move_id: Choices) -> Option<PokemonVolatileStatus> {
     let shield = match move_id {
-        Choices::DETECT | Choices::OBSTRUCT => Choices::PROTECT,
+        Choices::DETECT => Choices::PROTECT,
         Choices::ENDURE => return Some(PokemonVolatileStatus::ENDURE),
         _ => move_id,
     };
@@ -3181,19 +3187,67 @@ pub(crate) fn protection_volatile(move_id: Choices) -> Option<PokemonVolatileSta
         .find_map(|&(status, id, _)| (id == shield).then_some(status))
 }
 
-#[cfg(feature = "doubles")]
-fn protection_stops_status(shield: Choices) -> bool {
+fn active_shield(side: &Side) -> Option<Choices> {
     SLOT_SHIELDS
         .iter()
-        .any(|&(_, move_id, status)| shield == move_id && status)
+        .find_map(|&(status, shield, _)| side.volatile_statuses.contains(&status).then_some(shield))
+}
+
+fn shield_blocks(shield: Choices, choice: &Choice) -> bool {
+    choice.flags.protect
+        && (choice.category != MoveCategory::Status
+            || SLOT_SHIELDS
+                .iter()
+                .any(|&(_, move_id, blocks_status)| shield == move_id && blocks_status))
+}
+
+fn stop_at_shield(choice: &mut Choice, contact_shield: Option<Choices>) {
+    choice.remove_effects_for_protect();
+    if choice.crash.is_some() {
+        choice.accuracy = 0.0;
+    }
+    let mut boosts = StatBoosts::default();
+    match contact_shield {
+        Some(Choices::SPIKYSHIELD) => {
+            choice.heal = Some(Heal {
+                target: MoveTarget::User,
+                amount: -0.125,
+            })
+        }
+        Some(Choices::BANEFULBUNKER) => {
+            choice.status = Some(Status {
+                target: MoveTarget::User,
+                status: PokemonStatus::POISON,
+            })
+        }
+        Some(Choices::BURNINGBULWARK) => {
+            choice.status = Some(Status {
+                target: MoveTarget::User,
+                status: PokemonStatus::BURN,
+            })
+        }
+        Some(Choices::KINGSSHIELD) => {
+            boosts.attack = if cfg!(any(feature = "gen6", feature = "gen7")) {
+                -2
+            } else {
+                -1
+            }
+        }
+        Some(Choices::OBSTRUCT) => boosts.defense = -2,
+        Some(Choices::SILKTRAP) => boosts.speed = -1,
+        _ => {}
+    }
+    if boosts != StatBoosts::default() {
+        choice.boost = Some(Boost {
+            target: MoveTarget::User,
+            boosts,
+        });
+    }
 }
 
 #[cfg(feature = "doubles")]
 fn slot_protection(side: &Side) -> Option<Choices> {
-    let (_, mut shield, _) = SLOT_SHIELDS
-        .iter()
-        .copied()
-        .find(|(status, _, _)| side.volatile_statuses.contains(status))?;
+    let mut shield = active_shield(side)?;
     if shield == Choices::PROTECT {
         if let LastUsedMove::Move(index) = side.last_used_move {
             if side.get_active_immutable().moves[&index].id == Choices::OBSTRUCT {
@@ -3245,16 +3299,11 @@ fn apply_doubles_protection(
                         target_category,
                         MoveTargetCategory::AllAdjacent | MoveTargetCategory::AllAdjacentFoes
                     ))));
-    let shield = slot_protection(target)
-        .filter(|shield| choice.flags.protect && (!status || protection_stops_status(*shield)));
+    let shield = slot_protection(target).filter(|shield| shield_blocks(*shield, choice));
     if !guard && shield.is_none() {
         return false;
     }
 
-    choice.remove_effects_for_protect();
-    if choice.crash.is_some() {
-        choice.accuracy = 0.0;
-    }
     let pads = source.get_active_immutable().item == Items::PROTECTIVEPADS
         && doubles_item_active(
             state,
@@ -3263,43 +3312,8 @@ fn apply_doubles_protection(
                 slot: 0,
             },
         );
-    if choice.flags.contact && !guard && !pads {
-        let mut boosts = StatBoosts::default();
-        match shield {
-            Some(Choices::SPIKYSHIELD) => {
-                choice.heal = Some(Heal {
-                    target: MoveTarget::User,
-                    amount: -0.125,
-                })
-            }
-            Some(Choices::BANEFULBUNKER | Choices::BURNINGBULWARK) => {
-                choice.status = Some(Status {
-                    target: MoveTarget::User,
-                    status: if shield == Some(Choices::BANEFULBUNKER) {
-                        PokemonStatus::POISON
-                    } else {
-                        PokemonStatus::BURN
-                    },
-                })
-            }
-            Some(Choices::KINGSSHIELD) => {
-                boosts.attack = if cfg!(any(feature = "gen6", feature = "gen7")) {
-                    -2
-                } else {
-                    -1
-                }
-            }
-            Some(Choices::OBSTRUCT) => boosts.defense = -2,
-            Some(Choices::SILKTRAP) => boosts.speed = -1,
-            _ => {}
-        }
-        if boosts != StatBoosts::default() {
-            choice.boost = Some(Boost {
-                target: MoveTarget::User,
-                boosts,
-            });
-        }
-    }
+    let punishes = choice.flags.contact && !guard && !pads;
+    stop_at_shield(choice, shield.filter(|_| punishes));
     true
 }
 
@@ -3928,15 +3942,15 @@ fn move_has_no_effect(
             }
             LastUsedMove::Switch(_) => true,
         };
-    } else if check_psychic_terrain
-        && state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
+    }
+    check_psychic_terrain && psychic_terrain_blocks(state, choice, defender)
+}
+
+fn psychic_terrain_blocks(state: &State, choice: &Choice, defender: &Pokemon) -> bool {
+    state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
         && defender.is_grounded()
         && choice.target == MoveTarget::Opponent
         && choice.priority > 0
-    {
-        return true;
-    }
-    false
 }
 
 fn abort_forced_move(
@@ -4087,9 +4101,8 @@ fn before_move<const STRUGGLE: bool>(
         true,
         true,
     );
-    let (attacker, defender) = state.get_both_sides_immutable(attacking_side);
-    charge_move(choice, attacker);
-    apply_protect(choice, defender)
+    charge_move(choice, state.get_side_immutable(attacking_side));
+    apply_protect(state, choice, attacking_side)
 }
 
 fn before_move_hooks<const STRUGGLE: bool>(
@@ -4198,18 +4211,6 @@ fn finish_protected_move(
     mut instructions: StateInstructions,
     final_instructions: &mut Vec<StateInstructions>,
 ) {
-    if choice.crash.is_some() {
-        check_move_hit_or_miss(
-            state,
-            choice,
-            attacking_side,
-            None,
-            &mut instructions,
-            final_instructions,
-        );
-        state.reverse_instructions(&instructions.instruction_list);
-        return;
-    }
     if let Some(status) = &choice.status {
         get_instructions_from_status_effects(
             state,
@@ -4225,81 +4226,51 @@ fn finish_protected_move(
     if let Some(boost) = &choice.boost {
         get_instructions_from_boosts(state, boost, attacking_side, &mut instructions);
     }
+    let attacker = state
+        .get_side_immutable(attacking_side)
+        .get_active_immutable();
+    if choice.crash.is_some() && attacker.hp > 0 {
+        check_move_hit_or_miss(
+            state,
+            choice,
+            attacking_side,
+            None,
+            &mut instructions,
+            final_instructions,
+        );
+        state.reverse_instructions(&instructions.instruction_list);
+        return;
+    }
     state.reverse_instructions(&instructions.instruction_list);
     final_instructions.push(instructions);
 }
 
-fn apply_protect(choice: &mut Choice, defending_side: &Side) -> bool {
-    let blocks_every_category = defending_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::PROTECT)
-        || defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::SPIKYSHIELD)
-        || defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::BANEFULBUNKER);
-    let blocks_attacks = defending_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::BURNINGBULWARK)
-        || defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::SILKTRAP);
-    if choice.flags.protect
-        && (blocks_every_category || (blocks_attacks && choice.category != MoveCategory::Status))
-    {
-        choice.remove_effects_for_protect();
-        if choice.crash.is_some() {
-            choice.accuracy = 0.0;
-        }
+fn apply_protect(state: &State, choice: &mut Choice, attacking_side: &SideReference) -> bool {
+    let defender = state.get_side_immutable(&attacking_side.get_other_side());
+    let Some(shield) = active_shield(defender).filter(|shield| shield_blocks(*shield, choice))
+    else {
+        return false;
+    };
+    let punishes = choice.flags.contact
+        && !(TYPE_IMMUNITY_PRECEDES_PROTECT
+            && target_is_immune_to_attack_type(state, choice, attacking_side));
+    stop_at_shield(choice, punishes.then_some(shield));
+    true
+}
 
-        if defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::SPIKYSHIELD)
-            && choice.flags.contact
-        {
-            choice.heal = Some(Heal {
-                target: MoveTarget::User,
-                amount: -0.125,
-            })
-        } else if defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::BANEFULBUNKER)
-            && choice.flags.contact
-        {
-            choice.status = Some(Status {
-                target: MoveTarget::User,
-                status: PokemonStatus::POISON,
-            })
-        } else if defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::BURNINGBULWARK)
-            && choice.flags.contact
-        {
-            choice.status = Some(Status {
-                target: MoveTarget::User,
-                status: PokemonStatus::BURN,
-            })
-        } else if defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::SILKTRAP)
-            && choice.flags.contact
-        {
-            choice.boost = Some(Boost {
-                target: MoveTarget::User,
-                boosts: StatBoosts {
-                    attack: 0,
-                    defense: 0,
-                    special_attack: 0,
-                    special_defense: 0,
-                    speed: -1,
-                    accuracy: 0,
-                },
-            })
-        }
-        return true;
+fn target_is_immune_to_attack_type(
+    state: &State,
+    choice: &Choice,
+    attacking_side: &SideReference,
+) -> bool {
+    if choice.move_id == Choices::STRUGGLE {
+        return false;
     }
-    false
+    if choice.move_type == PokemonType::GROUND {
+        return !active_is_grounded(state, &attacking_side.get_other_side());
+    }
+    let (attacker, defender) = state.get_both_sides_immutable(attacking_side);
+    type_chart_immunity(attacker, defender, choice)
 }
 
 pub(crate) fn generate_instructions_from_existing_status_conditions(
@@ -4941,7 +4912,15 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         return;
     }
 
-    if move_has_no_effect(state, &choice, &attacking_side, true) {
+    let no_effect = if protected && !TYPE_IMMUNITY_PRECEDES_PROTECT {
+        let defender = state
+            .get_side_immutable(&attacking_side.get_other_side())
+            .get_active_immutable();
+        psychic_terrain_blocks(state, choice, defender)
+    } else {
+        move_has_no_effect(state, &choice, &attacking_side, true)
+    };
+    if no_effect {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
         return;
@@ -6710,6 +6689,8 @@ fn residual_protect(
 ) {
     let possible_statuses = [
         PokemonVolatileStatus::PROTECT,
+        PokemonVolatileStatus::KINGSSHIELD,
+        PokemonVolatileStatus::OBSTRUCT,
         PokemonVolatileStatus::BANEFULBUNKER,
         PokemonVolatileStatus::BURNINGBULWARK,
         PokemonVolatileStatus::SPIKYSHIELD,
@@ -7546,6 +7527,7 @@ fn residual_pending(state: &mut State, pos: &BattlePosition, event: Residual) ->
                     V::FLINCH,
                     V::HELPINGHAND,
                     V::PROTECT,
+                    V::OBSTRUCT,
                     V::BANEFULBUNKER,
                     V::BURNINGBULWARK,
                     V::SPIKYSHIELD,
