@@ -45,7 +45,7 @@ in older states and states waiting to replace Pokémon that fainted to residuals
 | 6 | `active_index` | 0–5. |
 | 7 | side conditions | See below. |
 | 8 | volatile statuses | Names separated by `:`. Empty when there are none. |
-| 9 | volatile durations | `confusion;encore;lockedmove;slowstart;taunt;yawn`, then optional parts described in [State text](doubles.md#state-text). `confusion` counts the attempts to move made while confused. |
+| 9 | volatile durations | `confusion;encore;lockedmove;slowstart;taunt;yawn`, then optional parts described in [State text](doubles.md#state-text). `confusion` counts the attempts to move made while confused. Gen1 can add a [partial trap lock](#partial-trap-lock). |
 | 10 | `substitute_health` | |
 | 11–17 | boosts | Attack, Defense, Special Attack, Special Defense, Speed, accuracy, evasion. |
 | 18, 19 | Wish | Turns, then HP to heal. |
@@ -71,6 +71,22 @@ The writer ends a non-empty volatile list with `:` and writes no `;` after
 `State::deserialize` turns the empty item after the last `:` into a `NONE`
 volatile, so writing the state again adds `NONE:` to the list. This has no
 effect on the battle. `State::try_deserialize` does not add it.
+
+### Partial trap lock
+
+Gen1 ends the volatile durations with an optional part, `;p:<slot>:<uses>:<damage>`,
+on the side that has to repeat Bind, Clamp, Fire Spin or Wrap:
+
+| Value | Range | Meaning |
+| --- | --- | --- |
+| `slot` | 0–3 | Move slot of the user. |
+| `uses` | 1–4 | Uses so far, the first hit included. |
+| `damage` | 0–32767 | Damage of every use. 0 against a Ghost held by Bind or Wrap. |
+
+It has an effect only while the other side has the volatile `PARTIALLYTRAPPED`.
+Omission means that the user is free, as in older texts. `State::deserialize`
+panics on an invalid value, and Python raises `ValueError`. Other generations
+neither write nor read it.
 
 ## Pokémon
 

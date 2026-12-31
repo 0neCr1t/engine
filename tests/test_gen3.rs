@@ -1,16 +1,16 @@
 #![cfg(feature = "gen3")]
 
 use poke_engine::choices::{Choices, MOVES};
-use poke_engine::engine::abilities::Abilities;
+use poke_engine::engine::abilities::{Abilities, WEATHER_ABILITY_TURNS};
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Weather};
 use poke_engine::instruction::ChangeSideConditionInstruction;
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
-    ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, DamageInstruction,
-    DecrementFutureSightInstruction, DecrementWishInstruction, EnableMoveInstruction,
-    HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, ChangeWeather,
+    DamageInstruction, DecrementFutureSightInstruction, DecrementWishInstruction,
+    EnableMoveInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetSecondMoveSwitchOutMoveInstruction, SetSleepTurnsInstruction, StateInstructions,
     SwitchInstruction, ToggleBatonPassingInstruction,
 };
@@ -1730,4 +1730,213 @@ fn add_substitute(side: &mut Side) {
     side.volatile_statuses
         .insert(PokemonVolatileStatus::SUBSTITUTE);
     side.substitute_health = 25;
+}
+
+#[test]
+fn test_entry_abilities_need_the_entrant_to_survive_spikes() {
+    let weather = |new_weather| {
+        Instruction::ChangeWeather(ChangeWeather {
+            new_weather,
+            new_weather_turns_remaining: WEATHER_ABILITY_TURNS,
+            previous_weather: Weather::NONE,
+            previous_weather_turns_remaining: -1,
+        })
+    };
+    let intimidate = Instruction::Boost(BoostInstruction {
+        side_ref: SideReference::SideTwo,
+        stat: PokemonBoostableStat::Attack,
+        amount: -1,
+    });
+    for (ability, effect) in [
+        (Abilities::DRIZZLE, weather(Weather::RAIN)),
+        (Abilities::DROUGHT, weather(Weather::SUN)),
+        (Abilities::INTIMIDATE, intimidate),
+    ]
+    .iter()
+    {
+        for &(hp, survives) in [(30, false), (31, true)].iter() {
+            let mut state = State::default();
+            state.side_one.side_conditions.spikes = 1;
+            state.side_one.pokemon[PokemonIndex::P1].ability = *ability;
+            state.side_one.pokemon[PokemonIndex::P1].hp = hp;
+            state.side_one.pokemon[PokemonIndex::P1].maxhp = 240;
+
+            let vec_of_instructions = switch_in_against_spikes(&mut state);
+
+            let expected = vec![
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P0,
+                    next_index: PokemonIndex::P1,
+                }),
+                damage_side(SideReference::SideOne, 30),
+                if survives {
+                    effect.clone()
+                } else {
+                    Instruction::ToggleEndOfTurnPending
+                },
+            ];
+            assert_eq!(vec_of_instructions, single_branch(expected));
+        }
+    }
+}
+
+#[test]
+fn test_gen3_partial_trapping_does_not_reach_a_substituted_target() {
+    for attack in [
+        Choices::WRAP,
+        Choices::BIND,
+        Choices::CLAMP,
+        Choices::WHIRLPOOL,
+        Choices::FIRESPIN,
+        Choices::SANDTOMB,
+    ] {
+        for substitute_health in [1, 1000] {
+            let mut state = State::default();
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::SUBSTITUTE);
+            state.side_two.substitute_health = substitute_health;
+
+            let branches = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                attack,
+                Choices::SPLASH,
+            );
+
+            let hits: Vec<_> = branches
+                .iter()
+                .filter(|branch| !branch.instruction_list.is_empty())
+                .collect();
+            assert!(!hits.is_empty(), "{:?}", attack);
+            for branch in hits {
+                match substitute_health {
+                    1 => assert_eq!(
+                        branch.instruction_list,
+                        [
+                            Instruction::DamageSubstitute(DamageInstruction {
+                                side_ref: SideReference::SideTwo,
+                                damage_amount: 1,
+                            }),
+                            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                                side_ref: SideReference::SideTwo,
+                                volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+                            }),
+                        ],
+                        "{attack:?}"
+                    ),
+                    _ => assert!(
+                        matches!(
+                            branch.instruction_list[..],
+                            [Instruction::DamageSubstitute(_)]
+                        ),
+                        "{:?} {:?}",
+                        attack,
+                        branch
+                    ),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_gen3_nightmare_fails_against_a_substitute() {
+    let mut state = State::default();
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    state.side_two.substitute_health = 25;
+
+    let branches = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::NIGHTMARE,
+        Choices::SPLASH,
+    );
+
+    assert_eq!(
+        branches,
+        [StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![],
+        }]
+    );
+}
+
+#[test]
+fn test_fainted_air_lock_no_longer_suppresses_the_weather() {
+    for suppressor in [Abilities::CLOUDNINE, Abilities::AIRLOCK] {
+        let mut state = State::default();
+        state.weather.weather_type = Weather::SAND;
+        state.weather.turns_remaining = 5;
+        state.side_two.get_active().ability = suppressor;
+        state.side_two.get_active().hp = 1;
+        for index in [
+            PokemonIndex::P1,
+            PokemonIndex::P2,
+            PokemonIndex::P3,
+            PokemonIndex::P4,
+            PokemonIndex::P5,
+        ] {
+            state.side_two.pokemon[index].hp = 0;
+        }
+
+        let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::POUND,
+            Choices::SPLASH,
+        );
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 1,
+                }),
+                Instruction::DecrementWeatherTurnsRemaining,
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 6,
+                }),
+            ],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions, "{suppressor:?}");
+    }
+}
+
+#[test]
+fn test_rain_dish_heals_once_air_lock_faints_to_poison() {
+    let mut state = State::default();
+    state.weather.weather_type = Weather::RAIN;
+    state.weather.turns_remaining = 5;
+    state.side_one.get_active().ability = Abilities::RAINDISH;
+    state.side_one.get_active().hp = 50;
+    state.side_two.get_active().ability = Abilities::AIRLOCK;
+    state.side_two.get_active().status = PokemonStatus::POISON;
+    state.side_two.get_active().hp = 1;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::DecrementWeatherTurnsRemaining,
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 1,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: 6,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
 }
