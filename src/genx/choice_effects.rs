@@ -17,7 +17,9 @@ use super::generate_instructions::{
     set_weather,
 };
 #[cfg(feature = "doubles")]
-use super::generate_instructions::{apply_boost_focused, doubles_active_is_grounded};
+use super::generate_instructions::{
+    apply_boost_focused, damage_after_survival, doubles_active_is_grounded, Gen4FocusSash,
+};
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
@@ -2456,10 +2458,11 @@ pub fn beat_up_hit_powers(side: &Side) -> Vec<f32> {
 }
 
 #[cfg(feature = "doubles")]
-pub(crate) fn run_beat_up_doubles(
+pub(super) fn run_beat_up_doubles(
     state: &mut State,
     choice: &mut Choice,
     attacking_side_ref: &SideReference,
+    gen4_sash: &mut Gen4FocusSash,
     instructions: &mut StateInstructions,
 ) -> u8 {
     let def_ref = attacking_side_ref.get_other_side();
@@ -2525,29 +2528,14 @@ pub(crate) fn run_beat_up_doubles(
                 );
             }
         } else {
-            let sturdy = effective_ability_focused(state, &def_ref) == Abilities::STURDY;
-            let def_side = state.get_side_immutable(&def_ref);
-            let def_pkmn = def_side.get_active_immutable();
-            let mut dealt = dmg.min(def_pkmn.hp);
-            let endure = def_side
-                .volatile_statuses
-                .contains(&PokemonVolatileStatus::ENDURE);
-            let full_hp = def_pkmn.hp == def_pkmn.maxhp;
-            let sash = full_hp && !endure && !sturdy && def_pkmn.item == Items::FOCUSSASH;
-            if dealt >= def_pkmn.hp && (endure || (full_hp && sturdy) || sash) {
-                dealt -= 1;
-                if sash {
-                    push_and_apply(
-                        state,
-                        instructions,
-                        Instruction::ChangeItem(ChangeItemInstruction {
-                            side_ref: def_ref,
-                            current_item: Items::FOCUSSASH,
-                            new_item: Items::NONE,
-                        }),
-                    );
-                }
-            }
+            let dealt = damage_after_survival(
+                state,
+                &hit_choice,
+                *attacking_side_ref,
+                dmg,
+                gen4_sash,
+                instructions,
+            );
             if dealt > 0 {
                 push_and_apply(
                     state,
@@ -2869,10 +2857,6 @@ fn choice_special_effect_doubles(
                     instructions,
                 );
             }
-            true
-        }
-        Choices::BEATUP => {
-            run_beat_up_doubles(state, choice, attacking_side_ref, instructions);
             true
         }
         Choices::SKILLSWAP => {

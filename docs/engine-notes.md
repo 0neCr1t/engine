@@ -97,6 +97,16 @@ The number of hits is fixed instead of branching:
 Accuracy is checked once per move, not once per hit. `Choice::multi_accuracy`
 only excludes moves from the minimum power of Terastallized moves.
 
+### Lethal hits
+
+Survival effects check the incoming damage against the target's current HP.
+From gen5, a lethal hit checks Endure first, then effective Sturdy at full HP,
+then an active Focus Sash at full HP. Focus Sash is consumed before applying
+the reduced damage, including a hit that deals 0 HP to Shedinja. Gen4 prepares
+Focus Sash at full HP and consumes it after the move if any hit needed it.
+The gen3 damage path applies Endure to lethal hits. Sturdy's immunity to
+one-hit knockout moves depends on support for those moves.
+
 ### Defense stat selection
 
 Psyshock, Psystrike and Secret Sword select the Defense stat inside the damage
@@ -183,6 +193,9 @@ Gen1:
 Gen2:
 
 - A second Protect in a row always fails.
+- The state does not record who used Mean Look or Spider Web. The target stays
+  trapped until the foe's active Pokémon leaves the field other than by Baton
+  Pass, which hands the trap on as in Showdown.
 
 ## Evaluation
 

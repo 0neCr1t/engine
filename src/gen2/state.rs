@@ -414,6 +414,9 @@ impl Side {
         } else if self
             .volatile_statuses
             .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+            || self
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::TRAPPED)
         {
             return true;
         }
