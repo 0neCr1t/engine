@@ -47,7 +47,7 @@ for (const gen of [1, 2, 3]) {
     return [
       move.id.toUpperCase(),
       move.basePower,
-      move.accuracy === true ? 100 : move.accuracy,
+      move.accuracy,
       move.priority,
       fraction(move.drain),
       fraction(move.recoil),

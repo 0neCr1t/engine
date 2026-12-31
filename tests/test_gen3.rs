@@ -1019,6 +1019,55 @@ fn generate_reversible_instructions(
 }
 
 #[test]
+fn test_entry_abilities_need_the_entrant_to_survive_spikes() {
+    let weather = |new_weather| {
+        Instruction::ChangeWeather(ChangeWeather {
+            new_weather,
+            new_weather_turns_remaining: WEATHER_ABILITY_TURNS,
+            previous_weather: Weather::NONE,
+            previous_weather_turns_remaining: -1,
+        })
+    };
+    let intimidate = Instruction::Boost(BoostInstruction {
+        side_ref: SideReference::SideTwo,
+        stat: PokemonBoostableStat::Attack,
+        amount: -1,
+    });
+    for (ability, effect) in [
+        (Abilities::DRIZZLE, weather(Weather::RAIN)),
+        (Abilities::DROUGHT, weather(Weather::SUN)),
+        (Abilities::INTIMIDATE, intimidate),
+    ]
+    .iter()
+    {
+        for &(hp, survives) in [(30, false), (31, true)].iter() {
+            let mut state = State::default();
+            state.side_one.side_conditions.spikes = 1;
+            state.side_one.pokemon[PokemonIndex::P1].ability = *ability;
+            state.side_one.pokemon[PokemonIndex::P1].hp = hp;
+            state.side_one.pokemon[PokemonIndex::P1].maxhp = 240;
+
+            let vec_of_instructions = switch_in_against_spikes(&mut state);
+
+            let expected = vec![
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P0,
+                    next_index: PokemonIndex::P1,
+                }),
+                damage_side(SideReference::SideOne, 30),
+                if survives {
+                    effect.clone()
+                } else {
+                    Instruction::ToggleEndOfTurnPending
+                },
+            ];
+            assert_eq!(vec_of_instructions, single_branch(expected));
+        }
+    }
+}
+
+#[test]
 fn test_recharge_turn_runs_the_end_of_turn_when_the_foe_switches() {
     for (recharging_side, side_one_move, side_two_move) in [
         (
@@ -1730,55 +1779,6 @@ fn add_substitute(side: &mut Side) {
     side.volatile_statuses
         .insert(PokemonVolatileStatus::SUBSTITUTE);
     side.substitute_health = 25;
-}
-
-#[test]
-fn test_entry_abilities_need_the_entrant_to_survive_spikes() {
-    let weather = |new_weather| {
-        Instruction::ChangeWeather(ChangeWeather {
-            new_weather,
-            new_weather_turns_remaining: WEATHER_ABILITY_TURNS,
-            previous_weather: Weather::NONE,
-            previous_weather_turns_remaining: -1,
-        })
-    };
-    let intimidate = Instruction::Boost(BoostInstruction {
-        side_ref: SideReference::SideTwo,
-        stat: PokemonBoostableStat::Attack,
-        amount: -1,
-    });
-    for (ability, effect) in [
-        (Abilities::DRIZZLE, weather(Weather::RAIN)),
-        (Abilities::DROUGHT, weather(Weather::SUN)),
-        (Abilities::INTIMIDATE, intimidate),
-    ]
-    .iter()
-    {
-        for &(hp, survives) in [(30, false), (31, true)].iter() {
-            let mut state = State::default();
-            state.side_one.side_conditions.spikes = 1;
-            state.side_one.pokemon[PokemonIndex::P1].ability = *ability;
-            state.side_one.pokemon[PokemonIndex::P1].hp = hp;
-            state.side_one.pokemon[PokemonIndex::P1].maxhp = 240;
-
-            let vec_of_instructions = switch_in_against_spikes(&mut state);
-
-            let expected = vec![
-                Instruction::Switch(SwitchInstruction {
-                    side_ref: SideReference::SideOne,
-                    previous_index: PokemonIndex::P0,
-                    next_index: PokemonIndex::P1,
-                }),
-                damage_side(SideReference::SideOne, 30),
-                if survives {
-                    effect.clone()
-                } else {
-                    Instruction::ToggleEndOfTurnPending
-                },
-            ];
-            assert_eq!(vec_of_instructions, single_branch(expected));
-        }
-    }
 }
 
 #[test]

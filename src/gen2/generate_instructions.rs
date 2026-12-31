@@ -1358,11 +1358,6 @@ pub fn generate_instructions_from_move(
         return;
     }
 
-    if !choice.first_move && defender_choice.flags.drag {
-        final_instructions.push(incoming_instructions);
-        return;
-    }
-
     let first_move = choice.first_move;
     state.apply_instructions(&incoming_instructions.instruction_list);
 

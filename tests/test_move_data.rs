@@ -86,6 +86,9 @@ mod showdown_table {
         "secondaries",
     ];
 
+    const NEVER_MISSES: &str = "true";
+    const NEVER_MISSES_IN_THE_TABLE: [&str; 2] = ["100", "inf"];
+
     const EXCEPTIONS: &[(&str, &str, &[Choices])] = &[
         (
             "flags",
@@ -194,8 +197,14 @@ mod showdown_table {
             names.insert(values[0].to_string());
             let actual = describe(&MOVES[&move_id]);
             for (index, field) in FIELDS.iter().enumerate() {
-                if values[index + 1] != actual[index] {
-                    differences.push((*field, values[0], values[index + 1], actual[index].clone()));
+                let expected = values[index + 1];
+                let matches = if expected == NEVER_MISSES {
+                    NEVER_MISSES_IN_THE_TABLE.contains(&actual[index].as_str())
+                } else {
+                    expected == actual[index]
+                };
+                if !matches {
+                    differences.push((*field, values[0], expected, actual[index].clone()));
                 }
             }
         }
@@ -233,7 +242,7 @@ mod showdown_table {
         });
         [
             number(choice.base_power),
-            number(choice.accuracy.min(100.0)),
+            number(choice.accuracy),
             choice.priority.to_string(),
             fraction(choice.drain),
             fraction(choice.recoil),

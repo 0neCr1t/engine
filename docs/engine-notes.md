@@ -272,7 +272,8 @@ built, and building the table panics if it inserts a move twice.
 `tests/test_move_data.rs` compares base power, accuracy, priority, drain, recoil,
 flags, boosts, status and secondary effects of every move of gen1 to gen3 with
 the fixtures `tests/fixtures/gen1_move_data.txt` to `gen3_move_data.txt`, and
-lists each accepted difference. The fixtures hold Pokémon Showdown data,
+lists each accepted difference. Moves that never miss, `true` in the fixtures,
+have accuracy 100 in the table, or infinite for Transform. The fixtures hold Pokémon Showdown data,
 distributed under its [MIT license](../data/showdown-license.txt). Do not edit
 them by hand: run `node build` in a checkout of commit
 `7aa073fb2e466ad984fa24619312f87e42543a46`, and then
