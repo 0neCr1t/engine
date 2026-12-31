@@ -157,7 +157,7 @@ fn assert_side_two_flinches(
     side_two_damage: i16,
     flinch_percentage: f32,
 ) {
-    let mut state = tied_state(Choices::TACKLE, side_two_move);
+    let mut state = tied_state(Choices::POUND, side_two_move);
 
     let branches = run_turn(&mut state);
 

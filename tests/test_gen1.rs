@@ -86,8 +86,8 @@ fn test_same_speed_branch() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
-        Choices::TACKLE,
+        Choices::POUND,
+        Choices::POUND,
     );
 
     let expected_instructions = vec![
@@ -121,8 +121,8 @@ fn test_same_speed_branch_with_residuals() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
-        Choices::TACKLE,
+        Choices::POUND,
+        Choices::POUND,
     );
 
     let expected_instructions = vec![
@@ -156,8 +156,8 @@ fn test_same_speed_branch_with_residuals_for_both_sides() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
-        Choices::TACKLE,
+        Choices::POUND,
+        Choices::POUND,
     );
 
     let expected_instructions = vec![
@@ -309,7 +309,7 @@ fn test_gen1_swordsdance_while_burned_volatile_increases_damage() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::SPLASH,
     );
 
@@ -497,7 +497,7 @@ fn test_reflect_halves_physical_damage_as_volatile() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::SPLASH,
     );
 
@@ -708,7 +708,7 @@ fn test_counter_into_normal_move() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::COUNTER,
     );
 
@@ -1037,9 +1037,9 @@ fn test_foe_acts_once_when_a_sleeping_pokemon_selects_a_missable_move() {
     state.side_one.get_active().status = PokemonStatus::SLEEP;
 
     let vec_of_instructions =
-        generate_with_round_trip(&mut state, Choices::HYDROPUMP, Choices::TACKLE);
+        generate_with_round_trip(&mut state, Choices::HYDROPUMP, Choices::POUND);
 
-    let tackle = Instruction::Damage(DamageInstruction {
+    let pound = Instruction::Damage(DamageInstruction {
         side_ref: SideReference::SideOne,
         damage_amount: 48,
     });
@@ -1053,7 +1053,7 @@ fn test_foe_acts_once_when_a_sleeping_pokemon_selects_a_missable_move() {
                     new_turns: 1,
                     previous_turns: 0,
                 }),
-                tackle.clone(),
+                pound.clone(),
             ],
         },
         StateInstructions {
@@ -1071,7 +1071,7 @@ fn test_foe_acts_once_when_a_sleeping_pokemon_selects_a_missable_move() {
                     new_turns: 0,
                     previous_turns: 0,
                 }),
-                tackle,
+                pound,
             ],
         },
     ];
@@ -1204,13 +1204,13 @@ fn test_persion_using_slash_guaranteed_crit() {
 }
 
 #[test]
-fn test_persion_using_tackle_rolls_crit() {
+fn test_persion_using_pound_rolls_crit() {
     let mut state = State::default();
     state.side_one.get_active().id = PokemonName::PERSIAN;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::SPLASH,
     );
 
@@ -1289,7 +1289,7 @@ fn test_counter_hits_ghost_type() {
     state
         .side_two
         .get_active()
-        .replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M0, Choices::POUND);
 
     let vec_of_instructions = generate_instructions_from_move_pair(
         &mut state,
@@ -1329,7 +1329,7 @@ fn test_crit_roll_ignores_reflect() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::SPLASH,
     );
 
@@ -1360,7 +1360,7 @@ fn test_crit_roll_ignores_own_boost() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::SPLASH,
     );
 
@@ -1391,7 +1391,7 @@ fn test_crit_roll_ignores_other_boost() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::SPLASH,
     );
 
@@ -1422,7 +1422,7 @@ fn test_crit_roll_ignores_other_boost_negative_boost() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::SPLASH,
     );
 

@@ -158,13 +158,7 @@ pub fn calculate_damage(
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
     if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
         return None;
-    } else if defending_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::FLY)
-        || defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::DIG)
-    {
+    } else if defending_side.is_semi_invulnerable() {
         return Some((0, 0));
     }
 

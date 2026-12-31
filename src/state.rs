@@ -181,6 +181,13 @@ pub enum PokemonMoveIndex {
     M3,
 }
 impl PokemonMoveIndex {
+    const ALL: [PokemonMoveIndex; 4] = [
+        PokemonMoveIndex::M0,
+        PokemonMoveIndex::M1,
+        PokemonMoveIndex::M2,
+        PokemonMoveIndex::M3,
+    ];
+
     pub fn serialize(&self) -> String {
         match self {
             PokemonMoveIndex::M0 => "0".to_string(),
@@ -1021,7 +1028,53 @@ impl StateTrickRoom {
 pub(crate) const DISABLE_TIMER: usize = 0;
 pub(crate) const TRAP_SOURCE: usize = 6;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartialTrapLock {
+    pub move_index: PokemonMoveIndex,
+    pub uses: i8,
+    pub damage: i16,
+}
+
+impl PartialTrapLock {
+    pub fn try_from_values(
+        move_slot: i16,
+        uses: i16,
+        damage: i16,
+    ) -> Result<PartialTrapLock, String> {
+        if !cfg!(feature = "gen1")
+            || !(0..=3).contains(&move_slot)
+            || !(1..=4).contains(&uses)
+            || damage < 0
+        {
+            return Err(format!(
+                "invalid partial trap lock: {move_slot}:{uses}:{damage}"
+            ));
+        }
+        Ok(PartialTrapLock {
+            move_index: PokemonMoveIndex::ALL[move_slot as usize],
+            uses: uses as i8,
+            damage,
+        })
+    }
+
+    #[cfg(feature = "gen1")]
+    pub(crate) fn pack(lock: Option<PartialTrapLock>) -> (i8, i16) {
+        lock.map_or((0, 0), |lock| {
+            ((lock.move_index as i8) << 4 | lock.uses, lock.damage)
+        })
+    }
+
+    #[cfg(feature = "gen1")]
+    fn unpack(slot_and_uses: i8, damage: i16) -> Option<PartialTrapLock> {
+        (slot_and_uses != 0).then(|| PartialTrapLock {
+            move_index: PokemonMoveIndex::ALL[(slot_and_uses >> 4) as usize],
+            uses: slot_and_uses & 15,
+            damage,
+        })
+    }
+}
+
+#[derive(Clone)]
 pub struct VolatileStatusDurations {
     pub confusion: i8,
     pub encore: i8,
@@ -1030,10 +1083,33 @@ pub struct VolatileStatusDurations {
     pub taunt: i8,
     pub yawn: i8,
     pub timed: [i8; 7],
+    pub partial_trap_lock: Option<PartialTrapLock>,
     #[cfg(feature = "doubles")]
     pub ally_switch_streak: i8,
     #[cfg(feature = "doubles")]
     pub last_move_target: SlotTarget,
+}
+
+impl fmt::Debug for VolatileStatusDurations {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut durations = formatter.debug_struct("VolatileStatusDurations");
+        durations
+            .field("confusion", &self.confusion)
+            .field("encore", &self.encore)
+            .field("lockedmove", &self.lockedmove)
+            .field("slowstart", &self.slowstart)
+            .field("taunt", &self.taunt)
+            .field("yawn", &self.yawn)
+            .field("timed", &self.timed);
+        #[cfg(feature = "doubles")]
+        durations
+            .field("ally_switch_streak", &self.ally_switch_streak)
+            .field("last_move_target", &self.last_move_target);
+        if let Some(lock) = &self.partial_trap_lock {
+            durations.field("partial_trap_lock", lock);
+        }
+        durations.finish()
+    }
 }
 
 impl Default for VolatileStatusDurations {
@@ -1046,6 +1122,7 @@ impl Default for VolatileStatusDurations {
             taunt: 0,
             yawn: 0,
             timed: [0; 7],
+            partial_trap_lock: None,
             #[cfg(feature = "doubles")]
             ally_switch_streak: 0,
             #[cfg(feature = "doubles")]
@@ -1101,7 +1178,34 @@ impl VolatileStatusDurations {
                 serialized.push_str(&value.to_string());
             }
         }
+        if let Some(lock) = self.partial_trap_lock {
+            serialized.push_str(&format!(
+                ";p:{}:{}:{}",
+                lock.move_index.serialize(),
+                lock.uses,
+                lock.damage
+            ));
+        }
         serialized
+    }
+
+    pub fn split_partial_trap_lock(
+        serialized: &str,
+    ) -> Result<(&str, Option<PartialTrapLock>), String> {
+        if !cfg!(feature = "gen1") {
+            return Ok((serialized, None));
+        }
+        let Some((base, suffix)) = serialized.split_once(";p:") else {
+            return Ok((serialized, None));
+        };
+        let values: Option<Vec<i16>> = suffix.split(':').map(|part| part.parse().ok()).collect();
+        match values.as_deref() {
+            Some([move_slot, uses, damage]) => {
+                PartialTrapLock::try_from_values(*move_slot, *uses, *damage)
+                    .map(|lock| (base, Some(lock)))
+            }
+            _ => Err(format!("invalid partial trap lock: {suffix}")),
+        }
     }
 
     pub fn valid_timers(timed: &[i8; 7]) -> bool {
@@ -1135,6 +1239,7 @@ impl VolatileStatusDurations {
     }
 
     pub fn deserialize(serialized: &str) -> VolatileStatusDurations {
+        let (serialized, partial_trap_lock) = Self::split_partial_trap_lock(serialized).unwrap();
         let (serialized, timed) = Self::split_timed(serialized).unwrap();
         let split: Vec<&str> = serialized.split(";").collect();
         #[cfg(feature = "doubles")]
@@ -1152,6 +1257,7 @@ impl VolatileStatusDurations {
             taunt: split[4].parse::<i8>().unwrap(),
             yawn: split[5].parse::<i8>().unwrap(),
             timed,
+            partial_trap_lock,
             #[cfg(feature = "doubles")]
             ally_switch_streak: component(6),
             #[cfg(feature = "doubles")]
@@ -2229,6 +2335,22 @@ impl State {
         }
     }
 
+    #[cfg(feature = "gen1")]
+    fn change_partial_trap_lock(
+        &mut self,
+        side_ref: &SideReference,
+        slot_and_uses_change: i8,
+        damage_change: i16,
+    ) {
+        let lock = &mut self
+            .get_side(side_ref)
+            .volatile_status_durations
+            .partial_trap_lock;
+        let (slot_and_uses, damage) = PartialTrapLock::pack(*lock);
+        *lock =
+            PartialTrapLock::unpack(slot_and_uses + slot_and_uses_change, damage + damage_change);
+    }
+
     fn change_types(
         &mut self,
         side_reference: &SideReference,
@@ -2665,6 +2787,14 @@ impl State {
             Instruction::ToggleEndOfTurnPending => {
                 self.end_of_turn_pending = !self.end_of_turn_pending;
             }
+            #[cfg(feature = "gen1")]
+            Instruction::ChangePartialTrapLock(instruction) => {
+                self.change_partial_trap_lock(
+                    &instruction.side_ref,
+                    instruction.slot_and_uses_change,
+                    instruction.damage_change,
+                );
+            }
             #[cfg(feature = "doubles")]
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
             #[cfg(feature = "doubles")]
@@ -2903,6 +3033,14 @@ impl State {
             #[cfg(any(feature = "gen2", feature = "gen3"))]
             Instruction::ToggleEndOfTurnPending => {
                 self.end_of_turn_pending = !self.end_of_turn_pending;
+            }
+            #[cfg(feature = "gen1")]
+            Instruction::ChangePartialTrapLock(instruction) => {
+                self.change_partial_trap_lock(
+                    &instruction.side_ref,
+                    -instruction.slot_and_uses_change,
+                    -instruction.damage_change,
+                );
             }
             #[cfg(feature = "doubles")]
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
@@ -3811,6 +3949,7 @@ mod doubles {
                 taunt: v[4],
                 yawn: v[5],
                 timed,
+                partial_trap_lock: None,
                 ally_switch_streak: v.get(6).copied().unwrap_or_default(),
                 last_move_target: SlotTarget::from_code(target),
             })

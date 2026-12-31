@@ -381,6 +381,7 @@ fn available_move_slot_options(
         taunted,
         focused.can_use_tera(),
         focused.can_use_mega(),
+        focused.choice_lock_suspended(),
     );
     focused.retain_unblocked_moves(&mut raw_moves);
     if cfg!(feature = "champions") && matches!(focused.last_used_move, LastUsedMove::Move(_)) {
