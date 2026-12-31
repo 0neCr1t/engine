@@ -364,7 +364,8 @@ pub fn modify_choice(
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Choices::PURSUIT => {
+        #[cfg(feature = "doubles")]
+        Choices::PURSUIT if is_doubles_state(state) => {
             if defender_choice.category == MoveCategory::Switch {
                 attacker_choice.base_power *= 2.0;
             }

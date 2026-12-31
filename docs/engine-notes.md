@@ -50,6 +50,11 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+  A Pokémon that Pursuit knocks out while it leaves with a pivot move does not
+  switch: the turn ends, and then its side chooses a replacement. Pursuit does not
+  intercept Baton Pass or Shed Tail: it hits the replacement with its normal power.
+  In singles, a move sees the action of its target as a switch only after the target
+  has come in. This is why Stakeout does not act when Pursuit intercepts a switch.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
@@ -181,6 +186,9 @@ Gen1:
 - A Pokémon loses the turn on which it wakes up. Rest therefore sets two turns of
   sleep, and any other sleep lasts one to seven turns, each equally likely.
 - A frozen Pokémon never thaws by itself.
+- A Substitute stops only the status moves that poison, confuse or lower stats.
+  Paralysis, sleep and Leech Seed reach the Pokémon behind it. The engine follows
+  the code of Showdown, whose comment also lists Leech Seed as blocked.
 - The recharge turn is skipped when the move knocks the target out.
 - A secondary paralysis does not affect a target that shares the move's type.
 - Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.

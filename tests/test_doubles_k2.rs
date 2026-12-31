@@ -454,6 +454,42 @@ fn slot_shields_use_the_correct_status_filter_and_contact_effect() {
     }
 }
 
+fn assert_field_clear_is_blocked(attack: Choices, guard: Choices, target: SlotChoice) {
+    let mut state = battle();
+    moves(&mut state, [attack, Choices::NONE], [guard, Choices::NONE]);
+    state.side_two.pokemon[P1].hp = 0;
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.side_conditions.stealth_rock = 1;
+        side.side_conditions.spikes = 2;
+    }
+
+    let branches = simulate(&state, [target, PASS], [SELF, PASS]);
+
+    for (_, after) in branches {
+        for side in [&after.side_one, &after.side_two] {
+            assert_eq!(side.side_conditions.stealth_rock, 1, "{attack:?} {guard:?}");
+            assert_eq!(side.side_conditions.spikes, 2, "{attack:?} {guard:?}");
+        }
+    }
+}
+
+#[test]
+fn a_protected_target_keeps_the_field_effects() {
+    for (attack, target) in [
+        (Choices::RAPIDSPIN, action(Foe(0))),
+        (Choices::MORTALSPIN, SELF),
+        (Choices::DEFOG, action(Foe(0))),
+    ] {
+        assert_field_clear_is_blocked(attack, Choices::PROTECT, target);
+    }
+}
+
+#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8"))]
+#[test]
+fn crafty_shield_stops_defog() {
+    assert_field_clear_is_blocked(Choices::DEFOG, Choices::CRAFTYSHIELD, action(Foe(0)));
+}
+
 #[test]
 fn feint_breaks_a_slot_shield_and_the_enemy_side_guard() {
     let mut state = battle();
@@ -1501,6 +1537,72 @@ fn an_aborted_move_that_cannot_repeat_stays_available() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn protect_counts_a_recharging_ally_as_pending() {
+    let protections: &[Choices] = if cfg!(feature = "gen4") {
+        &[Choices::PROTECT, Choices::ENDURE]
+    } else {
+        &[Choices::PROTECT, Choices::ENDURE, Choices::WIDEGUARD]
+    };
+
+    for &protection in protections {
+        for recharging in [false, true] {
+            let mut state = battle();
+            for index in [PokemonIndex::P2, PokemonIndex::P3] {
+                let mon = &mut state.side_two.pokemon[index];
+                mon.level = 50;
+                mon.hp = 200;
+                mon.maxhp = 200;
+                mon.speed = 100;
+            }
+            moves(&mut state, [protection, Choices::NONE], [Choices::NONE; 2]);
+            if recharging {
+                state.side_one.swap_slots();
+                state
+                    .side_one
+                    .volatile_statuses
+                    .insert(PokemonVolatileStatus::MUSTRECHARGE);
+                state.side_one.swap_slots();
+            }
+            let foe_switches = [
+                SlotChoice {
+                    choice: MoveChoice::Switch(PokemonIndex::P2),
+                    target: SlotTarget::None,
+                },
+                SlotChoice {
+                    choice: MoveChoice::Switch(PokemonIndex::P3),
+                    target: SlotTarget::None,
+                },
+            ];
+            let branches = simulate(&state, [SELF, PASS], foe_switches);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                assert_eq!(after.side_one.side_conditions.protect, i8::from(recharging));
+            }
+        }
+    }
+
+    for recharging in [false, true] {
+        let mut state = battle();
+        moves(
+            &mut state,
+            [Choices::PROTECT, Choices::NONE],
+            [Choices::NONE; 2],
+        );
+        if recharging {
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::MUSTRECHARGE);
+        }
+        let branches = simulate(&state, [SELF, PASS], [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            assert_eq!(after.side_one.side_conditions.protect, i8::from(recharging));
         }
     }
 }
