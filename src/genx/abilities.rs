@@ -4460,15 +4460,17 @@ pub fn ability_on_switch_in(
 }
 
 pub(crate) fn sheer_force_eligible(choice: &Choice) -> bool {
-    choice.secondaries.is_some()
-        || choice.volatile_status.as_ref().is_some_and(|vs| {
-            !matches!(
-                vs.volatile_status,
-                PokemonVolatileStatus::PARTIALLYTRAPPED
-                    | PokemonVolatileStatus::LOCKEDMOVE
-                    | PokemonVolatileStatus::SMACKDOWN
-            )
-        })
+    choice.category != MoveCategory::Status
+        && (choice.move_id == Choices::DIRECLAW
+            || choice.secondaries.is_some()
+            || choice.volatile_status.as_ref().is_some_and(|vs| {
+                matches!(
+                    vs.volatile_status,
+                    PokemonVolatileStatus::HEALBLOCK
+                        | PokemonVolatileStatus::SALTCURE
+                        | PokemonVolatileStatus::THROATCHOP
+                )
+            }))
 }
 
 #[cfg(feature = "doubles")]
