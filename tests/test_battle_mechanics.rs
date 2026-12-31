@@ -23160,7 +23160,7 @@ fn test_unseenfist() {
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
-                damage_amount: 13,
+                damage_amount: 12,
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideTwo,
@@ -23174,6 +23174,184 @@ fn test_unseenfist() {
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[cfg(feature = "champions")]
+const PROTECT_BREAKERS: [Abilities; 2] = [Abilities::UNSEENFIST, Abilities::PIERCINGDRILL];
+
+#[cfg(feature = "champions")]
+fn assert_only_branch(
+    state: &mut State,
+    move_one: Choices,
+    move_two: Choices,
+    instruction_list: Vec<Instruction>,
+) {
+    let vec_of_instructions =
+        set_moves_on_pkmn_and_call_generate_instructions(state, move_one, move_two);
+
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list,
+        }],
+        vec_of_instructions,
+        "{move_one:?} into {move_two:?}"
+    );
+    let before_state_string = format!("{:?}", state);
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+    state.reverse_instructions(&vec_of_instructions[0].instruction_list);
+    assert_eq!(before_state_string, format!("{:?}", state));
+}
+
+#[cfg(feature = "champions")]
+fn hit_on_side_two(damage_amount: i16) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount,
+    })
+}
+
+#[cfg(feature = "champions")]
+fn behind_shield(
+    volatile_status: PokemonVolatileStatus,
+    effects: Vec<Instruction>,
+) -> Vec<Instruction> {
+    let mut instructions = vec![Instruction::ApplyVolatileStatus(
+        ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status,
+        },
+    )];
+    instructions.extend(effects);
+    instructions.extend([
+        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status,
+        }),
+        Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+            side_ref: SideReference::SideTwo,
+            side_condition: PokemonSideCondition::Protect,
+            amount: 1,
+        }),
+    ]);
+    instructions
+}
+
+#[test]
+#[cfg(feature = "champions")]
+fn test_champions_protect_breakers_deal_full_damage_without_protection() {
+    for ability in PROTECT_BREAKERS {
+        let mut state = State::default();
+        state.side_one.get_active().ability = ability;
+
+        assert_only_branch(
+            &mut state,
+            Choices::TACKLE,
+            Choices::SPLASH,
+            vec![hit_on_side_two(48)],
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "champions")]
+fn test_champions_protect_breakers_deal_a_quarter_through_a_shield() {
+    for ability in PROTECT_BREAKERS {
+        for (shield, volatile_status) in [
+            (Choices::PROTECT, PokemonVolatileStatus::PROTECT),
+            (Choices::DETECT, PokemonVolatileStatus::PROTECT),
+            (Choices::SPIKYSHIELD, PokemonVolatileStatus::SPIKYSHIELD),
+            (Choices::BANEFULBUNKER, PokemonVolatileStatus::BANEFULBUNKER),
+            (Choices::KINGSSHIELD, PokemonVolatileStatus::KINGSSHIELD),
+            (Choices::OBSTRUCT, PokemonVolatileStatus::OBSTRUCT),
+            (Choices::SILKTRAP, PokemonVolatileStatus::SILKTRAP),
+            (
+                Choices::BURNINGBULWARK,
+                PokemonVolatileStatus::BURNINGBULWARK,
+            ),
+        ] {
+            let mut state = State::default();
+            state.side_one.get_active().ability = ability;
+
+            assert_only_branch(
+                &mut state,
+                Choices::TACKLE,
+                shield,
+                behind_shield(volatile_status, vec![hit_on_side_two(12)]),
+            );
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "champions")]
+fn test_champions_protect_breakers_leave_moves_without_contact_unchanged() {
+    for ability in PROTECT_BREAKERS {
+        let mut state = State::default();
+        state.side_one.get_active().ability = ability;
+
+        assert_only_branch(
+            &mut state,
+            Choices::SWIFT,
+            Choices::SPLASH,
+            vec![hit_on_side_two(72)],
+        );
+        assert_only_branch(
+            &mut state,
+            Choices::SWIFT,
+            Choices::PROTECT,
+            behind_shield(PokemonVolatileStatus::PROTECT, vec![]),
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "champions")]
+fn test_champions_protect_breakers_damage_rolls_match_showdown() {
+    for (ability, move_id, attacker_types, attack, unprotected, through_protect) in [
+        (
+            Abilities::PIERCINGDRILL,
+            Choices::IRONHEAD,
+            (PokemonType::GROUND, PokemonType::STEEL),
+            196,
+            vec![204, 306],
+            vec![51, 76],
+        ),
+        (
+            Abilities::UNSEENFIST,
+            Choices::SHADOWPUNCH,
+            (PokemonType::GROUND, PokemonType::GHOST),
+            190,
+            vec![75, 112],
+            vec![19, 28],
+        ),
+    ] {
+        let mut state = State::default();
+        let attacker = state.side_one.get_active();
+        attacker.level = 50;
+        attacker.types = attacker_types;
+        attacker.attack = attack;
+        attacker.ability = ability;
+        let defender = state.side_two.get_active();
+        defender.level = 50;
+        defender.types = (PokemonType::FAIRY, PokemonType::TYPELESS);
+        defender.defense = 104;
+        defender.hp = 181;
+        defender.maxhp = 181;
+        defender.ability = Abilities::UNAWARE;
+        let choice = MOVES.get(&move_id).unwrap().to_owned();
+        let splash = MOVES.get(&Choices::SPLASH).unwrap().to_owned();
+
+        let rolls = calculate_both_damage_rolls(&state, choice.clone(), splash.clone(), true).0;
+        assert_eq!(Some(unprotected), rolls, "{move_id:?}");
+
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::PROTECT);
+        let rolls = calculate_both_damage_rolls(&state, choice, splash, true).0;
+        assert_eq!(Some(through_protect), rolls, "{move_id:?} into Protect");
+    }
 }
 
 #[test]
@@ -25423,4 +25601,91 @@ fn test_pechaberry_cures_poison() {
 #[test]
 fn test_pechaberry_cures_toxic() {
     assert_status_cure_berry(Items::PECHABERRY, PokemonStatus::TOXIC);
+}
+
+#[test]
+fn test_sheer_force_leaves_moves_without_secondary_effects_unchanged() {
+    let instructions = |ability: Abilities, move_id: Choices| {
+        let mut state = State::default();
+        state.use_last_used_move = true;
+        state.side_two.last_used_move = LastUsedMove::Move(PokemonMoveIndex::M0);
+        let attacker = state.side_one.get_active();
+        attacker.ability = ability;
+        attacker.types.0 = PokemonType::GHOST;
+        attacker.speed = 200;
+        attacker.hp = 60;
+        set_moves_on_pkmn_and_call_generate_instructions(&mut state, move_id, Choices::SPLASH)
+    };
+
+    let mut changed = Vec::new();
+    for (&move_id, choice) in MOVES.iter() {
+        let attack_with_volatile = matches!(
+            move_id,
+            Choices::BIDE | Choices::FIRESPIN | Choices::OUTRAGE | Choices::SMACKDOWN
+        );
+        let copies_user_ability = matches!(
+            move_id,
+            Choices::TRANSFORM
+                | Choices::ENTRAINMENT
+                | Choices::SKILLSWAP
+                | Choices::ROLEPLAY
+                | Choices::DOODLE
+        );
+        if (choice.category != MoveCategory::Status && !attack_with_volatile) || copies_user_ability
+        {
+            continue;
+        }
+        if instructions(Abilities::NONE, move_id) != instructions(Abilities::SHEERFORCE, move_id) {
+            changed.push(move_id);
+        }
+    }
+    assert_eq!(changed, Vec::<Choices>::new());
+    assert!(instructions(Abilities::SHEERFORCE, Choices::TAUNT)[0]
+        .instruction_list
+        .contains(&Instruction::ApplyVolatileStatus(
+            ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                volatile_status: PokemonVolatileStatus::TAUNT,
+            }
+        )));
+}
+
+#[test]
+fn test_sheer_force_boosts_attacks_and_removes_their_secondary_effects() {
+    for (move_id, damage_amount) in [
+        (Choices::FIREPUNCH, 76),
+        (Choices::PSYCHICNOISE, 76),
+        (Choices::SALTCURE, 41),
+        (Choices::THROATCHOP, 82),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = Abilities::SHEERFORCE;
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, move_id);
+        state
+            .side_two
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+        let initial_state = format!("{state:?}");
+
+        let vec_of_instructions = generate_instructions_with_state_assertion(
+            &mut state,
+            &MoveChoice::Move(PokemonMoveIndex::M0),
+            &MoveChoice::Move(PokemonMoveIndex::M0),
+        );
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount,
+            })],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions, "{move_id:?}");
+        state.apply_instructions(&vec_of_instructions[0].instruction_list);
+        state.reverse_instructions(&vec_of_instructions[0].instruction_list);
+        assert_eq!(initial_state, format!("{state:?}"), "{move_id:?}");
+    }
 }

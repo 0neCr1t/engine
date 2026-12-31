@@ -45,7 +45,7 @@ def _integration_api_style_state() -> State:
                 base_ability="",
                 item="Sitrus Berry",
                 nature="Careful",
-                evs=(252, 0, 4, 0, 252, 0),
+                evs=(32, 0, 2, 0, 32, 0),
                 attack=135,
                 defense=111,
                 special_attack=90,
@@ -77,7 +77,7 @@ def _integration_api_style_state() -> State:
                 base_ability="",
                 item="Assault Vest",
                 nature="Adamant",
-                evs=(252, 252, 0, 0, 4, 0),
+                evs=(32, 32, 0, 0, 2, 0),
                 attack=194,
                 defense=110,
                 special_attack=72,
@@ -350,8 +350,8 @@ def test_integration_api_state_options_instructions_and_search():
         ["NONE", "NONE", "NONE", "SERIOUS"],
     ]
     assert [p[12:18] for p in pokemon_fields] == [
-        ["252;0;4;0;252;0", "135", "111", "90", "156", "80"],
-        ["252;252;0;0;4;0", "194", "110", "72", "91", "105"],
+        ["32;0;2;0;32;0", "135", "111", "90", "156", "80"],
+        ["32;32;0;0;2;0", "194", "110", "72", "91", "105"],
         ["0;0;0;0;0;0", "135", "90", "145", "100", "131"],
         ["0;0;0;0;0;0", "100", "100", "100", "100", "100"],
     ]
@@ -871,3 +871,27 @@ def test_double_ko_is_terminal():
         pokemon=[Pokemon(id="snorlax", hp=0, maxhp=100)] * 2, active_indices=["0", "1"]
     )
     assert battle_is_over(State(side_one=fainted, side_two=fainted)) != 0.0
+
+
+@pytest.mark.skipif(
+    Pokemon().evs != (11, 11, 11, 11, 11, 11),
+    reason="requires poke-engine built with champions feature",
+)
+def test_champions_stat_points_above_32_raise_value_error():
+    base = _integration_api_style_state()
+    serialized = base.to_string()
+
+    invalid_serialized = serialized.replace("32;0;2;0;32;0", "0;252;0;0;0;252", 1)
+    assert invalid_serialized != serialized
+    with pytest.raises(ValueError, match="Champions stat points"):
+        State.from_string(invalid_serialized)
+
+    invalid_state = State(
+        side_one=Side(
+            pokemon=[Pokemon(id="starmie", evs=(0, 252, 0, 0, 0, 252))],
+            active_indices=["0"],
+        ),
+        side_two=base.side_two,
+    )
+    with pytest.raises(ValueError, match="Champions stat points"):
+        get_options(invalid_state)

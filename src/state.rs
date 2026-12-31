@@ -3,7 +3,10 @@ use crate::define_enum_with_from_str;
 use crate::engine::abilities::Abilities;
 use crate::engine::items::Items;
 use crate::engine::state::{PokemonVolatileStatus, Terrain, Weather};
-use crate::instruction::{BoostInstruction, EnableMoveInstruction, Instruction};
+use crate::instruction::{
+    BoostInstruction, ChangeVolatileStatusDurationInstruction, EnableMoveInstruction, Instruction,
+    RemoveVolatileStatusInstruction, StateInstructions,
+};
 use crate::pokemon::PokemonName;
 use std::ops::{Index, IndexMut};
 use std::str::FromStr;
@@ -19,14 +22,27 @@ pub(crate) fn reset_yawn_duration(
     side_ref: SideReference,
     instructions: &mut Vec<Instruction>,
 ) {
-    use crate::instruction::ChangeVolatileStatusDurationInstruction;
+    reset_volatile_duration(
+        duration,
+        PokemonVolatileStatus::YAWN,
+        side_ref,
+        instructions,
+    );
+}
+
+fn reset_volatile_duration(
+    duration: &mut i8,
+    volatile_status: PokemonVolatileStatus,
+    side_ref: SideReference,
+    instructions: &mut Vec<Instruction>,
+) {
     let mut remaining = -i16::from(*duration);
     loop {
         let amount = remaining.clamp(-127, 127) as i8;
         instructions.push(Instruction::ChangeVolatileStatusDuration(
             ChangeVolatileStatusDurationInstruction {
                 side_ref,
-                volatile_status: PokemonVolatileStatus::YAWN,
+                volatile_status,
                 amount,
             },
         ));
@@ -38,11 +54,28 @@ pub(crate) fn reset_yawn_duration(
     }
 }
 
+const MAX_CONFUSION_ATTEMPTS: i8 = 5;
+
+pub(crate) fn reset_confusion_duration(
+    duration: &mut i8,
+    side_ref: SideReference,
+    instructions: &mut Vec<Instruction>,
+) {
+    if *duration != 0 {
+        reset_volatile_duration(
+            duration,
+            PokemonVolatileStatus::CONFUSION,
+            side_ref,
+            instructions,
+        );
+    }
+}
+
 #[cfg(not(feature = "champions"))]
-const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
+pub const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
 
 #[cfg(feature = "champions")]
-const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (11, 11, 11, 11, 11, 11);
+pub const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (11, 11, 11, 11, 11, 11);
 
 #[derive(Debug, PartialEq, Copy, Clone)]
 pub enum SideReference {
@@ -2310,6 +2343,59 @@ impl State {
         }
     }
 
+    pub(crate) fn count_confused_attempt(
+        &mut self,
+        side_ref: SideReference,
+        incoming_instructions: &mut StateInstructions,
+    ) -> Option<StateInstructions> {
+        let side = self.get_side(&side_ref);
+        let attempts = &mut side.volatile_status_durations.confusion;
+        if *attempts < 0 {
+            reset_confusion_duration(
+                attempts,
+                side_ref,
+                &mut incoming_instructions.instruction_list,
+            );
+        }
+
+        let mut confusion_ended = None;
+        if *attempts > 0 {
+            let chance_to_end = 1.0 / (MAX_CONFUSION_ATTEMPTS - *attempts).max(1) as f32;
+            let mut ended = incoming_instructions.clone();
+            ended.update_percentage(chance_to_end);
+            reset_confusion_duration(&mut attempts.clone(), side_ref, &mut ended.instruction_list);
+            ended
+                .instruction_list
+                .push(Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref,
+                        volatile_status: PokemonVolatileStatus::CONFUSION,
+                    },
+                ));
+            if chance_to_end == 1.0 {
+                *attempts = 0;
+                side.volatile_statuses
+                    .remove(&PokemonVolatileStatus::CONFUSION);
+                *incoming_instructions = ended;
+                return None;
+            }
+            incoming_instructions.update_percentage(1.0 - chance_to_end);
+            confusion_ended = Some(ended);
+        }
+
+        *attempts += 1;
+        incoming_instructions
+            .instruction_list
+            .push(Instruction::ChangeVolatileStatusDuration(
+                ChangeVolatileStatusDurationInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::CONFUSION,
+                    amount: 1,
+                },
+            ));
+        confusion_ended
+    }
+
     pub fn apply_instructions(&mut self, instructions: &Vec<Instruction>) {
         for i in instructions {
             self.apply_one_instruction(i)
@@ -3857,6 +3943,16 @@ mod checked {
 
         pub(super) fn validate(&self) -> Result<(), String> {
             check((1..=100).contains(&self.level), "level", || self.level)?;
+            #[cfg(feature = "champions")]
+            {
+                let (hp, attack, defense, special_attack, special_defense, speed) = self.evs;
+                let points = [hp, attack, defense, special_attack, special_defense, speed];
+                check(
+                    points.iter().all(|&value| value <= 32),
+                    "Champions stat points",
+                    || format!("{points:?}"),
+                )?;
+            }
             check(
                 (1..=MAX_HP).contains(&self.maxhp) && (0..=self.maxhp).contains(&self.hp),
                 "hp",

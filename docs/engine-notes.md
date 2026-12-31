@@ -154,6 +154,12 @@ moves.
 Singles ignore Quick Guard, Wide Guard, Crafty Shield and Mat Block: the side
 condition is set, blocks nothing and is never removed. Doubles implement them.
 
+In Champions, Unseen Fist and Piercing Drill let a contact move through Protect
+and the other shields, and that hit deals a quarter of its damage, applied to the
+finished damage as in Showdown. Without a shield the damage is unchanged.
+Because singles ignore the guards, a move that Showdown would cut to a quarter
+against Quick Guard, Wide Guard or Mat Block deals full damage there.
+
 ### Defense stat selection
 
 Psyshock, Psystrike and Secret Sword select the Defense stat inside the damage
@@ -172,9 +178,17 @@ types, would change the damage.
 - Dire Claw uses three chained effects of 16.67, 20 and 25 % so that each status
   has the same total chance. Champions uses 10, 11.125 and 12.25 %. When the
   target is immune to one status, the others become too likely.
+- Sheer Force applies to physical and special moves with a secondary effect, as
+  `sheer_force_eligible` defines: a move with `secondaries`, Dire Claw, whose
+  effects are added when it runs, and Psychic Noise, Salt Cure and Throat Chop,
+  whose secondary effect is a volatile. Status moves and the other volatiles of
+  attacks, such as Bide or partial trapping, are not secondary effects.
 
 ### Move approximations
 
+- Confusion from Axe Kick lasts two to five attempts to move, like any other. In
+  the game it lasts three to five. The state counts the attempts but not the
+  cause, so the second attempt can end it too early.
 - Outrage and similar moves always last three turns. The game picks two or three.
 - Raging Bull doubles its power against Reflect or Aurora Veil instead of
   ignoring them, and removes the screens after the hit. In singles the result is

@@ -4,6 +4,7 @@ use crate::instruction::{
     ChangeSideConditionInstruction, ChangeStatusInstruction, Instruction,
     RemoveVolatileStatusInstruction,
 };
+use crate::state::reset_confusion_duration;
 use crate::state::VolatileStatusBitset;
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
@@ -637,10 +638,15 @@ impl State {
         baton_passing: bool,
     ) {
         let side = self.get_side(side_ref);
+        let confusion_duration = &mut side.volatile_status_durations.confusion;
         side.volatile_statuses.retain(&mut |pkmn_volatile_status| {
             let should_retain = match pkmn_volatile_status {
                 PokemonVolatileStatus::SUBSTITUTE | PokemonVolatileStatus::LEECHSEED => {
                     baton_passing
+                }
+                PokemonVolatileStatus::CONFUSION => {
+                    reset_confusion_duration(confusion_duration, *side_ref, vec_to_add_to);
+                    false
                 }
                 _ => false,
             };
