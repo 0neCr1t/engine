@@ -2652,12 +2652,11 @@ impl State {
                 let active = self.get_side(&instruction.side_ref).get_active();
                 active.id = PokemonName::from(active.id as i16 + instruction.name_change);
             }
-            Instruction::TeamPreviewFaintIndex(side_ref, pkmn_index) => {
-                self.get_side(&side_ref).pokemon[*pkmn_index].hp = 0;
-            }
-            #[cfg(feature = "doubles")]
-            Instruction::TeamPreviewFaintHp(side_ref, pkmn_index, _) => {
-                self.get_side(side_ref).pokemon[*pkmn_index].hp = 0;
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+            Instruction::TeamPreviewFaintIndex(side_ref, pkmn_index, _, _) => {
+                let pkmn = &mut self.get_side(side_ref).pokemon[*pkmn_index];
+                pkmn.hp = 0;
+                pkmn.id = PokemonName::NONE;
             }
             Instruction::ToggleTeamPreview => {
                 self.team_preview = !self.team_preview;
@@ -2892,13 +2891,11 @@ impl State {
                 let active = self.get_side(&instruction.side_ref).get_active();
                 active.id = PokemonName::from(active.id as i16 - instruction.name_change);
             }
-            Instruction::TeamPreviewFaintIndex(side_ref, pkmn_index) => {
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+            Instruction::TeamPreviewFaintIndex(side_ref, pkmn_index, previous_id, previous_hp) => {
                 let pkmn = &mut self.get_side(side_ref).pokemon[*pkmn_index];
-                pkmn.hp = pkmn.maxhp;
-            }
-            #[cfg(feature = "doubles")]
-            Instruction::TeamPreviewFaintHp(side_ref, pkmn_index, hp) => {
-                self.get_side(side_ref).pokemon[*pkmn_index].hp = *hp;
+                pkmn.hp = *previous_hp;
+                pkmn.id = *previous_id;
             }
             Instruction::ToggleTeamPreview => {
                 self.team_preview = !self.team_preview;

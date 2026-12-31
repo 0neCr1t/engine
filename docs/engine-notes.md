@@ -39,9 +39,9 @@ PP" row in
   `ChangeAbilityInstruction.ability_change` hold the difference between two enum
   indices, not the new value. This makes them reversible without storing the old
   one.
-- `TeamPreviewFaintIndex`, used by the BSS preview, restores maximum HP when it
-  is reversed. It is exact only for reserves at full HP. The doubles preview uses
-  `TeamPreviewFaintHp`, which stores the previous HP.
+- `TeamPreviewFaintIndex`, used by both BSS and VGC team previews, stores the
+  previous species and HP and sets them to `NONE` and `0`. Reversing it restores
+  the exact roster, including damaged reserves.
 - `reset_damage_dealt` adds instructions without changing the side, because it
   runs before they are applied.
 
@@ -97,9 +97,19 @@ PP" row in
 
 ### Battle rules
 
-- Sleep Clause is always on. A foe cannot put a Pokémon to sleep if another one
-  on the same side is alive and asleep without having used Rest. Gen1 and
-  gen2 also prevent a second frozen Pokémon.
+- Sleep Clause is on in singles of gen1 to gen9 and off in `champions`, in `bss`
+  and in every doubles state, as in the Flat Rules and Standard Doubles of
+  Showdown. The state text does not name the format, so the formats that break
+  this rule are not covered. The clause should be off in singles BSS of gen6 to
+  gen9, in custom games and in gen4, gen5 and gen9 OU, which ban sleep moves
+  instead. It should be on in Champions Random Battle and Draft, in random
+  doubles, in Doubles OU of gen4 and gen5 and in other doubles formats that add
+  Sleep Clause Mod.
+- While the clause is on, a foe cannot put a Pokémon to sleep if another one on
+  the same side is alive and asleep without having used Rest. This covers moves,
+  Effect Spore and the end of Yawn. Yawn itself can still be used, and ends
+  without effect.
+- Gen1 and gen2 also prevent a second frozen Pokémon.
 - The BSS preview has 60 options per side: 20 groups of three, with three
   possible leads each. The order of the reserves does not matter.
 - `State::default()` gives side two's active Pokémon one more point of Speed.
@@ -203,8 +213,9 @@ types, would change the damage.
   ignoring them, and removes the screens after the hit. In singles the result is
   right for a normal hit. Critical hits and users with Infiltrator already ignore
   screens, so they deal double damage by mistake.
-- Last Respects counts the Pokémon that are fainted now. It does not count one
-  that was revived.
+- Last Respects and Supreme Overlord count the Pokémon that have `0` HP and a
+  species other than `NONE`. They do not count unselected team-preview slots or
+  a Pokémon that was revived.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.

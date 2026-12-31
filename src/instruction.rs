@@ -1,6 +1,8 @@
 use crate::choices::{Choices, MoveCategory};
 use crate::engine::items::Items;
 use crate::engine::state::{PokemonVolatileStatus, Terrain, Weather};
+#[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+use crate::pokemon::PokemonName;
 use crate::state::{
     LastUsedMove, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
     PokemonStatus, PokemonType, SideReference,
@@ -92,7 +94,8 @@ pub enum Instruction {
     ToggleSideTwoForceSwitch,
     ToggleTerastallized(ToggleTerastallizedInstruction),
     ToggleMegaEvolved(ToggleMegaEvolvedInstruction),
-    TeamPreviewFaintIndex(SideReference, PokemonIndex),
+    #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+    TeamPreviewFaintIndex(SideReference, PokemonIndex, PokemonName, i16),
     ToggleTeamPreview,
     #[cfg(any(feature = "gen2", feature = "gen3"))]
     ToggleEndOfTurnPending,
@@ -104,8 +107,6 @@ pub enum Instruction {
     SwapSlots(SideReference),
     #[cfg(feature = "doubles")]
     SetSavedMoveTarget(SetSavedMoveTargetInstruction),
-    #[cfg(feature = "doubles")]
-    TeamPreviewFaintHp(SideReference, PokemonIndex, i16),
 }
 
 impl fmt::Debug for Instruction {
@@ -367,18 +368,19 @@ impl fmt::Debug for Instruction {
             Instruction::ToggleSideTwoForceSwitch => {
                 write!(f, "ToggleSideTwoForceSwitch")
             }
-            Instruction::TeamPreviewFaintIndex(side_ref, index) => {
-                write!(f, "TeamPreviewFaintIndex: {:?}, {:?}", side_ref, index)
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+            Instruction::TeamPreviewFaintIndex(side_ref, index, previous_id, previous_hp) => {
+                write!(
+                    f,
+                    "TeamPreviewFaintIndex: {:?}, {:?}, {:?}, {}",
+                    side_ref, index, previous_id, previous_hp
+                )
             }
             Instruction::ToggleTeamPreview => {
                 write!(f, "ToggleTeamPreview")
             }
             #[cfg(any(feature = "gen2", feature = "gen3"))]
             Instruction::ToggleEndOfTurnPending => write!(f, "ToggleEndOfTurnPending"),
-            #[cfg(feature = "doubles")]
-            Instruction::TeamPreviewFaintHp(side_ref, index, hp) => {
-                write!(f, "TeamPreviewFaintHp: {:?}, {:?}, {}", side_ref, index, hp)
-            }
             #[cfg(feature = "doubles")]
             Instruction::ChangeSideOneDamageReceived(change) => {
                 write!(f, "ChangeDamageReceived SideOne {:?}", change)

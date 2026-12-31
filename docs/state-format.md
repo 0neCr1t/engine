@@ -78,7 +78,7 @@ effect on the battle. `State::try_deserialize` does not add it.
 
 | Index | Field | Notes |
 | --- | --- | --- |
-| 0 | species | |
+| 0 | species | `NONE` with `0` HP marks an empty or unselected team-preview slot, so `Last Respects` and `Supreme Overlord` do not count it as fainted. |
 | 1 | level | |
 | 2, 3 | current types | `TYPELESS` when there is no second type. |
 | 4, 5 | base types | Restored when the Pokémon leaves the field. |

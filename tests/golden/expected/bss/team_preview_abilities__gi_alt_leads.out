@@ -4,11 +4,11 @@ StateInstruction:
 	Instructions:
 		Switch SideOne: P0 -> P1
 		Switch SideTwo: P0 -> P1
-		TeamPreviewFaintIndex: SideOne, P3
-		TeamPreviewFaintIndex: SideOne, P4
-		TeamPreviewFaintIndex: SideOne, P5
-		TeamPreviewFaintIndex: SideTwo, P2
-		TeamPreviewFaintIndex: SideTwo, P3
-		TeamPreviewFaintIndex: SideTwo, P4
+		TeamPreviewFaintIndex: SideOne, P3, GENGAR, 100
+		TeamPreviewFaintIndex: SideOne, P4, BLASTOISE, 100
+		TeamPreviewFaintIndex: SideOne, P5, PIKACHU, 100
+		TeamPreviewFaintIndex: SideTwo, P2, VENUSAUR, 100
+		TeamPreviewFaintIndex: SideTwo, P3, SNORLAX, 100
+		TeamPreviewFaintIndex: SideTwo, P4, ALAKAZAM, 100
 		ToggleTeamPreview
 

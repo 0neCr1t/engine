@@ -22,6 +22,7 @@ impl PokemonName {
             PokemonName::EISCUE => (75, 80, 110, 65, 90, 50),
             PokemonName::EISCUENOICE => (75, 80, 70, 65, 50, 130),
             PokemonName::DITTO => (48, 48, 48, 48, 48, 48),
+            PokemonName::ROCKRUFFDUSK => (45, 65, 40, 30, 40, 60),
 
             PokemonName::VENUSAURMEGA => (80, 100, 123, 122, 120, 80),
             PokemonName::CHARIZARDMEGAX => (78, 130, 111, 130, 85, 100),
