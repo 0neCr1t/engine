@@ -3345,6 +3345,15 @@ mod doubles {
                 "Perish Song counter",
                 || self.volatile_statuses.serialize(),
             )?;
+            check(
+                PokemonVolatileStatus::FALLEN
+                    .iter()
+                    .filter(|status| self.volatile_statuses.contains(status))
+                    .count()
+                    <= 1,
+                "Supreme Overlord counter",
+                || self.volatile_statuses.serialize(),
+            )?;
             let crit_volatiles = [
                 PokemonVolatileStatus::FOCUSENERGY,
                 PokemonVolatileStatus::DRAGONCHEER1,

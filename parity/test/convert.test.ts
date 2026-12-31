@@ -66,6 +66,21 @@ test('a two-turn move keeps the volatile with its own name and the last target',
   assert.equal(slotField(text, 0, 0, DURATIONS).split(';')[7], '2');
 });
 
+test('Supreme Overlord: the count comes from the ability and is missing if it never started', () => {
+  const lead = pokemon('Kingambit', ['irondefense'], { ability: 'Supreme Overlord' });
+  const played = start(lead);
+  assert.match(slotField(textOf(played), 0, 0, VOLATILES), /FALLEN0/);
+  const [kingambit] = played.battle.sides[0].active;
+  kingambit.abilityState.fallen = 2;
+  assert.match(slotField(textOf(played), 0, 0, VOLATILES), /FALLEN2/);
+  delete kingambit.abilityState.fallen;
+  kingambit.addVolatile('gastroacid');
+  assert.match(slotField(textOf(played), 0, 0, VOLATILES), /FALLEN0/);
+  const gas = pokemon('Weezing', ['irondefense'], { ability: 'Neutralizing Gas' });
+  const gassed = play(battleInput([lead, partner], [gas, partner]), []);
+  assert.doesNotMatch(slotField(textOf(gassed), 0, 0, VOLATILES), /FALLEN/);
+});
+
 test('Slow Start: the elapsed turns come from the ability', () => {
   const lead = pokemon('Regigigas', ['irondefense'], { ability: 'Slow Start' });
   const text = textOf(start(lead, [quiet, quiet]));

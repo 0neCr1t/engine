@@ -111,6 +111,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
+| `supreme_overlord_fallen`, `record_supreme_overlord_fallen` | `data/abilities.ts:4741-4766`, `sim/battle.ts:2618` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
 | `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
@@ -158,6 +159,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `transform` | `sim/battle-actions.ts:1956-1973`, `data/pokedex.ts:837-850`, `data/abilities.ts:1179-1186`, `sim/field.ts:130-156` |
 | `finish_switch_phase` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
 | `fractional_priorities` | `data/items.ts:1247-1262` |
+| `record_missing_fallen_counts` | `data/abilities.ts:4743-4750`, `sim/battle.ts:2618` |
 | `quick_draw_and_claw_emit_at_most_two_paths_before_turn_deduplication` | `data/abilities.ts:3736-3745`, `data/items.ts:5015-5028` |
 
 ## src/genx/generate_instructions.rs
@@ -355,6 +357,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_imposter_notransform_abilities_stay_suppressed` | `sim/pokemon.ts:883`, `data/abilities.ts:3576` |
 | `test_neutralizing_gas_on_any_active_suppresses_clear_body_against_snarl` | `sim/pokemon.ts:889-893` |
 | `test_imposter_revert_recalculates_ditto_stats_with_nature` | `sim/pokemon.ts:1291-1375` |
+| `test_supreme_overlord_keeps_its_count_when_a_partner_faints_before_it_moves`, `test_supreme_overlord_counts_again_each_time_it_enters` | `data/abilities.ts:4741-4766`, `sim/battle.ts:2618` |
+| `test_supreme_overlord_counts_when_the_ability_is_gained` | `data/abilities.ts:4741-4750`, `sim/pokemon.ts:1944-1968`, `sim/battle.ts:1340-1370` |
 
 ## tests/test_doubles_bugfix.rs
 
@@ -868,6 +872,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `psyshock_and_secret_sword_use_defense_modifiers_not_special_defense_modifiers` | `data/abilities.ts:384-396,1579-1586,1698-1705,2535-2542,3548-3565,3685-3702,4831-4843` |
 | `dark_aura_and_fairy_aura_apply_once_from_either_side_and_invert_with_aura_break` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
 | `fainted_self_ko_user_does_not_apply_field_abilities_or_count_for_supreme_overlord` | `data/abilities.ts:384-396,836-851,1267-1282,4741-4763,4831-4843`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |
+| `supreme_overlord_keeps_the_count_it_had_when_it_switched_in` | `data/abilities.ts:4741-4766`, `sim/battle.ts:2618` |
 
 ## tests/test_faint_replacement_residuals.rs
 

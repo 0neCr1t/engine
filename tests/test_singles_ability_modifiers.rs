@@ -11,7 +11,8 @@ use poke_engine::instruction::BoostInstruction;
 #[cfg(feature = "gen4")]
 use poke_engine::instruction::ChangeStatusInstruction;
 use poke_engine::instruction::{
-    DamageInstruction, HealInstruction, Instruction, StateInstructions,
+    ApplyVolatileStatusInstruction, DamageInstruction, HealInstruction, Instruction,
+    RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
 #[cfg(not(feature = "gen4"))]
@@ -475,4 +476,56 @@ fn fainted_self_ko_user_does_not_apply_field_abilities_or_count_for_supreme_over
     normal_overlord.side_one.pokemon[PokemonIndex::P1].id = PokemonName::MEW;
     normal_overlord.side_one.pokemon[PokemonIndex::P1].hp = 0;
     assert_eq!(run_turn(&mut normal_overlord), certain(vec![hit_foe(69)]));
+}
+
+#[test]
+fn supreme_overlord_keeps_the_count_it_had_when_it_switched_in() {
+    let mut state = singles_state(Choices::STRENGTH, Abilities::NONE, Abilities::NONE);
+    let mut overlord = state.side_one.get_active_immutable().clone();
+    overlord.ability = Abilities::SUPREMEOVERLORD;
+    overlord.base_ability = Abilities::SUPREMEOVERLORD;
+    state.side_one.pokemon[PokemonIndex::P1] = overlord;
+    state.side_one.pokemon[PokemonIndex::P2].id = PokemonName::MEW;
+    state.side_one.pokemon[PokemonIndex::P2].hp = 0;
+    let switch = |state: &mut State, index| {
+        let branches = generate_instructions_from_move_pair(
+            state,
+            &MoveChoice::Switch(index),
+            &MoveChoice::Move(PokemonMoveIndex::M0),
+            false,
+        );
+        state.apply_instructions(&branches[0].instruction_list);
+        branches
+    };
+    let switched = |previous_index, next_index| {
+        Instruction::Switch(SwitchInstruction {
+            side_ref: SideReference::SideOne,
+            previous_index,
+            next_index,
+        })
+    };
+
+    assert_eq!(
+        switch(&mut state, PokemonIndex::P1),
+        certain(vec![
+            switched(PokemonIndex::P0, PokemonIndex::P1),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::FALLEN1,
+            }),
+        ])
+    );
+    assert_eq!(run_turn(&mut state), certain(vec![hit_foe(69)]));
+    state.side_one.pokemon[PokemonIndex::P2].hp = 100;
+    assert_eq!(run_turn(&mut state), certain(vec![hit_foe(69)]));
+    assert_eq!(
+        switch(&mut state, PokemonIndex::P0),
+        certain(vec![
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::FALLEN1,
+            }),
+            switched(PokemonIndex::P1, PokemonIndex::P0),
+        ])
+    );
 }

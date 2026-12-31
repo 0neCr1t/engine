@@ -1,8 +1,9 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, focused_abilities, ignores_target_ability_with, move_modifier_abilities,
-    remove_unburden, usable_ability, Abilities,
+    ability_on_switch_out, focused_abilities, forget_supreme_overlord_fallen,
+    ignores_target_ability_with, move_modifier_abilities, remove_unburden, usable_ability,
+    Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
@@ -9084,6 +9085,7 @@ pub(crate) fn mega_evolve(
     if loses_unburden {
         remove_unburden(side, side_ref, instructions);
     }
+    forget_supreme_overlord_fallen(side, side_ref, instructions);
     ability_on_switch_in(state, &side_ref, instructions);
 }
 

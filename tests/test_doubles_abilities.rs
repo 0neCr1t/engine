@@ -1,6 +1,7 @@
 #![cfg(feature = "doubles")]
 
 use poke_engine::choices::{Choices, MoveTarget, MOVES};
+use poke_engine::decision::generate_instructions_from_side_actions;
 use poke_engine::engine::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_end_of_turn_branches, ability_on_ally_use_item, ability_on_faint,
@@ -11,14 +12,20 @@ use poke_engine::engine::abilities::{
     order_up_boost_stat, side_has_aroma_veil, veil_blocks_volatile, Abilities, DancerActivation,
     HEALER_CHANCE,
 };
+use poke_engine::engine::damage_calc::{calculate_damage, DamageRolls};
 use poke_engine::engine::generate_instructions::{apply_boost_focused, immune_to_status};
 use poke_engine::engine::items::Items;
-use poke_engine::engine::state::{PokemonVolatileStatus, Weather};
-use poke_engine::instruction::StateInstructions;
+use poke_engine::engine::state::{
+    MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
+};
+use poke_engine::instruction::{
+    ApplyVolatileStatusInstruction, DamageInstruction, DecrementPPInstruction, Instruction,
+    RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
+};
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
-    ActiveSlot, BattlePosition, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonNature,
-    PokemonSideCondition, PokemonStatus, PokemonType, Side, SideReference, State,
+    ActiveSlot, BattlePosition, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
+    PokemonNature, PokemonSideCondition, PokemonStatus, PokemonType, Side, SideReference, State,
 };
 
 fn make_pkmn(id: PokemonName, ability: Abilities, hp: i16) -> Pokemon {
@@ -1677,4 +1684,227 @@ fn dragon_cheer_is_copied_by_costar_and_imposter() {
             }
         }
     }
+}
+
+fn overlord_state() -> State {
+    let mon = |id, ability, speed, mv| {
+        let mut mon = make_pkmn(id, ability, 300);
+        mon.speed = speed;
+        mon.replace_move(PokemonMoveIndex::M0, mv);
+        mon
+    };
+    let mut kingambit = mon(
+        PokemonName::KINGAMBIT,
+        Abilities::SUPREMEOVERLORD,
+        50,
+        Choices::KOWTOWCLEAVE,
+    );
+    kingambit.types = (PokemonType::DARK, PokemonType::STEEL);
+    let partner = mon(
+        PokemonName::PIKACHU,
+        Abilities::INNERFOCUS,
+        30,
+        Choices::SPLASH,
+    );
+    let foe = mon(PokemonName::PIKACHU, Abilities::NONE, 20, Choices::SPLASH);
+    let fast_foe = mon(PokemonName::PIKACHU, Abilities::NONE, 200, Choices::SPLASH);
+    let mut side_one = make_side(kingambit, partner);
+    side_one.pokemon[PokemonIndex::P2] =
+        mon(PokemonName::SNORLAX, Abilities::NONE, 10, Choices::SPLASH);
+    let mut side_two = make_side(foe, fast_foe);
+    for side in [&mut side_one, &mut side_two] {
+        for index in [PokemonIndex::P3, PokemonIndex::P4, PokemonIndex::P5] {
+            side.pokemon[index].hp = 0;
+        }
+    }
+    side_two.pokemon[PokemonIndex::P2].hp = 0;
+    make_state(side_one, side_two)
+}
+
+fn slot(choice: MoveChoice, target: SlotTarget) -> SlotChoice {
+    SlotChoice { choice, target }
+}
+
+fn use_move(target: SlotTarget) -> SlotChoice {
+    slot(MoveChoice::Move(PokemonMoveIndex::M0), target)
+}
+
+fn turn(state: &mut State, side_one: [SlotChoice; 2]) -> StateInstructions {
+    let idle = [use_move(SlotTarget::None), use_move(SlotTarget::None)];
+    let before = state.serialize();
+    let mut branches = generate_instructions_from_side_actions(state, &side_one, &idle, false);
+    assert_eq!(before, state.serialize());
+    assert_eq!(branches.len(), 1);
+    let branch = branches.remove(0);
+    state.apply_instructions(&branch.instruction_list);
+    assert_round_trip(state, &before, &branch);
+    branch
+}
+
+fn recorded(volatile_status: PokemonVolatileStatus) -> Instruction {
+    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status,
+    })
+}
+
+fn switched(previous_index: PokemonIndex, next_index: PokemonIndex) -> Instruction {
+    Instruction::Switch(SwitchInstruction {
+        side_ref: SideReference::SideOne,
+        previous_index,
+        next_index,
+    })
+}
+
+fn spend_pp(side_ref: SideReference) -> Instruction {
+    Instruction::DecrementPP(DecrementPPInstruction {
+        side_ref,
+        move_index: PokemonMoveIndex::M0,
+        amount: 1,
+    })
+}
+
+fn damage(side_ref: SideReference, damage_amount: i16) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref,
+        damage_amount,
+    })
+}
+
+fn kowtow_damage(state: &State) -> i16 {
+    let choice = MOVES.get(&Choices::KOWTOWCLEAVE).unwrap();
+    calculate_damage(state, &SideReference::SideOne, choice, DamageRolls::Max)
+        .unwrap()
+        .0
+}
+
+#[test]
+fn test_supreme_overlord_keeps_its_count_when_a_partner_faints_before_it_moves() {
+    let mut state = overlord_state();
+    state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+    state.side_two.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    let unboosted = kowtow_damage(&state);
+    let attack = [use_move(SlotTarget::Foe(0)), use_move(SlotTarget::None)];
+    let tackle = [use_move(SlotTarget::None), use_move(SlotTarget::Foe(1))];
+    let before = state.serialize();
+    let mut branches = generate_instructions_from_side_actions(&mut state, &attack, &tackle, false);
+    assert_eq!(before, state.serialize());
+    assert_eq!(branches.len(), 1);
+    let branch = branches.remove(0);
+    let swap_one = Instruction::SwapSlots(SideReference::SideOne);
+    let swap_two = Instruction::SwapSlots(SideReference::SideTwo);
+    assert_eq!(
+        branch.instruction_list,
+        vec![
+            recorded(PokemonVolatileStatus::FALLEN0),
+            swap_two.clone(),
+            spend_pp(SideReference::SideTwo),
+            swap_one.clone(),
+            damage(SideReference::SideOne, 1),
+            swap_one,
+            swap_two,
+            spend_pp(SideReference::SideOne),
+            damage(SideReference::SideTwo, 120),
+            spend_pp(SideReference::SideTwo),
+        ]
+    );
+    state.apply_instructions(&branch.instruction_list);
+    assert_round_trip(&mut state, &before, &branch);
+    assert_eq!(state.side_one.num_fainted_pkmn(), 1);
+    assert_eq!(kowtow_damage(&state), unboosted);
+
+    let text = state.serialize();
+    let reloaded = State::try_deserialize(&text).unwrap();
+    assert_eq!(reloaded.serialize(), text);
+    assert_eq!(kowtow_damage(&reloaded), unboosted);
+
+    state
+        .side_one
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::FALLEN0);
+    assert!(kowtow_damage(&state) > unboosted);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::FALLEN0);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::FALLEN1);
+    assert!(state.validate().is_err());
+}
+
+#[test]
+fn test_supreme_overlord_counts_again_each_time_it_enters() {
+    let mut state = overlord_state();
+    state.side_one.pokemon.pkmn.swap(0, 2);
+    state.side_one.pokemon[PokemonIndex::P3].id = PokemonName::MEW;
+    let switch = |index| {
+        [
+            slot(MoveChoice::Switch(index), SlotTarget::None),
+            use_move(SlotTarget::None),
+        ]
+    };
+
+    let entry = turn(&mut state, switch(PokemonIndex::P2));
+    assert_eq!(
+        entry.instruction_list[..2],
+        [
+            switched(PokemonIndex::P0, PokemonIndex::P2),
+            recorded(PokemonVolatileStatus::FALLEN1),
+        ]
+    );
+    let boosted = kowtow_damage(&state);
+
+    state.side_one.pokemon[PokemonIndex::P3].hp = 100;
+    assert_eq!(kowtow_damage(&state), boosted);
+    state.side_one.pokemon[PokemonIndex::P3].hp = 0;
+    state.side_one.pokemon[PokemonIndex::P4].id = PokemonName::DITTO;
+    assert_eq!(kowtow_damage(&state), boosted);
+
+    let exit = turn(&mut state, switch(PokemonIndex::P0));
+    assert_eq!(
+        exit.instruction_list[..2],
+        [
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::FALLEN1,
+            }),
+            switched(PokemonIndex::P2, PokemonIndex::P0),
+        ]
+    );
+    let again = turn(&mut state, switch(PokemonIndex::P2));
+    assert_eq!(
+        again.instruction_list[..2],
+        [
+            switched(PokemonIndex::P0, PokemonIndex::P2),
+            recorded(PokemonVolatileStatus::FALLEN2),
+        ]
+    );
+    assert!(kowtow_damage(&state) > boosted);
+}
+
+#[test]
+fn test_supreme_overlord_counts_when_the_ability_is_gained() {
+    let mut state = overlord_state();
+    state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    state.side_one.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::SKILLSWAP);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::FALLEN0);
+    state.side_one.pokemon[PokemonIndex::P3].id = PokemonName::MEW;
+
+    turn(
+        &mut state,
+        [use_move(SlotTarget::None), use_move(SlotTarget::Own(0))],
+    );
+    let partner = state.side_one.slot_b.as_ref().unwrap();
+    assert!(partner
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::FALLEN1));
+    assert!(!state
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::FALLEN0));
 }

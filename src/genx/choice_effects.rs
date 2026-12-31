@@ -2,9 +2,9 @@
 use super::abilities::{
     ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
     ability_on_side_condition_start, ability_on_switch_in, effective_ability_at,
-    effective_ability_focused, foe_side_magic_bounce_active, ignores_target_ability_with,
-    magic_bounce_reflect, neutralizing_gas_on_end, order_up_boost_stat, remove_unburden,
-    slot_volatiles, veil_blocks_volatile,
+    effective_ability_focused, foe_side_magic_bounce_active, forget_supreme_overlord_fallen,
+    ignores_target_ability_with, magic_bounce_reflect, neutralizing_gas_on_end,
+    order_up_boost_stat, remove_unburden, slot_volatiles, veil_blocks_volatile,
 };
 use super::abilities::{ignores_target_ability, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
@@ -1988,6 +1988,7 @@ fn set_ability_focused(
     if old_ability == Abilities::UNBURDEN {
         remove_unburden(state.get_side(side_ref), *side_ref, instructions);
     }
+    forget_supreme_overlord_fallen(state.get_side(side_ref), *side_ref, instructions);
     old_ability
 }
 
