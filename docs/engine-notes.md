@@ -98,9 +98,19 @@ PP" row in
 
 ### Battle rules
 
-- Sleep Clause is always on. A foe cannot put a Pokémon to sleep if another one
-  on the same side is alive and asleep without having used Rest. Gen1 and
-  gen2 also prevent a second frozen Pokémon.
+- Sleep Clause is on in singles of gen1 to gen9 and off in `champions`, in `bss`
+  and in every doubles state, as in the Flat Rules and Standard Doubles of
+  Showdown. The state text does not name the format, so the formats that break
+  this rule are not covered. The clause should be off in singles BSS of gen6 to
+  gen9, in custom games and in gen4, gen5 and gen9 OU, which ban sleep moves
+  instead. It should be on in Champions Random Battle and Draft, in random
+  doubles, in Doubles OU of gen4 and gen5 and in other doubles formats that add
+  Sleep Clause Mod.
+- While the clause is on, a foe cannot put a Pokémon to sleep if another one on
+  the same side is alive and asleep without having used Rest. This covers moves,
+  Effect Spore and the end of Yawn. Yawn itself can still be used, and ends
+  without effect.
+- Gen1 and gen2 also prevent a second frozen Pokémon.
 - The BSS preview has 60 options per side: 20 groups of three, with three
   possible leads each. The order of the reserves does not matter.
 - `State::default()` gives side two's active Pokémon one more point of Speed.

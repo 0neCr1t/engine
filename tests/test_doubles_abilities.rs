@@ -314,35 +314,14 @@ fn test_trace_uniform_branches_and_notrace() {
     );
     let total2: f32 = branches2.iter().map(|b| b.percentage).sum();
     assert!((total2 - 100.0).abs() < 1e-3);
-    #[cfg(not(feature = "gen4"))]
-    {
-        assert_eq!(branches2.len(), 1);
-        state2.apply_instructions(&branches2[0].instruction_list);
-        assert_eq!(
-            state2.side_one.get_active_immutable().ability,
-            Abilities::LEVITATE
-        );
-        state2.reverse_instructions(&branches2[0].instruction_list);
-        assert_eq!(state2.serialize(), before2);
-    }
-    #[cfg(feature = "gen4")]
-    {
-        assert_eq!(branches2.len(), 2);
-        let mut saw_trace = false;
-        let mut saw_levitate = false;
-        for b in &branches2 {
-            assert!((b.percentage - 50.0).abs() < 1e-3);
-            state2.apply_instructions(&b.instruction_list);
-            match state2.side_one.get_active_immutable().ability {
-                Abilities::TRACE => saw_trace = true,
-                Abilities::LEVITATE => saw_levitate = true,
-                other => panic!("unexpected traced ability {:?}", other),
-            }
-            state2.reverse_instructions(&b.instruction_list);
-            assert_eq!(state2.serialize(), before2);
-        }
-        assert!(saw_trace && saw_levitate);
-    }
+    assert_eq!(branches2.len(), 1);
+    state2.apply_instructions(&branches2[0].instruction_list);
+    assert_eq!(
+        state2.side_one.get_active_immutable().ability,
+        Abilities::LEVITATE
+    );
+    state2.reverse_instructions(&branches2[0].instruction_list);
+    assert_eq!(state2.serialize(), before2);
 }
 
 #[test]

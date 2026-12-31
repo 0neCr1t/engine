@@ -9,7 +9,7 @@ use super::abilities::{
     ability_before_doubles_move, ability_before_doubles_recipient, ability_end_of_turn_branches,
     ability_on_faint, ability_on_switch_in_at_branches, ability_opportunist_on_boosts,
     effective_ability_at, effective_ability_focused, effective_move_user_ability, foe_has_unnerve,
-    sheer_force_eligible, slot_volatiles,
+    sheer_force_eligible, slot_volatiles, trace_candidates,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -770,6 +770,72 @@ fn switch_in_ability_priority(ability: Abilities) -> i8 {
 }
 
 #[cfg(feature = "doubles")]
+pub(crate) fn retry_trace(
+    state: &mut State,
+    positions: &[BattlePosition],
+    branches: Vec<StateInstructions>,
+) -> Vec<StateInstructions> {
+    if positions.is_empty() {
+        return branches;
+    }
+    let mut retried = Vec::with_capacity(branches.len());
+    for branch in branches {
+        state.apply_instructions(&branch.instruction_list);
+        let mut can_copy = false;
+        let mut speeds = Vec::new();
+        for position in positions {
+            if state.active_at(position).is_some()
+                && effective_ability_at(state, position) == Abilities::TRACE
+            {
+                can_copy |= !trace_candidates(state, position).is_empty();
+                speeds.push((*position, doubles_action_speed(state, position)));
+            }
+        }
+        state.reverse_instructions(&branch.instruction_list);
+        if !can_copy {
+            retried.push(branch);
+            continue;
+        }
+        speeds.sort_by_key(|(_, speed)| std::cmp::Reverse(*speed));
+        let orders = speed_orders(&speeds);
+        let mut outcomes = Vec::new();
+        for order in &orders {
+            let mut order_branches = vec![StateInstructions {
+                percentage: branch.percentage / orders.len() as f32,
+                ..branch.clone()
+            }];
+            for position in order {
+                order_branches = order_branches
+                    .into_iter()
+                    .flat_map(|branch| {
+                        state.apply_instructions(&branch.instruction_list);
+                        let copied = (!trace_candidates(state, position).is_empty())
+                            .then(|| ability_on_switch_in_at_branches(state, position, &branch));
+                        state.reverse_instructions(&branch.instruction_list);
+                        copied.unwrap_or_else(|| vec![branch])
+                    })
+                    .collect();
+            }
+            outcomes.extend(order_branches);
+        }
+        combine_duplicate_instructions(&mut outcomes);
+        retried.extend(outcomes);
+    }
+    retried
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn settle_trace(
+    state: &mut State,
+    positions: &[BattlePosition],
+    branches: Vec<StateInstructions>,
+) -> Vec<StateInstructions> {
+    positions.iter().fold(branches, |branches, _| {
+        retry_trace(state, positions, branches)
+    })
+}
+
+#[cfg(feature = "doubles")]
 pub(crate) fn generate_doubles_switch_in(
     state: &mut State,
     base: StateInstructions,
@@ -785,8 +851,12 @@ pub(crate) fn generate_doubles_switch_in(
         }
     }
     let mut speeds = Vec::with_capacity(4);
+    let mut trace_users = Vec::new();
     for pos in state.live_active_positions() {
-        let item = state.active_at(&pos).unwrap().item;
+        let Pokemon { item, ability, .. } = *state.active_at(&pos).unwrap();
+        if matches!(ability, Abilities::TRACE | Abilities::IMPOSTER) {
+            trace_users.push(pos);
+        }
         if entrants.contains(&pos)
             || matches!(
                 item,
@@ -800,6 +870,11 @@ pub(crate) fn generate_doubles_switch_in(
             speeds.push((pos, doubles_action_speed(state, &pos)));
         }
     }
+    let waiting_trace_users: Vec<_> = trace_users
+        .iter()
+        .copied()
+        .filter(|position| !cfg!(feature = "gen4") && !entrants.contains(position))
+        .collect();
     speeds.sort_by_key(|(_, speed)| std::cmp::Reverse(*speed));
     let orders = speed_orders(&speeds);
     let mut branches = Vec::new();
@@ -811,10 +886,11 @@ pub(crate) fn generate_doubles_switch_in(
         &[2, 1, 0, -1, -2]
     };
     for order in orders {
-        let mut order_branches = vec![StateInstructions {
+        let start = StateInstructions {
             percentage: weight,
             ..base.clone()
-        }];
+        };
+        let mut order_branches = retry_trace(state, &waiting_trace_users, vec![start]);
         for &priority in priorities {
             for position in &order {
                 let mut next = Vec::new();
@@ -877,7 +953,7 @@ pub(crate) fn generate_doubles_switch_in(
                 order_branches = next;
             }
         }
-        for mut branch in order_branches {
+        for mut branch in settle_trace(state, &trace_users, order_branches) {
             state.apply_instructions(&branch.instruction_list);
             for position in &order {
                 if state.active_at(position).is_some() {
@@ -1409,8 +1485,6 @@ pub fn immune_to_status(
                     ]
                     .contains(&target_ability)
                     || partner_ability == Abilities::SWEETVEIL
-                    || (status_target == &MoveTarget::Opponent
-                        && target_side.has_alive_non_rested_sleeping_pkmn())
             }
 
             #[cfg(any(
@@ -1440,6 +1514,17 @@ pub fn immune_to_status(
     }
 }
 
+fn sleep_clause_blocks(state: &State, target_side_ref: &SideReference) -> bool {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return false;
+    }
+    !cfg!(feature = "champions")
+        && state
+            .get_side_immutable(target_side_ref)
+            .has_alive_non_rested_sleeping_pkmn()
+}
+
 pub(crate) fn get_instructions_from_status_effects(
     state: &mut State,
     status: &Status,
@@ -1453,7 +1538,10 @@ pub(crate) fn get_instructions_from_status_effects(
         MoveTarget::User => target_side_ref = *attacking_side_reference,
     }
 
-    if hit_sub || immune_to_status(state, &status.target, &target_side_ref, &status.status) {
+    if hit_sub
+        || immune_to_status(state, &status.target, &target_side_ref, &status.status)
+        || (status.status == PokemonStatus::SLEEP && sleep_clause_blocks(state, &target_side_ref))
+    {
         return;
     }
 
@@ -2583,8 +2671,18 @@ pub(crate) fn prepare_doubles_move(
     }
 
     let applied = ins.instruction_list.len();
-    let confusion_ended =
-        existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped);
+    let actor = state.get_side_immutable(&side_ref).get_active_immutable();
+    let confusion_ended = if actor.status == PokemonStatus::SLEEP
+        && actor.rest_turns > 1
+        && !matches!(choice.move_id, Choices::SLEEPTALK | Choices::SNORE)
+    {
+        status_before_move(state, &side_ref, choice, &mut ins, &mut stopped);
+        stopped.push(ins.clone());
+        ins.percentage = 0.0;
+        None
+    } else {
+        existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped)
+    };
     for attempt in &mut stopped {
         if !external {
             mark_attempted_action(state, choice, side_ref, attempt);
@@ -3830,6 +3928,7 @@ pub(crate) fn finish_doubles_move(
     side_ref: SideReference,
     choice: &Choice,
     hits: &[(BattlePosition, DoublesImpact)],
+    flung_life_orb: bool,
     ins: &mut StateInstructions,
 ) {
     let user = state.get_side_immutable(&side_ref).get_active_immutable();
@@ -3859,7 +3958,7 @@ pub(crate) fn finish_doubles_move(
     let substitute_only = impacts.clone().all(|impact| impact.hp_damage == 0);
     let damaging_hit = impacts.clone().any(|impact| impact.damage > 0);
     let life_orb = damaging_hit
-        && user.item == Items::LIFEORB
+        && (user.item == Items::LIFEORB || flung_life_orb)
         && user.ability != Abilities::MAGICGUARD
         && (!cfg!(feature = "gen4") || !substitute_only)
         && !(user.ability == Abilities::SHEERFORCE && sheer_force_eligible(choice));
@@ -6384,7 +6483,8 @@ fn add_per_active_end_of_turn_instructions(
         );
         residual_slow_start(side, side_ref, incoming_instructions);
         residual_locked_move(side, side_ref, incoming_instructions);
-        residual_yawn(side, side_ref, incoming_instructions);
+        residual_yawn(state, side_ref, incoming_instructions);
+        let side = state.get_side(side_ref);
         residual_perish(side, side_ref, incoming_instructions);
         if side
             .volatile_statuses
@@ -6664,10 +6764,11 @@ fn residual_locked_move(
 }
 
 fn residual_yawn(
-    side: &mut Side,
+    state: &mut State,
     side_ref: &SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    let side = state.get_side(side_ref);
     if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::YAWN)
@@ -6706,9 +6807,11 @@ fn residual_yawn(
                 );
                 side.volatile_status_durations.yawn -= 1;
 
-                let active = side.get_active();
-                if active.status == PokemonStatus::NONE {
-                    active.status = PokemonStatus::SLEEP;
+                if side.get_active_immutable().status == PokemonStatus::NONE
+                    && !sleep_clause_blocks(state, side_ref)
+                {
+                    let side = state.get_side(side_ref);
+                    side.get_active().status = PokemonStatus::SLEEP;
                     incoming_instructions
                         .instruction_list
                         .push(Instruction::ChangeStatus(ChangeStatusInstruction {
@@ -8342,7 +8445,7 @@ fn residual_on_focused_slot(
             let allow_sleep =
                 !immune_to_status(state, &MoveTarget::User, &side_ref, &PokemonStatus::SLEEP);
             let start = ins.instruction_list.len();
-            residual_yawn(state.get_side(&side_ref), &side_ref, ins);
+            residual_yawn(state, &side_ref, ins);
             if !allow_sleep
                 && matches!(
                     ins.instruction_list.get(start + 2),

@@ -13,13 +13,15 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{
-    ApplyVolatileStatusInstruction, ChangeItemInstruction, DamageInstruction,
-    DecrementPPInstruction, Instruction, StateInstructions,
+    ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
+    ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, DamageInstruction,
+    DecrementPPInstruction, Instruction, RemoveVolatileStatusInstruction, StateInstructions,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
-    pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonIndex, PokemonMoveIndex,
-    PokemonNature, PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State,
+    pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonBoostableStat,
+    PokemonIndex, PokemonMoveIndex, PokemonNature, PokemonSideCondition, PokemonStatus,
+    PokemonType, SideReference, State,
 };
 
 use PokemonIndex::{P0, P1, P2, P3};
@@ -881,6 +883,11 @@ fn beat_up_species_stats_do_not_depend_on_iv_nature_or_investment() {
         beat_up_hit_powers(&state.side_one)[0],
         if cfg!(feature = "gen4") { 10.0 } else { 12.0 }
     );
+    state.side_one.pokemon[P0].id = PokemonName::ROCKRUFFDUSK;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 11.0 }
+    );
     state.side_one.pokemon[P0].id = PokemonName::GARCHOMP;
     state.side_one.pokemon[P0].base_ability = Abilities::IMPOSTER;
     state
@@ -1718,6 +1725,90 @@ fn perish_song_hits_all_actives_respects_soundproof_and_does_not_reset() {
         .unwrap()
         .volatile_statuses
         .contains(&PokemonVolatileStatus::PERISH4));
+}
+
+#[test]
+fn sleep_clause_is_off_in_doubles() {
+    let mut two_spores = battle();
+    set_move(&mut two_spores, A, P0, Choices::SPORE);
+    set_move(&mut two_spores, A, P1, Choices::SPORE);
+    let out = simulate(
+        &mut two_spores,
+        [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(1))],
+        [PASS, PASS],
+        false,
+    );
+    let spend_pp = Instruction::DecrementPP(DecrementPPInstruction {
+        side_ref: A,
+        move_index: M0,
+        amount: 1,
+    });
+    let sleep = |pokemon_index| {
+        Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: B,
+            pokemon_index,
+            old_status: PokemonStatus::NONE,
+            new_status: PokemonStatus::SLEEP,
+        })
+    };
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            spend_pp.clone(),
+            sleep(P0),
+            Instruction::SwapSlots(A),
+            spend_pp.clone(),
+            Instruction::SwapSlots(B),
+            sleep(P1),
+            Instruction::SwapSlots(B),
+            Instruction::SwapSlots(A),
+        ],
+    }];
+    assert_eq!(expected_instructions, out);
+
+    let mut yawn = battle();
+    yawn.side_two.pokemon[P1].status = PokemonStatus::SLEEP;
+    set_move(&mut yawn, A, P0, Choices::YAWN);
+    let applied = simulate(
+        &mut yawn,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    let yawn_timer = |amount| {
+        Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+            side_ref: B,
+            volatile_status: PokemonVolatileStatus::YAWN,
+            amount,
+        })
+    };
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            spend_pp,
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::YAWN,
+            }),
+            yawn_timer(1),
+        ],
+    }];
+    assert_eq!(expected_instructions, applied);
+
+    let mut drowsy = apply(&yawn, &applied[0]);
+    let ended = simulate(&mut drowsy, [PASS, PASS], [PASS, PASS], false);
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::YAWN,
+            }),
+            yawn_timer(-1),
+            sleep(P0),
+        ],
+    }];
+    assert_eq!(expected_instructions, ended);
 }
 
 #[test]
@@ -2830,6 +2921,257 @@ fn dragon_cheer_crit_stages_follow_effective_abilities() {
             move_id,
             chance
         );
+    }
+}
+
+#[test]
+fn take_down_recoil_is_a_quarter_of_the_damage_in_doubles() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].attack = 314;
+    set_move(&mut state, A, P0, Choices::TAKEDOWN);
+
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[1].percentage, 85.0);
+    assert_eq!(
+        out[1].instruction_list,
+        vec![
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: A,
+                move_index: M0,
+                amount: 1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: B,
+                damage_amount: 174,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: A,
+                damage_amount: if cfg!(feature = "gen4") { 43 } else { 44 },
+            }),
+        ]
+    );
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn blizzard_and_air_cutter_are_wind_moves_in_doubles() {
+    for (attack, hit_chance, damage_amount) in [
+        (Choices::BLIZZARD, 63.0, 34),
+        (Choices::AIRCUTTER, 95.0, 19),
+    ] {
+        let mut state = battle();
+        state.side_two.pokemon[P0].ability = Abilities::WINDRIDER;
+        state.side_two.pokemon[P1].ability = Abilities::WINDPOWER;
+        set_move(&mut state, A, P0, attack);
+
+        let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+
+        assert_eq!(out[1].percentage, hit_chance);
+        assert_eq!(
+            out[1].instruction_list,
+            vec![
+                Instruction::DecrementPP(DecrementPPInstruction {
+                    side_ref: A,
+                    move_index: M0,
+                    amount: 1,
+                }),
+                Instruction::Boost(BoostInstruction {
+                    side_ref: B,
+                    stat: PokemonBoostableStat::Attack,
+                    amount: 1,
+                }),
+                Instruction::SwapSlots(B),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: B,
+                    damage_amount,
+                }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: B,
+                    volatile_status: PokemonVolatileStatus::CHARGE,
+                }),
+                Instruction::SwapSlots(B),
+            ]
+        );
+    }
+}
+
+#[test]
+fn fling_uses_the_held_item_damage_modifier_before_removal() {
+    let damage = [Items::MAGNET, Items::BLACKGLASSES, Items::LIFEORB].map(|item| {
+        let mut state = battle();
+        state.side_one.pokemon[P0].item = item;
+        set_move(&mut state, A, P0, Choices::FLING);
+        let branches = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(branches.len(), 1);
+        let branch = &branches[0];
+        let hit = branch.instruction_list.iter().position(|instruction| {
+            matches!(instruction, Instruction::Damage(damage) if damage.side_ref == B)
+        }).unwrap();
+        let removal = branch.instruction_list.iter().position(|instruction| {
+            matches!(instruction, Instruction::ChangeItem(change)
+                if change.side_ref == A && change.current_item == item && change.new_item == Items::NONE)
+        }).unwrap();
+        assert!(hit < removal);
+        let after = apply(&state, branch);
+        let recoil = if cfg!(feature = "gen4") && item == Items::LIFEORB {
+            20
+        } else {
+            0
+        };
+        assert_eq!(after.side_one.pokemon[P0].hp, 200 - recoil);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+        200 - after.side_two.pokemon[P0].hp
+    });
+    assert!(
+        damage[0] < damage[1] && damage[1] < damage[2],
+        "{:?}",
+        damage
+    );
+}
+
+#[test]
+fn fling_keeps_the_item_only_when_it_has_no_target() {
+    for (ally_hp, ally_choice, item) in [
+        (0, PASS, Items::LIFEORB),
+        (200, SPREAD, Items::NONE),
+        (200, PASS, Items::NONE),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].item = Items::LIFEORB;
+        state.side_one.pokemon[P1].hp = ally_hp;
+        set_move(&mut state, A, P0, Choices::FLING);
+        set_move(&mut state, A, P1, Choices::PROTECT);
+
+        let branches = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), ally_choice],
+            [PASS, PASS],
+            false,
+        );
+
+        for branch in &branches {
+            assert_eq!(apply(&state, branch).side_one.pokemon[P0].item, item);
+        }
+    }
+}
+
+fn fling_results(state: &mut State, target: SlotTarget) -> Vec<State> {
+    set_move(state, A, P0, Choices::FLING);
+    simulate(state, [action(target), PASS], [PASS, PASS], false)
+        .iter()
+        .map(|branch| apply(state, branch))
+        .collect()
+}
+
+#[test]
+fn flung_shell_bell_does_not_heal_the_user() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::SHELLBELL;
+    state.side_one.pokemon[P0].hp = 100;
+
+    for after in fling_results(&mut state, SlotTarget::Foe(0)) {
+        assert!(after.side_two.pokemon[P0].hp < 200);
+        assert_eq!(after.side_one.pokemon[P0].hp, 100);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+    }
+}
+
+#[test]
+fn flung_life_orb_does_not_recoil_against_a_substitute() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::LIFEORB;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    state.side_two.substitute_health = 100;
+
+    for after in fling_results(&mut state, SlotTarget::Foe(0)) {
+        assert!(after.side_two.substitute_health < 100);
+        assert_eq!(after.side_one.pokemon[P0].hp, 200);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+    }
+}
+
+#[test]
+fn fling_consumes_the_item_when_accuracy_misses() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::IRONBALL;
+    state.side_one.accuracy_boost = -6;
+
+    let results = fling_results(&mut state, SlotTarget::Foe(0));
+    assert!(results
+        .iter()
+        .any(|after| after.side_two.pokemon[P0].hp == 200));
+    for after in results {
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+    }
+}
+
+#[test]
+fn fling_consumes_the_item_when_destiny_bond_faints_the_user() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::IRONBALL;
+    state.side_two.pokemon[P0].hp = 20;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::DESTINYBOND);
+
+    for after in fling_results(&mut state, SlotTarget::Foe(0)) {
+        assert_eq!(after.side_one.pokemon[P0].hp, 0);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+    }
+}
+
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn fling_keeps_the_item_when_gulp_missile_faints_the_user() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::IRONBALL;
+    state.side_one.pokemon[P0].hp = 5;
+    state.side_two.pokemon[P0].id = PokemonName::CRAMORANTGULPING;
+    state.side_two.pokemon[P0].ability = Abilities::GULPMISSILE;
+
+    for after in fling_results(&mut state, SlotTarget::Foe(0)) {
+        assert_eq!(after.side_one.pokemon[P0].hp, 0);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::IRONBALL);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn fling_at_a_commanding_ally_keeps_the_item_only_in_champions() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::IRONBALL;
+    state
+        .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::COMMANDING);
+    let item = if cfg!(feature = "champions") {
+        Items::IRONBALL
+    } else {
+        Items::NONE
+    };
+
+    for after in fling_results(&mut state, SlotTarget::Own(1)) {
+        assert_eq!(after.side_one.pokemon[P1].hp, 200);
+        assert_eq!(after.side_one.pokemon[P0].item, item);
     }
 }
 
