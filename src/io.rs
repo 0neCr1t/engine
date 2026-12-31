@@ -121,23 +121,8 @@ impl Default for IOData {
     }
 }
 
-#[cfg(not(feature = "doubles"))]
 fn load_state(serialized: &str) -> Result<State, String> {
-    Ok(State::deserialize(serialized))
-}
-
-#[cfg(feature = "doubles")]
-fn load_state(serialized: &str) -> Result<State, String> {
-    let fields = crate::state::SINGLES_SIDE_FIELDS;
-    let parts: Vec<&str> = serialized.split('/').take(7).collect();
-    let singles_text = parts.len() == 6
-        && parts[..2]
-            .iter()
-            .all(|side| side.split('=').take(fields + 1).count() == fields);
-    if singles_text {
-        return Ok(State::deserialize(serialized));
-    }
-    State::try_deserialize(serialized).map_err(|error| format!("Invalid state: {}", error))
+    State::try_load(serialized).map_err(|error| format!("Invalid state: {}", error))
 }
 
 fn or_exit<T>(result: Result<T, String>) -> T {

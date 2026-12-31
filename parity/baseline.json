@@ -1023,12 +1023,6 @@
     "outcome: partiallytrapped: +PARTIALLYTRAPPED": {
       "issue": 164
     },
-    "outcome: pending move: savedMove": {
-      "issue": 73
-    },
-    "outcome: pending move: savedTarget": {
-      "issue": 73
-    },
     "outcome: poison: hp": {
       "issue": null
     },
@@ -1675,9 +1669,6 @@
       "outcome: critical hits of a multi-hit move: hp",
       "outcome: trapped: +TRAPPED"
     ],
-    "pr-0026#3": [
-      "outcome: pending move: savedMove"
-    ],
     "pr-0026#5": [
       "outcome: Mega Evolution: weight"
     ],
@@ -1901,10 +1892,6 @@
       "outcome: Lightning Rod: boosts",
       "outcome: Trace: ability",
       "probability: Trace"
-    ],
-    "pr-0038#2": [
-      "outcome: pending move: savedMove",
-      "outcome: pending move: savedTarget"
     ],
     "pr-0038#4": [
       "options: extra target of a charging move",
@@ -2778,10 +2765,6 @@
     ],
     "pr-0084#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0084#2": [
-      "outcome: pending move: savedMove",
-      "outcome: pending move: savedTarget"
     ],
     "pr-0084#3": [
       "outcome: Mega Evolution: weight"
@@ -3676,10 +3659,6 @@
     ],
     "pr-0129#8": [
       "outcome: SITRUSBERRY: item"
-    ],
-    "pr-0129#9": [
-      "outcome: pending move: savedMove",
-      "outcome: pending move: savedTarget"
     ],
     "pr-0130#1": [
       "engine-error: state: Wonder Room is not represented"
@@ -5143,10 +5122,6 @@
     "pr-0203#5": [
       "outcome: Mega Evolution of Heatran: ability",
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0203#6": [
-      "outcome: pending move: savedMove",
-      "outcome: pending move: savedTarget"
     ],
     "pr-0203#7": [
       "outcome: Magma Storm: hp",

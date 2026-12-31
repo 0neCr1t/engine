@@ -2650,6 +2650,13 @@ fn switch_step(
                     let source = roster_source_code(position.side, leaving);
                     clear_linked_residuals(state, source, &mut branch.ins);
                 }
+                set_saved_action(
+                    state,
+                    &mut branch.ins,
+                    &position,
+                    Choices::NONE,
+                    SlotTarget::None,
+                );
                 focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
                     install_switch(state, actor.choice.switch_id, position.side, ins);
                 });
