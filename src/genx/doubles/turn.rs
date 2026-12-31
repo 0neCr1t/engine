@@ -1133,7 +1133,10 @@ fn finalize_move_branch(
             }
         }
     }
-    if let Some((target, hit)) = impacts.iter().find(|(_, hit)| hit.damage > 0) {
+    if let Some((target, hit)) = impacts
+        .iter()
+        .find(|(_, hit)| hit.damage > 0 || hit.choice.blocked_by_forme)
+    {
         let mut effects = with_move_pair(state, actor, *target, |state| {
             let mut effects = StateInstructions::default();
             doubles_after_hit(state, actor.side, hit, &mut effects);

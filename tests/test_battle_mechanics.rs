@@ -15723,6 +15723,518 @@ fn test_already_busted_mimikyu_taking_damage_properly() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
+fn intact_forme_state(id: PokemonName, ability: Abilities) -> State {
+    let mut state = State::default();
+    state.side_one.get_active().id = id;
+    state.side_one.get_active().ability = ability;
+    if ability == Abilities::ICEFACE {
+        state.side_one.get_active().attack = 217;
+        state.side_one.get_active().special_attack = 187;
+    }
+    state
+}
+
+fn forme_break(id: PokemonName) -> Vec<Instruction> {
+    if id == PokemonName::EISCUE {
+        let mut instructions = vec![Instruction::FormeChange(FormeChangeInstruction {
+            side_ref: SideReference::SideOne,
+            name_change: PokemonName::EISCUENOICE as i16 - PokemonName::EISCUE as i16,
+        })];
+        instructions.extend([
+            Instruction::ChangeDefense(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 97,
+            }),
+            Instruction::ChangeSpecialDefense(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 57,
+            }),
+            Instruction::ChangeSpeed(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 217,
+            }),
+        ]);
+        return instructions;
+    }
+    let mut instructions = vec![Instruction::FormeChange(FormeChangeInstruction {
+        side_ref: SideReference::SideOne,
+        name_change: PokemonName::MIMIKYUBUSTED as i16 - PokemonName::MIMIKYU as i16,
+    })];
+    if cfg!(any(
+        feature = "gen8",
+        feature = "gen9",
+        feature = "champions"
+    )) {
+        instructions.push(damage_to(SideReference::SideOne, 12));
+    }
+    instructions
+}
+
+fn damage_to(side_ref: SideReference, damage_amount: i16) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref,
+        damage_amount,
+    })
+}
+
+fn after_forme_break(id: PokemonName, after: Vec<Instruction>) -> Vec<Instruction> {
+    let mut instructions = forme_break(id);
+    instructions.extend(after);
+    instructions
+}
+
+fn with_miss(accuracy: f32, instruction_list: Vec<Instruction>) -> Vec<StateInstructions> {
+    let mut branches = vec![StateInstructions {
+        percentage: accuracy,
+        instruction_list,
+    }];
+    if accuracy < 100.0 {
+        branches.insert(
+            0,
+            StateInstructions {
+                percentage: 100.0 * (1.0 - accuracy / 100.0),
+                instruction_list: vec![],
+            },
+        );
+    }
+    branches
+}
+
+fn speed_drop(side_ref: SideReference) -> Instruction {
+    Instruction::Boost(BoostInstruction {
+        side_ref,
+        stat: PokemonBoostableStat::Speed,
+        amount: -1,
+    })
+}
+
+#[test]
+fn test_disguise_block_keeps_the_effects_of_the_hit() {
+    let paralysis = Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref: SideReference::SideOne,
+        pokemon_index: PokemonIndex::P0,
+        old_status: PokemonStatus::NONE,
+        new_status: PokemonStatus::PARALYZE,
+    });
+    for (attack, effect) in [
+        (Choices::ICYWIND, speed_drop(SideReference::SideOne)),
+        (Choices::ROCKTOMB, speed_drop(SideReference::SideOne)),
+        (Choices::NUZZLE, paralysis),
+    ] {
+        let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+        let accuracy = MOVES.get(&attack).unwrap().accuracy;
+        let instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, Choices::SPLASH, attack);
+        assert_eq!(
+            with_miss(
+                accuracy,
+                after_forme_break(PokemonName::MIMIKYU, vec![effect])
+            ),
+            instructions,
+            "{attack:?}"
+        );
+    }
+}
+
+#[test]
+fn test_disguise_block_lets_the_attacker_pivot() {
+    for attack in [Choices::UTURN, Choices::VOLTSWITCH] {
+        let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+        let instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, Choices::SPLASH, attack);
+        let pivot = vec![
+            Instruction::ToggleSideTwoForceSwitch,
+            Instruction::SetSideOneMoveSecondSwitchOutMove(SetSecondMoveSwitchOutMoveInstruction {
+                new_choice: Choices::SPLASH,
+                previous_choice: Choices::NONE,
+            }),
+        ];
+        assert_eq!(
+            with_miss(100.0, after_forme_break(PokemonName::MIMIKYU, pivot)),
+            instructions,
+            "{attack:?}"
+        );
+    }
+}
+
+#[test]
+fn test_knock_off_removes_the_item_through_disguise_and_ice_face() {
+    for (id, ability) in [
+        (PokemonName::MIMIKYU, Abilities::DISGUISE),
+        (PokemonName::EISCUE, Abilities::ICEFACE),
+    ] {
+        let mut state = intact_forme_state(id, ability);
+        state.side_one.get_active().item = Items::LEFTOVERS;
+        let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::SPLASH,
+            Choices::KNOCKOFF,
+        );
+        let mut expected = vec![Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: SideReference::SideOne,
+            current_item: Items::LEFTOVERS,
+            new_item: Items::NONE,
+        })];
+        expected.extend(forme_break(id));
+        assert_eq!(with_miss(100.0, expected), instructions, "{ability:?}");
+    }
+}
+
+#[test]
+fn test_fixed_damage_is_blocked_by_disguise_and_ice_face() {
+    for (id, ability, types) in [
+        (
+            PokemonName::MIMIKYU,
+            Abilities::DISGUISE,
+            PokemonType::PSYCHIC,
+        ),
+        (PokemonName::EISCUE, Abilities::ICEFACE, PokemonType::ICE),
+    ] {
+        for (attack, accuracy) in [
+            (Choices::SEISMICTOSS, 100.0),
+            (Choices::SUPERFANG, 90.0),
+            (Choices::NIGHTSHADE, 100.0),
+        ] {
+            let mut state = intact_forme_state(id, ability);
+            state.side_one.get_active().types = (types, PokemonType::TYPELESS);
+            let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                Choices::SPLASH,
+                attack,
+            );
+            let expected = if ability == Abilities::ICEFACE && attack == Choices::NIGHTSHADE {
+                vec![damage_to(SideReference::SideOne, 100)]
+            } else {
+                forme_break(id)
+            };
+            assert_eq!(
+                with_miss(accuracy, expected),
+                instructions,
+                "{attack:?} against {ability:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_counter_moves_are_blocked_by_disguise() {
+    for (retaliation, attack, attack_damage) in [
+        (Choices::COUNTER, Choices::TACKLE, 48),
+        (Choices::METALBURST, Choices::TACKLE, 48),
+        (Choices::COMEUPPANCE, Choices::TACKLE, 48),
+        (Choices::MIRRORCOAT, Choices::WATERGUN, 32),
+    ] {
+        let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+        state.use_damage_dealt = true;
+        state.side_one.get_active().speed = 150;
+        let instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, retaliation);
+        let mut expected = vec![
+            damage_to(SideReference::SideTwo, attack_damage),
+            Instruction::ChangeDamageDealtDamage(ChangeDamageDealtDamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_change: attack_damage,
+            }),
+        ];
+        if attack == Choices::WATERGUN {
+            expected.push(Instruction::ChangeDamageDealtMoveCatagory(
+                ChangeDamageDealtMoveCategoryInstruction {
+                    side_ref: SideReference::SideOne,
+                    move_category: MoveCategory::Special,
+                    previous_move_category: MoveCategory::Physical,
+                },
+            ));
+        }
+        expected.extend(forme_break(PokemonName::MIMIKYU));
+        assert_eq!(with_miss(100.0, expected), instructions, "{retaliation:?}");
+    }
+}
+
+#[test]
+fn test_multi_hit_move_only_loses_the_hit_on_the_disguise() {
+    let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::DUALWINGBEAT,
+    );
+    let second_hit = vec![damage_to(SideReference::SideOne, 32)];
+    assert_eq!(
+        with_miss(90.0, after_forme_break(PokemonName::MIMIKYU, second_hit)),
+        instructions
+    );
+}
+
+#[test]
+fn test_multi_hit_move_after_ice_face_uses_the_noice_defense() {
+    let mut state = intact_forme_state(PokemonName::EISCUE, Abilities::ICEFACE);
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::DUALWINGBEAT,
+    );
+    let second_hit = vec![damage_to(SideReference::SideOne, 17)];
+    assert_eq!(
+        with_miss(90.0, after_forme_break(PokemonName::EISCUE, second_hit)),
+        instructions
+    );
+}
+
+#[test]
+fn test_substitute_takes_the_hit_without_breaking_disguise_or_ice_face() {
+    for (id, ability) in [
+        (PokemonName::MIMIKYU, Abilities::DISGUISE),
+        (PokemonName::EISCUE, Abilities::ICEFACE),
+    ] {
+        let mut state = intact_forme_state(id, ability);
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        state.side_one.substitute_health = 25;
+        let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::SPLASH,
+            Choices::TACKLE,
+        );
+        let expected = vec![
+            Instruction::DamageSubstitute(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 25,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+            }),
+        ];
+        assert_eq!(with_miss(100.0, expected), instructions, "{ability:?}");
+    }
+}
+
+#[test]
+fn test_disguise_breaks_on_the_hit_following_a_broken_substitute() {
+    let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    state.side_one.substitute_health = 1;
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::DUALWINGBEAT,
+    );
+    let mut expected = vec![
+        Instruction::DamageSubstitute(DamageInstruction {
+            side_ref: SideReference::SideOne,
+            damage_amount: 1,
+        }),
+        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+        }),
+    ];
+    expected.extend(forme_break(PokemonName::MIMIKYU));
+    assert_eq!(with_miss(90.0, expected), instructions);
+}
+
+#[test]
+fn test_immune_moves_leave_disguise_intact() {
+    for attack in [Choices::BODYSLAM, Choices::CLOSECOMBAT, Choices::DRAGONCLAW] {
+        let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+        state.side_one.get_active().types = (PokemonType::GHOST, PokemonType::FAIRY);
+        let instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, Choices::SPLASH, attack);
+        assert_eq!(with_miss(100.0, vec![]), instructions, "{attack:?}");
+    }
+}
+
+#[test]
+fn test_protect_leaves_disguise_and_ice_face_intact() {
+    for (id, ability) in [
+        (PokemonName::MIMIKYU, Abilities::DISGUISE),
+        (PokemonName::EISCUE, Abilities::ICEFACE),
+    ] {
+        let mut state = intact_forme_state(id, ability);
+        let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::PROTECT,
+            Choices::TACKLE,
+        );
+        assert_eq!(1, instructions.len(), "{ability:?}");
+        assert!(
+            !instructions[0].instruction_list.iter().any(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::FormeChange(_) | Instruction::Damage(_)
+                )
+            }),
+            "{:?}",
+            ability
+        );
+    }
+}
+
+#[test]
+fn test_air_balloon_pops_on_the_blocked_hit() {
+    let pop = Instruction::ChangeItem(ChangeItemInstruction {
+        side_ref: SideReference::SideOne,
+        current_item: Items::AIRBALLOON,
+        new_item: Items::NONE,
+    });
+
+    let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+    state.side_one.get_active().item = Items::AIRBALLOON;
+    state.side_one.get_active().speed = 150;
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::WATERPULSE,
+    );
+    let confusion = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::CONFUSION,
+    });
+    let expected = vec![
+        StateInstructions {
+            percentage: 80.0,
+            instruction_list: after_forme_break(PokemonName::MIMIKYU, vec![pop.clone()]),
+        },
+        StateInstructions {
+            percentage: 20.0,
+            instruction_list: after_forme_break(PokemonName::MIMIKYU, vec![confusion, pop.clone()]),
+        },
+    ];
+    assert_eq!(expected, instructions);
+
+    let mut state = intact_forme_state(PokemonName::EISCUE, Abilities::ICEFACE);
+    state.side_one.get_active().item = Items::AIRBALLOON;
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::TACKLE,
+    );
+    assert_eq!(
+        with_miss(100.0, after_forme_break(PokemonName::EISCUE, vec![pop])),
+        instructions
+    );
+}
+
+#[test]
+fn test_weakness_policy_stays_on_the_blocked_hit() {
+    let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+    state.side_one.get_active().types = (PokemonType::GHOST, PokemonType::FAIRY);
+    state.side_one.get_active().item = Items::WEAKNESSPOLICY;
+
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SHADOWCLAW,
+    );
+
+    assert_eq!(
+        with_miss(100.0, forme_break(PokemonName::MIMIKYU)),
+        instructions
+    );
+}
+
+#[test]
+fn test_life_orb_and_rocky_helmet_apply_to_the_blocked_hit() {
+    for (id, ability) in [
+        (PokemonName::MIMIKYU, Abilities::DISGUISE),
+        (PokemonName::EISCUE, Abilities::ICEFACE),
+    ] {
+        for (attacker_item, defender_item, attacker_damage) in [
+            (Items::LIFEORB, Items::NONE, -10),
+            (Items::NONE, Items::ROCKYHELMET, -16),
+        ] {
+            let mut state = intact_forme_state(id, ability);
+            state.side_one.get_active().item = defender_item;
+            state.side_two.get_active().item = attacker_item;
+            let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                Choices::SPLASH,
+                Choices::TACKLE,
+            );
+            let recoil = vec![Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideTwo,
+                heal_amount: attacker_damage,
+            })];
+            assert_eq!(
+                with_miss(100.0, after_forme_break(id, recoil)),
+                instructions,
+                "{ability:?} {attacker_item:?} {defender_item:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_blocked_hit_still_forces_recharge() {
+    let mut state = intact_forme_state(PokemonName::MIMIKYU, Abilities::DISGUISE);
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::HYPERBEAM,
+    );
+    let mut expected = vec![Instruction::ApplyVolatileStatus(
+        ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+        },
+    )];
+    expected.extend(forme_break(PokemonName::MIMIKYU));
+    assert_eq!(with_miss(90.0, expected), instructions);
+}
+
+#[test]
+fn test_damage_rolls_against_disguise_and_ice_face() {
+    for (id, ability, blocked) in [
+        (PokemonName::MIMIKYU, Abilities::DISGUISE, Some(vec![0, 0])),
+        (PokemonName::EISCUE, Abilities::ICEFACE, None),
+    ] {
+        let mut state = intact_forme_state(id, ability);
+        let splash = MOVES.get(&Choices::SPLASH).unwrap().to_owned();
+        let tackle = MOVES.get(&Choices::TACKLE).unwrap().to_owned();
+        let rolls = calculate_both_damage_rolls(&state, splash.clone(), tackle.clone(), true).1;
+        assert_eq!(blocked, rolls, "{ability:?}");
+
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        state.side_one.substitute_health = 25;
+        let rolls = calculate_both_damage_rolls(&state, splash, tackle, true).1;
+        let critical = if cfg!(any(feature = "gen4", feature = "gen5")) {
+            105
+        } else {
+            78
+        };
+        assert_eq!(
+            Some(vec![52, critical]),
+            rolls,
+            "{ability:?} behind a Substitute"
+        );
+    }
+}
+
+#[cfg(feature = "terastallization")]
+#[test]
+fn test_physical_tera_blast_is_blocked_by_ice_face() {
+    let mut state = intact_forme_state(PokemonName::EISCUE, Abilities::ICEFACE);
+    state.side_two.get_active().terastallized = true;
+    state.side_two.get_active().attack = 150;
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::TERABLAST,
+    );
+    assert_eq!(
+        with_miss(100.0, forme_break(PokemonName::EISCUE)),
+        instructions
+    );
+}
+
 #[test]
 fn test_sunnyday() {
     let mut state = State::default();

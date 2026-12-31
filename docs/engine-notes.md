@@ -249,10 +249,11 @@ These notes apply to gen4 and later unless they name another generation.
 - **Shed Skin** always cures, also in gen3. The game cures one time in three. In
   gen3 it cures after poison and burn damage, not before as in the game, so that
   its holder does not always avoid that damage.
-- **Disguise and Ice Face** change forme before the accuracy check, so a move
-  that misses also breaks them.
-- **Ice Face** turns the move into a status move. This removes the damage and
-  keeps the secondary effects; setting the power to 0 would remove both.
+- **Disguise and Ice Face** flag the move before it lands. The first hit that
+  reaches the holder deals no damage and changes its forme, and the other effects
+  of the move still apply. A miss, an immunity, Protect or a Substitute leaves
+  them intact. Unlike the game, the delayed hit of Future Sight and Doom Desire
+  and the confusion self-hit ignore Disguise.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that

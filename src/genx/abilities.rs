@@ -3203,14 +3203,7 @@ fn ability_before_move_impl(
         abilities
     };
     if !actor_only {
-        ability_before_move_against(
-            state,
-            choice,
-            side_ref,
-            instructions,
-            atk_ability,
-            def_ability,
-        );
+        ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
     }
 
     let attacking_side = state.get_side(side_ref);
@@ -3307,10 +3300,9 @@ fn ability_before_move_impl(
 
 #[cfg(feature = "doubles")]
 pub(crate) fn ability_before_doubles_recipient(
-    state: &mut State,
+    state: &State,
     choice: &mut Choice,
     side_ref: &SideReference,
-    instructions: &mut StateInstructions,
 ) {
     let defending_side = state.get_side_immutable(&side_ref.get_other_side());
     if !matches!(
@@ -3320,89 +3312,71 @@ pub(crate) fn ability_before_doubles_recipient(
         return;
     }
     if let Some((atk_ability, def_ability)) = move_modifier_abilities(state, side_ref) {
-        ability_before_move_against(
-            state,
-            choice,
-            side_ref,
-            instructions,
-            atk_ability,
-            def_ability,
-        );
+        ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
     }
 }
 
 fn ability_before_move_against(
-    state: &mut State,
+    state: &State,
     choice: &mut Choice,
     side_ref: &SideReference,
-    instructions: &mut StateInstructions,
     atk_ability: Abilities,
     def_ability: Abilities,
 ) {
-    let defending_side = state.get_side(&side_ref.get_other_side());
-    let defending_pkmn = defending_side.get_active();
+    let defending_pkmn = state
+        .get_side_immutable(&side_ref.get_other_side())
+        .get_active_immutable();
+    if matches!(
+        (def_ability, defending_pkmn.id),
+        (Abilities::ICEFACE, PokemonName::EISCUE)
+            | (
+                Abilities::DISGUISE,
+                PokemonName::MIMIKYU | PokemonName::MIMIKYUTOTEM
+            )
+    ) && matches!(
+        choice.category,
+        MoveCategory::Physical | MoveCategory::Special
+    ) && !ignores_target_ability_with(atk_ability, choice, &def_ability)
+    {
+        choice.blocked_by_forme = true;
+    }
+}
 
-    match def_ability {
-        Abilities::NEUTRALIZINGGAS => {}
-        Abilities::ICEFACE => {
-            if defending_pkmn.id == PokemonName::EISCUE
-                && choice.category == MoveCategory::Physical
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability)
-            {
-                choice.category = MoveCategory::Status;
-                instructions.instruction_list.push(Instruction::FormeChange(
-                    FormeChangeInstruction {
-                        side_ref: side_ref.get_other_side(),
-                        name_change: PokemonName::EISCUENOICE as i16 - defending_pkmn.id as i16,
-                    },
-                ));
-                defending_pkmn.id = PokemonName::EISCUENOICE;
-                defending_pkmn.recalculate_stats(&side_ref.get_other_side(), instructions);
-            }
-        }
-        #[cfg(not(any(feature = "gen8", feature = "gen9", feature = "champions")))]
-        Abilities::DISGUISE
-            if (choice.category == MoveCategory::Physical
-                || choice.category == MoveCategory::Special)
-                && (defending_pkmn.id == PokemonName::MIMIKYU
-                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability) =>
-        {
-            choice.base_power = 0.0;
-            instructions
-                .instruction_list
-                .push(Instruction::FormeChange(FormeChangeInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
-                }));
-            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
-        }
-        #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
-        Abilities::DISGUISE
-            if (choice.category == MoveCategory::Physical
-                || choice.category == MoveCategory::Special)
-                && (defending_pkmn.id == PokemonName::MIMIKYU
-                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability) =>
-        {
-            choice.base_power = 0.0;
-            instructions
-                .instruction_list
-                .push(Instruction::FormeChange(FormeChangeInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
-                }));
-            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
-            let dmg = cmp::min(defending_pkmn.hp, defending_pkmn.maxhp / 8);
-            instructions
-                .instruction_list
-                .push(Instruction::Damage(DamageInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    damage_amount: dmg,
-                }));
-            defending_pkmn.hp -= dmg;
-        }
-        _ => {}
+pub(crate) fn break_blocking_forme(
+    state: &mut State,
+    attacking_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let target_ref = attacking_side_ref.get_other_side();
+    let target = state.get_side(&target_ref).get_active();
+    let eiscue = target.id == PokemonName::EISCUE;
+    let broken = if eiscue {
+        PokemonName::EISCUENOICE
+    } else {
+        PokemonName::MIMIKYUBUSTED
+    };
+    instructions
+        .instruction_list
+        .push(Instruction::FormeChange(FormeChangeInstruction {
+            side_ref: target_ref,
+            name_change: broken as i16 - target.id as i16,
+        }));
+    target.id = broken;
+    if eiscue {
+        target.recalculate_stats(&target_ref, instructions);
+    } else if cfg!(any(
+        feature = "gen8",
+        feature = "gen9",
+        feature = "champions"
+    )) {
+        let damage_amount = cmp::min(target.hp, target.maxhp / 8);
+        instructions
+            .instruction_list
+            .push(Instruction::Damage(DamageInstruction {
+                side_ref: target_ref,
+                damage_amount,
+            }));
+        target.hp -= damage_amount;
     }
 }
 
