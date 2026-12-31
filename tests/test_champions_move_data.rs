@@ -1,5 +1,41 @@
 #![cfg(any(feature = "champions", feature = "gen9"))]
 
+#[test]
+fn wind_and_slicing_moves_match_showdown() {
+    use poke_engine::choices::{Flags, MOVES};
+
+    let flagged = |flag: fn(&Flags) -> bool| {
+        let mut names: Vec<String> = MOVES
+            .iter()
+            .filter(|(_, choice)| flag(&choice.flags))
+            .map(|(id, _)| format!("{id:?}"))
+            .collect();
+        names.sort_unstable();
+        names
+    };
+    let wind: Vec<&str> = "AEROBLAST AIRCUTTER BLEAKWINDSTORM BLIZZARD FAIRYWIND GUST HEATWAVE \
+        HURRICANE ICYWIND PETALBLIZZARD SANDSEARSTORM SANDSTORM SPRINGTIDESTORM TAILWIND TWISTER \
+        WHIRLWIND WILDBOLTSTORM"
+        .split_whitespace()
+        .collect();
+    let champions_claws = if cfg!(feature = "champions") {
+        "CRUSHCLAW DIRECLAW DRAGONCLAW METALCLAW SHADOWCLAW"
+    } else {
+        ""
+    };
+    let mut slicing: Vec<&str> = "AERIALACE AIRCUTTER AIRSLASH AQUACUTTER BEHEMOTHBLADE \
+        BITTERBLADE CEASELESSEDGE CROSSPOISON CUT FURYCUTTER KOWTOWCLEAVE LEAFBLADE MIGHTYCLEAVE \
+        NIGHTSLASH POPULATIONBOMB PSYBLADE PSYCHOCUT RAZORLEAF RAZORSHELL SACREDSWORD SECRETSWORD \
+        SLASH SOLARBLADE STONEAXE TACHYONCUTTER XSCISSOR"
+        .split_whitespace()
+        .chain(champions_claws.split_whitespace())
+        .collect();
+    slicing.sort_unstable();
+
+    assert_eq!(flagged(|flags| flags.wind), wind);
+    assert_eq!(flagged(|flags| flags.slicing), slicing);
+}
+
 #[cfg(feature = "champions")]
 mod champions {
     use poke_engine::choices::{Choices, Effect, MoveTarget, MOVES};

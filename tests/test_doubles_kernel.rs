@@ -1,15 +1,17 @@
 #![cfg(feature = "doubles")]
 
-use poke_engine::choices::{Choices, MOVES};
+use poke_engine::choices::{Choice, Choices, MOVES};
 use poke_engine::decision::{generate_instructions_from_side_actions, SideAction};
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::damage_calc::{calculate_damage, DamageRolls};
+use poke_engine::engine::generate_instructions::calculate_damage_rolls;
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
 };
 use poke_engine::instruction::{
-    DamageInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+    ChangeStatusInstruction, DamageInstruction, DecrementPPInstruction,
+    DecrementRestTurnsInstruction, Instruction, StateInstructions,
 };
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
@@ -1089,5 +1091,145 @@ fn aura_guard_follows_move_contact_and_suppression_in_doubles() {
             damage(Abilities::AURAGUARD),
             "{attack:?} {item:?} {ability:?} {partner:?}"
         );
+    }
+}
+
+fn count_down_rest(side_ref: SideReference) -> Instruction {
+    Instruction::DecrementRestTurns(DecrementRestTurnsInstruction { side_ref })
+}
+
+#[test]
+fn rest_sleepers_only_count_down_until_they_wake() {
+    for rest_turns in [2, 3] {
+        let mut state = battle();
+        set_move(&mut state, A, P1, Choices::POUND);
+        set_move(&mut state, B, P0, Choices::PROTECT);
+        for (side, index) in [(A, P1), (B, P0)] {
+            let sleeper = &mut state.get_side(&side).pokemon[index];
+            sleeper.status = PokemonStatus::SLEEP;
+            sleeper.rest_turns = rest_turns;
+        }
+        state
+            .side_one
+            .slot_b
+            .as_mut()
+            .unwrap()
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::CONFUSION);
+
+        let out = simulate(
+            &mut state,
+            [PASS, action(SlotTarget::Foe(0))],
+            [SPREAD, PASS],
+            false,
+        );
+
+        let [branch] = out.as_slice() else {
+            panic!("expected one sleeping outcome, got {:?}", out);
+        };
+        assert_eq!(
+            branch.instruction_list,
+            [
+                count_down_rest(B),
+                Instruction::SwapSlots(A),
+                count_down_rest(A),
+                Instruction::SwapSlots(A),
+            ]
+        );
+    }
+}
+
+#[test]
+fn rest_sleeper_acts_on_the_waking_turn_and_with_snore() {
+    let snore_damage = if cfg!(any(feature = "gen4", feature = "gen5")) {
+        25
+    } else {
+        33
+    };
+    for (attack, rest_turns, damage) in [(Choices::POUND, 1, 25), (Choices::SNORE, 2, snore_damage)]
+    {
+        let mut state = battle();
+        set_move(&mut state, A, P0, attack);
+        let sleeper = &mut state.side_one.pokemon[P0];
+        sleeper.status = PokemonStatus::SLEEP;
+        sleeper.rest_turns = rest_turns;
+        state.side_two.pokemon[P0].ability = Abilities::SHIELDDUST;
+
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+
+        let mut expected = vec![
+            count_down_rest(A),
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: A,
+                move_index: M0,
+                amount: 1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: B,
+                damage_amount: damage,
+            }),
+        ];
+        if rest_turns == 1 {
+            expected.insert(
+                0,
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: A,
+                    pokemon_index: P0,
+                    old_status: PokemonStatus::SLEEP,
+                    new_status: PokemonStatus::NONE,
+                }),
+            );
+        }
+        let [branch] = out.as_slice() else {
+            panic!("expected one attacking outcome, got {:?}", out);
+        };
+        assert_eq!(branch.instruction_list, expected, "{attack:?}");
+    }
+}
+
+#[test]
+fn explosion_and_self_destruct_halve_the_defense_only_once() {
+    let gen4 = cfg!(feature = "gen4");
+    for (attack, doubles_damage, singles_damage) in [
+        (
+            Choices::EXPLOSION,
+            if gen4 { 231 } else { 116 },
+            if gen4 { 333 } else { 168 },
+        ),
+        (
+            Choices::SELFDESTRUCT,
+            if gen4 { 185 } else { 92 },
+            if gen4 { 267 } else { 135 },
+        ),
+    ] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, attack);
+
+        let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+
+        let [branch] = out.as_slice() else {
+            panic!("expected one spread outcome, got {:?}", out);
+        };
+        assert_eq!(
+            damage_positions(branch),
+            [
+                (A, 0, 300),
+                (A, 1, doubles_damage),
+                (B, 0, doubles_damage),
+                (B, 1, doubles_damage),
+            ],
+            "{attack:?}"
+        );
+
+        state.side_one.slot_b = None;
+        state.side_two.slot_b = None;
+        let rolls =
+            calculate_damage_rolls(state, &A, MOVES[&attack].clone(), &Choice::default()).unwrap();
+        assert_eq!(rolls[0], singles_damage, "{attack:?}");
     }
 }

@@ -477,6 +477,104 @@ define_enum_with_from_str! {
     }
 }
 
+pub(super) fn is_mega_stone(item: Items) -> bool {
+    matches!(
+        item,
+        Items::VENUSAURITE
+            | Items::CHARIZARDITEX
+            | Items::CHARIZARDITEY
+            | Items::BLASTOISINITE
+            | Items::BEEDRILLITE
+            | Items::PIDGEOTITE
+            | Items::ALAKAZITE
+            | Items::SLOWBRONITE
+            | Items::GENGARITE
+            | Items::KANGASKHANITE
+            | Items::PINSIRITE
+            | Items::GYARADOSITE
+            | Items::AERODACTYLITE
+            | Items::MEWTWONITEX
+            | Items::MEWTWONITEY
+            | Items::AMPHAROSITE
+            | Items::STEELIXITE
+            | Items::SCIZORITE
+            | Items::HERACRONITE
+            | Items::HOUNDOOMINITE
+            | Items::TYRANITARITE
+            | Items::SCEPTILITE
+            | Items::BLAZIKENITE
+            | Items::SWAMPERTITE
+            | Items::GARDEVOIRITE
+            | Items::SABLENITE
+            | Items::MAWILITE
+            | Items::AGGRONITE
+            | Items::MEDICHAMITE
+            | Items::MANECTITE
+            | Items::SHARPEDONITE
+            | Items::CAMERUPTITE
+            | Items::ALTARIANITE
+            | Items::BANETTITE
+            | Items::ABSOLITE
+            | Items::GLALITITE
+            | Items::SALAMENCITE
+            | Items::METAGROSSITE
+            | Items::LATIASITE
+            | Items::LATIOSITE
+            | Items::LOPUNNITE
+            | Items::GARCHOMPITE
+            | Items::LUCARIONITE
+            | Items::ABOMASITE
+            | Items::GALLADITE
+            | Items::AUDINITE
+            | Items::DIANCITE
+            | Items::DRAGONINITE
+            | Items::CLEFABLITE
+            | Items::MEGANIUMITE
+            | Items::FERALIGITE
+            | Items::EMBOARITE
+            | Items::CHESNAUGHTITE
+            | Items::DELPHOXITE
+            | Items::GRENINJITE
+            | Items::CRABOMINITE
+            | Items::GOLURKITE
+            | Items::SCOVILLAINITE
+            | Items::GLIMMORANITE
+            | Items::FLOETTITE
+            | Items::VICTREEBELITE
+            | Items::STARMINITE
+            | Items::HAWLUCHANITE
+            | Items::SKARMORITE
+            | Items::MEOWSTICITE
+            | Items::FROSLASSITE
+            | Items::EXCADRITE
+            | Items::DRAMPANITE
+            | Items::CHIMECHITE
+            | Items::CHANDELURITE
+            | Items::ABSOLITEZ
+            | Items::BARBARACITE
+            | Items::BAXCALIBRITE
+            | Items::DARKRANITE
+            | Items::DRAGALGITE
+            | Items::EELEKTROSSITE
+            | Items::FALINKSITE
+            | Items::GARCHOMPITEZ
+            | Items::GOLISOPITE
+            | Items::HEATRANITE
+            | Items::LUCARIONITEZ
+            | Items::MAGEARNITE
+            | Items::MALAMARITE
+            | Items::PYROARITE
+            | Items::RAICHUNITEX
+            | Items::RAICHUNITEY
+            | Items::SCOLIPITE
+            | Items::SCRAFTINITE
+            | Items::STARAPTITE
+            | Items::TATSUGIRINITE
+            | Items::ZERAORITE
+            | Items::ZYGARDITE
+    )
+}
+
 impl Pokemon {
     pub fn can_mega_evolve(&self) -> bool {
         self.transform_original.is_none() && self.id.mega_evolve_target(self.item).is_some()
@@ -790,99 +888,7 @@ impl Pokemon {
                 self.id == PokemonName::OGERPONWELLSPRING
                     || self.id == PokemonName::OGERPONWELLSPRINGTERA
             }
-            Items::VENUSAURITE
-            | Items::CHARIZARDITEX
-            | Items::CHARIZARDITEY
-            | Items::BLASTOISINITE
-            | Items::BEEDRILLITE
-            | Items::PIDGEOTITE
-            | Items::ALAKAZITE
-            | Items::SLOWBRONITE
-            | Items::GENGARITE
-            | Items::KANGASKHANITE
-            | Items::PINSIRITE
-            | Items::GYARADOSITE
-            | Items::AERODACTYLITE
-            | Items::MEWTWONITEX
-            | Items::MEWTWONITEY
-            | Items::AMPHAROSITE
-            | Items::STEELIXITE
-            | Items::SCIZORITE
-            | Items::HERACRONITE
-            | Items::HOUNDOOMINITE
-            | Items::TYRANITARITE
-            | Items::SCEPTILITE
-            | Items::BLAZIKENITE
-            | Items::SWAMPERTITE
-            | Items::GARDEVOIRITE
-            | Items::SABLENITE
-            | Items::MAWILITE
-            | Items::AGGRONITE
-            | Items::MEDICHAMITE
-            | Items::MANECTITE
-            | Items::SHARPEDONITE
-            | Items::CAMERUPTITE
-            | Items::ALTARIANITE
-            | Items::BANETTITE
-            | Items::ABSOLITE
-            | Items::GLALITITE
-            | Items::SALAMENCITE
-            | Items::METAGROSSITE
-            | Items::LATIASITE
-            | Items::LATIOSITE
-            | Items::LOPUNNITE
-            | Items::GARCHOMPITE
-            | Items::LUCARIONITE
-            | Items::ABOMASITE
-            | Items::GALLADITE
-            | Items::AUDINITE
-            | Items::DIANCITE
-            | Items::DRAGONINITE
-            | Items::CLEFABLITE
-            | Items::MEGANIUMITE
-            | Items::FERALIGITE
-            | Items::EMBOARITE
-            | Items::CHESNAUGHTITE
-            | Items::DELPHOXITE
-            | Items::GRENINJITE
-            | Items::CRABOMINITE
-            | Items::GOLURKITE
-            | Items::SCOVILLAINITE
-            | Items::GLIMMORANITE
-            | Items::FLOETTITE
-            | Items::VICTREEBELITE
-            | Items::STARMINITE
-            | Items::HAWLUCHANITE
-            | Items::SKARMORITE
-            | Items::MEOWSTICITE
-            | Items::FROSLASSITE
-            | Items::EXCADRITE
-            | Items::DRAMPANITE
-            | Items::CHIMECHITE
-            | Items::CHANDELURITE
-            | Items::ABSOLITEZ
-            | Items::BARBARACITE
-            | Items::BAXCALIBRITE
-            | Items::DARKRANITE
-            | Items::DRAGALGITE
-            | Items::EELEKTROSSITE
-            | Items::FALINKSITE
-            | Items::GARCHOMPITEZ
-            | Items::GOLISOPITE
-            | Items::HEATRANITE
-            | Items::LUCARIONITEZ
-            | Items::MAGEARNITE
-            | Items::MALAMARITE
-            | Items::PYROARITE
-            | Items::RAICHUNITEX
-            | Items::RAICHUNITEY
-            | Items::SCOLIPITE
-            | Items::SCRAFTINITE
-            | Items::STARAPTITE
-            | Items::TATSUGIRINITE
-            | Items::ZERAORITE
-            | Items::ZYGARDITE => true,
-            _ => false,
+            item => is_mega_stone(item),
         }
     }
 

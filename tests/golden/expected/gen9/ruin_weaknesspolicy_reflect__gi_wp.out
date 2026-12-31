@@ -30,8 +30,8 @@ StateInstruction:
 		Boost SideTwo Attack: 2
 		Boost SideTwo SpecialAttack: 2
 		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
-		ChangeSideCondition SideTwo Reflect: -1
 		Damage SideOne: 6
+		ChangeSideCondition SideTwo Reflect: -1
 
 Index: 3
 StateInstruction: 
@@ -43,8 +43,8 @@ StateInstruction:
 		Boost SideTwo Attack: 2
 		Boost SideTwo SpecialAttack: 2
 		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
-		ChangeSideCondition SideTwo Reflect: -1
 		Damage SideOne: 6
+		ChangeSideCondition SideTwo Reflect: -1
 
 Index: 4
 StateInstruction: 
@@ -78,8 +78,8 @@ StateInstruction:
 		Boost SideTwo Attack: 2
 		Boost SideTwo SpecialAttack: 2
 		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
-		ChangeSideCondition SideTwo Reflect: -1
 		Damage SideOne: 6
+		ChangeSideCondition SideTwo Reflect: -1
 
 Index: 7
 StateInstruction: 
@@ -91,6 +91,6 @@ StateInstruction:
 		Boost SideTwo Attack: 2
 		Boost SideTwo SpecialAttack: 2
 		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
-		ChangeSideCondition SideTwo Reflect: -1
 		Damage SideOne: 6
+		ChangeSideCondition SideTwo Reflect: -1
 

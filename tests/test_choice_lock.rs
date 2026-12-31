@@ -141,11 +141,15 @@ fn a_foe_that_takes_a_choice_item_frees_every_move() {
         let instructions = turn(&mut state, M0, M0);
 
         let mut expected = match taker {
-            Choices::KNOCKOFF => vec![change(A, band, Items::NONE)],
-            Choices::THIEF => vec![change(A, band, Items::NONE), change(B, Items::NONE, band)],
-            _ => vec![change(B, Items::NONE, band), change(A, band, Items::NONE)],
+            Choices::TRICK | Choices::SWITCHEROO => {
+                vec![change(B, Items::NONE, band), change(A, band, Items::NONE)]
+            }
+            _ => vec![change(A, band, Items::NONE)],
         };
         expected.extend(enable(A));
+        if taker == Choices::THIEF {
+            expected.push(change(B, Items::NONE, band));
+        }
         let receiver_locks = GEN4 && taker != Choices::KNOCKOFF;
         if receiver_locks {
             expected.extend(disable(B));
@@ -172,8 +176,9 @@ fn giving_a_choice_item_away_with_trick_frees_the_user() {
 
         let expected = [
             disable(A),
-            vec![change(A, scarf, Items::NONE), change(B, Items::NONE, scarf)],
+            vec![change(A, scarf, Items::NONE)],
             enable(A),
+            vec![change(B, Items::NONE, scarf)],
             disable(B),
         ]
         .concat();

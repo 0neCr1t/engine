@@ -11,5 +11,5 @@ StateInstruction:
 	Percentage: 6.640625
 	Instructions:
 		Damage SideOne: 180
-		Damage SideTwo: 12
+		ToggleEndOfTurnPending
 
