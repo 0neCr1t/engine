@@ -1,4 +1,4 @@
-use crate::choices::Choices;
+use crate::choices::{Choices, MoveCategory};
 use crate::define_enum_with_from_str;
 use crate::instruction::{
     ChangePartialTrapLockInstruction, ChangeSideConditionInstruction, ChangeStatusInstruction,
@@ -719,6 +719,8 @@ impl State {
     pub fn set_conditional_mechanics(&mut self) {
         if self._state_contains_any_move(&[Choices::COUNTER]) {
             self.use_damage_dealt = true;
+            self.side_one.damage_dealt.move_category = MoveCategory::Status;
+            self.side_two.damage_dealt.move_category = MoveCategory::Status;
         }
     }
 }

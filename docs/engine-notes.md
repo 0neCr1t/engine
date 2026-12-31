@@ -24,6 +24,12 @@ move, must call it too.
 | gen3 | Encore, Fake Out | Counter, Mirror Coat, Focus Punch |
 | gen4 and later | The gen2 list and Disable | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch, Avalanche |
 
+Gen3 and later also record who came in during the turn, with the volatile
+`NEWLYSWITCHED`. It needs no flag, because each such switch checks the state: a
+doubles state always records it, and a singles state only if a Pokémon of either
+side has Speed Boost, as its ability or base ability, or, from gen4, holds
+Blazikenite. Other singles battles add no instructions.
+
 In gen4 and later the damage record lasts one turn. It is cleared for every
 position when a turn starts, not when a switch request pauses the turn or a
 fainted Pokémon is replaced, so Counter still reaches the replacement of a
@@ -94,6 +100,10 @@ PP" row in
 - The end of turn runs once, when the engine finishes resolving a pair of
   actions. A switch request in the middle of the turn delays it until that switch.
   Replacing Pokémon after residual KOs completes the switches alone.
+- Speed Boost does not raise the Speed of a Pokémon on the turn it comes in.
+  A replacement that enters after the end of turn gets its first boost at the end
+  of the next turn. In gen3 a Pokémon that replaces one knocked out by a move
+  enters before the end of turn, so it does not boost on that turn either.
 - In gen1 and gen2, poison, burn and Leech Seed are not part of it: see
   [Gen1 and gen2](#gen1-and-gen2).
 - In gen2 the effects run in this order, the faster Pokémon first: Future Sight,
@@ -199,7 +209,7 @@ The number of hits is fixed instead of branching:
 | --- | --- |
 | Two to five hits | 3. In gen4 and later, 5 with Skill Link and 4 with Loaded Dice. The real average is about 3.2. |
 | Triple Axel | 3. The gen1 and gen2 engines use 1. |
-| Population Bomb | 6, or 9 with Wide Lens. The gen1 and gen2 engines use 1. |
+| Population Bomb | 6, or 9 with Wide Lens in gen4 and later. The gen1 and gen2 engines use 1. |
 
 Accuracy is checked once per move, not once per hit. `Choice::multi_accuracy`
 only excludes moves from the minimum power of Terastallized moves.
@@ -384,6 +394,8 @@ These notes apply to gen4 and later unless they name another generation.
   and lock a Trick or Thief user that receives one into that move. During
   Embargo the flags stay and the options ignore them. The engine has no Fling in
   singles.
+- **Later abilities and items:** gen3 loads state text that names one it does not
+  have, such as Dry Skin, Choice Specs or Focus Sash, and gives it no effect.
 - **Truant:** the `TRUANT` volatile means that the holder loafs on its next
   attempt to move. From gen5 it starts with any move that the holder tries, also
   one that misses, hits an immunity, or is stopped by full paralysis or a flinch,
@@ -421,6 +433,25 @@ Gen1:
 - A Substitute stops only the status moves that poison, confuse or lower stats.
   Paralysis, sleep and Leech Seed reach the Pokémon behind it. The engine follows
   the code of Showdown, whose comment also lists Leech Seed as blocked.
+- A hit that breaks a Substitute ends the move: no faint from Explosion or
+  Self-Destruct, recharge, recoil, drain or further hits. A secondary confusion is
+  the only effect that passes a Substitute, and only while it survives.
+- A confused Pokémon behind a Substitute never loses HP to its own hit. The
+  damage goes to the Substitute of the foe and is dropped if the foe has none.
+- Counter returns twice the last damage of the battle, from either side and also
+  from an earlier turn, if the last move that the foe used is Normal or Fighting,
+  has power and is not Counter, and the foe does not choose Counter in this turn.
+  It goes through the normal damage path, so a Substitute takes it and it can
+  miss. The side that dealt the damage keeps it in `damage_dealt.damage`, and
+  the other side holds 0. `damage_dealt.move_category` is `Physical` when the
+  last used move of the side can be countered and `Status` otherwise. A confusion
+  self-hit counts. A miss, or using a move that is not in the skip list of
+  Showdown, clears the damage. Recoil, residual damage, the faint from Explosion
+  and the cost of Substitute are not recorded, and neither is the 1 HP that
+  Showdown records for a crash. The state text does not keep these fields, so a
+  side of a state that was read or built has no move to counter until it uses one.
+- After the foe used Counter and then cannot act, Showdown lets Counter succeed.
+  The engine does not.
 - The recharge turn is skipped when the move knocks the target out. A trapping
   move of the foe cancels it too, even when it misses. If a faster trapping move
   misses, the Pokémon that was going to recharge uses Hyper Beam again in that
@@ -472,6 +503,14 @@ Gen2:
 - The state does not record who used Mean Look or Spider Web. The target stays
   trapped until the foe's active Pokémon leaves the field other than by Baton
   Pass, which hands the trap on as in Showdown.
+- Against a Substitute, draining moves fail, recoil is 1 HP and trapping moves do
+  not trap. Swagger raises the Attack of the Pokémon behind it without
+  confusing it.
+- Counter and Mirror Coat check accuracy and type immunity, hit the Substitute of
+  the foe and fail when their own Substitute took the damage.
+- The confusion self-hit is a typeless physical hit of 40 power without critical
+  hit or damage roll. Stat stages, burn, Reflect, Thick Club, Metal Powder and the
+  stat rollover apply.
 
 ## Evaluation
 
@@ -509,6 +548,15 @@ Gen2:
 
 - The score of a node is `1 / (1 + exp(-0.0125 * x))`, where `x` is the change in
   evaluation since the root. A lead of 200 points gives 0.92.
+- The single-threaded version adds scores in `f64` and narrows them only in the
+  result. From a total of about 4 million, an `f32` would round each addition by
+  up to 0.25 and bias the average of long searches. The threaded version adds
+  integers scaled by 400.
+- `perform_mcts_with_seed` and `perform_mcts_shared_tree_with_seed` take an
+  optional seed. With one thread, the same seed, state and number of iterations
+  repeat the result. A timed search runs a varying number of iterations, and with
+  several threads the seed fixes the random stream of each thread but not how
+  they interleave.
 - The single-threaded version keeps every node in one `Vec`, with the root first,
   and refers to nodes by index. The child map gives the range of indices of each
   expanded pair of moves. Nodes are only added during a search, so an index stays

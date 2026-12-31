@@ -411,8 +411,16 @@ fn resumes_struggle_after_a_pivot() {
                     previous_index: P1,
                     next_index: P2,
                 }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: A,
+                    volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+                }),
                 damage(A, 22),
                 damage(B, 25),
+                Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                    side_ref: A,
+                    volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+                }),
             ],
         );
         reloaded.apply_instructions(&branch.instruction_list);

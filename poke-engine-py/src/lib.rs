@@ -1568,7 +1568,7 @@ fn run_mcts(
     } else {
         duration
     };
-    if iterations > 0 && s1_options.len() <= 1 {
+    if iterations > 0 && s1_options.len() <= 1 && s2_options.len() <= 1 {
         iterations = iterations.min(100);
     }
     let (mcts_result, state) = py.detach(move || {

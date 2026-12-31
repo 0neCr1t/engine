@@ -296,6 +296,31 @@ def test_invalid_input_raises_value_error(call):
 
 
 @pytest.mark.skipif(
+    os.environ.get("POKE_ENGINE_EXPECT_EARLY_RESIDUALS") != "1",
+    reason="requires a gen2 or gen3 build",
+)
+@pytest.mark.parametrize(
+    "move",
+    [
+        "geomancy",
+        "meteorbeam",
+        "solarblade",
+        "freezeshock",
+        "iceburn",
+        "electroshot",
+        "phantomforce",
+        "shadowforce",
+        "skydrop",
+    ],
+)
+def test_later_charge_moves_raise_value_error(move):
+    user = Pokemon(moves=[Move(id=move)])
+    for team in ([user], [Pokemon(), user]):
+        with pytest.raises(ValueError, match="move"):
+            _state(Side(pokemon=team)).to_string()
+
+
+@pytest.mark.skipif(
     poke_engine.DOUBLES_ENABLED, reason="doubles builds read 55-field sides"
 )
 def test_doubles_position_raises_value_error_without_doubles():
