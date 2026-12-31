@@ -2291,7 +2291,13 @@ fn generate_instructions_from_damage(
                     .instruction_list
                     .push(damage_instruction);
 
+                #[cfg(feature = "doubles")]
+                let opposing_attacker = !choice.ally_target;
+                #[cfg(not(feature = "doubles"))]
+                let opposing_attacker = true;
+
                 if knocked_out
+                    && opposing_attacker
                     && defending_side
                         .volatile_statuses
                         .contains(&PokemonVolatileStatus::DESTINYBOND)

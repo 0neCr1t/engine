@@ -96,6 +96,7 @@ Statuses:
 | Curse targeting by user type | `sim/battle-queue.ts:263`, `data/moves.ts:3269` | C | done+tested | 1 | The effect follows the user's type at execution, including after Terastallization. Tests `curse_uses_the_users_type_and_the_selected_foe`, `curse_uses_the_type_after_terastallizing`. |
 | Pain Split | `data/moves.ts:13142–13149` | 4–9, C | done+tested | 2 | Each side is clamped to its max HP. Test `test_pain_split_caps_at_maxhp_and_continues_generating_branches`. |
 | Dragon Cheer | `data/moves.ts:4062`, `data/mods/champions/moves.ts:252` | 9, C | done+tested | 2 | Grants the ally +1 critical-hit stage, or +2 if it is Dragon-type at application. The stage is retained across type changes and Baton Pass, and excludes Focus Energy. Costar, Imposter and Transform copy it. **Approximation:** Focus Energy itself still has no effect on critical hits. Champions adds the `sound` flag. Tests `dragon_cheer_*`, `transform_copies_dragon_cheer_and_leaves_other_marks` and `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri`. |
+| Destiny Bond | `data/moves.ts:3503`, `sim/pokemon.ts:758` | 4–9, C | done+tested | 2 | Only an opposing attacker faints when it knocks out the user. Test `destiny_bond_only_faints_an_opposing_attacker` covers spread and single-target ally hits, a foe hit, both sides and slots, and a battle-ending knockout. |
 
 ### Abilities and items
 

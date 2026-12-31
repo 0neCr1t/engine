@@ -13,7 +13,8 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{
-    ChangeItemInstruction, DamageInstruction, Instruction, StateInstructions,
+    ApplyVolatileStatusInstruction, ChangeItemInstruction, DamageInstruction,
+    DecrementPPInstruction, Instruction, StateInstructions,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -122,6 +123,102 @@ fn apply(state: &State, branch: &StateInstructions) -> State {
     let mut result = state.clone();
     result.apply_instructions(&branch.instruction_list);
     result
+}
+
+#[test]
+fn destiny_bond_only_faints_an_opposing_attacker() {
+    let pp = |side_ref| {
+        Instruction::DecrementPP(DecrementPPInstruction {
+            side_ref,
+            move_index: M0,
+            amount: 1,
+        })
+    };
+    let bonded = |side_ref| {
+        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref,
+            volatile_status: PokemonVolatileStatus::DESTINYBOND,
+        })
+    };
+    let damage = |side_ref, damage_amount| {
+        Instruction::Damage(DamageInstruction {
+            side_ref,
+            damage_amount,
+        })
+    };
+    let bond = action(SlotTarget::None);
+    let ally_slot_1 = action(SlotTarget::Own(1));
+    let foe_slot_1 = action(SlotTarget::Foe(1));
+    let ally_slot_0 = action(SlotTarget::Own(0));
+    for (attack, (side, index), (holder, held), (a, b), expected, attacker_hp) in [
+        (
+            Choices::EARTHQUAKE,
+            (A, P0),
+            (A, P1),
+            ([SPREAD, bond], [PASS, PASS]),
+            vec![
+                pp(A),
+                bonded(A),
+                pp(A),
+                damage(A, 1),
+                damage(B, 1),
+                damage(B, 1),
+            ],
+            200,
+        ),
+        (
+            Choices::DRAGONCLAW,
+            (A, P0),
+            (A, P1),
+            ([ally_slot_1, bond], [PASS, PASS]),
+            vec![pp(A), bonded(A), pp(A), damage(A, 1)],
+            200,
+        ),
+        (
+            Choices::DRAGONCLAW,
+            (A, P0),
+            (B, P1),
+            ([foe_slot_1, PASS], [PASS, bond]),
+            vec![pp(B), bonded(B), pp(A), damage(B, 1), damage(A, 200)],
+            0,
+        ),
+        (
+            Choices::DRAGONCLAW,
+            (B, P1),
+            (B, P0),
+            ([PASS, PASS], [bond, ally_slot_0]),
+            vec![pp(B), bonded(B), pp(B), damage(B, 1)],
+            200,
+        ),
+    ] {
+        let mut state = battle();
+        set_move(&mut state, side, index, attack);
+        set_move(&mut state, holder, held, Choices::DESTINYBOND);
+        let holding = &mut state.get_side(&holder).pokemon[held];
+        holding.hp = 1;
+        holding.speed = 180;
+        if attack == Choices::EARTHQUAKE {
+            state.side_two.pokemon[P0].hp = 1;
+            state.side_two.pokemon[P1].hp = 1;
+        }
+
+        let branches = simulate(&mut state, a, b, true);
+
+        assert_eq!(branches.len(), 1, "{attack:?} {side:?} {index:?}");
+        let effects: Vec<_> = branches[0]
+            .instruction_list
+            .iter()
+            .filter(|instruction| !matches!(instruction, Instruction::SwapSlots(_)))
+            .cloned()
+            .collect();
+        assert_eq!(effects, expected, "{attack:?} {side:?} {index:?}");
+        let mut end = apply(&state, &branches[0]);
+        assert_eq!(end.get_side(&holder).pokemon[held].hp, 0);
+        assert_eq!(end.get_side(&side).pokemon[index].hp, attacker_hp);
+        if attack == Choices::EARTHQUAKE {
+            assert_eq!(end.battle_is_over(), 1.0);
+        }
+    }
 }
 
 #[test]
