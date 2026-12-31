@@ -5109,7 +5109,9 @@ pub fn ability_modify_attack_being_used(
         } else {
             Abilities::NONE
         };
-        let foe_field_ability = if defending_side.get_active_immutable().hp > 0 {
+        let foe_field_ability = if defending_side.get_active_immutable().hp > 0
+            && attacking_ability != Abilities::NEUTRALIZINGGAS
+        {
             target_ability
         } else {
             Abilities::NONE

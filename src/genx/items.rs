@@ -2088,7 +2088,7 @@ pub fn item_modify_attack_against(
                 || defending_side.get_active_immutable().id == PokemonName::LATIAS
             {
                 #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]
-                if attacking_choice.category == MoveCategory::Special {
+                if attacking_choice.targets_special_defense() {
                     attacking_choice.base_power /= 1.5;
                 }
             }

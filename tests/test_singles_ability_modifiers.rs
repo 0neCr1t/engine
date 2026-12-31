@@ -3,6 +3,8 @@
 use poke_engine::choices::Choices;
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
+#[cfg(any(feature = "gen5", feature = "gen6"))]
+use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 #[cfg(not(feature = "gen4"))]
 use poke_engine::instruction::BoostInstruction;
@@ -230,6 +232,43 @@ fn battery_does_not_boost_its_holder_in_singles() {
     assert_eq!(run_turn(&mut battery), certain(vec![hit_foe(48)]));
 }
 
+#[cfg(feature = "gen4")]
+#[test]
+fn thunder_wave_paralyzes_a_lightning_rod_holder_in_gen4() {
+    let mut state = singles_state(
+        Choices::THUNDERWAVE,
+        Abilities::NONE,
+        Abilities::LIGHTNINGROD,
+    );
+
+    assert_eq!(
+        run_turn(&mut state),
+        certain(vec![Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::NONE,
+            new_status: PokemonStatus::PARALYZE,
+        })])
+    );
+}
+
+#[cfg(any(feature = "gen5", feature = "gen6"))]
+#[test]
+fn soul_dew_only_reduces_moves_that_target_special_defense() {
+    for (attack, damage_amount) in [
+        (Choices::PSYSHOCK, 63),
+        (Choices::SECRETSWORD, 67),
+        (Choices::SHOCKWAVE, 32),
+    ] {
+        let mut state = singles_state(attack, Abilities::NONE, Abilities::NONE);
+        let holder = state.side_two.get_active();
+        holder.id = PokemonName::LATIAS;
+        holder.item = Items::SOULDEW;
+
+        assert_eq!(run_turn(&mut state), certain(vec![hit_foe(damage_amount)]));
+    }
+}
+
 #[test]
 fn psyshock_and_secret_sword_use_defense_modifiers_not_special_defense_modifiers() {
     let mut psyshock_base = singles_state(Choices::PSYSHOCK, Abilities::NONE, Abilities::NONE);
@@ -339,6 +378,9 @@ fn dark_aura_and_fairy_aura_apply_once_from_either_side_and_invert_with_aura_bre
 
         let mut break_vs_aura = singles_state(attack, Abilities::AURABREAK, aura);
         assert_eq!(run_turn(&mut break_vs_aura), certain(vec![hit_foe(broken)]));
+
+        let mut suppressed = singles_state(attack, Abilities::NEUTRALIZINGGAS, aura);
+        assert_eq!(run_turn(&mut suppressed), certain(vec![hit_foe(base)]));
 
         let mut unrelated = singles_state(Choices::SHOCKWAVE, aura, Abilities::AURABREAK);
         assert_eq!(run_turn(&mut unrelated), certain(vec![hit_foe(48)]));
