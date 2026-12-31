@@ -3716,6 +3716,175 @@ fn sheer_force_attacks_with_secondaries_pay_no_life_orb_recoil_in_doubles() {
     }
 }
 
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn glaive_rush_exposes_only_its_slot_to_both_foes_and_the_ally() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::GLAIVERUSH);
+    set_move(&mut state, A, P1, Choices::MEGAHORN);
+    set_move(&mut state, B, P0, Choices::PRECIPICEBLADES);
+    set_move(&mut state, B, P1, Choices::MEGAHORN);
+    state.side_one.pokemon[P0].maxhp = 999;
+    state.side_one.pokemon[P0].hp = 999;
+
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), action(SlotTarget::Own(0))],
+        [SPREAD, action(SlotTarget::Foe(0))],
+        false,
+    );
+
+    assert_eq!(out.len(), 2);
+    for branch in out {
+        let after = apply(&state, &branch);
+        let ally_hp = after.side_one.pokemon[P1].hp;
+        assert_eq!(after.side_one.pokemon[P0].hp, 999 - 99 - 74 - 99);
+        assert_eq!(after.side_two.pokemon[P0].hp, 151);
+        assert!(after
+            .side_one
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GLAIVERUSH));
+        let chance = if ally_hp == 200 { 15.0 } else { 85.0 };
+        assert!((branch.percentage - chance).abs() < 0.001, "{}", ally_hp);
+        assert!(ally_hp == 200 || ally_hp == 163, "{}", ally_hp);
+    }
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn glaive_rush_exposure_lasts_until_its_slot_acts() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::SPLASH);
+    set_move(&mut state, B, P0, Choices::MEGAHORN);
+    set_move(&mut state, B, P1, Choices::MEGAHORN);
+    state.side_two.pokemon[P0].speed = 180;
+    state.side_one.pokemon[P0].maxhp = 999;
+    state.side_one.pokemon[P0].hp = 999;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GLAIVERUSH);
+
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::None), PASS],
+        [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(0))],
+        false,
+    );
+
+    assert_eq!(out.len(), 2);
+    for branch in out {
+        let pp = |side_ref| {
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref,
+                move_index: M0,
+                amount: 1,
+            })
+        };
+        let damage = |damage_amount| {
+            Instruction::Damage(DamageInstruction {
+                side_ref: A,
+                damage_amount,
+            })
+        };
+        let mut expected = vec![
+            pp(B),
+            damage(99),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: A,
+                volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+            }),
+            pp(A),
+            pp(B),
+        ];
+        if branch.percentage > 50.0 {
+            expected.push(damage(49));
+        }
+        let effects: Vec<_> = branch
+            .instruction_list
+            .into_iter()
+            .filter(|instruction| !matches!(instruction, Instruction::SwapSlots(_)))
+            .collect();
+        assert_eq!(effects, expected, "{}", branch.percentage);
+    }
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn glaive_rush_exposure_needs_a_hit_and_ends_on_a_lost_action_but_not_on_a_pass() {
+    let mut protected = battle();
+    set_move(&mut protected, A, P0, Choices::GLAIVERUSH);
+    set_move(&mut protected, B, P0, Choices::PROTECT);
+    let out = simulate(
+        &mut protected,
+        [action(SlotTarget::Foe(0)), PASS],
+        [SPREAD, PASS],
+        false,
+    );
+    for branch in &out {
+        assert!(!apply(&protected, branch)
+            .side_one
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GLAIVERUSH));
+    }
+
+    let mut ally = battle();
+    set_move(&mut ally, A, P0, Choices::GLAIVERUSH);
+    let out = simulate(
+        &mut ally,
+        [action(SlotTarget::Own(1)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    for branch in &out {
+        assert!(apply(&ally, branch)
+            .side_one
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GLAIVERUSH));
+    }
+
+    let remove = |volatile_status| {
+        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+            side_ref: A,
+            volatile_status,
+        })
+    };
+    let mut exposed = battle();
+    set_move(&mut exposed, A, P0, Choices::TACKLE);
+    exposed
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GLAIVERUSH);
+    let tackle = action(SlotTarget::Foe(0));
+    for (volatile_status, choice, expected) in [
+        (
+            PokemonVolatileStatus::TRUANT,
+            tackle,
+            vec![
+                remove(PokemonVolatileStatus::GLAIVERUSH),
+                remove(PokemonVolatileStatus::TRUANT),
+            ],
+        ),
+        (
+            PokemonVolatileStatus::MUSTRECHARGE,
+            PASS,
+            vec![
+                remove(PokemonVolatileStatus::GLAIVERUSH),
+                remove(PokemonVolatileStatus::MUSTRECHARGE),
+            ],
+        ),
+        (PokemonVolatileStatus::FOCUSENERGY, PASS, Vec::new()),
+    ] {
+        let mut state = exposed.clone();
+        state.side_one.volatile_statuses.insert(volatile_status);
+
+        let out = simulate(&mut state, [choice, PASS], [PASS, PASS], false);
+
+        assert_eq!(out.len(), 1, "{volatile_status:?}");
+        assert_eq!(out[0].instruction_list, expected, "{volatile_status:?}");
+    }
+}
+
 fn disguised_foe(state: &mut State, id: PokemonName, ability: Abilities) {
     let foe = &mut state.side_two.pokemon[P0];
     foe.id = id;

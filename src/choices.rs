@@ -6691,6 +6691,12 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 protect: true,
                 ..Default::default()
             },
+            volatile_status: (cfg!(feature = "gen9") || cfg!(feature = "champions")).then_some(
+                VolatileStatus {
+                    target: MoveTarget::User,
+                    volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+                },
+            ),
             ..Default::default()
         },
     );
