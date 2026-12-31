@@ -1,11 +1,13 @@
 use crate::decision::{generate_instructions_from_side_actions, get_all_side_options, SideAction};
+#[cfg(feature = "doubles")]
+use crate::engine::doubles::options::fainted_slots_needing_replacement;
 use crate::engine::evaluate::evaluate;
-use crate::state::State;
+use crate::state::{Side, State};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const BATTLE_OVER: f32 = 10_000.0;
-const BATTLE_OVER_PER_REMAINING_DEPTH: f32 = 100.0;
+const BATTLE_OVER_PER_REMAINING_TURN: f32 = 100.0;
 const BATTLE_OVER_EVALUATION_WEIGHT: f32 = 0.01;
 
 #[derive(Clone, Copy)]
@@ -20,13 +22,39 @@ impl SearchBudget {
     }
 }
 
-fn score_state(state: &State, remaining_depth: i8) -> f32 {
+fn score_state(state: &State, remaining_turns: i8) -> f32 {
     let battle_is_over = state.battle_is_over();
     if battle_is_over == 0.0 {
         return evaluate(state);
     }
-    battle_is_over * (BATTLE_OVER + BATTLE_OVER_PER_REMAINING_DEPTH * remaining_depth as f32)
+    battle_is_over * (BATTLE_OVER + BATTLE_OVER_PER_REMAINING_TURN * remaining_turns as f32)
         + BATTLE_OVER_EVALUATION_WEIGHT * evaluate(state)
+}
+
+fn is_paused_for_switch(state: &State) -> bool {
+    let requested = [&state.side_one, &state.side_two].iter().any(|side| {
+        let pivoting = side.force_switch && side.get_active_immutable().hp > 0;
+        #[cfg(feature = "doubles")]
+        let pivoting = pivoting
+            || side.slot_alive(1) && side.slot_b.as_ref().is_some_and(|slot| slot.force_switch);
+        pivoting && side.has_alive_reserve()
+    });
+    requested && state.battle_is_over() == 0.0
+}
+
+#[cfg(not(feature = "doubles"))]
+fn needs_replacement(side: &Side) -> bool {
+    side.get_active_immutable().hp <= 0
+}
+
+#[cfg(feature = "doubles")]
+fn needs_replacement(side: &Side) -> bool {
+    fainted_slots_needing_replacement(side).contains(&true)
+}
+
+fn is_replacing_fainted(state: &State) -> bool {
+    !is_paused_for_switch(state)
+        && (needs_replacement(&state.side_one) || needs_replacement(&state.side_two))
 }
 
 pub fn expectiminimax_search(
@@ -40,6 +68,7 @@ pub fn expectiminimax_search(
     search(
         state,
         depth,
+        0,
         side_one_options,
         side_two_options,
         ab_prune,
@@ -51,7 +80,8 @@ pub fn expectiminimax_search(
 
 fn search(
     state: &mut State,
-    mut depth: i8,
+    depth: i8,
+    replacements: i8,
     side_one_options: Vec<SideAction>,
     side_two_options: Vec<SideAction>,
     ab_prune: bool,
@@ -73,9 +103,12 @@ fn search(
     }
 
     if state.battle_is_over() != 0.0 {
-        return Some(vec![score_state(state, depth); num_s1_moves * num_s2_moves]);
+        return Some(vec![
+            score_state(state, depth + replacements);
+            num_s1_moves * num_s2_moves
+        ]);
     }
-    depth -= 1;
+    let replacements = replacements + i8::from(is_replacing_fainted(state));
 
     let mut skip;
     let mut alpha = f32::MIN;
@@ -97,24 +130,32 @@ fn search(
                 &side_two_move,
                 false,
             );
-            if depth == 0 {
-                for instruction in instructions.iter() {
-                    if budget.is_some_and(SearchBudget::expired) {
-                        return None;
-                    }
-                    state.apply_instructions(&instruction.instruction_list);
-                    score += instruction.percentage * score_state(state, depth) / 100.0;
-                    state.reverse_instructions(&instruction.instruction_list);
+            for instruction in instructions.iter() {
+                if budget.is_some_and(SearchBudget::expired) {
+                    return None;
                 }
-            } else {
-                for instruction in instructions.iter() {
-                    if budget.is_some_and(SearchBudget::expired) {
-                        return None;
-                    }
-                    state.apply_instructions(&instruction.instruction_list);
+                state.apply_instructions(&instruction.instruction_list);
+                let next_depth = if is_paused_for_switch(state) {
+                    depth
+                } else {
+                    depth - 1
+                };
+                if next_depth == 0 {
+                    score += instruction.percentage * score_state(state, replacements) / 100.0;
+                    state.reverse_instructions(&instruction.instruction_list);
+                } else {
                     let (next_one, next_two) = get_all_side_options(state);
                     let lengths = (next_one.len(), next_two.len());
-                    let result = search(state, depth, next_one, next_two, true, mtx, budget);
+                    let result = search(
+                        state,
+                        next_depth,
+                        replacements,
+                        next_one,
+                        next_two,
+                        true,
+                        mtx,
+                        budget,
+                    );
                     state.reverse_instructions(&instruction.instruction_list);
                     let safest = pick_safest(&result?, lengths.0, lengths.1).1;
                     score += instruction.percentage * safest / 100.0;
@@ -210,6 +251,7 @@ pub fn iterative_deepen_expectiminimax(
     let initial = search(
         state,
         1,
+        0,
         side_one_options.clone(),
         side_two_options.clone(),
         true,
@@ -236,6 +278,7 @@ pub fn iterative_deepen_expectiminimax(
         match search(
             state,
             depth,
+            0,
             one.clone(),
             two.clone(),
             true,
@@ -297,6 +340,7 @@ mod budget_tests {
         let timed = search(
             &mut state,
             1,
+            0,
             one,
             two,
             true,
