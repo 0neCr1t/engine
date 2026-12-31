@@ -131,6 +131,28 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `active_is_charging_move` | `data/conditions.ts:287-323`, `data/mods/gen1/conditions.ts:305-317`, `sim/pokemon.ts:1105-1108` |
 | `multiply_boost` | `data/mods/gen1/scripts.ts:121-132`, `data/mods/gen2/scripts.ts:14-44` |
 
+## src/gen3/abilities.rs
+
+| Function | Sources |
+| --- | --- |
+| `ability_modify_attack_against`, Flame Body, Poison Point and Static | `data/mods/gen3/abilities.ts:53-62,173-182,222-231` |
+| `ability_modify_attack_against`, Lightning Rod and Dry Skin | `data/mods/gen3/abilities.ts:125-135`, `data/mods/gen4/abilities.ts:269-273`, `data/abilities.ts:1098-1125` |
+| `ability_modify_attack_being_used`, Guts and Stench | `data/abilities.ts:1771-1782`, `data/mods/gen3/scripts.ts:58-61`, `data/mods/gen4/abilities.ts:473-478` |
+
+## src/gen3/choice_effects.rs
+
+| Function | Sources |
+| --- | --- |
+| `modify_choice`, Blizzard, Growth and Toxic | `data/mods/gen3/moves.ts:103-106`, `data/mods/gen4/moves.ts:605-611,1440-1443` |
+| `modify_choice`, Weather Ball | `data/mods/gen3/moves.ts:664-686` |
+
+## src/gen3/items.rs
+
+| Function | Sources |
+| --- | --- |
+| `item_end_of_turn`, Sitrus Berry | `data/mods/gen3/items.ts:358-371` |
+| `item_modify_attack_being_used`, Choice Specs | `data/items.ts:1018-1041`, `data/mods/gen4/items.ts:49-56` |
+
 ## src/gen3/generate_instructions.rs
 
 | Function | Sources |
@@ -350,7 +372,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `rampage_move_index` | `sim/pokemon.ts:970-1009,1105-1108`, `data/conditions.ts:282-285` |
 | `count_confused_attempt` | `data/conditions.ts:162-196`, `data/mods/gen1/conditions.ts:130-165`, `data/mods/gen2/conditions.ts:116-156`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen6/conditions.ts:19-40` |
 | `Pokemon::validate` | `sim/team-validator.ts:1316`, `data/mods/gen1/pokedex.ts`, `data/mods/gen1/typechart.ts`, `data/mods/gen2/typechart.ts` |
-| `Move::validate` | `data/mods/gen1/moves.ts`, `data/mods/gen2/moves.ts`, `data/moves.ts` |
+| `Move::validate` | `data/mods/gen1/moves.ts`, `data/mods/gen2/moves.ts`, `data/mods/gen3/moves.ts`, `data/moves.ts` |
 | `ActiveSlot::validate_common` | `data/mods/gen3/moves.ts:627` |
 | `State::validate_saved_moves` | `sim/side.ts:624` |
 | `State::validate_team_preview` | `sim/battle.ts:2012-2038` |
