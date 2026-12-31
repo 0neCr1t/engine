@@ -4,8 +4,8 @@ use poke_engine::decision::{
 };
 use poke_engine::state::{Side, State};
 use serde_json::{json, Value};
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
+use stats_alloc::{StatsAlloc, INSTRUMENTED_SYSTEM};
+use std::alloc::System;
 use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,44 +16,34 @@ use std::time::Duration;
 
 const PROTOCOL: u32 = 1;
 const ORPHAN_CHECK: Duration = Duration::from_secs(10);
+const WORK_CHECK: Duration = Duration::from_millis(100);
 const MAX_ALLOCATIONS: u64 = 150_000;
 const TOO_MUCH_WORK_EXIT_CODE: i32 = 3;
 
+#[global_allocator]
+static ALLOCATOR: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
+
+static ALLOCATION_LIMIT: AtomicU64 = AtomicU64::new(u64::MAX);
 static LAST_PANIC: Mutex<String> = Mutex::new(String::new());
 static ANSWERED: AtomicU64 = AtomicU64::new(0);
 
-thread_local! {
-    static ALLOCATIONS_LEFT: Cell<u64> = const { Cell::new(u64::MAX) };
+fn count_allocations() -> u64 {
+    let stats = ALLOCATOR.stats();
+    (stats.allocations + stats.reallocations) as u64
 }
 
-struct CountingAllocator;
-
-#[global_allocator]
-static ALLOCATOR: CountingAllocator = CountingAllocator;
-
-unsafe impl GlobalAlloc for CountingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count_allocation();
-        System.alloc(layout)
-    }
-
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        System.dealloc(pointer, layout)
-    }
-
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        count_allocation();
-        System.realloc(pointer, layout, size)
-    }
-}
-
-fn count_allocation() {
-    let left = ALLOCATIONS_LEFT.get();
-    if left == 0 {
-        ALLOCATIONS_LEFT.set(u64::MAX);
+fn stop_too_much_work() {
+    let allocations = count_allocations();
+    if allocations > ALLOCATION_LIMIT.load(Ordering::SeqCst) {
         std::process::exit(TOO_MUCH_WORK_EXIT_CODE);
     }
-    ALLOCATIONS_LEFT.set(left - 1);
+}
+
+fn watch_work() {
+    loop {
+        thread::sleep(WORK_CHECK);
+        stop_too_much_work();
+    }
 }
 
 struct Request<'a> {
@@ -99,14 +89,15 @@ fn evaluate(request: &Request) -> Result<Value, String> {
     ];
 
     let before = state.serialize();
-    ALLOCATIONS_LEFT.set(MAX_ALLOCATIONS);
+    ALLOCATION_LIMIT.store(count_allocations() + MAX_ALLOCATIONS, Ordering::SeqCst);
     let instructions = generate_instructions_from_side_actions(
         &mut state,
         &action_one,
         &action_two,
         request.branch_on_damage,
     );
-    ALLOCATIONS_LEFT.set(u64::MAX);
+    stop_too_much_work();
+    ALLOCATION_LIMIT.store(u64::MAX, Ordering::SeqCst);
     let mut branches = Vec::with_capacity(instructions.len());
     for branch in &instructions {
         if !branch.percentage.is_finite() {
@@ -130,7 +121,7 @@ fn respond(line: &str, evaluate: impl FnOnce(&Request) -> Result<Value, String>)
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
         parse_request(line).and_then(|request| evaluate(&request))
     }));
-    ALLOCATIONS_LEFT.set(u64::MAX);
+    ALLOCATION_LIMIT.store(u64::MAX, Ordering::SeqCst);
     let mut answer = match outcome {
         Ok(Ok(answer)) => answer,
         Ok(Err(error)) => json!({ "error": error }),
@@ -201,6 +192,7 @@ fn main() -> io::Result<()> {
     )?;
     let (sender, requests) = mpsc::channel();
     thread::spawn(move || read_requests(sender));
+    thread::spawn(watch_work);
     for line in requests {
         let line = String::from_utf8_lossy(&line);
         let line = line.trim_end_matches('\r');

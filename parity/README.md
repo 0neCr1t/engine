@@ -392,7 +392,7 @@ The repository must allow Actions to create pull requests: Settings > Actions >
 General > Workflow permissions > "Allow GitHub Actions to create and approve pull
 requests". Without it the workflow pushes the branch and fails with a message that
 names the setting. Enable it and start a new run. Retrying an old one is refused
-when `parity/` or `src/` have changed in `main` since then, or when the branch
+when `parity/`, `src/` or `Cargo.toml` have changed in `main` since then, or when the branch
 already has a newer Showdown commit.
 
 The job that runs the new Showdown commit has no write permission and does not

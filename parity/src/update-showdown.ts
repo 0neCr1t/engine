@@ -362,8 +362,8 @@ function pushBranch(root: string, update: Update, history: string): void {
   git(root, ['fetch', '--quiet', 'origin', 'refs/heads/main:refs/remotes/origin/main']);
   const base = git(root, ['rev-parse', 'refs/remotes/origin/main']);
   if (!isAncestor(root, compared, base)) throw new InputError('publish only runs from a commit that is in main');
-  if (git(root, ['diff', '--name-only', compared, base, '--', 'parity', 'src']) !== '') {
-    throw new InputError('parity/ or src/ changed in main after this comparison; start a new run of the update');
+  if (git(root, ['diff', '--name-only', compared, base, '--', 'parity', 'src', 'Cargo.toml']) !== '') {
+    throw new InputError('parity/, src/ or Cargo.toml changed in main after this comparison; start a new run of the update');
   }
   const branch = `refs/heads/${UPDATE_BRANCH}`;
   const tip = git(root, ['ls-remote', 'origin', branch]).split('\t')[0];
