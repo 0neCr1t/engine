@@ -27189,3 +27189,228 @@ fn test_fainted_cloud_nine_no_longer_suppresses_the_weather() {
         }
     }
 }
+
+fn newly_switched(side_ref: SideReference) -> Instruction {
+    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref,
+        volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+    })
+}
+
+fn no_longer_newly_switched(side_ref: SideReference) -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref,
+        volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+    })
+}
+
+fn switch_to_second_pokemon(side_ref: SideReference) -> Instruction {
+    Instruction::Switch(SwitchInstruction {
+        side_ref,
+        previous_index: PokemonIndex::P0,
+        next_index: PokemonIndex::P1,
+    })
+}
+
+fn speed_boost(side_ref: SideReference) -> Instruction {
+    Instruction::Boost(BoostInstruction {
+        side_ref,
+        stat: PokemonBoostableStat::Speed,
+        amount: 1,
+    })
+}
+
+#[test]
+fn test_speed_boost_starts_the_turn_after_the_holder_switches_in() {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SPEEDBOOST;
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            switch_to_second_pokemon(SideReference::SideOne),
+            newly_switched(SideReference::SideOne),
+            no_longer_newly_switched(SideReference::SideOne),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![speed_boost(SideReference::SideOne)],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_speed_boost_acts_on_a_lead_at_the_end_of_the_first_turn() {
+    let mut state = State::default();
+    state.side_one.get_active().ability = Abilities::SPEEDBOOST;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![speed_boost(SideReference::SideOne)],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_speed_boost_skips_a_holder_that_enters_through_a_pivot() {
+    for pivot in [Choices::UTURN, Choices::PARTINGSHOT] {
+        let mut state = State::default();
+        state.side_one.get_active().speed = 150;
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SPEEDBOOST;
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, pivot, Choices::SPLASH);
+        state.apply_instructions(&vec_of_instructions[0].instruction_list);
+        assert!(state.side_one.force_switch);
+
+        let vec_of_instructions = generate_instructions_with_state_assertion(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &MoveChoice::Move(PokemonMoveIndex::M0),
+        );
+
+        let instructions = &vec_of_instructions[0].instruction_list;
+        assert_eq!(
+            [
+                ToggleSideOneForceSwitch,
+                switch_to_second_pokemon(SideReference::SideOne),
+                newly_switched(SideReference::SideOne),
+            ],
+            instructions[..3],
+            "{pivot:?}"
+        );
+        assert_eq!(
+            Some(&no_longer_newly_switched(SideReference::SideOne)),
+            instructions.last(),
+            "{pivot:?}"
+        );
+        assert!(
+            !instructions.contains(&speed_boost(SideReference::SideOne)),
+            "{:?}",
+            pivot
+        );
+    }
+}
+
+#[test]
+fn test_speed_boost_skips_a_holder_that_is_dragged_in() {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SPEEDBOOST;
+    for index in [
+        PokemonIndex::P2,
+        PokemonIndex::P3,
+        PokemonIndex::P4,
+        PokemonIndex::P5,
+    ] {
+        state.side_one.pokemon[index].hp = 0;
+    }
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::ROAR,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            switch_to_second_pokemon(SideReference::SideOne),
+            newly_switched(SideReference::SideOne),
+            no_longer_newly_switched(SideReference::SideOne),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_speed_boost_acts_on_a_replacement_at_the_end_of_its_first_full_turn() {
+    let mut state = State::default();
+    state.side_one.get_active().hp = 0;
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SPEEDBOOST;
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![switch_to_second_pokemon(SideReference::SideOne)],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![speed_boost(SideReference::SideOne)],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_newly_switched_holder_is_remembered_across_a_pivot_of_the_other_side() {
+    let mut state = State::default();
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::SPEEDBOOST;
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::UTURN);
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Switch(PokemonIndex::P1),
+    );
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+    assert!(state.side_one.force_switch);
+
+    let text = state.serialize();
+    assert!(text.contains("NEWLYSWITCHED"));
+    let mut state = State::deserialize(&text);
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            ToggleSideOneForceSwitch,
+            switch_to_second_pokemon(SideReference::SideOne),
+            newly_switched(SideReference::SideOne),
+            no_longer_newly_switched(SideReference::SideOne),
+            no_longer_newly_switched(SideReference::SideTwo),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}

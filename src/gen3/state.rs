@@ -185,6 +185,7 @@ define_enum_with_from_str! {
         UPROAR,
         YAWN,
         TRAPPED,
+        NEWLYSWITCHED,
     },
     default = NONE
 }
@@ -791,5 +792,13 @@ impl State {
     pub fn set_conditional_mechanics(&mut self) {
         self.set_damage_dealt_flag();
         self.set_last_used_move_flag();
+    }
+
+    pub(crate) fn tracks_switch_ins(&self) -> bool {
+        [&self.side_one, &self.side_two].iter().any(|side| {
+            side.pokemon.into_iter().any(|pkmn| {
+                pkmn.ability == Abilities::SPEEDBOOST || pkmn.base_ability == Abilities::SPEEDBOOST
+            })
+        })
     }
 }

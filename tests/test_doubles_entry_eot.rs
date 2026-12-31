@@ -2180,3 +2180,122 @@ fn a_form_change_comes_before_the_berry() {
     assert_eq!(minior.item, Items::NONE);
     assert_eq!(minior.id, PokemonName::MINIOR);
 }
+
+fn speed_boost_in_reserve() -> State {
+    let mut state = battle();
+    let holder = &mut state.side_one.pokemon[PokemonIndex::P2];
+    holder.hp = 160;
+    holder.ability = Abilities::SPEEDBOOST;
+    state
+}
+
+fn boosts(state: &State, branches: &[StateInstructions]) -> Vec<(i8, i8)> {
+    branches
+        .iter()
+        .map(|branch| {
+            let after = apply(state, branch);
+            (
+                after.side_one.slot_b.as_ref().unwrap().speed_boost,
+                after.side_two.speed_boost,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn speed_boost_skips_the_turn_its_holder_switches_in_and_opportunist_copies_nothing() {
+    let mut state = speed_boost_in_reserve();
+    state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::OPPORTUNIST;
+
+    let entry = turn(
+        &mut state,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+
+    assert_eq!(boosts(&state, &entry), [(0, 0)]);
+    let mut after = apply(&state, &entry[0]);
+    assert_eq!(after.side_one.active_index_of(1), Some(PokemonIndex::P2));
+    let slot = after.side_one.slot_b.as_ref().unwrap();
+    assert!(!slot.volatile_statuses.contains(&Volatile::NEWLYSWITCHED));
+    let next = turn(&mut after, PASS, PASS);
+    assert_eq!(boosts(&after, &next), [(1, 1)]);
+}
+
+#[test]
+fn speed_boost_skips_a_holder_that_enters_through_a_pivot_or_a_drag() {
+    let mut pivoting = speed_boost_in_reserve();
+    pivoting.side_one.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::UTURN);
+    let paused = turn(
+        &mut pivoting,
+        [SlotChoice::NONE, action(SlotTarget::Foe(0))],
+        PASS,
+    );
+    let mut paused = reload(&apply(&pivoting, &paused[0]));
+    let resumed = turn(
+        &mut paused,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+
+    let mut dragging = speed_boost_in_reserve();
+    dragging.side_two.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::ROAR);
+    let dragged = turn(
+        &mut dragging,
+        PASS,
+        [action(SlotTarget::Foe(1)), SlotChoice::NONE],
+    );
+
+    for (state, branches) in [(&paused, &resumed), (&dragging, &dragged)] {
+        assert!(boosts(state, branches).iter().all(|boost| *boost == (0, 0)));
+        let after = apply(state, &branches[0]);
+        assert_eq!(after.side_one.active_index_of(1), Some(PokemonIndex::P2));
+    }
+}
+
+#[test]
+fn a_newly_switched_holder_is_remembered_while_the_turn_is_paused() {
+    let mut state = speed_boost_in_reserve();
+    state.side_one.pokemon[PokemonIndex::P3].hp = 160;
+    state.side_one.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::UTURN);
+    let paused = turn(
+        &mut state,
+        [switch(PokemonIndex::P2), action(SlotTarget::Foe(0))],
+        PASS,
+    );
+    let mut paused = apply(&state, &paused[0]);
+    assert!(paused
+        .side_one
+        .volatile_statuses
+        .contains(&Volatile::NEWLYSWITCHED));
+    paused = reload(&paused);
+
+    let resumed = turn(
+        &mut paused,
+        [SlotChoice::NONE, switch(PokemonIndex::P3)],
+        PASS,
+    );
+
+    let after = apply(&paused, &resumed[0]);
+    assert_eq!(after.side_one.speed_boost, 0);
+    assert!(!after
+        .side_one
+        .volatile_statuses
+        .contains(&Volatile::NEWLYSWITCHED));
+}
+
+#[test]
+fn speed_boost_acts_on_a_doubles_replacement_at_the_end_of_its_first_full_turn() {
+    let mut state = speed_boost_in_reserve();
+    state.side_one.pokemon[PokemonIndex::P1].hp = 0;
+    let replacement = turn(
+        &mut state,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        PASS,
+    );
+    let mut after = apply(&state, &replacement[0]);
+
+    let next = turn(&mut after, PASS, PASS);
+
+    assert_eq!(boosts(&after, &next), [(1, 0)]);
+}

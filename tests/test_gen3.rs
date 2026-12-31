@@ -2080,3 +2080,171 @@ fn test_rain_dish_heals_once_air_lock_faints_to_poison() {
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
+
+fn speed_boost(side_ref: SideReference) -> Instruction {
+    Instruction::Boost(BoostInstruction {
+        side_ref,
+        stat: PokemonBoostableStat::Speed,
+        amount: 1,
+    })
+}
+
+fn state_with_speed_boost_in_reserve() -> State {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SPEEDBOOST;
+    for index in [
+        PokemonIndex::P2,
+        PokemonIndex::P3,
+        PokemonIndex::P4,
+        PokemonIndex::P5,
+    ] {
+        state.side_one.pokemon[index].hp = 0;
+    }
+    state
+}
+
+fn switch_in_the_holder(state: &mut State) -> Vec<StateInstructions> {
+    generate_instructions_with_state_assertion(
+        state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    )
+}
+
+#[test]
+fn test_gen3_speed_boost_skips_the_turn_the_holder_switches_or_is_dragged_in() {
+    let entry = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+        ],
+    }];
+    assert_eq!(
+        entry,
+        switch_in_the_holder(&mut state_with_speed_boost_in_reserve())
+    );
+    let mut state = state_with_speed_boost_in_reserve();
+    let dragged = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::ROAR,
+    );
+    assert_eq!(entry, dragged);
+
+    state.apply_instructions(&dragged[0].instruction_list);
+    let next_turn = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+    assert_eq!(
+        vec![speed_boost(SideReference::SideOne)],
+        next_turn[0].instruction_list
+    );
+}
+
+#[test]
+fn test_gen3_speed_boost_skips_the_turn_the_holder_replaces_a_pursued_pokemon() {
+    let mut state = state_with_speed_boost_in_reserve();
+    state.side_one.get_active().hp = 1;
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::PURSUIT);
+
+    let pursued = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 1,
+            }),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, pursued);
+}
+
+#[test]
+fn test_gen3_speed_boost_skips_a_replacement_that_enters_before_the_end_of_turn() {
+    let mut state = state_with_speed_boost_in_reserve();
+    state.side_one.get_active().hp = 1;
+    state.side_two.get_active().speed = 200;
+    let fainting = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::POUND,
+    );
+    state.apply_instructions(&fainting[0].instruction_list);
+    assert!(state.end_of_turn_pending);
+
+    let replacement = switch_in_the_holder(&mut state);
+
+    assert!(!replacement[0]
+        .instruction_list
+        .contains(&speed_boost(SideReference::SideOne)));
+    state.apply_instructions(&replacement[0].instruction_list);
+    assert!(!state.end_of_turn_pending);
+    assert_eq!(0, state.side_one.speed_boost);
+    assert!(!state
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::NEWLYSWITCHED));
+}
+
+#[test]
+fn test_gen3_speed_boost_acts_on_a_replacement_that_enters_after_the_end_of_turn() {
+    let mut state = state_with_speed_boost_in_reserve();
+    state.side_one.get_active().hp = 1;
+    state.side_one.get_active().status = PokemonStatus::POISON;
+    let fainting = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+    state.apply_instructions(&fainting[0].instruction_list);
+    assert!(!state.end_of_turn_pending);
+
+    let replacement = switch_in_the_holder(&mut state);
+    state.apply_instructions(&replacement[0].instruction_list);
+    let next_turn = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    assert_eq!(
+        vec![speed_boost(SideReference::SideOne)],
+        next_turn[0].instruction_list
+    );
+}
