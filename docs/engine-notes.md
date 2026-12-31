@@ -63,6 +63,12 @@ PP" row in
   that evolved, with its Speed right after its own Mega Evolution, so the weather
   it sets does not speed up the foe. Gen8, gen9 and Champions also read the foe's
   Speed again.
+- From gen4, when both sides switch, the faster leaving Pokémon switches first,
+  or the slower one under Trick Room, and its entry effects resolve before the
+  other one switches. When both sides replace fainted Pokémon, both enter first,
+  and their entry effects then run by switch-in priority and by the Speed of the
+  entering Pokémon; only gen4 applies entry hazards as each one enters. A tie
+  gives each order half of the probability.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
