@@ -24,6 +24,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `before_move` | `data/mods/gen2/scripts.ts:199-203`, `data/mods/gen3/scripts.ts:391-401`, `data/mods/gen4/moves.ts:1040-1056`, `sim/battle.ts:1324-1332` |
+| `handle_both_moves`, `State::prepare_end_of_turn` | `sim/battle.ts:2557-2566,2656-2667,2918-2928,3019-3028,3081-3095`, `sim/battle-actions.ts:107-115` |
 
 ## src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
 
@@ -44,12 +45,6 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `generate_instructions_from_move_pair` | `sim/battle.ts:443-472`, `sim/battle-queue.ts:424-428` |
 
-## src/gen1/generate_instructions.rs, src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
-
-| Function | Sources |
-| --- | --- |
-| `end_of_turn_triggered` | `sim/battle.ts:2652-2667,2922,3019-3022,3081-3095` |
-
 ## src/gen1/damage_calc.rs
 
 | Function | Sources |
@@ -62,6 +57,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `add_after_action_instructions` | `data/mods/gen1/scripts.ts:163-166,193-196,285-294`, `data/mods/gen1/conditions.ts:12-29,108-129`, `data/mods/gen1/moves.ts:436-464`, `data/mods/gen2/conditions.ts:94-115,232-245`, `sim/battle-actions.ts:198-200` |
 | `cannot_use_move`, `generate_instructions_from_move` after a knockout | `sim/battle.ts:2652-2655` |
+| `end_of_turn_triggered` | `sim/battle.ts:2652-2655,2922` |
 | `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
 | `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
 
@@ -176,7 +172,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `finish_protected_move` | `sim/battle-actions.ts:618-651,709-719`, `data/moves.ts:8904-8919` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
-| `get_effective_speed` (Unburden in doubles) | `data/abilities.ts:5259-5264` |
+| `get_effective_speed` (Unburden) | `data/abilities.ts:5259-5264`, `sim/pokemon.ts:879-897` |
+| `singles_unburden_tracks_item_loss_and_turn_order` | `data/abilities.ts:5247-5264`, `data/moves.ts:9966-9986,19872-19910`, `data/items.ts:2281,2607,5770,7684`, `data/mods/gen4/items.ts:147` |
 | `add_per_active_end_of_turn_instructions`, weather abilities before the item | `data/conditions.ts:509,541,587,623,688`, `data/mods/gen4/conditions.ts:146,150,158`, `data/items.ts:550-551,3358-3359`, `data/mods/gen4/items.ts:19-23,233-237` |
 | `damage_after_survival` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/abilities.ts:493-497`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
 | `Gen4FocusSash` | `data/mods/gen4/items.ts:147-166`, `sim/battle-actions.ts:1058-1071` |
@@ -202,6 +199,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `change_held_item`, `unburden_activation` | `data/abilities.ts:5247-5257`, `sim/pokemon.ts:1827,1867,1873-1887` |
+| `activate_focused_terrain_seed` | `data/items.ts:1811,2607,4220,4929`, `sim/field.ts:130-156`, `sim/pokemon.ts:1833-1867` |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
 | `activate_terrain_seed` | `data/items.ts:1811-1830`, `sim/pokemon.ts:1857-1866`, `data/abilities.ts:5247-5252` |
 | `item_end_of_turn` | `data/items.ts:552-558,2163-2165,6377-6379`, `data/abilities.ts:2467-2472`, `sim/pokemon.ts:1691-1692` |
@@ -432,6 +431,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `healer_in_slot_one_cures_before_poison_damage` | `data/abilities.ts:1818-1828`, `data/mods/champions/abilities.ts:58-68` |
 | `wish_and_last_turn_grassy_terrain_heal_both_positions` | `data/moves.ts:20946-20964` |
 | `mega_evolution_terrain_activates_both_sides_seeds_before_moves` | `data/items.ts:1811-1830`, `data/abilities.ts:5247-5264`, `sim/battle.ts:2995-3002` |
+| `terrain_set_on_entry_activates_the_existing_partners_seed` | `data/items.ts:2607-2627`, `sim/field.ts:130-156`, `data/abilities.ts:5247-5264` |
+| `ally_knock_off_triggers_unburden_only_without_neutralizing_gas` | `data/moves.ts:9966-9986`, `data/abilities.ts:5247-5264`, `sim/pokemon.ts:879-897` |
 | `terrain_seed_is_consumed_at_max_defense_and_triggers_unburden` | `data/items.ts:1811-1830`, `sim/pokemon.ts:1833-1866`, `data/abilities.ts:5247-5264` |
 | `leech_seed_follows_the_original_sources_slot` | `data/moves.ts:10216-10248` |
 | `last_perish_faint_wins_using_the_expiring_trick_room` | `data/moves.ts:13266-13277`, `sim/battle.ts:2677-2688` |
@@ -626,6 +627,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `make_it_rain_drops_spa_once_across_two_targets` | `data/moves.ts:10941`, `data/mods/champions/moves.ts:599` |
 | `round_and_echoed_voice_sound_mechanics_in_doubles` | `data/moves.ts:4409,15502` |
 | `fling_bestow_and_trick_on_ally_and_foe` | `data/moves.ts:1237,5739,19872` |
+| `fling_starts_unburden_after_the_hit` | `data/moves.ts:5739-5789`, `data/abilities.ts:5247-5264` |
 | `fling_uses_the_items_available_in_each_generation` | `data/moves.ts:5739-5789`, `sim/dex-items.ts:146-150`, `data/items.ts:5061-5072,5834-5845,7867-7878` |
 | `klutz_blocks_fling_from_gen5_and_embargo_in_every_generation` | `sim/pokemon.ts:900-907`, `data/mods/gen4/moves.ts:491-519` |
 | `flung_mental_herb_cures_the_target` | `data/items.ts:3909-3946` |
@@ -845,3 +847,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `psyshock_and_secret_sword_use_defense_modifiers_not_special_defense_modifiers` | `data/abilities.ts:384-396,1579-1586,1698-1705,2535-2542,3548-3565,3685-3702,4831-4843` |
 | `dark_aura_and_fairy_aura_apply_once_from_either_side_and_invert_with_aura_break` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
 | `fainted_self_ko_user_does_not_apply_field_abilities_or_count_for_supreme_overlord` | `data/abilities.ts:384-396,836-851,1267-1282,4741-4763,4831-4843`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |
+
+## tests/test_faint_replacement_residuals.rs
+
+| Function | Sources |
+| --- | --- |
+| `move_ko_defers_residuals_until_the_replacement` | `sim/battle.ts:2656-2667,2918-2928,3019-3028`, `data/mods/gen2/scripts.ts:139`, `data/mods/gen2/conditions.ts:197-214`, `data/mods/gen4/conditions.ts:55-59,152-155`, `data/mods/gen4/moves.ts:737-744`, `data/mods/gen4/items.ts:233-237`, `data/conditions.ts:659-672`, `data/items.ts:3360-3362` |
+| `double_replacement_after_residual_kos_only_switches`, `double_replacement_after_move_kos_finishes_the_turn_once` | `sim/battle.ts:2656-2667,2869-2875,2918-2928,3019-3028,3081-3095` |
+| `pending_residuals_survive_state_text_and_entry_kos`, `searches_replay_and_finish_the_pending_turn` | `sim/battle.ts:2918-2928,3019-3028,3081-3095`, `sim/battle-actions.ts:195-203`, `data/mods/gen4/moves.ts:1268-1274` |

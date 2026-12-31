@@ -17,7 +17,7 @@ Names are read without regard to case and written in upper case. Booleans are
 
 ## State
 
-Six fields separated by `/`:
+Six required fields separated by `/`:
 
 ```
 side_one/side_two/weather/terrain/trick_room/team_preview
@@ -29,6 +29,11 @@ side_one/side_two/weather/terrain/trick_room/team_preview
 | `terrain` | `<name>;<turns>` | |
 | `trick_room` | `<active>;<turns>` | `<active>` is a boolean. |
 | `team_preview` | boolean | |
+
+Gen2 and gen3 append an optional seventh field, `/eot`, while a replacement
+is pending after a mid-turn KO. The end of turn resumes once the replacement
+is on the field. Omission means there is no deferred end of turn, including
+in older states and states waiting to replace Pokémon that fainted to residuals.
 
 ## Side
 
