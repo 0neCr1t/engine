@@ -382,3 +382,26 @@ fn ingrain_leaves_the_holders_red_card_active_and_blocks_a_red_card_drag() {
         assert!(landed > 0);
     }
 }
+
+#[test]
+fn protect_stops_roar_and_whirlwind_in_every_foe_slot_before_gen6() {
+    let drags = !cfg!(any(feature = "gen4", feature = "gen5"));
+    for drag_move in [Choices::ROAR, Choices::WHIRLWIND] {
+        for slot in [0, 1] {
+            let mut state = battle(&[P2, P3]);
+            let holder = [P0, P1][usize::from(slot)];
+            set_move(&mut state, A, P0, drag_move);
+            set_move(&mut state, B, holder, Choices::PROTECT);
+            let mut replies = [PASS, PASS];
+            replies[usize::from(slot)] = aim(SlotTarget::None);
+
+            let out = simulate(&mut state, [aim(SlotTarget::Foe(slot)), PASS], replies);
+
+            for branch in &out {
+                let actives = foe_actives(&state, branch);
+                let target = [actives.0, actives.1][usize::from(slot)];
+                assert_eq!(target != holder, drags, "{drag_move:?} into slot {slot}");
+            }
+        }
+    }
+}

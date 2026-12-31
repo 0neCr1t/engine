@@ -117,7 +117,9 @@ PP" row in
   the weather.
 - In gen2 and gen3 a mid-turn KO cancels pending moves and delays the end of
   turn until all fainted actives have been replaced. The battle state records
-  the interruption, including when a replacement faints to entry hazards.
+  the interruption, including when a replacement faints to entry hazards. In
+  gen3 a Pokémon that faints as it switches in also cancels the pending switch of
+  the foe; gen2 completes it.
 
 ### Battle rules
 
@@ -255,7 +257,7 @@ types, would change the damage.
 
 ### Known issue: dragging moves
 
-From gen2, if the first Pokémon to move uses a move that drags the foe out, such
+From gen3, if the first Pokémon to move uses a move that drags the foe out, such
 as Dragon Tail, the second one loses its turn even when that move misses. Doubles
 handles this correctly.
 
@@ -264,6 +266,19 @@ handles this correctly.
 `MOVES` does not describe every move completely. Rest and Shed Tail, for example,
 act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning and
 `Choice.switch_id` names the Pokémon that comes in.
+
+`apply_gen1_to_gen3_modifiers` changes values of gen1 to gen3 after the table is
+built, and building the table panics if it inserts a move twice.
+`tests/test_move_data.rs` compares base power, accuracy, priority, drain, recoil,
+flags, boosts, status and secondary effects of every move of gen1 to gen3 with
+the fixtures `tests/fixtures/gen1_move_data.txt` to `gen3_move_data.txt`, and
+lists each accepted difference. Moves that never miss, `true` in the fixtures,
+have accuracy 100 in the table, or infinite for Transform. The fixtures hold Pokémon Showdown data,
+distributed under its [MIT license](../data/showdown-license.txt). Do not edit
+them by hand: run `node build` in a checkout of commit
+`7aa073fb2e466ad984fa24619312f87e42543a46`, and then
+`node scripts/generate-move-data.mjs /path/to/pokemon-showdown` from the root of
+this repository.
 
 ## Abilities and items
 
@@ -362,6 +377,8 @@ Gen2:
 - If the foe recharges while the first Pokémon uses Baton Pass, the foe takes its
   damage before the recipient comes in, so Leech Seed heals the user of the move.
 - A second Protect in a row always fails.
+- Roar and Whirlwind fail unless the foe has already acted, also when Sleep Talk
+  calls them.
 - The state does not record who used Mean Look or Spider Web. The target stays
   trapped until the foe's active Pokémon leaves the field other than by Baton
   Pass, which hands the trap on as in Showdown.

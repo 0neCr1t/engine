@@ -1,70 +1,150 @@
 Index: 0
 StateInstruction: 
-	Percentage: 37.831604
+	Percentage: 0.12500006
 	Instructions:
-		Damage SideTwo: 15
 		Damage SideOne: 6
-		Damage SideOne: 24
 		Damage SideTwo: 6
 
 Index: 1
 StateInstruction: 
-	Percentage: 2.3644753
+	Percentage: 2.2352946
 	Instructions:
-		Damage SideTwo: 15
 		Damage SideOne: 6
-		Damage SideOne: 94
+		Damage SideOne: 21
+		Damage SideTwo: 6
 
 Index: 2
 StateInstruction: 
-	Percentage: 9.227221
+	Percentage: 0.13970591
 	Instructions:
-		Damage SideTwo: 62
 		Damage SideOne: 6
-		Damage SideOne: 24
+		Damage SideOne: 83
 		Damage SideTwo: 6
 
 Index: 3
 StateInstruction: 
-	Percentage: 0.5767013
+	Percentage: 1.9093143
 	Instructions:
-		Damage SideTwo: 62
+		Damage SideTwo: 13
 		Damage SideOne: 6
-		Damage SideOne: 94
+		Damage SideTwo: 6
 
 Index: 4
 StateInstruction: 
-	Percentage: 37.831604
+	Percentage: 34.143024
 	Instructions:
-		Damage SideOne: 24
-		Damage SideTwo: 6
-		Damage SideTwo: 15
+		Damage SideTwo: 13
 		Damage SideOne: 6
+		Damage SideOne: 21
+		Damage SideTwo: 6
 
 Index: 5
 StateInstruction: 
-	Percentage: 9.227221
+	Percentage: 2.133939
 	Instructions:
-		Damage SideOne: 24
-		Damage SideTwo: 6
-		Damage SideTwo: 62
+		Damage SideTwo: 13
 		Damage SideOne: 6
+		Damage SideOne: 83
+		Damage SideTwo: 6
 
 Index: 6
 StateInstruction: 
-	Percentage: 2.3644753
+	Percentage: 0.46568638
 	Instructions:
-		Damage SideOne: 94
-		Damage SideTwo: 6
-		Damage SideTwo: 15
+		Damage SideTwo: 55
 		Damage SideOne: 6
+		Damage SideTwo: 6
 
 Index: 7
 StateInstruction: 
-	Percentage: 0.5767013
+	Percentage: 8.327566
 	Instructions:
-		Damage SideOne: 94
+		Damage SideTwo: 55
+		Damage SideOne: 6
+		Damage SideOne: 21
 		Damage SideTwo: 6
-		Damage SideTwo: 62
+
+Index: 8
+StateInstruction: 
+	Percentage: 0.5204729
+	Instructions:
+		Damage SideTwo: 55
+		Damage SideOne: 6
+		Damage SideOne: 83
+		Damage SideTwo: 6
+
+Index: 9
+StateInstruction: 
+	Percentage: 0.12500006
+	Instructions:
+		Damage SideTwo: 6
+		Damage SideOne: 6
+
+Index: 10
+StateInstruction: 
+	Percentage: 1.9093142
+	Instructions:
+		Damage SideTwo: 6
+		Damage SideTwo: 13
+		Damage SideOne: 6
+
+Index: 11
+StateInstruction: 
+	Percentage: 0.46568638
+	Instructions:
+		Damage SideTwo: 6
+		Damage SideTwo: 55
+		Damage SideOne: 6
+
+Index: 12
+StateInstruction: 
+	Percentage: 2.2352946
+	Instructions:
+		Damage SideOne: 21
+		Damage SideTwo: 6
+		Damage SideOne: 6
+
+Index: 13
+StateInstruction: 
+	Percentage: 34.143024
+	Instructions:
+		Damage SideOne: 21
+		Damage SideTwo: 6
+		Damage SideTwo: 13
+		Damage SideOne: 6
+
+Index: 14
+StateInstruction: 
+	Percentage: 8.327566
+	Instructions:
+		Damage SideOne: 21
+		Damage SideTwo: 6
+		Damage SideTwo: 55
+		Damage SideOne: 6
+
+Index: 15
+StateInstruction: 
+	Percentage: 0.13970591
+	Instructions:
+		Damage SideOne: 83
+		Damage SideTwo: 6
+		Damage SideOne: 6
+
+Index: 16
+StateInstruction: 
+	Percentage: 2.133939
+	Instructions:
+		Damage SideOne: 83
+		Damage SideTwo: 6
+		Damage SideTwo: 13
+		Damage SideOne: 6
+
+Index: 17
+StateInstruction: 
+	Percentage: 0.5204729
+	Instructions:
+		Damage SideOne: 83
+		Damage SideTwo: 6
+		Damage SideTwo: 55
 		Damage SideOne: 6
 

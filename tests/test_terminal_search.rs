@@ -145,7 +145,7 @@ fn side_one_wins_with_or_without_a_replacement() -> State {
     let reserve = &mut state.side_one.pokemon[PokemonIndex::P1];
     reserve.hp = 100;
     reserve.speed = 200;
-    reserve.replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    reserve.replace_move(PokemonMoveIndex::M0, Choices::POUND);
     let foe_hp = if cfg!(feature = "gen1") { 18 } else { 36 };
     set_last_pokemon(
         &mut state.side_two,

@@ -279,6 +279,7 @@ fn boost_berry(
         &1,
         side_ref,
         side_ref,
+        false,
         instructions,
     );
     let attacker = state.get_side(side_ref).get_active();

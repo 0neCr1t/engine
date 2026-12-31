@@ -554,15 +554,20 @@ pub fn apply_boost_instruction(
     boost: &i8,
     attacking_side_ref: &SideReference,
     target_side_ref: &SideReference,
+    bypasses_substitute: bool,
     instructions: &mut StateInstructions,
 ) -> bool {
     let mut boost_was_applied = false;
     let target_pkmn = target_side.get_active_immutable();
+    let blocked_by_substitute = !bypasses_substitute
+        && target_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE);
 
     if boost != &0
         && !(target_side_ref != attacking_side_ref
-            && target_pkmn
-                .immune_to_stats_lowered_by_opponent(&stat, &target_side.volatile_statuses))
+            && (blocked_by_substitute
+                || (*boost < 0 && target_pkmn.immune_to_stats_lowered_by_opponent(&stat))))
         && target_pkmn.hp != 0
     {
         let mut boost_amount = *boost;
@@ -598,6 +603,7 @@ fn get_instructions_from_boosts(
     state: &mut State,
     boosts: &Boost,
     attacking_side_reference: &SideReference,
+    bypasses_substitute: bool,
     incoming_instructions: &mut StateInstructions,
 ) {
     let target_side_ref: SideReference;
@@ -614,6 +620,7 @@ fn get_instructions_from_boosts(
             boost,
             attacking_side_reference,
             &target_side_ref,
+            bypasses_substitute,
             incoming_instructions,
         );
     }
@@ -694,6 +701,7 @@ fn get_instructions_from_secondaries(
                                 boosts: boost.clone(),
                             },
                             side_reference,
+                            false,
                             &mut secondary_hit_instructions,
                         );
                     }
@@ -1204,6 +1212,7 @@ fn before_move(
             target: MoveTarget::User,
             volatile_status: charge_choice_to_volatile(&choice.move_id),
         });
+        choice.add_charge_turn_boost();
     }
 
     if defending_side
@@ -1524,12 +1533,24 @@ pub fn generate_instructions_from_move(
     }
 
     if choice.category == MoveCategory::Switch {
-        generate_instructions_from_switch(
-            state,
-            choice.switch_id,
-            attacking_side,
-            &mut incoming_instructions,
-        );
+        state.apply_instructions(&incoming_instructions.instruction_list);
+        let cancelled_by_faint = !choice.first_move
+            && defender_choice.category == MoveCategory::Switch
+            && state.has_fainted_active()
+            && state
+                .get_side_immutable(&attacking_side)
+                .get_active_immutable()
+                .hp
+                != 0;
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        if !cancelled_by_faint {
+            generate_instructions_from_switch(
+                state,
+                choice.switch_id,
+                attacking_side,
+                &mut incoming_instructions,
+            );
+        }
         final_instructions.push(incoming_instructions);
         return;
     }
@@ -2794,7 +2815,13 @@ fn run_move(
     }
 
     if let Some(boost) = &choice.boost {
-        get_instructions_from_boosts(state, boost, &attacking_side, &mut instructions);
+        get_instructions_from_boosts(
+            state,
+            boost,
+            &attacking_side,
+            choice.move_id == Choices::TICKLE,
+            &mut instructions,
+        );
     }
 
     if choice.flags.drag {
