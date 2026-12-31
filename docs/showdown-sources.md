@@ -13,6 +13,12 @@ from Showdown.
 Tables copied from Showdown data are distributed under its MIT license, in
 [data/showdown-license.txt](../data/showdown-license.txt).
 
+## src/gen2/damage_calc.rs
+
+| Function | Sources |
+| --- | --- |
+| `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
+
 ## src/genx/abilities.rs
 
 | Function | Sources |
@@ -400,3 +406,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_end_of_turn_runs_once_per_slot` | `data/moves.ts:13978`, `sim/battle-queue.ts:315-322` |
 | `test_choice_without_move_ignores_ally_target` | `sim/battle.ts:2830`, `sim/battle-actions.ts:334-348` |
+
+## tests/test_gen2.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_crit_keeps_stat_stages_only_when_attack_stage_is_higher` | `data/mods/gen2/scripts.ts:586-600` |
+| `test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages` | `data/mods/gen2/scripts.ts:35-40,46-54,586-600` |
