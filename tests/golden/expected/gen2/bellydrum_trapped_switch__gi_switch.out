@@ -6,4 +6,5 @@ StateInstruction:
 		Boost SideOne Attack: 1
 		Switch SideOne: P0 -> P1
 		Damage SideOne: 100
+		ToggleEndOfTurnPending
 

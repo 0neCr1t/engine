@@ -35,13 +35,13 @@ use crate::engine::generate_instructions::{
     DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
 use crate::engine::items::{
-    activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
-    eject_pack_branches, quick_claw_probability, safety_goggles_applies, update_doubles_item,
-    AfterHitItemBranch, Items,
+    activate_room_service, activate_terrain_seed, after_hit_switch_items, change_held_item,
+    custap_can_activate, eject_pack_branches, quick_claw_probability, safety_goggles_applies,
+    update_doubles_item, AfterHitItemBranch, Items,
 };
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
 use crate::instruction::{
-    ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
+    ApplyVolatileStatusInstruction, ChangeSideConditionInstruction,
     ChangeSubsituteHealthInstruction, ChangeWishInstruction, DecrementFutureSightInstruction,
     DecrementWishInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetFutureSightInstruction, SetSavedMoveTargetInstruction,
@@ -593,15 +593,7 @@ fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
     let position = branch.actor_position(index);
     state.apply_instructions(&branch.ins.instruction_list);
     focused(state, &mut branch.ins, &position, |state, ins| {
-        push_and_apply(
-            state,
-            ins,
-            Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: position.side,
-                current_item: Items::CUSTAPBERRY,
-                new_item: Items::NONE,
-            }),
-        )
+        change_held_item(state, position.side, Items::NONE, ins);
     });
     if is_doubles_state(state) && !cfg!(any(feature = "gen4", feature = "gen5")) {
         ability_on_ally_use_item(state, &position, &mut branch.ins);
@@ -1167,15 +1159,7 @@ fn finalize_move_branch(
                 && item == Items::LIFEORB
                 && doubles_item_active(state, BattlePosition { slot: 0, ..actor });
             if item != Items::NONE {
-                push_and_apply(
-                    state,
-                    ins,
-                    Instruction::ChangeItem(ChangeItemInstruction {
-                        side_ref: actor.side,
-                        current_item: item,
-                        new_item: Items::NONE,
-                    }),
-                );
+                change_held_item(state, actor.side, Items::NONE, ins);
             }
         });
     }

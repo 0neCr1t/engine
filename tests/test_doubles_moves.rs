@@ -3165,6 +3165,39 @@ fn fling_uses_the_held_item_damage_modifier_before_removal() {
 }
 
 #[test]
+fn fling_starts_unburden_after_the_hit() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].ability = Abilities::UNBURDEN;
+    state.side_one.pokemon[P0].item = Items::BLACKGLASSES;
+    set_move(&mut state, A, P0, Choices::FLING);
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    assert_eq!(branches.len(), 1);
+    let loss = Instruction::ChangeItem(ChangeItemInstruction {
+        side_ref: A,
+        current_item: Items::BLACKGLASSES,
+        new_item: Items::NONE,
+    });
+    let unburden = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref: A,
+        volatile_status: PokemonVolatileStatus::UNBURDEN,
+    });
+    assert!(branches[0]
+        .instruction_list
+        .windows(2)
+        .any(|pair| pair == [loss.clone(), unburden.clone()]));
+    let after = apply(&state, &branches[0]);
+    assert!(after
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::UNBURDEN));
+}
+
+#[test]
 fn fling_keeps_the_item_only_when_it_has_no_target() {
     for (ally_hp, ally_choice, item) in [
         (0, PASS, Items::LIFEORB),

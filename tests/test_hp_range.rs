@@ -150,6 +150,8 @@ fn draining_move_does_not_revive_a_user_fainted_by_destiny_bond() {
         vec![
             damage(SideReference::SideTwo, 5),
             damage(SideReference::SideOne, 46),
+            #[cfg(any(feature = "gen2", feature = "gen3"))]
+            Instruction::ToggleEndOfTurnPending,
         ],
     );
 }
@@ -167,6 +169,8 @@ fn liquid_ooze_takes_only_the_remaining_hp() {
         vec![
             damage(SideReference::SideTwo, 20),
             heal(SideReference::SideOne, -5),
+            #[cfg(feature = "gen3")]
+            Instruction::ToggleEndOfTurnPending,
         ],
     );
 }
@@ -340,6 +344,8 @@ fn draining_move_keeps_a_user_alive_after_contact_damage() {
                 damage(SideReference::SideTwo, 60),
                 damage(SideReference::SideOne, 10),
                 heal(SideReference::SideOne, 30),
+                #[cfg(feature = "gen3")]
+                Instruction::ToggleEndOfTurnPending,
             ],
         );
     }
@@ -363,6 +369,8 @@ fn shell_bell_holder_still_heals_with_a_draining_move_after_contact_damage() {
             damage(SideReference::SideTwo, 60),
             damage(SideReference::SideOne, 10),
             heal(SideReference::SideOne, 7),
+            #[cfg(feature = "gen3")]
+            Instruction::ToggleEndOfTurnPending,
         ],
     );
 }
@@ -389,6 +397,8 @@ fn draining_move_does_not_panic_with_an_invalid_maximum_hp() {
         vec![
             damage(SideReference::SideTwo, 20),
             heal(SideReference::SideOne, -10),
+            #[cfg(feature = "gen3")]
+            Instruction::ToggleEndOfTurnPending,
         ],
     );
 }

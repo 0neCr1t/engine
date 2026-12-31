@@ -8,6 +8,7 @@ use crate::instruction::{
     RemoveVolatileStatusInstruction, StateInstructions,
 };
 use crate::pokemon::PokemonName;
+use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::str::FromStr;
 
@@ -1865,7 +1866,7 @@ impl Side {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct State {
     pub side_one: Side,
     pub side_two: Side,
@@ -1873,11 +1874,34 @@ pub struct State {
     pub terrain: StateTerrain,
     pub trick_room: StateTrickRoom,
     pub team_preview: bool,
+    pub end_of_turn_pending: bool,
     pub use_last_used_move: bool,
     pub use_damage_dealt: bool,
     #[cfg(feature = "doubles")]
     pub ally_view_foes: [Abilities; 2],
 }
+
+impl fmt::Debug for State {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut state = formatter.debug_struct("State");
+        state
+            .field("side_one", &self.side_one)
+            .field("side_two", &self.side_two)
+            .field("weather", &self.weather)
+            .field("terrain", &self.terrain)
+            .field("trick_room", &self.trick_room)
+            .field("team_preview", &self.team_preview)
+            .field("use_last_used_move", &self.use_last_used_move)
+            .field("use_damage_dealt", &self.use_damage_dealt);
+        #[cfg(feature = "doubles")]
+        state.field("ally_view_foes", &self.ally_view_foes);
+        if self.end_of_turn_pending {
+            state.field("end_of_turn_pending", &self.end_of_turn_pending);
+        }
+        state.finish()
+    }
+}
+
 #[cfg(feature = "doubles")]
 #[inline]
 pub(crate) fn is_doubles_state(state: &State) -> bool {
@@ -1902,6 +1926,7 @@ impl Default for State {
                 turns_remaining: 0,
             },
             team_preview: false,
+            end_of_turn_pending: false,
             use_damage_dealt: false,
             use_last_used_move: false,
             #[cfg(feature = "doubles")]
@@ -1913,6 +1938,24 @@ impl Default for State {
     }
 }
 impl State {
+    #[cfg(any(feature = "gen2", feature = "gen3"))]
+    pub(crate) fn has_fainted_active(&self) -> bool {
+        self.side_one.get_active_immutable().hp == 0 || self.side_two.get_active_immutable().hp == 0
+    }
+
+    #[cfg(any(feature = "gen2", feature = "gen3"))]
+    pub(crate) fn prepare_end_of_turn(&mut self, instructions: &mut Vec<Instruction>) -> bool {
+        let battle_ongoing = self.battle_is_over() == 0.0;
+        let waiting_for_replacement = battle_ongoing && self.has_fainted_active();
+        let runs_end_of_turn =
+            !waiting_for_replacement && (battle_ongoing || !self.end_of_turn_pending);
+        if self.end_of_turn_pending != waiting_for_replacement {
+            self.end_of_turn_pending = waiting_for_replacement;
+            instructions.push(Instruction::ToggleEndOfTurnPending);
+        }
+        runs_end_of_turn
+    }
+
     pub fn battle_is_over(&self) -> f32 {
         if self.side_one.pokemon.into_iter().all(|p| p.hp <= 0) {
             #[cfg(feature = "doubles")]
@@ -2618,6 +2661,10 @@ impl State {
             Instruction::ToggleTeamPreview => {
                 self.team_preview = !self.team_preview;
             }
+            #[cfg(any(feature = "gen2", feature = "gen3"))]
+            Instruction::ToggleEndOfTurnPending => {
+                self.end_of_turn_pending = !self.end_of_turn_pending;
+            }
             #[cfg(feature = "doubles")]
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
             #[cfg(feature = "doubles")]
@@ -2853,6 +2900,10 @@ impl State {
             Instruction::ToggleTeamPreview => {
                 self.team_preview = !self.team_preview;
             }
+            #[cfg(any(feature = "gen2", feature = "gen3"))]
+            Instruction::ToggleEndOfTurnPending => {
+                self.end_of_turn_pending = !self.end_of_turn_pending;
+            }
             #[cfg(feature = "doubles")]
             Instruction::SwapSlots(side_ref) => self.get_side(side_ref).swap_slots(),
             #[cfg(feature = "doubles")]
@@ -2895,13 +2946,18 @@ impl State {
 
     pub fn serialize(&self) -> String {
         format!(
-            "{}/{}/{}/{}/{}/{}",
+            "{}/{}/{}/{}/{}/{}{}",
             self.side_one.serialize(),
             self.side_two.serialize(),
             self.weather.serialize(),
             self.terrain.serialize(),
             self.trick_room.serialize(),
-            self.team_preview
+            self.team_preview,
+            if cfg!(any(feature = "gen2", feature = "gen3")) && self.end_of_turn_pending {
+                "/eot"
+            } else {
+                ""
+            }
         )
     }
 
@@ -2914,6 +2970,8 @@ impl State {
             terrain: StateTerrain::deserialize(split[3]),
             trick_room: StateTrickRoom::deserialize(split[4]),
             team_preview: split[5].parse::<bool>().unwrap(),
+            end_of_turn_pending: cfg!(any(feature = "gen2", feature = "gen3"))
+                && split.get(6) == Some(&"eot"),
             use_damage_dealt: false,
             use_last_used_move: false,
             #[cfg(feature = "doubles")]
@@ -3601,6 +3659,7 @@ mod doubles {
                 terrain: StateTerrain::try_deserialize(fields[3])?,
                 trick_room: StateTrickRoom::try_deserialize(fields[4])?,
                 team_preview: parse(fields[5])?,
+                end_of_turn_pending: false,
                 use_damage_dealt: false,
                 use_last_used_move: false,
                 ally_view_foes: [Abilities::NONE; 2],
