@@ -5,8 +5,8 @@ use poke_engine::engine::abilities::{Abilities, WEATHER_ABILITY_TURNS};
 use poke_engine::engine::choice_effects::choice_special_effect;
 use poke_engine::engine::damage_calc::CRIT_MULTIPLIER;
 use poke_engine::engine::generate_instructions::{
-    generate_instructions_from_move_pair, BASE_CRIT_CHANCE, BURN_RESIDUAL_DAMAGE_PCT,
-    CONSECUTIVE_PROTECT_CHANCE, FULLY_PARALYZED_CHANCE, THAW_CHANCE,
+    calculate_both_damage_rolls, generate_instructions_from_move_pair, BASE_CRIT_CHANCE,
+    BURN_RESIDUAL_DAMAGE_PCT, CONSECUTIVE_PROTECT_CHANCE, FULLY_PARALYZED_CHANCE, THAW_CHANCE,
 };
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
@@ -16440,6 +16440,103 @@ fn test_side_two_baton_pass_completes_before_pursuit_hits_the_replacement() {
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_stakeout_doubles_pursuit_against_the_baton_pass_replacement() {
+    let mut state = state_after_pivot_into_pursuit(Choices::BATONPASS, 1);
+    state.side_two.get_active().ability = Abilities::STAKEOUT;
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+                side_ref: SideReference::SideOne,
+            }),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 31,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_shed_tail_completes_before_pursuit_hits_the_replacement_substitute() {
+    let mut state = state_after_pivot_into_pursuit(Choices::SHEDTAIL, 100);
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::ToggleShedTailing(ToggleShedTailingInstruction {
+                side_ref: SideReference::SideOne,
+            }),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::DamageSubstitute(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 15,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_calculated_pursuit_damage_into_a_switch_does_not_depend_on_turn_order() {
+    let state = State::default();
+    let pursuit = MOVES.get(&Choices::PURSUIT).unwrap();
+    let mut switch = MOVES.get(&Choices::NONE).unwrap().to_owned();
+    switch.category = MoveCategory::Switch;
+    let mut doubled_pursuit = pursuit.to_owned();
+    doubled_pursuit.base_power *= 2.0;
+    let splash = MOVES.get(&Choices::SPLASH).unwrap();
+    let doubled = calculate_both_damage_rolls(&state, doubled_pursuit, splash.to_owned(), true).0;
+
+    assert!(doubled.is_some());
+    for pursuit_first in [true, false] {
+        assert_eq!(
+            doubled,
+            calculate_both_damage_rolls(
+                &state,
+                pursuit.to_owned(),
+                switch.to_owned(),
+                pursuit_first
+            )
+            .0
+        );
+    }
 }
 
 #[test]

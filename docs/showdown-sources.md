@@ -62,6 +62,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `choice_special_effect` | `data/moves.ts:13142-13149` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
+| `pursuit_intercepts` | `data/moves.ts:1108-1112,14378-14385,16196-16200`, `sim/battle-actions.ts:62-77` |
 
 ## src/genx/doubles/targets.rs
 
@@ -93,8 +94,6 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
 | `cancel_pivot` | `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
-| `moves_first` | `data/moves.ts:1108-1112`, `sim/battle-actions.ts:62-77` |
-| `handle_both_moves` | `data/moves.ts:14378-14385` |
 
 ## src/genx/items.rs
 
@@ -116,6 +115,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_uturn_user_surviving_pursuit_switches_before_the_end_of_the_turn` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `test_baton_pass_completes_before_pursuit_hits_the_replacement` | `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:62-77` |
 | `test_side_two_baton_pass_completes_before_pursuit_hits_the_replacement` | `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:62-77` |
+| `test_stakeout_doubles_pursuit_against_the_baton_pass_replacement` | `data/abilities.ts:4487-4506`, `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:157` |
+| `test_shed_tail_completes_before_pursuit_hits_the_replacement_substitute` | `data/moves.ts:16196-16200`, `sim/battle-actions.ts:62-77` |
 
 ## tests/test_gen2_gen3_protect.rs
 

@@ -67,6 +67,14 @@ fn weight_kg(pkmn: &Pokemon, ignore_ability: bool) -> f32 {
     }
 }
 
+pub(crate) fn pursuit_intercepts(defender_choice: &Choice) -> bool {
+    defender_choice.category == MoveCategory::Switch
+        && !matches!(
+            defender_choice.move_id,
+            Choices::BATONPASS | Choices::SHEDTAIL
+        )
+}
+
 pub fn modify_choice(
     state: &State,
     attacker_choice: &mut Choice,
@@ -363,7 +371,7 @@ pub fn modify_choice(
             }
         }
         Choices::PURSUIT => {
-            if defender_choice.category == MoveCategory::Switch {
+            if pursuit_intercepts(defender_choice) {
                 attacker_choice.base_power *= 2.0;
             }
         }
