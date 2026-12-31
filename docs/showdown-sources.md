@@ -22,6 +22,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `apply_gen1_to_gen3_modifiers` | The move data of `data/mods/gen1/moves.ts`, `data/mods/gen2/moves.ts` and `data/mods/gen3/moves.ts`, with what they inherit from later generations |
 | `add_charge_turn_boost` | `data/moves.ts:16629-16654`, `data/mods/gen1/moves.ts:726-737` |
 | `MOVES`, `protect` of Roar and Whirlwind | `data/mods/gen5/moves.ts:722-726,985-989`, `data/moves.ts:15162-15176,20767-20781` |
+| `apply_substitute_bypass` | `flags.bypasssub` of each move in `data/moves.ts`, `data/mods/gen4/moves.ts`, `data/mods/gen5/moves.ts` and `data/mods/champions/moves.ts` |
 
 ## src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
 
@@ -208,6 +209,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `install_switch`, Protect streak of a fainted Pokémon | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
 | `substitute_stops_status_move` | `data/moves.ts:18349`, `data/mods/gen5/moves.ts:855`, `data/abilities.ts:2132-2135`, `data/mods/champions/abilities.ts:110-117` |
+| `generate_doubles_hit`, status moves and gen4 Acupressure against a Substitute | `data/moves.ts:18349`, `data/mods/gen4/moves.ts:2,1310`, `data/mods/gen5/moves.ts:855` |
+| `apply_doubles_boosts`, drops through a Substitute | `data/moves.ts:13408-13424,18349` |
 | `apply_hit_effects`, volatiles of a hit on a Substitute | `sim/battle-actions.ts:1122-1127,1251-1255` |
 | `get_instructions_from_secondaries`, hit reactions behind a Substitute | `data/abilities.ts:2251,3773,4570,5003,5431`, `data/items.ts:64,762` |
 | `apply_boost_with_abilities`, drops blocked for the foe | `data/abilities.ts:523,678,1559,1941,5485`, `data/items.ts:1076`, `sim/battle.ts:2066-2068` |
@@ -726,6 +729,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `comeuppance_uses_the_last_received_damage_even_from_the_second_foe` | `data/moves.ts:2684,11665`, `sim/pokemon.ts:938-962` |
 | `truant_checks_the_user_once_even_when_a_spread_move_hits_three_targets` | `data/abilities.ts:5193`, `sim/battle-actions.ts:312-348` |
 | `acupressure_boosts_the_selected_living_ally` | `data/moves.ts:137-159`, `sim/battle.ts:2497-2522` |
+| `acupressure_on_its_substituted_user_only_fails_in_gen4` | `data/moves.ts:137-167`, `data/mods/gen4/moves.ts:2-25` |
 | `rest_sleepers_only_count_down_until_they_wake` | `data/conditions.ts:66-81,179`, `data/mods/gen4/conditions.ts:38-53`, `data/moves.ts:14988-14993` |
 | `rest_sleeper_acts_on_the_waking_turn_and_with_snore` | `data/conditions.ts:66-81`, `data/moves.ts:17165` |
 | `explosion_and_self_destruct_halve_the_defense_only_once` | `sim/battle-actions.ts:1769-1771` |
@@ -789,6 +793,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `sheer_force_attacks_with_secondaries_pay_no_life_orb_recoil_in_doubles` | `data/abilities.ts:4203-4217`, `sim/battle-actions.ts:604-611`, `data/moves.ts:3632-3650,19396-19444` |
 | `glaive_rush_exposes_only_its_slot_to_both_foes_and_the_ally`, `glaive_rush_exposure_lasts_until_its_slot_acts`, `glaive_rush_exposure_needs_a_hit_and_ends_on_a_lost_action_but_not_on_a_pass` | `data/moves.ts:6653-6684`, `sim/battle-actions.ts:312,802` |
 | `spread_move_applies_its_effect_to_a_disguised_mimikyu`, `blocked_hit_pops_the_balloon_removes_items_and_pivots_in_doubles`, `fixed_damage_and_counter_are_blocked_by_disguise_in_doubles`, `immune_moves_leave_disguise_intact_in_doubles`, `ally_damage_is_blocked_by_disguise`, `substitute_takes_the_hit_for_disguise_and_ice_face_in_doubles`, `later_hits_damage_the_broken_forme_in_doubles`, `beat_up_only_loses_its_first_hit_on_the_disguise` | `data/abilities.ts:970-1016,1970-2026`, `data/items.ts:185-210`, `sim/battle-actions.ts:720-727,1030,1084-1196` |
+| `bypass_substitute_status_moves_act_on_a_substituted_foe` | `data/moves.ts:706,3450,3651,4730,6098,11960,13000,13408,13664,18349,18981,19708` |
+| `whirlwind_drags_a_substituted_foe_out` | `data/moves.ts:20767-20781` |
+| `status_moves_without_the_bypass_flag_stop_at_a_substitute` | `data/moves.ts:18349,19598,19872,21144` |
+| `sound_status_moves_pass_a_substitute_from_gen6` | `data/moves.ts:15851-15867`, `data/mods/gen5/moves.ts:855` |
+| `ghost_curse_passes_a_substitute_from_gen5` | `data/moves.ts:3269-3311`, `data/mods/gen4/moves.ts:268` |
+| `ally_moves_reach_a_substituted_ally` | `data/moves.ts:591,1237,2593,4062,9863,10293,15328,16594`, `data/mods/gen5/moves.ts:68` |
 
 ## tests/test_doubles_perf.rs
 
@@ -900,6 +910,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `swagger_accuracy_follows_the_generation` | `data/moves.ts:18562-18579`, `data/mods/gen6/moves.ts:144-147` |
 | `take_down_recoil_is_a_quarter_of_the_damage` | `data/moves.ts:18922-18935` |
+| `bypass_substitute_moves_match_showdown` | `flags.bypasssub` of each move in `data/moves.ts`, `data/mods/gen4/moves.ts`, `data/mods/gen5/moves.ts` and `data/mods/champions/moves.ts` |
 | `faster_quick_attack_moves_before_slower_extreme_speed` | `data/mods/gen4/moves.ts:442-445` |
 | `move_table_matches_showdown` | The moves that `scripts/generate-move-data.mjs` reads from `Dex.mod` of gen1 to gen3 |
 

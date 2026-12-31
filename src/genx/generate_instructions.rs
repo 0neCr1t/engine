@@ -3131,26 +3131,10 @@ pub(crate) fn generate_doubles_hit(
         && defender
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && (!choice.flags.sound
-            || (choice.move_id == Choices::HOWL && !cfg!(feature = "champions")))
+        && !choice.flags.bypasssub
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
-        && !champions_stalwart(state, &side_ref)
-        && !(cfg!(feature = "gen4") && choice.move_id == Choices::TRANSFORM)
-        && !matches!(
-            choice.move_id,
-            Choices::HELPINGHAND
-                | Choices::AROMATICMIST
-                | Choices::COACHING
-                | Choices::DRAGONCHEER
-                | Choices::INSTRUCT
-                | Choices::AFTERYOU
-                | Choices::LIFEDEW
-                | Choices::JUNGLEHEALING
-                | Choices::SKILLSWAP
-                | Choices::ROLEPLAY
-                | Choices::BESTOW
-        );
+        && !champions_stalwart(state, &side_ref);
     let absorbed = damaging_attempt
         && choice.category == MoveCategory::Status
         && matches!(
@@ -3251,6 +3235,10 @@ pub(crate) fn generate_doubles_hit(
             side_ref
         };
         let side = state.get_side_immutable(&target);
+        let substituted = cfg!(feature = "gen4")
+            && side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SUBSTITUTE);
         let stats = [
             PokemonBoostableStat::Attack,
             PokemonBoostableStat::Defense,
@@ -3263,7 +3251,7 @@ pub(crate) fn generate_doubles_hit(
         .iter()
         .filter(|stat| side.get_boost_from_boost_enum(stat) < 6)
         .collect::<Vec<_>>();
-        if stats.is_empty() {
+        if substituted || stats.is_empty() {
             out.push(DoublesHit::no_impact(ins));
         } else {
             let weight = 1.0 / stats.len() as f32;
@@ -3773,7 +3761,7 @@ fn run_doubles_hit_rolls(
             if boost.is_some() || gen4_sash == Gen4FocusSash::Activated {
                 state.apply_instructions(&hit.instruction_list);
                 if let Some(boost) = boost {
-                    get_instructions_from_boosts(state, boost, &side_ref, &mut hit);
+                    apply_doubles_boosts(state, &choice, boost, &side_ref, &mut hit);
                 }
                 gen4_sash.finish(state, foe_ref, &mut hit);
                 state.reverse_instructions(&hit.instruction_list);
@@ -3799,6 +3787,29 @@ fn run_doubles_hit_rolls(
         }
     }
     out
+}
+
+#[cfg(feature = "doubles")]
+fn apply_doubles_boosts(
+    state: &mut State,
+    choice: &Choice,
+    boost: &Boost,
+    side_ref: &SideReference,
+    ins: &mut StateInstructions,
+) {
+    let foe_ref = side_ref.get_other_side();
+    let ignores_substitute = choice.flags.bypasssub
+        && state
+            .get_side(&foe_ref)
+            .volatile_statuses
+            .remove_with_check(&PokemonVolatileStatus::SUBSTITUTE);
+    get_instructions_from_boosts(state, boost, side_ref, ins);
+    if ignores_substitute {
+        state
+            .get_side(&foe_ref)
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+    }
 }
 
 #[cfg(feature = "doubles")]

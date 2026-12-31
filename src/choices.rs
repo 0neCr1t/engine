@@ -19389,6 +19389,9 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
     #[cfg(feature = "champions")]
     apply_champions_modifiers(&mut moves.0);
 
+    #[cfg(feature = "doubles")]
+    apply_substitute_bypass(&mut moves.0);
+
     moves.0
 });
 
@@ -19496,6 +19499,8 @@ pub struct Flags {
     pub sound: bool,
     pub pivot: bool,
     pub wind: bool,
+    #[cfg(feature = "doubles")]
+    pub bypasssub: bool,
 }
 
 impl Default for Flags {
@@ -19517,6 +19522,8 @@ impl Default for Flags {
             sound: false,
             pivot: false,
             wind: false,
+            #[cfg(feature = "doubles")]
+            bypasssub: false,
         }
     }
 }
@@ -19539,6 +19546,10 @@ impl Flags {
         self.sound = false;
         self.pivot = false;
         self.wind = false;
+        #[cfg(feature = "doubles")]
+        {
+            self.bypasssub = false;
+        }
     }
 }
 
@@ -20894,6 +20905,103 @@ fn apply_gen1_to_gen3_modifiers(moves: &mut HashMap<Choices, Choice>) {
         moves.get_mut(&Choices::OVERHEAT).unwrap().flags.contact = true;
         moves.get_mut(&Choices::PROTECT).unwrap().priority = 3;
         moves.get_mut(&Choices::VOLTTACKLE).unwrap().secondaries = None;
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn apply_substitute_bypass(moves: &mut HashMap<Choices, Choice>) {
+    let mut bypassing = vec![
+        Choices::AFTERYOU,
+        Choices::ALLURINGVOICE,
+        Choices::AROMATICMIST,
+        Choices::ATTRACT,
+        Choices::BOOMBURST,
+        Choices::CLANGINGSCALES,
+        Choices::COACHING,
+        Choices::CONFIDE,
+        Choices::CONVERSION2,
+        Choices::DEFOG,
+        Choices::DESTINYBOND,
+        Choices::DISABLE,
+        Choices::DISARMINGVOICE,
+        Choices::DRAGONCHEER,
+        Choices::EERIESPELL,
+        Choices::ENCORE,
+        Choices::FAIRYLOCK,
+        Choices::FORESIGHT,
+        Choices::GEARUP,
+        Choices::GRUDGE,
+        Choices::GUARDSWAP,
+        Choices::HAZE,
+        Choices::HEARTSWAP,
+        Choices::HELPINGHAND,
+        Choices::HOLDHANDS,
+        Choices::HYPERSPACEFURY,
+        Choices::HYPERSPACEHOLE,
+        Choices::IMPRISON,
+        Choices::INSTRUCT,
+        Choices::JUNGLEHEALING,
+        Choices::LIFEDEW,
+        Choices::MAGNETICFLUX,
+        Choices::MEFIRST,
+        Choices::MIRACLEEYE,
+        Choices::NOBLEROAR,
+        Choices::ODORSLEUTH,
+        Choices::OVERDRIVE,
+        Choices::PARTINGSHOT,
+        Choices::PLAYNICE,
+        Choices::POWDER,
+        Choices::POWERSWAP,
+        Choices::PSYCHICNOISE,
+        Choices::PSYCHUP,
+        Choices::REFLECTTYPE,
+        Choices::ROAR,
+        Choices::ROLEPLAY,
+        Choices::SKETCH,
+        Choices::SKILLSWAP,
+        Choices::SNATCH,
+        Choices::SPARKLINGARIA,
+        Choices::SPECTRALTHIEF,
+        Choices::SPEEDSWAP,
+        Choices::SPITE,
+        Choices::TAUNT,
+        Choices::TEATIME,
+        Choices::TORCHSONG,
+        Choices::TORMENT,
+        Choices::WHIRLWIND,
+    ];
+    if !cfg!(any(feature = "gen4", feature = "gen5")) {
+        bypassing.extend([
+            Choices::BESTOW,
+            Choices::BUGBUZZ,
+            Choices::CHATTER,
+            Choices::ECHOEDVOICE,
+            Choices::GRASSWHISTLE,
+            Choices::GROWL,
+            Choices::HEALBELL,
+            Choices::HYPERVOICE,
+            Choices::METALSOUND,
+            Choices::PERISHSONG,
+            Choices::RELICSONG,
+            Choices::ROUND,
+            Choices::SCREECH,
+            Choices::SING,
+            Choices::SNARL,
+            Choices::SNORE,
+            Choices::SUPERSONIC,
+            Choices::UPROAR,
+        ]);
+    }
+    if cfg!(feature = "gen4") {
+        bypassing.push(Choices::TRANSFORM);
+    } else {
+        bypassing.extend([Choices::CURSE, Choices::MIMIC]);
+    }
+    if cfg!(feature = "champions") {
+        bypassing.push(Choices::HOWL);
+    }
+    for move_id in bypassing {
+        moves.get_mut(&move_id).unwrap().flags.bypasssub = true;
     }
 }
 
