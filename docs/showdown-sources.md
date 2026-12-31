@@ -354,6 +354,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `make_it_rain_drops_spa_once_across_two_targets` | `data/moves.ts:10941`, `data/mods/champions/moves.ts:599` |
 | `round_and_echoed_voice_sound_mechanics_in_doubles` | `data/moves.ts:4409,15502` |
 | `fling_bestow_and_trick_on_ally_and_foe` | `data/moves.ts:1237,5739,19872` |
+| `fling_uses_the_held_item_damage_modifier_before_removal` | `data/moves.ts:5739-5789`, `data/mods/gen4/items.ts:242-264` |
+| `fling_keeps_the_item_only_when_it_has_no_target` | `data/moves.ts:5739-5789`, `sim/battle-actions.ts:578-582` |
+| `flung_shell_bell_does_not_heal_the_user` | `sim/battle-actions.ts:606,1030`, `data/items.ts:5683-5687` |
+| `flung_life_orb_does_not_recoil_against_a_substitute` | `data/mods/gen4/items.ts:242-264`, `data/items.ts:3433-3437` |
+| `fling_consumes_the_item_when_accuracy_misses` | `data/moves.ts:5776-5788` |
+| `fling_consumes_the_item_when_destiny_bond_faints_the_user` | `sim/battle-actions.ts:1030-1039` |
+| `fling_keeps_the_item_when_gulp_missile_faints_the_user` | `data/moves.ts:5779-5787`, `sim/pokemon.ts:1890-1891` |
+| `fling_at_a_commanding_ally_keeps_the_item_only_in_champions` | `data/mods/champions/scripts.ts:199-201`, `sim/battle-actions.ts:688-696` |
 | `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
 | `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
 | `champions_move_data_overrides_bp_accuracy_flags_and_secondaries` | `data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035` |

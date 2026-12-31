@@ -2255,7 +2255,7 @@ pub fn item_modify_attack_being_used(
                 attacking_choice.flags.contact = false
             }
         }
-        Items::SHELLBELL => {
+        Items::SHELLBELL if !(is_doubles && attacking_choice.move_id == Choices::FLING) => {
             attacking_choice.drain = Some(0.125);
         }
         #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]

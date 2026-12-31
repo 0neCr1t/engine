@@ -24,8 +24,8 @@ use crate::engine::generate_instructions::{
     break_doubles_protection, charge_doubles_move, clear_linked_residuals,
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
-    doubles_entry_hazards, doubles_hit_secondaries, doubles_move_is_locked, doubles_move_type,
-    finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
+    doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active, doubles_move_is_locked,
+    doubles_move_type, finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
     generate_instructions_from_move, generate_instructions_from_move_impl,
     generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
     mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
@@ -1084,6 +1084,7 @@ fn finalize_move_branch(
     impacts: &[(BattlePosition, DoublesImpact)],
 ) -> Vec<StateInstructions> {
     state.apply_instructions(&ins.instruction_list);
+    let destiny_bond = state.active_at(&actor).is_none();
     for (target, hit) in impacts {
         if choice.move_id == Choices::FEINT {
             let break_guards =
@@ -1120,12 +1121,19 @@ fn finalize_move_branch(
         ins.instruction_list.extend(effects.instruction_list);
     }
 
-    if choice.move_id == Choices::FLING && choice.base_power > 0.0 {
+    let mut flung_life_orb = false;
+    if choice.move_id == Choices::FLING
+        && choice.base_power > 0.0
+        && (destiny_bond || state.active_at(&actor).is_some())
+    {
         focused(state, &mut ins, &actor, |state, ins| {
             let item = state
                 .get_side_immutable(&actor.side)
                 .get_active_immutable()
                 .item;
+            flung_life_orb = cfg!(feature = "gen4")
+                && item == Items::LIFEORB
+                && doubles_item_active(state, BattlePosition { slot: 0, ..actor });
             if item != Items::NONE {
                 push_and_apply(
                     state,
@@ -1144,7 +1152,7 @@ fn finalize_move_branch(
         update_doubles_item(state, &recipient, &mut ins);
     }
     focused(state, &mut ins, &actor, |state, ins| {
-        finish_doubles_move(state, actor.side, choice, impacts, ins);
+        finish_doubles_move(state, actor.side, choice, impacts, flung_life_orb, ins);
     });
     for recipient in (0..4).map(position) {
         if state
@@ -1487,7 +1495,13 @@ fn run_target_set(
                 .get_side_immutable(&actor.side)
                 .move_blocked_by_volatile(&choice)
         });
-    if damp || charging || blocked_call || choice.move_id == Choices::SLEEPTALK {
+    let fling_without_target = choice.move_id == Choices::FLING && targets.apparent.is_empty();
+    if damp
+        || charging
+        || blocked_call
+        || fling_without_target
+        || choice.move_id == Choices::SLEEPTALK
+    {
         state.reverse_instructions(&ins.instruction_list);
         return vec![ins.into()];
     }
