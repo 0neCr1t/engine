@@ -1241,7 +1241,7 @@ pub(crate) fn release_choice_lock(
 ) {
     let side = state.get_side_immutable(side_ref);
     if !lost_item.is_choice()
-        || side.has_rampage_or_gorilla_lock()
+        || side.has_gorilla_tactics_lock()
         || cfg!(feature = "gen4") && side.get_active_immutable().item.is_choice()
     {
         return;
