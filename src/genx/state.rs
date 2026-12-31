@@ -277,6 +277,7 @@ define_enum_with_from_str! {
         MUSTRECHARGE,
         NIGHTMARE,
         NORETREAT,
+        OBSTRUCT,
         OCTOLOCK,
         PARTIALLYTRAPPED,
         PERISH4,
@@ -929,7 +930,9 @@ impl Pokemon {
                 }
                 true
             }
-            PokemonVolatileStatus::PROTECT => first_move,
+            PokemonVolatileStatus::PROTECT
+            | PokemonVolatileStatus::KINGSSHIELD
+            | PokemonVolatileStatus::OBSTRUCT => first_move,
             PokemonVolatileStatus::TAUNT
             | PokemonVolatileStatus::TORMENT
             | PokemonVolatileStatus::ENCORE
