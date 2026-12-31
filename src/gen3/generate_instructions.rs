@@ -807,10 +807,7 @@ fn check_move_hit_or_miss(
     let evasion_stage = defending_side.evasion_boost.clamp(-6, 6);
     let percent_hit = if Some((0, 0)) == damage {
         0.0
-    } else if choice.accuracy.is_finite()
-        && choice.aims_at_opponent()
-        && (accuracy_stage != 0 || evasion_stage != 0)
-    {
+    } else if choice.accuracy.is_finite() && choice.aims_at_opponent() {
         let apply_stage = |accuracy: f64, stage: i8| {
             let factor = f64::from(3 + stage.abs()) / 3.0;
             if stage < 0 {
@@ -820,7 +817,31 @@ fn check_move_hit_or_miss(
             }
         };
         let accuracy = apply_stage(f64::from(choice.accuracy), accuracy_stage);
-        apply_stage(accuracy, -evasion_stage).ceil().min(100.0) as f32 / 100.0
+        let mut accuracy = apply_stage(accuracy, -evasion_stage);
+        if accuracy.fract() == 0.0 {
+            let modifier = match attacking_pokemon.ability {
+                Abilities::COMPOUNDEYES => 5324.0,
+                Abilities::HUSTLE
+                    if matches!(
+                        choice.move_type,
+                        PokemonType::NORMAL
+                            | PokemonType::FIGHTING
+                            | PokemonType::FLYING
+                            | PokemonType::POISON
+                            | PokemonType::GROUND
+                            | PokemonType::ROCK
+                            | PokemonType::BUG
+                            | PokemonType::GHOST
+                            | PokemonType::STEEL
+                    ) =>
+                {
+                    3277.0
+                }
+                _ => 4096.0,
+            };
+            accuracy = ((accuracy * modifier + 2047.0) / 4096.0).floor();
+        }
+        accuracy.ceil().min(100.0) as f32 / 100.0
     } else {
         (choice.accuracy / 100.0).min(1.0)
     };
@@ -1226,6 +1247,7 @@ fn before_move(
 
     if starts_charging(choice, attacking_side) {
         choice.remove_all_effects();
+        choice.accuracy = f32::INFINITY;
         choice.volatile_status = Some(VolatileStatus {
             target: MoveTarget::User,
             volatile_status: charge_choice_to_volatile(&choice.move_id),

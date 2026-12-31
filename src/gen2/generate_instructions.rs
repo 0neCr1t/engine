@@ -1088,6 +1088,7 @@ pub fn before_move(
             .contains(&charge_volatile_status)
         {
             choice.remove_all_effects();
+            choice.accuracy = f32::INFINITY;
             choice.volatile_status = Some(VolatileStatus {
                 target: MoveTarget::User,
                 volatile_status: charge_volatile_status,

@@ -190,11 +190,16 @@ mod showdown_table {
             assert_eq!(move_id.to_string(), values[0]);
             assert_eq!(values.len(), FIELDS.len() + 1, "{line}");
             names.insert(values[0].to_string());
-            let actual = describe(&MOVES[&move_id]);
+            let choice = &MOVES[&move_id];
+            let actual = describe(choice);
             for (index, field) in FIELDS.iter().enumerate() {
                 let expected = values[index + 1];
                 let matches = if expected == NEVER_MISSES {
-                    NEVER_MISSES_IN_THE_TABLE.contains(&actual[index].as_str())
+                    if choice.aims_at_opponent() {
+                        choice.accuracy == f32::INFINITY
+                    } else {
+                        NEVER_MISSES_IN_THE_TABLE.contains(&actual[index].as_str())
+                    }
                 } else {
                     expected == actual[index]
                 };

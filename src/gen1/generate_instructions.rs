@@ -432,10 +432,29 @@ pub fn get_boost_amount(side: &Side, boost: &PokemonBoostableStat, amount: i8) -
     ) {
         return delta;
     }
-    if delta > 0 && side.calculate_boosted_stat(*boost) == 999 {
+    let active = side.get_active_immutable();
+    let divisor = match (boost, active.status) {
+        (PokemonBoostableStat::Attack, PokemonStatus::BURN)
+            if !side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::GEN1BURNNULLIFY) =>
+        {
+            2
+        }
+        (PokemonBoostableStat::Speed, PokemonStatus::PARALYZE)
+            if !side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::GEN1PARALYSISNULLIFY) =>
+        {
+            4
+        }
+        _ => 1,
+    };
+    let current_stat = (side.calculate_boosted_stat(*boost) / divisor).max(1);
+    if delta > 0 && current_stat == 999 {
         return delta - 1;
     }
-    if delta < 0 && side.calculate_boosted_stat(*boost) == 1 {
+    if delta < 0 && current_stat == 1 {
         return delta + 1;
     }
     delta
@@ -934,6 +953,7 @@ pub fn before_move(
             .contains(&charge_volatile_status)
         {
             choice.remove_all_effects();
+            choice.accuracy = f32::INFINITY;
             choice.volatile_status = Some(VolatileStatus {
                 target: MoveTarget::User,
                 volatile_status: charge_volatile_status,

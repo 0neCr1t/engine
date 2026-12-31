@@ -1,22 +1,30 @@
 #![cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
 
 use poke_engine::choices::Choices;
+#[cfg(feature = "gen2")]
+use poke_engine::choices::MOVES;
+#[cfg(feature = "gen3")]
+use poke_engine::engine::abilities::Abilities;
+#[cfg(feature = "gen2")]
+use poke_engine::engine::damage_calc::{calculate_damage, DamageRolls};
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 #[cfg(feature = "gen2")]
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::MoveChoice;
-#[cfg(any(feature = "gen1", feature = "gen2"))]
 use poke_engine::engine::state::PokemonVolatileStatus;
-#[cfg(feature = "gen2")]
+#[cfg(feature = "gen3")]
+use poke_engine::engine::state::Weather;
 use poke_engine::instruction::ApplyVolatileStatusInstruction;
 use poke_engine::instruction::{
     BoostInstruction, DamageInstruction, Instruction, StateInstructions,
 };
+#[cfg(feature = "gen3")]
+use poke_engine::instruction::{DecrementPPInstruction, HealInstruction};
 #[cfg(any(feature = "gen1", feature = "gen2"))]
 use poke_engine::pokemon::PokemonName;
-#[cfg(any(feature = "gen1", feature = "gen2"))]
-use poke_engine::state::PokemonType;
 use poke_engine::state::{PokemonBoostableStat, PokemonMoveIndex, SideReference, State};
+#[cfg(any(feature = "gen1", feature = "gen2"))]
+use poke_engine::state::{PokemonStatus, PokemonType};
 
 fn turn(state: &mut State, move_id: Choices, branch_on_damage: bool) -> Vec<StateInstructions> {
     state
@@ -63,6 +71,198 @@ fn boost(side_ref: SideReference, stat: PokemonBoostableStat, amount: i8) -> Ins
         stat,
         amount,
     })
+}
+
+#[test]
+fn charge_turns_skip_accuracy_and_skull_bash_raises_defense_after_gen1() {
+    for (move_id, volatile_status) in [
+        (Choices::FLY, PokemonVolatileStatus::FLY),
+        (Choices::DIG, PokemonVolatileStatus::DIG),
+        (Choices::SOLARBEAM, PokemonVolatileStatus::SOLARBEAM),
+        (Choices::SKULLBASH, PokemonVolatileStatus::SKULLBASH),
+    ] {
+        let mut state = State::default();
+        state.side_one.accuracy_boost = -6;
+        state.side_two.evasion_boost = 6;
+        let mut expected = vec![Instruction::ApplyVolatileStatus(
+            ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status,
+            },
+        )];
+        if move_id == Choices::SKULLBASH && !cfg!(feature = "gen1") {
+            expected.push(boost(
+                SideReference::SideOne,
+                PokemonBoostableStat::Defense,
+                1,
+            ));
+        }
+
+        assert_eq!(
+            turn(&mut state, move_id, false),
+            [StateInstructions {
+                percentage: 100.0,
+                instruction_list: expected
+            }],
+            "{move_id:?}"
+        );
+    }
+}
+
+#[cfg(feature = "gen3")]
+#[test]
+fn gen3_charging_still_spends_extra_pp_against_pressure() {
+    let mut state = State::default();
+    state.side_one.get_active().moves[&PokemonMoveIndex::M0].pp = 5;
+    state.side_two.get_active().ability = Abilities::PRESSURE;
+    state.side_one.accuracy_boost = -6;
+    state.side_two.evasion_boost = 6;
+
+    assert_eq!(
+        turn(&mut state, Choices::FLY, false),
+        [StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::DecrementPP(DecrementPPInstruction {
+                    side_ref: SideReference::SideOne,
+                    move_index: PokemonMoveIndex::M0,
+                    amount: 2,
+                }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    volatile_status: PokemonVolatileStatus::FLY,
+                }),
+            ],
+        }]
+    );
+}
+
+#[cfg(any(feature = "gen2", feature = "gen3"))]
+#[test]
+fn curse_ignores_accuracy_and_evasion_stages() {
+    let mut state = State::default();
+    let neutral = turn(&mut state, Choices::CURSE, false);
+    assert_eq!(neutral.len(), 1);
+    assert_eq!(neutral[0].percentage, 100.0);
+    assert!(neutral[0].instruction_list.contains(&boost(
+        SideReference::SideOne,
+        PokemonBoostableStat::Defense,
+        1,
+    )));
+
+    state.side_one.accuracy_boost = -6;
+    state.side_two.evasion_boost = 6;
+    assert_eq!(turn(&mut state, Choices::CURSE, false), neutral);
+}
+
+#[cfg(feature = "gen3")]
+#[test]
+fn gen3_accuracy_abilities_modify_integer_thresholds_after_stages() {
+    for (ability, move_id, accuracy, evasion, expected_hit) in [
+        (Abilities::COMPOUNDEYES, Choices::THUNDER, 0, 1, 53.0),
+        (Abilities::COMPOUNDEYES, Choices::IRONTAIL, 0, 1, 57.0),
+        (Abilities::COMPOUNDEYES, Choices::IRONTAIL, 0, 0, 97.0),
+        (Abilities::HUSTLE, Choices::TACKLE, -1, 0, 72.0),
+        (Abilities::HUSTLE, Choices::POUND, -1, 0, 60.0),
+        (Abilities::HUSTLE, Choices::TACKLE, 0, 0, 76.0),
+        (Abilities::HUSTLE, Choices::THUNDER, 0, 1, 53.0),
+        (Abilities::HUSTLE, Choices::SWIFT, -6, 6, 100.0),
+        (Abilities::COMPOUNDEYES, Choices::SWIFT, -6, 6, 100.0),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = ability;
+        state.side_one.accuracy_boost = accuracy;
+        state.side_two.evasion_boost = evasion;
+        let branches = turn(&mut state, move_id, false);
+        let hit: f32 = branches
+            .iter()
+            .filter(|branch| damage_to_foe(branch).is_some())
+            .map(|branch| branch.percentage)
+            .sum();
+
+        assert!(
+            (hit - expected_hit).abs() < 0.0001,
+            "{:?}, {:?}, {}/{}: {:?}",
+            ability,
+            move_id,
+            accuracy,
+            evasion,
+            branches
+        );
+    }
+
+    let mut state = State::default();
+    state.side_one.get_active().ability = Abilities::HUSTLE;
+    assert_eq!(
+        turn(&mut state, Choices::SANDATTACK, false),
+        [
+            StateInstructions {
+                percentage: 100.0 * (1.0 - 0.8),
+                instruction_list: vec![],
+            },
+            StateInstructions {
+                percentage: 80.0,
+                instruction_list: vec![boost(
+                    SideReference::SideTwo,
+                    PokemonBoostableStat::Accuracy,
+                    -1
+                )],
+            },
+        ]
+    );
+}
+
+#[cfg(feature = "gen3")]
+#[test]
+fn gen3_absorption_uses_the_moves_accuracy() {
+    let mut state = State::default();
+    state.side_one.accuracy_boost = -6;
+    state.side_two.evasion_boost = 6;
+    state.side_two.get_active().hp = 50;
+    state.side_two.get_active().ability = Abilities::VOLTABSORB;
+    let heal = Instruction::Heal(HealInstruction {
+        side_ref: SideReference::SideTwo,
+        heal_amount: 25,
+    });
+
+    for (move_id, weather, expected_hit) in [
+        (Choices::SHOCKWAVE, Weather::NONE, 100.0),
+        (Choices::THUNDER, Weather::RAIN, 100.0),
+        (Choices::THUNDER, Weather::NONE, 8.0),
+    ] {
+        state.weather.weather_type = weather;
+        state.weather.turns_remaining = -1;
+        let mut expected = Vec::new();
+        if expected_hit < 100.0 {
+            expected.push(StateInstructions {
+                percentage: 100.0 - expected_hit,
+                instruction_list: vec![],
+            });
+        }
+        expected.push(StateInstructions {
+            percentage: expected_hit,
+            instruction_list: vec![heal.clone()],
+        });
+        assert_eq!(turn(&mut state, move_id, false), expected, "{move_id:?}");
+    }
+
+    state.side_two.get_active().ability = Abilities::WATERABSORB;
+    let branches = turn(&mut state, Choices::HYDROPUMP, false);
+    assert_eq!(branches[1].instruction_list, [heal]);
+    assert!((branches[1].percentage - 9.0).abs() < 0.0001);
+
+    state.side_two.get_active().ability = Abilities::FLASHFIRE;
+    let branches = turn(&mut state, Choices::FIREBLAST, false);
+    assert_eq!(
+        branches[1].instruction_list,
+        [Instruction::ApplyVolatileStatus(
+            ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                volatile_status: PokemonVolatileStatus::FLASHFIRE,
+            }
+        )],
+    );
+    assert!((branches[1].percentage - 10.0).abs() < 0.0001);
 }
 
 #[test]
@@ -184,6 +384,50 @@ fn swords_dance_at_the_stat_cap_follows_the_generation() {
 
 #[cfg(feature = "gen1")]
 #[test]
+fn gen1_boost_cap_uses_status_drops_until_nullified() {
+    for (move_id, stat, status, volatile_status) in [
+        (
+            Choices::SWORDSDANCE,
+            PokemonBoostableStat::Attack,
+            PokemonStatus::BURN,
+            PokemonVolatileStatus::GEN1BURNNULLIFY,
+        ),
+        (
+            Choices::AGILITY,
+            PokemonBoostableStat::Speed,
+            PokemonStatus::PARALYZE,
+            PokemonVolatileStatus::GEN1PARALYSISNULLIFY,
+        ),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().attack = 358;
+        state.side_one.get_active().speed = 358;
+        state.side_one.attack_boost = 4;
+        state.side_one.speed_boost = 4;
+        state.side_one.get_active().status = status;
+        let branches = turn(&mut state, move_id, false);
+        let applied = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status,
+        });
+        let hit = branches
+            .iter()
+            .find(|branch| branch.instruction_list.contains(&applied))
+            .unwrap();
+        assert_eq!(
+            hit.instruction_list[0..2],
+            [boost(SideReference::SideOne, stat, 2), applied]
+        );
+
+        state.side_one.volatile_statuses.insert(volatile_status);
+        let branches = turn(&mut state, move_id, false);
+        assert!(branches.iter().any(|branch| branch.instruction_list.first()
+            == Some(&boost(SideReference::SideOne, stat, 1))));
+    }
+}
+
+#[cfg(feature = "gen1")]
+#[test]
 fn gen1_special_cap_and_reflect_rollover() {
     let mut state = State::default();
     let attacker = state.side_one.get_active();
@@ -277,6 +521,67 @@ fn gen2_thick_club_rollover_and_belly_drum_reaching_the_stat_cap() {
         branches[0].instruction_list[1],
         boost(SideReference::SideOne, PokemonBoostableStat::Attack, 5)
     );
+}
+
+#[cfg(feature = "gen2")]
+#[test]
+fn gen2_damage_stats_apply_items_screens_and_burn_before_rollover() {
+    let mut state = State::default();
+    let attacker = state.side_one.get_active();
+    attacker.id = PokemonName::PIKACHU;
+    attacker.level = 100;
+    attacker.special_attack = 198;
+    let defender = state.side_two.get_active();
+    defender.id = PokemonName::DITTO;
+    defender.hp = 500;
+    defender.special_defense = 230;
+    let branches = turn(&mut state, Choices::WATERGUN, false);
+    assert_eq!(damage_to_foe(&branches[0]), Some(27));
+    state.side_one.get_active().item = Items::LIGHTBALL;
+    let branches = turn(&mut state, Choices::WATERGUN, false);
+    assert_eq!(damage_to_foe(&branches[0]), Some(55));
+    state.side_two.get_active().item = Items::METALPOWDER;
+    let branches = turn(&mut state, Choices::WATERGUN, false);
+    assert_eq!(damage_to_foe(&branches[0]), Some(37));
+
+    state.side_one.get_active().types = (PokemonType::FIRE, PokemonType::TYPELESS);
+    state.side_one.get_active().attack = 320;
+    state.side_two.get_active().item = Items::NONE;
+    state.side_two.get_active().defense = 916;
+    let branches = turn(&mut state, Choices::POUND, false);
+    assert_eq!(damage_to_foe(&branches[0]), Some(12));
+    state.side_two.side_conditions.reflect = 2;
+    let branches = turn(&mut state, Choices::POUND, false);
+    assert_eq!(damage_to_foe(&branches[0]), Some(13));
+    state.side_one.get_active().status = PokemonStatus::BURN;
+    let branches = turn(&mut state, Choices::POUND, false);
+    assert_eq!(damage_to_foe(&branches[0]), Some(7));
+}
+
+#[cfg(feature = "gen2")]
+#[test]
+fn gen2_critical_damage_doubles_before_the_minimum_and_flat_bonus() {
+    let mut state = State::default();
+    let attacker = state.side_one.get_active();
+    attacker.level = 100;
+    attacker.types = (PokemonType::FIRE, PokemonType::TYPELESS);
+    attacker.attack = 120;
+    state.side_two.get_active().hp = 500;
+    let pound = &MOVES[&Choices::POUND];
+    let standard = calculate_damage(&state, &SideReference::SideOne, pound, DamageRolls::Max);
+    let branches = turn(&mut state, Choices::POUND, true);
+
+    state.side_one.get_active().attack = 1;
+    let minimum = calculate_damage(&state, &SideReference::SideOne, pound, DamageRolls::Max);
+    let minimum_branches = turn(&mut state, Choices::POUND, true);
+
+    assert_eq!([standard, minimum], [Some((42, 82)), Some((3, 3))]);
+    assert_eq!(
+        branches.iter().map(damage_to_foe).collect::<Vec<_>>(),
+        [Some(38), Some(75)]
+    );
+    assert_eq!(minimum_branches.len(), 1);
+    assert_eq!(damage_to_foe(&minimum_branches[0]), Some(2));
 }
 
 #[cfg(feature = "gen2")]

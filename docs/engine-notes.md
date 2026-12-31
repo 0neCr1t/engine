@@ -165,20 +165,26 @@ PP" row in
   256-point scale when either stage is active. Gen1 floors after each multiplier.
   Gen2 floors after both and treats a threshold of 255 as guaranteed. With
   neutral stages, both continue using the move's percentage directly.
-- Gen3 applies the two stage ratios separately. Its accuracy roll is an integer
-  from 0 to 99, so the hit probability uses the ceiling of a fractional threshold.
-  Moves with guaranteed accuracy bypass stages. Double Team and Minimize give
-  one evasion stage in gen1 through gen3. Sweet Scent lowers evasion one stage
-  in gen2 and gen3.
-- Boosted stats in gen1 and gen2 use wide intermediates and cap at 999. Gen1
-  shortens a raise by one stage when the stat is already capped. Gen2 skips that
-  raise, and Belly Drum checks Attack before each two-stage increment.
+- Gen3 applies the two stage ratios separately. Compound Eyes and Hustle then
+  modify integer thresholds with Showdown's fixed-point rounding. Its accuracy
+  roll is an integer from 0 to 99, so the hit probability uses the ceiling of
+  a fractional threshold.
+- Moves with guaranteed accuracy and the first turn of charging moves bypass
+  stages. Double Team and Minimize give one evasion stage in gen1 through gen3.
+  Sweet Scent lowers evasion one stage in gen2 and gen3.
+- Boosted stats in gen1 and gen2 use wide intermediates and cap at 999. In gen1,
+  Showdown can recalculate a stat above 999 after a drop. The engine still caps
+  that value because its state stores stages and does not store the previously
+  calculated stat. Gen1 shortens a raise by one stage when the current stat,
+  including any active burn or paralysis penalty, is already capped. Gen2 skips
+  a raise at the cap, and Belly Drum checks Attack before each two-stage increment.
 - Screens double Defense or Special Defense before damage in gen1 and gen2.
   Gen2 also modifies the relevant stats for Thick Club, Light Ball and Metal
   Powder. When either damage stat reaches 256, both are divided by four and
   reduced to eight bits, with a minimum of one.
 - Gen2 high-critical-hit moves add two stages and Focus Energy adds one. The
-  critical thresholds are 17, 32, 64, 85 and 128 out of 256.
+  critical thresholds are 17, 32, 64, 85 and 128 out of 256. A critical hit
+  doubles the base damage before applying the minimum of one and adding two.
 
 ### Multi-hit moves
 
@@ -297,10 +303,11 @@ built, and building the table panics if it inserts a move twice.
 `tests/test_move_data.rs` compares base power, accuracy, priority, drain, recoil,
 flags, boosts, status and secondary effects of every move of gen1 to gen3 with
 the fixtures `tests/fixtures/gen1_move_data.txt` to `gen3_move_data.txt`, and
-lists each accepted difference. Moves that never miss, `true` in the fixtures,
-have accuracy 100 or infinity in the table. The fixtures hold Pokémon Showdown
-data, distributed under its [MIT license](../data/showdown-license.txt). Do not
-edit them by hand: run `node build` in a checkout of commit
+lists each accepted difference. A move that never misses, `true` in the fixtures,
+has infinite accuracy in the table if it aims at the opponent. Other such moves
+may use 100. The fixtures hold Pokémon Showdown data, distributed under its
+[MIT license](../data/showdown-license.txt). Do not edit them by hand: run
+`node build` in a checkout of commit
 `7aa073fb2e466ad984fa24619312f87e42543a46`, and then
 `node scripts/generate-move-data.mjs /path/to/pokemon-showdown` from the root of
 this repository.

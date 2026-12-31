@@ -148,9 +148,16 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `tackle_accuracy_and_evasion_stages` | `data/mods/gen1/scripts.ts:433-463`, `data/mods/gen2/scripts.ts:141-143,217-251`, `data/mods/gen3/scripts.ts:342-387`, `data/moves.ts:18638-18648`, `sim/prng.ts:115-117` |
 | `evasion_moves_emit_reversible_boosts` | `data/moves.ts:3991-4005,11927-11950,18621-18635`, `data/mods/gen4/moves.ts:906-911`, `data/mods/gen5/moves.ts:903-907` |
+| `charge_turns_skip_accuracy_and_skull_bash_raises_defense_after_gen1`, `gen3_charging_still_spends_extra_pp_against_pressure` | `data/mods/gen1/moves.ts:235-248,329-341,726-736,761-771`, `data/mods/gen2/moves.ts:629-634`, `data/mods/gen3/scripts.ts:196-215`, `data/moves.ts:3588-3612,5900-5923,16629-16652,17228-17256`, `data/abilities.ts:3438-3445` |
+| `curse_ignores_accuracy_and_evasion_stages` | `data/moves.ts:3269-3294`, `data/mods/gen2/moves.ts:113-123`, `data/mods/gen4/moves.ts:268-271` |
+| `gen3_accuracy_abilities_modify_integer_thresholds_after_stages` | `data/mods/gen3/scripts.ts:342-387`, `data/mods/gen3/abilities.ts:89-97`, `data/mods/gen4/abilities.ts:66-74`, `sim/battle.ts:945-950,2354-2376` |
+| `gen3_absorption_uses_the_moves_accuracy` | `data/mods/gen3/scripts.ts:368-391`, `data/mods/gen3/abilities.ts:63-77,266-276`, `data/abilities.ts:5375-5388`, `data/moves.ts:16352-16365,19445-19469` |
 | `boosted_stats_cover_every_stage_and_value_through_999`, `swords_dance_at_the_stat_cap_follows_the_generation`, `gen2_curse_still_raises_defense_when_attack_is_capped` | `data/mods/gen1/scripts.ts:65-133`, `data/mods/gen2/scripts.ts:10-87` |
+| `gen1_boost_cap_uses_status_drops_until_nullified` | `data/mods/gen1/scripts.ts:59-63,84-132,665-666` |
 | `gen1_special_cap_and_reflect_rollover` | `data/mods/gen1/scripts.ts:121-132,859-913` |
 | `gen2_shuckle_defense_drop_and_snorlax_attack_cap`, `gen2_thick_club_rollover_and_belly_drum_reaching_the_stat_cap` | `data/mods/gen2/moves.ts:19-49`, `data/mods/gen2/scripts.ts:10-87,636-661` |
+| `gen2_damage_stats_apply_items_screens_and_burn_before_rollover` | `data/mods/gen2/scripts.ts:35-65,636-644,652-663`, `data/mods/gen2/moves.ts:556-569` |
+| `gen2_critical_damage_doubles_before_the_minimum_and_flat_bonus` | `data/mods/gen2/scripts.ts:652-663,702-705` |
 | `gen2_critical_hit_stages_for_all_high_crit_moves_and_focus_energy` | `data/mods/gen2/scripts.ts:538-546`, `data/mods/gen2/moves.ts:5-9,105-112,239-245,293-296,544-552,642-646` |
 
 ## src/gen3/items.rs and src/genx/items.rs

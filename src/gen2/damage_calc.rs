@@ -139,6 +139,7 @@ fn common_pkmn_damage_calc(
     mut defending_stat: i16,
     weather: &Weather,
     choice: &Choice,
+    critical: bool,
 ) -> f32 {
     if attacking_stat >= 256 || defending_stat >= 256 {
         attacking_stat = ((attacking_stat / 4) & 255).max(1);
@@ -151,7 +152,11 @@ fn common_pkmn_damage_calc(
     damage = damage.floor() * choice.base_power;
     damage = damage * attacking_stat as f32 / defending_stat as f32;
     damage = damage.floor() / 50.0;
-    damage = damage.floor().max(1.0) + 2.0;
+    damage = damage.floor();
+    if critical {
+        damage *= 2.0;
+    }
+    damage = damage.max(1.0) + 2.0;
 
     let defender_types = defender.types;
 
@@ -208,6 +213,7 @@ pub fn calculate_damage(
         defense,
         &state.weather.weather_type,
         choice,
+        false,
     );
     let mut crit_damage = common_pkmn_damage_calc(
         attacker,
@@ -217,8 +223,8 @@ pub fn calculate_damage(
         crit_defense,
         &state.weather.weather_type,
         choice,
+        true,
     );
-    crit_damage *= 2.0;
 
     match _damage_rolls {
         DamageRolls::Average => {
@@ -254,6 +260,7 @@ pub fn calculate_futuresight_damage(
         defending_stat,
         &Weather::NONE,
         MOVES.get(&Choices::FUTURESIGHT).unwrap(),
+        false,
     );
 
     (damage * 0.925) as i16

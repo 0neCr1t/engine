@@ -21102,6 +21102,7 @@ fn apply_gen1_to_gen3_modifiers(moves: &mut HashMap<Choices, Choice>) {
             .evasion = -1;
         for move_id in [
             Choices::CONVERSION2,
+            Choices::CURSE,
             Choices::FEINTATTACK,
             Choices::MEANLOOK,
             Choices::NIGHTMARE,
