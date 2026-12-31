@@ -8573,23 +8573,6 @@ fn run_move<const STRUGGLE: bool>(
         return;
     }
 
-    #[cfg(not(feature = "doubles"))]
-    let defer_pivot = false;
-    #[cfg(feature = "doubles")]
-    let defer_pivot = is_doubles_state(state);
-
-    if choice.flags.pivot && !defer_pivot {
-        apply_pivot_instructions(
-            state,
-            attacking_side,
-            choice,
-            defender_choice,
-            &mut instructions,
-            true,
-        );
-    }
-
-    #[cfg(feature = "doubles")]
     let start_len = final_instructions.len();
     if state
         .get_side_immutable(&attacking_side.get_other_side())
@@ -8615,8 +8598,7 @@ fn run_move<const STRUGGLE: bool>(
         final_instructions.push(instructions);
     }
 
-    #[cfg(feature = "doubles")]
-    if choice.flags.pivot && defer_pivot {
+    if choice.flags.pivot {
         for branch in final_instructions[start_len..].iter_mut() {
             state.apply_instructions(&branch.instruction_list);
             if state

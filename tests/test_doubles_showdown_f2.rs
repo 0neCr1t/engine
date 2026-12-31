@@ -644,7 +644,7 @@ fn test_uturn_surviving_rough_skin_still_forces_pivot() {
 }
 
 #[test]
-fn test_uturn_faint_from_rough_skin_singles_unchanged() {
+fn test_uturn_faint_from_rough_skin_in_singles_does_not_force_switch() {
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P0].hp = 1;
     state.side_one.pokemon[PokemonIndex::P0].maxhp = 200;
@@ -666,7 +666,7 @@ fn test_uturn_faint_from_rough_skin_singles_unchanged() {
         false,
     );
     assert!(!branches.is_empty());
-    assert!(branches.iter().all(|b| b
+    assert!(branches.iter().all(|b| !b
         .instruction_list
         .contains(&Instruction::ToggleSideOneForceSwitch)));
 }
