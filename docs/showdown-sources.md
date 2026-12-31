@@ -236,6 +236,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `count_confused_attempt` | `data/conditions.ts:162-196`, `data/mods/gen1/conditions.ts:130-165`, `data/mods/gen2/conditions.ts:116-156`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen6/conditions.ts:19-40` |
 | `Pokemon::validate` | `sim/team-validator.ts:1316` |
+| `ActiveSlot::validate_common` | `data/mods/gen3/moves.ts:627` |
+| `State::validate_saved_moves` | `sim/side.ts:624` |
 
 ## tests/test_battle_mechanics.rs
 
@@ -809,6 +811,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `swagger_accuracy_follows_the_generation` | `data/moves.ts:18562-18579`, `data/mods/gen6/moves.ts:144-147` |
 | `take_down_recoil_is_a_quarter_of_the_damage` | `data/moves.ts:18922-18935` |
+
+## tests/test_state_validation.rs
+
+| Function | Sources |
+| --- | --- |
+| `a_taunt_duration_gen3_cannot_reach_is_an_error` | `data/mods/gen3/moves.ts:627` |
+| `a_pending_move_the_active_lacks_is_an_error`, `a_pending_move_the_active_lacks_still_leaves_an_option` | `sim/side.ts:624` |
 
 ## tests/test_state_text.rs
 

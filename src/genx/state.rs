@@ -800,6 +800,9 @@ impl Pokemon {
                 vec.push(MoveChoice::Move(iter.pokemon_move_index));
             }
         }
+        if vec.len() == 0 {
+            vec.push(MoveChoice::None);
+        }
     }
 
     #[cfg(feature = "terastallization")]
