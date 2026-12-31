@@ -1,0 +1,8 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		Damage SideTwo: 6
+		Damage SideOne: 5
+		Heal SideTwo: 6
+

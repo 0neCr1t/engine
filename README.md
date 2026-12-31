@@ -7,11 +7,15 @@ An engine for searching through Pokémon battles: singles, and doubles with the 
 This battle engine is meant to capture important aspects of Pokémon for the purposes of competitive single battles.
 It is nowhere near as complete or robust as the [PokemonShowdown](https://github.com/smogon/pokemon-showdown) battle engine.
 
+This fork publishes no packages to PyPI or crates.io: build it from a clone of this repository.
+
 ## Links
 
 #### [Python Bindings](poke-engine-py)
 
 #### [CHANGELOG](CHANGELOG.md)
+
+#### [Comparison with Pokémon Showdown](parity/README.md)
 
 ## Running Directly
 
