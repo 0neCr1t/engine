@@ -142,6 +142,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
 | `supreme_overlord_fallen`, `record_supreme_overlord_fallen` | `data/abilities.ts:2906-2960,4741-4766`, `sim/battle.ts:629,1035-1046,2618`, `sim/pokemon.ts:879-899` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
+| `ability_on_switch_in` and `ability_on_switch_in_doubles_dispatch`, Special Order | `data/abilities.ts:4467-4476` |
 | `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
@@ -154,6 +155,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `aura_base_power_modifier` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
 | `ability_modify_attack_being_used`, category, defense target, auras and fainted user | `data/abilities.ts:342-354,384-396,1330-1338,1771-1778,4397-4403,4741-4763,4831-4843,5090-5098`, `data/mods/champions/abilities.ts:118-124`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |
 | `ability_modify_attack_against`, defense target and gen4 absorption | `data/abilities.ts:1579-1586,1698-1705,2344-2352,2535-2542,4647-4655`, `data/mods/gen4/abilities.ts:269-273,488-492` |
+
+## src/genx/base_stats.rs
+
+| Function | Sources |
+| --- | --- |
+| `base_stats` and `mega_evolve_target` | `data/pokedex.ts`, `data/mods/gen6/pokedex.ts:18-21`, `megaStone` in `data/items.ts` |
 
 ## src/genx/choice_effects.rs
 
@@ -319,6 +326,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_take_down_recoil_is_a_quarter_of_the_damage` | `data/moves.ts:18922-18935`, `sim/battle-actions.ts:1443-1444` |
 | `test_mega_speed_decides_the_move_order_after_gen6`, `test_mega_that_loses_speed_moves_by_its_new_speed_after_gen6`, `test_two_mega_evolutions_order_moves_by_both_new_speeds_after_gen6`, `test_mega_weather_speeds_up_the_other_side_from_gen8`, `test_first_mega_keeps_its_speed_when_the_second_changes_the_weather_before_gen8`, `test_mega_that_gains_prankster_has_no_priority_that_turn_in_gen6`, `test_mega_that_loses_prankster_keeps_priority_that_turn_in_gen6` | `sim/battle-queue.ts:258,275`, `sim/battle.ts:2929-2941,2996-3001` |
 | `leech_seed_ignores_overcoat_but_not_grass_immunity` | `data/moves.ts:10209-10243` |
+| `test_starmie_mega_has_showdown_attack` | `data/pokedex.ts:2747-2762` |
+| `test_garchomp_mega_z_levitates_over_earthquake` | `data/pokedex.ts:8183-8197`, `sim/pokemon.ts:2170-2182` |
+| `test_tatsugiri_mega_evolution_starts_special_order` | `data/abilities.ts:4467-4476`, `data/pokedex.ts:18728-18772`, `sim/pokemon.ts:1505-1512` |
+| `test_special_order_raises_special_attack_on_switch_in` | `data/abilities.ts:4467-4476` |
+| `test_greninja_bond_mega_evolves_into_greninja_mega` | `data/items.ts:2637-2645` |
+| `test_alakazam_mega_special_defense_follows_the_generation` | `data/pokedex.ts:1616-1630`, `data/mods/gen6/pokedex.ts:18-21` |
 | `armor_cannon_lowers_the_users_defenses_only_on_a_hit` | `data/moves.ts:524-541` |
 | `test_glaiverush_user_takes_double_damage_later_in_the_turn`, `test_glaiverush_exposure_makes_attacks_certain_and_doubled_until_the_user_acts`, `test_glaiverush_leaves_the_user_exposed_only_when_it_hits`, `test_glaiverush_exposure_ends_on_a_lost_action_but_not_while_waiting`, `test_glaiverush_exposure_does_not_make_a_bounced_move_certain` | `data/moves.ts:6653-6684`, `sim/battle-actions.ts:312,802` |
 | `test_unseenfist`, `test_champions_protect_breakers_deal_full_damage_without_protection`, `test_champions_protect_breakers_deal_a_quarter_through_a_shield`, `test_champions_protect_breakers_leave_moves_without_contact_unchanged`, `test_champions_protect_breakers_damage_rolls_match_showdown` | `data/mods/champions/abilities.ts:83,126-133`, `data/abilities.ts:3283-3290`, `data/mods/champions/scripts.ts:471-478`, `sim/battle.ts:1324-1333` |
@@ -435,6 +448,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `wind_and_slicing_moves_match_showdown` | `wind` and `slicing` flags of `data/moves.ts` and `data/mods/champions/moves.ts:149-152,205-215,256-259,620-624,897-900` |
 
+## tests/test_mega_data.rs
+
+| Function | Sources |
+| --- | --- |
+| `mega_evolution_data_matches_showdown` | `megaStone` in `data/items.ts`, the Mega entries of `data/pokedex.ts`, `data/mods/gen6/pokedex.ts:18-21` |
+
 ## tests/test_doubles_abilities.rs
 
 | Function | Sources |
@@ -475,6 +494,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_supreme_overlord_counts_when_the_ability_is_gained` | `data/abilities.ts:4741-4750`, `sim/pokemon.ts:1944-1968`, `sim/battle.ts:1340-1370` |
 | `test_supreme_overlord_tricked_ability_shield_does_not_restart_the_count` | `data/moves.ts:19872-19914`, `data/items.ts:2-21`, `data/abilities.ts:4741-4766`, `sim/battle.ts:629`, `sim/pokemon.ts:879-899,1891-1910` |
 | `test_supreme_overlord_keeps_its_count_until_neutralizing_gas_leaves` | `data/abilities.ts:2906-2960,4741-4766`, `sim/pokemon.ts:879-899` |
+| `test_special_order_raises_special_attack_after_mega_evolution_and_entry` | `data/abilities.ts:4467-4476`, `sim/pokemon.ts:1505-1512` |
+| `test_greninja_bond_can_mega_evolve_in_either_doubles_slot` | `data/items.ts:2637-2645` |
 
 ## tests/test_doubles_bugfix.rs
 
