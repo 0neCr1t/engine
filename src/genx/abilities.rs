@@ -5194,6 +5194,13 @@ pub fn ability_modify_attack_against(
     }
 
     match target_ability {
+        Abilities::STEAMENGINE
+        | Abilities::THERMALEXCHANGE
+        | Abilities::SPICYSPRAY
+        | Abilities::WATERCOMPACTION
+        | Abilities::JUSTIFIED
+        | Abilities::RATTLED
+            if attacker_choice.category == MoveCategory::Status => {}
         Abilities::TABLETSOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical
                 && attacking_ability != Abilities::TABLETSOFRUIN
