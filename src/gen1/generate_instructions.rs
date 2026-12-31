@@ -910,12 +910,14 @@ fn generate_instructions_from_damage(
                     .push(damage_instruction);
             }
         }
-        set_last_damage(
-            state,
-            *attacking_side_ref,
-            last_damage,
-            incoming_instructions,
-        );
+        if last_damage != 0 {
+            set_last_damage(
+                state,
+                *attacking_side_ref,
+                last_damage,
+                incoming_instructions,
+            );
+        }
         if substitute_broke(state, attacking_side_ref, hit_sub) {
             return hit_sub;
         }

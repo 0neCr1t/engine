@@ -2808,6 +2808,36 @@ fn test_counter_uses_the_damage_of_an_earlier_turn_until_another_move_is_used() 
 }
 
 #[test]
+fn test_multi_hit_knockout_keeps_the_last_damage() {
+    let mut state = counter_state_after_pound();
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::FURYSWIPES);
+    state.side_two.get_active().hp = 20;
+
+    let branches = generate_with_choices(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M2),
+    );
+
+    let mut knockouts = 0;
+    for branch in branches {
+        state.apply_instructions(&branch.instruction_list);
+        if state.side_two.get_active().hp == 0 {
+            knockouts += 1;
+            assert_ne!(
+                0,
+                state.side_one.damage_dealt.damage + state.side_two.damage_dealt.damage
+            );
+        }
+        state.reverse_instructions(&branch.instruction_list);
+    }
+    assert_ne!(0, knockouts);
+}
+
+#[test]
 fn test_counter_doubles_the_confusion_damage_after_a_counterable_move() {
     let mut state = counter_state_after_pound();
     state
