@@ -199,7 +199,7 @@ The number of hits is fixed instead of branching:
 | --- | --- |
 | Two to five hits | 3. In gen4 and later, 5 with Skill Link and 4 with Loaded Dice. The real average is about 3.2. |
 | Triple Axel | 3. The gen1 and gen2 engines use 1. |
-| Population Bomb | 6, or 9 with Wide Lens. The gen1 and gen2 engines use 1. |
+| Population Bomb | 6, or 9 with Wide Lens in gen4 and later. The gen1 and gen2 engines use 1. |
 
 Accuracy is checked once per move, not once per hit. `Choice::multi_accuracy`
 only excludes moves from the minimum power of Terastallized moves.
