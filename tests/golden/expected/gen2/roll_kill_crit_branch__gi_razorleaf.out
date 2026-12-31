@@ -10,10 +10,12 @@ StateInstruction:
 	Instructions:
 		Damage SideOne: 55
 		Damage SideTwo: 50
+		ToggleEndOfTurnPending
 
 Index: 2
 StateInstruction: 
 	Percentage: 6.640625
 	Instructions:
 		Damage SideOne: 100
+		ToggleEndOfTurnPending
 
