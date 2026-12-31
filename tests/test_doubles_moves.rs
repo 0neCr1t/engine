@@ -12,11 +12,8 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{
-    ApplyVolatileStatusInstruction, DamageInstruction, DecrementPPInstruction, Instruction,
-    StateInstructions,
-};
-use poke_engine::instruction::{
-    ChangeItemInstruction, DamageInstruction, Instruction, StateInstructions,
+    ApplyVolatileStatusInstruction, ChangeItemInstruction, DamageInstruction,
+    DecrementPPInstruction, Instruction, StateInstructions,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
