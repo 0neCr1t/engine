@@ -1,0 +1,13 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		ApplyVolatileStatus SideOne: PROTECT
+		Damage SideTwo: 220
+		DecrementFutureSight SideOne
+		Heal SideOne: 100
+		DecrementWish SideOne
+		Damage SideOne: 15
+		RemoveVolatileStatus SideOne: PROTECT
+		ChangeSideCondition SideOne Protect: 1
+

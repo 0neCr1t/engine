@@ -1,0 +1,24 @@
+Index: 0
+StateInstruction: 
+	Percentage: 10.000002
+	Instructions:
+		Damage SideOne: 13
+		ChangeSideCondition SideOne ToxicCount: 1
+
+Index: 1
+StateInstruction: 
+	Percentage: 84.70588
+	Instructions:
+		Damage SideTwo: 177
+		ApplyVolatileStatus SideOne: MUSTRECHARGE
+		Damage SideOne: 13
+		ChangeSideCondition SideOne ToxicCount: 1
+
+Index: 2
+StateInstruction: 
+	Percentage: 5.2941175
+	Instructions:
+		Damage SideTwo: 200
+		Damage SideOne: 13
+		ChangeSideCondition SideOne ToxicCount: 1
+

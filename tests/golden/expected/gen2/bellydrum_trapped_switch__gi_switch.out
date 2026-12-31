@@ -1,0 +1,9 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		RemoveVolatileStatus SideTwo: PARTIALLYTRAPPED
+		Boost SideOne Attack: 1
+		Switch SideOne: P0 -> P1
+		Damage SideOne: 100
+
