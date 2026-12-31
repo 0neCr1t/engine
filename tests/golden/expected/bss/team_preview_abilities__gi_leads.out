@@ -1,0 +1,16 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		Switch SideOne: P0 -> P0
+		Switch SideTwo: P0 -> P0
+		Boost SideOne Attack: -1
+		ChangeWeather: NONE,-1 -> SAND,5
+		TeamPreviewFaintIndex: SideOne, P3
+		TeamPreviewFaintIndex: SideOne, P4
+		TeamPreviewFaintIndex: SideOne, P5
+		TeamPreviewFaintIndex: SideTwo, P3
+		TeamPreviewFaintIndex: SideTwo, P4
+		TeamPreviewFaintIndex: SideTwo, P5
+		ToggleTeamPreview
+
