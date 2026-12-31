@@ -12,6 +12,7 @@ class VolatileStatusDurations:
     taunt: int
     yawn: int
     timed: List[int]
+    partial_trap_lock: Optional[Tuple[int, int, int]]
 
     def __init__(
         self,
@@ -22,6 +23,7 @@ class VolatileStatusDurations:
         taunt: int = 0,
         yawn: int = 0,
         timed: Optional[List[int]] = None,
+        partial_trap_lock: Optional[Tuple[int, int, int]] = None,
     ) -> None: ...
 
 class SideConditions:

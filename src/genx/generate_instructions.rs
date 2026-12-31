@@ -1,8 +1,13 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
+<<<<<<< HEAD
     ability_on_switch_out, end_fainted_strong_weather, focused_abilities,
     ignores_target_ability_with, remove_unburden, usable_ability, Abilities,
+=======
+    ability_on_switch_out, focused_abilities, ignores_target_ability_with, move_modifier_abilities,
+    remove_unburden, usable_ability, Abilities,
+>>>>>>> origin/main
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
@@ -1268,6 +1273,24 @@ pub(crate) fn get_instructions_from_volatile_statuses(
         MoveTarget::User => target_side = *attacking_side_reference,
     }
 
+    if volatile_status.target == MoveTarget::Opponent
+        && attacker_choice.category == MoveCategory::Status
+        && matches!(
+            volatile_status.volatile_status,
+            PokemonVolatileStatus::ELECTRIFY
+                | PokemonVolatileStatus::EMBARGO
+                | PokemonVolatileStatus::GASTROACID
+                | PokemonVolatileStatus::HEALBLOCK
+                | PokemonVolatileStatus::NIGHTMARE
+                | PokemonVolatileStatus::OCTOLOCK
+                | PokemonVolatileStatus::SPOTLIGHT
+                | PokemonVolatileStatus::TARSHOT
+                | PokemonVolatileStatus::TELEKINESIS
+        )
+        && substitute_stops_status_move(state, attacking_side_reference)
+    {
+        return;
+    }
     if volatile_status.volatile_status == PokemonVolatileStatus::YAWN
         && immune_to_status(
             state,
@@ -1621,8 +1644,8 @@ fn apply_boost_with_abilities(
     if boost == &0 || target_pkmn.hp == 0 {
         return false;
     }
-    let lowered_by_opponent =
-        target_side_ref != attacking_side_ref && (partner_ability.is_none() || *boost < 0);
+    let lowered_by_opponent = target_side_ref != attacking_side_ref
+        && (*boost < 0 || (partner_ability.is_none() && target_ability == Abilities::CONTRARY));
     #[cfg(feature = "doubles")]
     let item_active = partner_ability.is_none()
         || (target_ability != Abilities::KLUTZ
@@ -1767,9 +1790,12 @@ fn get_instructions_from_secondaries(
 ) -> Vec<StateInstructions> {
     let mut return_instruction_list = Vec::with_capacity(4);
     return_instruction_list.push(incoming_instructions);
+    let stopped_by_substitute = hit_sub
+        || (attacker_choice.category == MoveCategory::Status
+            && substitute_stops_status_move(state, side_reference));
 
     for secondary in secondaries {
-        if secondary.target == MoveTarget::Opponent && hit_sub {
+        if secondary.target == MoveTarget::Opponent && stopped_by_substitute {
             continue;
         }
         let secondary_percent_hit = (secondary.chance / 100.0).min(1.0);
@@ -2003,7 +2029,7 @@ fn get_instructions_from_drag(
     }
 }
 
-fn reset_damage_dealt(
+pub(crate) fn reset_damage_dealt(
     side: &Side,
     side_reference: &SideReference,
     incoming_instructions: &mut StateInstructions,
@@ -2272,10 +2298,6 @@ fn generate_instructions_from_damage(
 
     if percent_hit > 0.0 {
         let should_use_damage_dealt = state.use_damage_dealt;
-        #[cfg(feature = "doubles")]
-        let stalwart = champions_stalwart(state, attacking_side_ref);
-        #[cfg(not(feature = "doubles"))]
-        let stalwart = false;
         let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
         let attacking_pokemon = attacking_side.get_active_immutable();
         let damage_dealt;
@@ -2285,7 +2307,7 @@ fn generate_instructions_from_damage(
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
             && !choice.flags.sound
             && attacking_pokemon.ability != Abilities::INFILTRATOR
-            && !stalwart
+            && !champions_stalwart(state, attacking_side_ref)
         {
             let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
             damage_dealt = cmp::min(calculated_damage, defending_side.substitute_health);
@@ -2460,11 +2482,25 @@ pub(crate) struct DoublesMoveAttempt {
     pub stopped: Vec<StateInstructions>,
 }
 
-#[cfg(feature = "doubles")]
 fn champions_stalwart(state: &State, side_ref: &SideReference) -> bool {
     cfg!(feature = "champions")
-        && is_doubles_state(state)
-        && effective_move_user_ability(state, side_ref) == Abilities::STALWART
+        && move_modifier_abilities(state, side_ref)
+            .is_some_and(|(user_ability, _)| user_ability == Abilities::STALWART)
+}
+
+pub(crate) fn substitute_stops_status_move(state: &State, side_ref: &SideReference) -> bool {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return false;
+    }
+    let (user_side, target_side) = state.get_both_sides_immutable(side_ref);
+    let infiltrates = cfg!(not(any(feature = "gen4", feature = "gen5")))
+        && user_side.get_active_immutable().ability == Abilities::INFILTRATOR;
+    target_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::SUBSTITUTE)
+        && !infiltrates
+        && !champions_stalwart(state, side_ref)
 }
 
 #[cfg(feature = "doubles")]
@@ -2511,11 +2547,6 @@ pub(crate) fn prepare_doubles_move(
 ) -> DoublesMoveAttempt {
     let mut ins = StateInstructions::default();
     let mut stopped = Vec::new();
-    if state.use_damage_dealt {
-        reset_damage_dealt(state.get_side(&side_ref), &side_ref, &mut ins);
-        state.apply_instructions(&ins.instruction_list);
-    }
-
     let struggle = choice.move_id == Choices::STRUGGLE;
     let volatiles = &state.get_side_immutable(&side_ref).volatile_statuses;
     let stop = choice.move_id == Choices::NONE;
@@ -4839,14 +4870,6 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
     if choice.category == MoveCategory::Switch {
         final_instructions.push(incoming_instructions);
         return;
-    }
-
-    if state.use_damage_dealt {
-        reset_damage_dealt(
-            state.get_side(&attacking_side),
-            &attacking_side,
-            &mut incoming_instructions,
-        );
     }
 
     let attacker_side = state.get_side(&attacking_side);
@@ -8643,7 +8666,11 @@ fn apply_hit_effects(
         );
     }
     choice_hazard_clear(state, choice, attacking_side, instructions);
-    if let Some(volatile_status) = &choice.volatile_status {
+    if let Some(volatile_status) = choice
+        .volatile_status
+        .as_ref()
+        .filter(|effect| !(hit_sub && effect.target == MoveTarget::Opponent))
+    {
         get_instructions_from_volatile_statuses(
             state,
             choice,
@@ -9342,6 +9369,22 @@ pub fn generate_instructions_from_move_pair(
 
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
+
+    if state.use_damage_dealt
+        && !(s1_replacing_fainted_pkmn
+            || s2_replacing_fainted_pkmn
+            || state.side_one.force_switch
+            || state.side_two.force_switch)
+    {
+        for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+            reset_damage_dealt(
+                state.get_side(&side_ref),
+                &side_ref,
+                &mut incoming_instructions,
+            );
+        }
+        state.apply_instructions(&incoming_instructions.instruction_list);
+    }
 
     if side_one_choice.move_id == Choices::PURSUIT
         && pursuit_intercepts(&state.side_two, &side_two_choice)

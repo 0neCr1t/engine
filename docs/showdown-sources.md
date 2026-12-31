@@ -59,6 +59,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `cannot_use_move`, `generate_instructions_from_move` after a knockout | `sim/battle.ts:2652-2655` |
 | `end_of_turn_triggered` | `sim/battle.ts:2652-2655,2922` |
 | `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
+| `start_partial_trap`, `repeat_partial_trap`, `PARTIAL_TRAP_END_CHANCES` | `data/mods/gen1/conditions.ts:191-274`, `data/mods/gen1/scripts.ts:203-212,712-716,794-797` |
+| `traps_without_damage` | `data/mods/gen1/scripts.ts:789-792` |
+| `end_broken_partial_trap` | `sim/battle.ts:1675-1697,2629` |
+| `recharging_move` | `data/mods/gen1/moves.ts:69-81,937-942`, `sim/side.ts:1187-1194` |
+| `forced_move_index` | `sim/side.ts:683-700` |
+| `PP_AFTER_UNDERFLOW` | `data/mods/gen1/scripts.ts:28-51` |
+| `generate_instructions_from_existing_status_conditions` | `data/mods/gen1/conditions.ts:37-50,145-164` |
 | `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
 
 ## src/gen1/state.rs
@@ -66,6 +73,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `Pokemon::volatile_status_can_be_applied` | `data/mods/gen1/moves.ts:835-847`, `data/moves.ts:10218` |
+| `Side::immobilized_by_partial_trap`, `State::partial_trap_lock` | `data/mods/gen1/conditions.ts:191-216,242-268`, `sim/pokemon.ts:1104-1123`, `sim/side.ts:683-709` |
+
+## src/gen1/choice_effects.rs
+
+| Function | Sources |
+| --- | --- |
+| `choice_special_effect` for Bind, Clamp, Fire Spin and Wrap | `data/mods/gen1/moves.ts:69-81,115-128,315-328,930-943` |
 
 ## src/gen2/damage_calc.rs
 
@@ -102,6 +116,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `before_move`, ability of the foe | `data/mods/gen3/scripts.ts:212-214,228-231` |
 | `generate_instructions_from_switch` | `data/mods/gen4/moves.ts:1268-1274`, `sim/battle-actions.ts:195-197` |
 | `generate_instructions_from_damage` | `data/mods/gen4/moves.ts:430-441`, `data/mods/gen4/abilities.ts:493-497` |
+| `run_move`, volatiles of a hit on a Substitute | `sim/battle-actions.ts:1122-1127`, `data/mods/gen4/moves.ts:1310` |
 | `add_end_of_turn_instructions` | `data/mods/gen4/moves.ts:1019-1025,1518-1533`, `data/mods/gen4/conditions.ts:134-160`, `sim/battle.ts:408-427,480-491,2869-2875` |
 | `POKEMON_RESIDUALS` | `data/mods/gen3/abilities.ts:189-199`, `data/mods/gen4/abilities.ts:417-421,451-455`, `data/mods/gen4/items.ts:233-237`, `data/mods/gen4/moves.ts:737-744,1401-1414,1550-1556`, `data/mods/gen4/conditions.ts:2-6,55-64,105-114` |
 
@@ -127,7 +142,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `choice_special_effect` | `data/moves.ts:13142-13149` |
+| `modify_choice` | `data/moves.ts:912-915,1500-1502` |
 | `modify_choice` | `data/moves.ts:1500-1502` |
+| `modify_choice`, Strength Sap and raising moves against a Substitute | `data/moves.ts:3394,5703,17454,18181,18349,18562` |
+| `choice_after_damage_hit`, Clear Smog against a Substitute | `data/moves.ts:2566`, `sim/battle-actions.ts:1122-1127` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
 
 ## src/genx/damage_calc.rs
@@ -157,6 +175,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `transform` | `sim/battle-actions.ts:1956-1973`, `data/pokedex.ts:837-850`, `data/abilities.ts:1179-1186`, `sim/field.ts:130-156` |
 | `finish_switch_phase` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
 | `fractional_priorities` | `data/items.ts:1247-1262` |
+| `clear_damage_dealt` | `sim/battle.ts:1737-1744` |
 | `quick_draw_and_claw_emit_at_most_two_paths_before_turn_deduplication` | `data/abilities.ts:3736-3745`, `data/items.ts:5015-5028` |
 
 ## src/genx/generate_instructions.rs
@@ -166,6 +185,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
 | `install_switch`, Protect streak of a fainted Pokémon | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
+| `substitute_stops_status_move` | `data/moves.ts:18349`, `data/mods/gen5/moves.ts:855`, `data/abilities.ts:2132-2135`, `data/mods/champions/abilities.ts:110-117` |
+| `apply_hit_effects`, volatiles of a hit on a Substitute | `sim/battle-actions.ts:1122-1127,1251-1255` |
+| `get_instructions_from_secondaries`, hit reactions behind a Substitute | `data/abilities.ts:2251,3773,4570,5003,5431`, `data/items.ts:64,762` |
+| `apply_boost_with_abilities`, drops blocked for the foe | `data/abilities.ts:523,678,1559,1941,5485`, `data/items.ts:1076`, `sim/battle.ts:2066-2068` |
 | `generate_instructions_from_damage` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
 | `apply_protect`, `shield_blocks` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,13990,16433,17563` |
 | `stop_at_shield` | `data/moves.ts:1008,2046,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496-523` |
@@ -189,6 +212,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
 | `get_effective_speed` | `data/abilities.ts:4349-4353`, `sim/field.ts:101-124` |
 | `pursuit_intercepts` | `data/moves.ts:1108-1112,16192-16196`, `sim/battle-actions.ts:62-77` |
+| `generate_instructions_from_move_pair`, damage record cleared when a turn starts | `sim/battle.ts:1737-1744,3014-3032` |
 | `get_instructions_from_pursuit_hitting_switching_target` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506`, `sim/battle.ts:1799` |
 | `cancel_pivot` | `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `run_mega_evolutions`, priority and Speed of the moves on a Mega Evolution turn | `sim/battle-queue.ts:258,275`, `sim/battle.ts:2929-2941,2996-3001`, `data/mods/champions/scripts.ts:2` |
@@ -282,6 +306,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `lum_berry_cures_confusion_before_the_attempt` | `data/items.ts:3562-3587` |
 | `consecutive_protect_can_fail_on_the_attempt_that_ends_confusion` | `data/conditions.ts:179-185`, `data/moves.ts:13966-13976` |
 
+## tests/test_damage_dealt.rs
+
+| Function | Sources |
+| --- | --- |
+| `damage_from_the_previous_turn_is_ignored_when_the_foe_switches_or_moves_later` | `data/moves.ts:912-915,2688-2702,2994-3029,6018-6036,11669-11683,11997-12031`, `sim/battle.ts:1737-1744` |
+| `a_pivot_pause_keeps_the_damage_but_avalanche_ignores_the_replacement` | `data/moves.ts:912-915,3018-3027,6018-6036` |
+| `replacing_a_fainted_pokemon_does_not_clear_the_damage_record` | `sim/battle.ts:3014-3032` |
+
 ## tests/test_gen2_gen3_protect.rs
 
 | Function | Sources |
@@ -313,6 +345,24 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `two_turn_moves_lock_the_user_until_they_hit` | `data/mods/gen1/moves.ts:235-249,329-342,625-638,726-749,761-772`, `data/mods/gen7/moves.ts:233-246`, `data/moves.ts:3588-3631,14785-14810,16629-16683,17228-17263` |
+
+## tests/test_gen1_partial_trapping.rs
+
+| Function | Sources |
+| --- | --- |
+| `a_hit_locks_the_user_and_cancels_the_action_of_a_slower_target`, `a_faster_target_still_acts_on_the_first_turn_only`, `repeated_uses_never_miss_and_keep_the_damage_and_the_pp`, `the_trap_lasts_two_to_five_uses_with_the_odds_of_showdown` | `data/mods/gen1/conditions.ts:191-274`, `data/mods/gen1/scripts.ts:203-212,794-797` |
+| `the_target_can_switch_and_the_user_can_only_repeat_the_move_or_switch`, `a_sleeping_target_keeps_its_moves_and_loses_a_sleep_turn`, `a_charged_move_waits_until_the_trap_ends` | `sim/pokemon.ts:1104-1123`, `sim/side.ts:683-709`, `data/mods/gen1/conditions.ts:70-78,199-203` |
+| `normal_trapping_moves_hold_a_ghost_without_damage`, `a_target_out_of_reach_is_not_trapped` | `data/mods/gen1/scripts.ts:389-397,789-792` |
+| `a_new_target_needs_another_hit_and_another_pp` | `data/mods/gen1/conditions.ts:242-246`, `data/mods/gen1/scripts.ts:203-212` |
+| `a_user_that_leaves_holds_the_target_until_the_end_of_the_turn`, `a_faint_from_residuals_ends_the_trap` | `data/mods/gen1/scripts.ts:163-187`, `sim/side.ts:1156-1192`, `sim/battle.ts:1675-1697,2629` |
+| `full_paralysis_and_confusion_break_the_lock` | `data/mods/gen1/conditions.ts:37-50,145-164` |
+| `knocking_the_target_out_ends_the_lock` | `data/mods/gen1/conditions.ts:247-251` |
+| `a_target_that_cannot_act_still_takes_its_residual_damage` | `data/mods/gen1/scripts.ts:163-187`, `data/mods/gen1/conditions.ts:108-121` |
+| `a_trapping_move_that_hits_replaces_the_recharge_turn`, `a_slower_trapping_move_frees_the_foe_that_just_used_hyper_beam` | `data/mods/gen1/moves.ts:930-943` |
+| `a_faster_trapping_move_that_misses_makes_the_foe_repeat_hyper_beam` | `data/mods/gen1/moves.ts:930-943`, `sim/side.ts:1187-1194`, `data/mods/gen1/scripts.ts:28-51` |
+| `a_new_target_after_the_last_pp_wraps_the_pp_to_63` | `data/mods/gen1/scripts.ts:28-51,203-212` |
+| `a_locked_user_repeats_the_move_whatever_the_caller_sends` | `sim/side.ts:683-700` |
+| `a_substitute_takes_the_damage_and_does_not_stop_the_trap` | `data/mods/gen1/scripts.ts:712-716`, `data/mods/gen1/moves.ts:848-895` |
 
 ## tests/doubles_common/mod.rs
 
@@ -718,6 +768,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_blizzard_cannot_miss_either_foe_in_snow` | `data/moves.ts:1500-1502` |
 | `test_ice_body_heals_the_second_slot_in_snow` | `data/abilities.ts:1957-1961` |
 | `test_replacement_of_a_fainted_protector_starts_without_a_protect_streak`, `test_double_replacement_clears_the_protect_streak_of_both_slots` | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
+| `test_focus_punch_and_avalanche_ignore_damage_from_the_previous_turn` | `data/moves.ts:912-915,6018-6036`, `sim/battle.ts:1737-1744` |
+| `test_pivot_pause_keeps_the_damage_but_avalanche_ignores_the_replacement`, `test_a_copied_dance_keeps_the_damage_the_dancer_dealt` | `data/moves.ts:912-915,6018-6036` |
 
 ## tests/test_gen1.rs
 
@@ -827,6 +879,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `test_gen3_partial_trapping_does_not_reach_a_substituted_target`, `test_gen3_nightmare_fails_against_a_substitute` | `data/mods/gen4/moves.ts:1310`, `sim/battle-actions.ts:1122-1127` |
 | `test_spikes_damage_by_layers` | `data/mods/gen4/moves.ts:1270-1274` |
 | `test_spikes_spare_flying_and_levitate_pokemon` | `data/mods/gen4/moves.ts:1271`, `sim/pokemon.ts:2170-2182` |
 | `test_fainted_air_lock_no_longer_suppresses_the_weather`, `test_rain_dish_heals_once_air_lock_faints_to_poison` | `sim/field.ts:106-116` |
@@ -838,6 +891,18 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_wish_heals_before_sand_damage` | `data/mods/gen4/moves.ts:1518-1533`, `data/mods/gen4/conditions.ts:152-155` |
 | `test_leftovers_heals_before_partial_trap_and_perish_song`, `test_future_sight_hits_after_the_residuals_of_each_pokemon` | `data/mods/gen4/items.ts:233-237`, `data/mods/gen4/conditions.ts:105-114,134-137`, `data/mods/gen4/moves.ts:1019-1025` |
 | `test_residuals_start_with_the_faster_side_after_a_priority_move`, `test_residuals_follow_the_speed_reached_during_the_turn`, `test_faster_pokemon_takes_all_its_residuals_before_the_slower_one`, `test_tied_pokemon_take_their_residuals_effect_by_effect` | `sim/battle.ts:408-427,2869-2875` |
+
+## tests/test_substitute_effects.rs
+
+| Function | Sources |
+| --- | --- |
+| `weakness_policy_raises_a_holder_of_a_drop_blocking_ability`, `raising_moves_reach_a_holder_of_clear_body_or_clear_amulet`, `drops_from_the_opponent_stay_blocked`, `a_contrary_holder_of_clear_amulet_is_not_lowered_by_a_raising_move`, `hit_triggered_abilities_raise_a_holder_of_clear_amulet` | `data/abilities.ts:523,678,1559,1941,5485`, `data/items.ts:1076`, `sim/battle.ts:2066-2068` |
+| `absorbing_abilities_raise_their_holder_behind_a_substitute`, `absorbing_abilities_raise_a_holder_of_clear_amulet` | `data/abilities.ts:2344,2736,4024,4647,5471,5540`, `sim/battle-actions.ts:624-625` |
+| `raising_moves_fail_against_a_substitute`, `status_moves_apply_no_volatile_behind_a_substitute`, `strength_sap_fails_against_a_substitute`, `moves_that_bypass_substitute_still_apply_their_volatile`, `infiltrator_passes_a_substitute_from_gen6` | `data/moves.ts:18349`, `data/mods/gen5/moves.ts:855`, `data/abilities.ts:2132-2135` |
+| `an_attack_that_breaks_a_substitute_applies_no_volatile`, `an_attack_stopped_by_a_substitute_applies_no_volatile`, `effects_on_the_user_survive_a_substitute` | `sim/battle-actions.ts:1122-1127,1251-1255` |
+| `hit_triggered_items_raise_a_holder_of_clear_body`, `moves_without_damage_trigger_no_hit_reaction_behind_a_substitute`, `an_absorbed_move_consumes_no_item_behind_a_substitute` | `data/abilities.ts:523,2251,3773,4570,4647,5003,5431`, `data/items.ts:64,762` |
+| `clear_smog_keeps_the_boosts_of_a_substituted_target`, `clear_smog_resets_the_boosts_it_reaches` | `data/moves.ts:2566`, `sim/battle-actions.ts:1122-1127` |
+| `champions_stalwart_attacks_pass_a_substitute`, `a_substitute_takes_the_attacks_without_stalwart`, `champions_stalwart_status_moves_pass_a_substitute`, `a_foe_neutralizing_gas_stops_champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
 
 ## tests/test_untargeted_abilities.rs
 

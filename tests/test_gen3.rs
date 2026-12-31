@@ -1489,6 +1489,90 @@ fn test_future_sight_hits_after_the_residuals_of_each_pokemon() {
 }
 
 #[test]
+fn test_gen3_partial_trapping_does_not_reach_a_substituted_target() {
+    for attack in [
+        Choices::WRAP,
+        Choices::BIND,
+        Choices::CLAMP,
+        Choices::WHIRLPOOL,
+        Choices::FIRESPIN,
+        Choices::SANDTOMB,
+    ] {
+        for substitute_health in [1, 1000] {
+            let mut state = State::default();
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::SUBSTITUTE);
+            state.side_two.substitute_health = substitute_health;
+
+            let branches = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                attack,
+                Choices::SPLASH,
+            );
+
+            let hits: Vec<_> = branches
+                .iter()
+                .filter(|branch| !branch.instruction_list.is_empty())
+                .collect();
+            assert!(!hits.is_empty(), "{:?}", attack);
+            for branch in hits {
+                match substitute_health {
+                    1 => assert_eq!(
+                        branch.instruction_list,
+                        [
+                            Instruction::DamageSubstitute(DamageInstruction {
+                                side_ref: SideReference::SideTwo,
+                                damage_amount: 1,
+                            }),
+                            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                                side_ref: SideReference::SideTwo,
+                                volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+                            }),
+                        ],
+                        "{attack:?}"
+                    ),
+                    _ => assert!(
+                        matches!(
+                            branch.instruction_list[..],
+                            [Instruction::DamageSubstitute(_)]
+                        ),
+                        "{:?} {:?}",
+                        attack,
+                        branch
+                    ),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_gen3_nightmare_fails_against_a_substitute() {
+    let mut state = State::default();
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    state.side_two.substitute_health = 25;
+
+    let branches = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::NIGHTMARE,
+        Choices::SPLASH,
+    );
+
+    assert_eq!(
+        branches,
+        [StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![],
+        }]
+    );
+}
+
+#[test]
 fn test_fainted_air_lock_no_longer_suppresses_the_weather() {
     for suppressor in [Abilities::CLOUDNINE, Abilities::AIRLOCK] {
         let mut state = State::default();

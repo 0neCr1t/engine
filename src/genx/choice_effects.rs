@@ -14,7 +14,7 @@ use super::damage_calc::{calculate_damage, poke_round, DamageRolls};
 use super::doubles::ally::{focused, with_focus};
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_instruction, push_and_apply, set_terrain,
-    set_weather,
+    set_weather, substitute_stops_status_move,
 };
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{
@@ -596,7 +596,10 @@ pub fn modify_choice(
                 ((25.0 * defender_speed as f32 / attacker_speed as f32) + 1.0).min(150.0);
         }
         Choices::AVALANCHE => {
-            if !attacker_choice.first_move && defending_side.damage_dealt.damage > 0 {
+            if !attacker_choice.first_move
+                && defender_choice.category != MoveCategory::Switch
+                && defending_side.damage_dealt.damage > 0
+            {
                 attacker_choice.base_power *= 2.0;
             }
         }
@@ -718,6 +721,18 @@ pub fn modify_choice(
             }
         }
         _ => {}
+    }
+    if matches!(
+        attacker_choice.move_id,
+        Choices::DECORATE
+            | Choices::FLATTER
+            | Choices::SPICYEXTRACT
+            | Choices::STRENGTHSAP
+            | Choices::SWAGGER
+    ) && substitute_stops_status_move(state, attacking_side_ref)
+    {
+        attacker_choice.boost = None;
+        attacker_choice.heal = None;
     }
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
@@ -910,17 +925,11 @@ pub fn choice_after_damage_hit(
                 change_held_item(state, *attacking_side_ref, defender_item, instructions);
             }
         }
-        Choices::CLEARSMOG => {
-            #[cfg(feature = "doubles")]
-            let skip = is_doubles_state(state) && hit_sub;
-            #[cfg(not(feature = "doubles"))]
-            let skip = false;
-            if !skip {
-                state.reset_boosts(
-                    &attacking_side_ref.get_other_side(),
-                    &mut instructions.instruction_list,
-                );
-            }
+        Choices::CLEARSMOG if !hit_sub => {
+            state.reset_boosts(
+                &attacking_side_ref.get_other_side(),
+                &mut instructions.instruction_list,
+            );
         }
         Choices::ICESPINNER => {
             #[cfg(feature = "doubles")]
