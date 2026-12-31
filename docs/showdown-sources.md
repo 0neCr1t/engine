@@ -31,6 +31,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `generate_instructions_from_move_pair` | `sim/battle.ts:443-472`, `sim/battle-queue.ts:424-428` |
 
+## src/gen1/generate_instructions.rs, src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `end_of_turn_triggered` | `sim/battle.ts:2652-2667,2922,3019-3022,3081-3095` |
+
 ## src/gen1/damage_calc.rs
 
 | Function | Sources |
@@ -553,6 +559,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_rest_loses_two_turns` | `data/mods/gen1/moves.ts:690-692`, `data/mods/gen1/conditions.ts:71-82` |
 | `test_thunderwave_into_substitute`, `test_sleep_powder_into_substitute`, `test_leech_seed_into_substitute_drains_the_pokemon_behind_it`, `test_substitute_blocks_poison_and_stat_drop_moves` | `data/mods/gen1/moves.ts:835-847` |
 | `test_substitute_blocks_secondary_burn_freeze_and_paralysis` | `data/mods/gen1/moves.ts:848-895`, `data/mods/gen1/scripts.ts:574-576,719` |
+| `test_recharge_turn_runs_the_end_of_turn_when_the_foe_switches` | `data/mods/gen1/scripts.ts:163-166,193-196`, `data/mods/gen1/conditions.ts:108-121` |
+| `test_replacing_fainted_pokemon_does_not_run_the_end_of_turn` | `sim/battle.ts:2652-2655`, `sim/battle-actions.ts:198-200` |
 
 ## tests/test_gen2.rs
 
@@ -566,6 +574,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_roaring_out_the_trapper_frees_the_target` | `sim/battle-actions.ts:130-134`, `sim/pokemon.ts:1548-1552` |
 | `test_baton_pass_by_the_trapper_keeps_the_target_trapped` | `sim/pokemon.ts:1267-1288`, `data/mods/gen4/conditions.ts:102-105` |
 | `test_trapped_pokemon_can_still_baton_pass_out` | `data/conditions.ts:208-217` |
+| `test_recharge_turn_runs_the_end_of_turn_when_the_foe_switches` | `data/mods/gen2/scripts.ts:114-119`, `data/mods/gen2/conditions.ts:80-92` |
+| `test_slow_baton_pass_runs_the_end_of_turn_after_the_relay` | `data/mods/gen2/scripts.ts:139`, `data/mods/gen2/conditions.ts:80-92`, `sim/battle.ts:3019-3022,3081-3095` |
+| `test_replacing_fainted_pokemon_does_not_run_the_end_of_turn` | `sim/battle.ts:3019-3022`, `sim/battle-actions.ts:198-200` |
 
 ## tests/test_speed_tie.rs
 
@@ -597,9 +608,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_spikes_damage_by_layers` | `data/mods/gen4/moves.ts:1270-1274` |
 | `test_spikes_spare_flying_and_levitate_pokemon` | `data/mods/gen4/moves.ts:1271`, `sim/pokemon.ts:2170-2182` |
 | `test_gen3_endure_changes_only_lethal_damage_and_sturdy_does_not_save` | `data/mods/gen4/moves.ts:430-441`, `data/mods/gen4/abilities.ts:493-497` |
+| `test_recharge_turn_runs_the_end_of_turn_when_the_foe_switches` | `data/conditions.ts:364-373`, `sim/battle.ts:3019-3022` |
+| `test_slow_baton_pass_runs_the_end_of_turn_after_the_relay` | `sim/battle.ts:3019-3022,3081-3095` |
+| `test_replacing_fainted_pokemon_does_not_run_the_end_of_turn` | `sim/battle.ts:3019-3033` |
 
 ## tests/test_pivot_search.rs
 
 | Function | Sources |
 | --- | --- |
 | `a_pivot_at_the_horizon_includes_the_pending_foe_action` | `sim/battle-actions.ts:1370-1372`, `sim/battle.ts:2954-2985` |
+| `a_slow_baton_pass_finishes_its_turn_with_the_residuals` | `sim/battle.ts:3019-3022,3081-3095` |
