@@ -331,7 +331,13 @@ define_enum_with_from_str! {
         UNBURDEN,
         UPROAR,
         YAWN,
-        TRAPPED
+        TRAPPED,
+        FALLEN0,
+        FALLEN1,
+        FALLEN2,
+        FALLEN3,
+        FALLEN4,
+        FALLEN5
         $(,$extra)*
     },
     default = NONE
@@ -362,6 +368,15 @@ impl PokemonVolatileStatus {
         Self::PARTIALLYTRAPPED,
     ];
 
+    pub(crate) const FALLEN: [Self; 6] = [
+        Self::FALLEN0,
+        Self::FALLEN1,
+        Self::FALLEN2,
+        Self::FALLEN3,
+        Self::FALLEN4,
+        Self::FALLEN5,
+    ];
+
     pub(crate) fn timed_index(self) -> Option<usize> {
         Self::TIMED.iter().position(|status| *status == self)
     }
@@ -376,6 +391,19 @@ impl Side {
             return true;
         }
         !choice.sleep_talk_move && self.disabled_move() == Some(choice.move_id)
+    }
+
+    pub(crate) fn has_rampage_or_gorilla_lock(&self) -> bool {
+        self.volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+            || self.get_active_immutable().ability == Abilities::GORILLATACTICS
+    }
+
+    pub(crate) fn choice_lock_suspended(&self) -> bool {
+        self.volatile_statuses
+            .contains(&PokemonVolatileStatus::EMBARGO)
+            && self.get_active_immutable().item.is_choice()
+            && !self.has_rampage_or_gorilla_lock()
     }
 
     pub(crate) fn disabled_move(&self) -> Option<Choices> {
@@ -759,10 +787,11 @@ impl Pokemon {
         taunted: bool,
         can_tera: bool,
         side_can_mega: bool,
+        choice_lock_suspended: bool,
     ) {
         let mut iter = self.moves.into_iter();
         while let Some(p) = iter.next() {
-            if !p.disabled && p.pp > 0 {
+            if (!p.disabled || choice_lock_suspended) && p.pp > 0 {
                 match last_used_move {
                     LastUsedMove::Move(last_used_move) => {
                         if encored && last_used_move != &iter.pokemon_move_index {
@@ -1377,6 +1406,7 @@ impl State {
                 taunted,
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
+                self.side_one.choice_lock_suspended(),
             );
             self.side_one.retain_unblocked_moves(&mut s1_options);
         }
@@ -1408,6 +1438,7 @@ impl State {
                 taunted,
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
+                self.side_two.choice_lock_suspended(),
             );
             self.side_two.retain_unblocked_moves(&mut s2_options);
         }
@@ -1498,6 +1529,7 @@ impl State {
                 taunted,
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
+                self.side_one.choice_lock_suspended(),
             );
             self.side_one.retain_unblocked_moves(&mut side_one_options);
             if !self.side_one.trapped(side_two_active) {
@@ -1529,6 +1561,7 @@ impl State {
                 taunted,
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
+                self.side_two.choice_lock_suspended(),
             );
             self.side_two.retain_unblocked_moves(&mut side_two_options);
             if !self.side_two.trapped(side_one_active) {
