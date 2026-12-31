@@ -72,10 +72,10 @@ pub(crate) fn reset_confusion_duration(
 }
 
 #[cfg(not(feature = "champions"))]
-const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
+pub const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
 
 #[cfg(feature = "champions")]
-const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (11, 11, 11, 11, 11, 11);
+pub const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (11, 11, 11, 11, 11, 11);
 
 #[derive(Debug, PartialEq, Copy, Clone)]
 pub enum SideReference {
@@ -3943,6 +3943,16 @@ mod checked {
 
         pub(super) fn validate(&self) -> Result<(), String> {
             check((1..=100).contains(&self.level), "level", || self.level)?;
+            #[cfg(feature = "champions")]
+            {
+                let (hp, attack, defense, special_attack, special_defense, speed) = self.evs;
+                let points = [hp, attack, defense, special_attack, special_defense, speed];
+                check(
+                    points.iter().all(|&value| value <= 32),
+                    "Champions stat points",
+                    || format!("{points:?}"),
+                )?;
+            }
             check(
                 (1..=MAX_HP).contains(&self.maxhp) && (0..=self.maxhp).contains(&self.hp),
                 "hp",

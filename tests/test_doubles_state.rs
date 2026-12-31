@@ -10,8 +10,14 @@ use poke_engine::state::{
     SINGLES_SIDE_FIELDS,
 };
 
+#[cfg(not(feature = "champions"))]
 const LAPRAS: &str = "LAPRAS,50,WATER,ICE,WATER,ICE,220,250,NONE,NONE,LEFTOVERS,MODEST,4;0;0;252;0;252,100,120,150,140,90,NONE,0,0,220,ICEBEAM;false;16,SURF;false;24,PROTECT;true;16,TACKLE;false;35,false,false,WATER";
+#[cfg(feature = "champions")]
+const LAPRAS: &str = "LAPRAS,50,WATER,ICE,WATER,ICE,220,250,NONE,NONE,LEFTOVERS,MODEST,2;0;0;32;0;32,100,120,150,140,90,NONE,0,0,220,ICEBEAM;false;16,SURF;false;24,PROTECT;true;16,TACKLE;false;35,false,false,WATER";
+#[cfg(not(feature = "champions"))]
 const SCIZOR: &str = "SCIZOR,50,BUG,STEEL,BUG,STEEL,100,150,NONE,NONE,NONE,ADAMANT,252;252;0;0;4;0,200,140,60,100,85,BURN,0,0,118,TACKLE;false;35,PROTECT;false;16,NONE;false;32,NONE;false;32,false,false,BUG";
+#[cfg(feature = "champions")]
+const SCIZOR: &str = "SCIZOR,50,BUG,STEEL,BUG,STEEL,100,150,NONE,NONE,NONE,ADAMANT,32;32;0;0;2;0,200,140,60,100,85,BURN,0,0,118,TACKLE;false;35,PROTECT;false;16,NONE;false;32,NONE;false;32,false,false,BUG";
 const FAINTED: &str = "PIKACHU,50,ELECTRIC,TYPELESS,ELECTRIC,TYPELESS,0,110,NONE,NONE,NONE,SERIOUS,0;0;0;0;0;0,60,50,60,60,110,NONE,0,0,6,TACKLE;false;35,NONE;false;32,NONE;false;32,NONE;false;32,false,false,ELECTRIC";
 
 const SLOT_A: &str = "0=0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0;2;0;0=CONFUSION:=1;0;0;0;0;0=0=1=0=0=0=0=0=-1=0=0=0=0=false=NONE=false=false=false=move:0=false";
@@ -218,7 +224,7 @@ fn test_malformed_states_are_errors() {
         valid.replacen("MODEST", "NOTANATURE", 1),
         valid.replacen("ICEBEAM;false;16", "NOTAMOVE;false;16", 1),
         valid.replacen("ICEBEAM;false;16", "ICEBEAM;false", 1),
-        valid.replacen("4;0;0;252;0;252", "4;0;0;252;0", 1),
+        valid.replacen(LAPRAS.split(',').nth(12).unwrap(), "4;0;0;32;0", 1),
         valid.replacen("move:0", "move:4", 1),
         valid.replacen("switch:1", "switch:6", 1),
         valid.replacen("=1=0=-2=1/", "=1=0=-3=1/", 1),
