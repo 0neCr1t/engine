@@ -1111,7 +1111,7 @@ pub fn choice_before_move(
     }
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
-        choice_before_move_doubles(state, choice, attacking_side_ref, instructions);
+        choice_before_move_doubles(state, choice, attacking_side_ref);
     }
 }
 
@@ -2190,7 +2190,6 @@ fn choice_before_move_doubles(
     state: &mut State,
     choice: &mut Choice,
     attacking_side_ref: &SideReference,
-    instructions: &mut StateInstructions,
 ) {
     if matches!(choice.move_id, Choices::FAKEOUT | Choices::FIRSTIMPRESSION) {
         if matches!(
@@ -2291,15 +2290,6 @@ fn choice_before_move_doubles(
         Items::WHITEHERB => choice.fling_effect = FlingEffect::WhiteHerb,
         _ => {}
     }
-    push_and_apply(
-        state,
-        instructions,
-        Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: *attacking_side_ref,
-            current_item: item,
-            new_item: Items::NONE,
-        }),
-    );
 }
 
 #[cfg(feature = "doubles")]
