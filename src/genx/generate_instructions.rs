@@ -1,7 +1,7 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, end_fainted_strong_weather, focused_abilities,
+    ability_on_switch_out, break_blocking_forme, end_fainted_strong_weather, focused_abilities,
     ignores_target_ability_with, move_modifier_abilities, remove_unburden, usable_ability,
     Abilities,
 };
@@ -41,6 +41,7 @@ use crate::instruction::{
 use crate::instruction::{ChangeAbilityInstruction, ToggleTerastallizedInstruction};
 use crate::instruction::{DecrementFutureSightInstruction, FormeChangeInstruction};
 use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
+use crate::pokemon::PokemonName;
 
 use super::damage_calc::calculate_futuresight_damage;
 use super::damage_calc::{
@@ -2297,6 +2298,61 @@ pub(super) fn damage_after_survival(
     hp
 }
 
+fn substitute_takes_hit(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> bool {
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
+    defending_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::SUBSTITUTE)
+        && !choice.flags.sound
+        && attacking_side.get_active_immutable().ability != Abilities::INFILTRATOR
+        && !champions_stalwart(state, attacking_side_ref)
+}
+
+pub(super) fn forme_absorbs_hit(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> bool {
+    if !choice.blocked_by_forme || substitute_takes_hit(state, choice, attacking_side_ref) {
+        return false;
+    }
+    let defender = state
+        .get_side_immutable(&attacking_side_ref.get_other_side())
+        .get_active_immutable();
+    match defender.id {
+        PokemonName::MIMIKYU | PokemonName::MIMIKYUTOTEM => true,
+        PokemonName::EISCUE => choice.category == MoveCategory::Physical,
+        _ => false,
+    }
+}
+
+pub(super) fn forme_absorbs_move(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> bool {
+    choice.multi_hit() == MultiHitMove::None && forme_absorbs_hit(state, choice, attacking_side_ref)
+}
+
+fn calculate_hit_damage(
+    state: &mut State,
+    attacking_side_ref: &SideReference,
+    choice: &Choice,
+) -> Option<(i16, i16)> {
+    if !forme_absorbs_hit(state, choice, attacking_side_ref) {
+        return calculate_damage(state, attacking_side_ref, choice, DamageRolls::Max);
+    }
+    let mut broken = StateInstructions::default();
+    break_blocking_forme(state, attacking_side_ref, &mut broken);
+    let damage = calculate_damage(state, attacking_side_ref, choice, DamageRolls::Max);
+    state.reverse_instructions(&broken.instruction_list);
+    damage
+}
+
 fn generate_instructions_from_damage(
     mut state: &mut State,
     choice: &mut Choice,
@@ -2330,17 +2386,11 @@ fn generate_instructions_from_damage(
 
     if percent_hit > 0.0 {
         let should_use_damage_dealt = state.use_damage_dealt;
-        let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
-        let attacking_pokemon = attacking_side.get_active_immutable();
+        let substitute_hit = substitute_takes_hit(state, choice, attacking_side_ref);
+        let absorbed = forme_absorbs_hit(state, choice, attacking_side_ref);
         let damage_dealt;
         let mut drain = choice.drain;
-        if defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::SUBSTITUTE)
-            && !choice.flags.sound
-            && attacking_pokemon.ability != Abilities::INFILTRATOR
-            && !champions_stalwart(state, attacking_side_ref)
-        {
+        if substitute_hit {
             let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
             damage_dealt = cmp::min(calculated_damage, defending_side.substitute_health);
             let substitute_damage_dealt = cmp::min(calculated_damage, damage_dealt);
@@ -2383,6 +2433,8 @@ fn generate_instructions_from_damage(
             }
 
             result.hit_sub = true;
+        } else if absorbed {
+            damage_dealt = 0;
         } else {
             damage_dealt = damage_after_survival(
                 state,
@@ -2456,6 +2508,9 @@ fn generate_instructions_from_damage(
             result.amount = damage_dealt;
         }
         if defer_effects {
+            if absorbed {
+                break_blocking_forme(state, attacking_side_ref, incoming_instructions);
+            }
             return result;
         }
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
@@ -2480,7 +2535,7 @@ fn generate_instructions_from_damage(
         }
 
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
-        if let Some(recoil_fraction) = choice.recoil {
+        if let Some(recoil_fraction) = choice.recoil.filter(|_| !absorbed) {
             let recoil_amount = (damage_dealt as f32 * recoil_fraction) as i16;
             let damage_amount = cmp::min(recoil_amount, attacking_pokemon.hp);
             let recoil_instruction = Instruction::Damage(DamageInstruction {
@@ -2499,6 +2554,9 @@ fn generate_instructions_from_damage(
             &mut incoming_instructions,
             result.hit_sub,
         );
+        if absorbed {
+            break_blocking_forme(state, attacking_side_ref, incoming_instructions);
+        }
     }
     result
 }
@@ -2962,7 +3020,7 @@ fn before_doubles_recipient(
     attacker: SideReference,
     ins: &mut StateInstructions,
 ) {
-    ability_before_doubles_recipient(state, choice, &attacker, ins);
+    ability_before_doubles_recipient(state, choice, &attacker);
     item_before_move_against(state, choice, &attacker, ins);
 }
 
@@ -3255,15 +3313,15 @@ pub(crate) fn generate_doubles_hit(
         }
     }
     let (attacker, defender) = state.get_both_sides_immutable(&side_ref);
-    let target = defender.get_active_immutable();
     let fixed = recipient.fixed_damage.or_else(|| {
-        choice
-            .move_id
-            .fixed_damage(attacker.get_active_immutable(), target)
+        choice.move_id.fixed_damage(
+            attacker.get_active_immutable(),
+            defender.get_active_immutable(),
+        )
     });
     let damage = fixed
         .map(|damage| (damage, damage))
-        .or_else(|| calculate_damage(state, &side_ref, &choice, DamageRolls::Max));
+        .or_else(|| calculate_hit_damage(state, &side_ref, &choice));
     if damage == Some((0, 0)) {
         generate_instructions_from_damage(
             state,
@@ -3282,13 +3340,15 @@ pub(crate) fn generate_doubles_hit(
         });
         return out;
     }
+    let defender = state.get_side_immutable(&side_ref.get_other_side());
+    let target = defender.get_active_immutable();
     let rolls = dice_for_doubles_hit(
         state,
         side_ref,
         &choice,
         target,
         damage,
-        fixed.is_some(),
+        fixed.is_some() || forme_absorbs_move(state, &choice, &side_ref),
         recipient.branch_on_damage,
     );
     let reactive_items = HitItems {
@@ -4088,7 +4148,7 @@ pub(crate) fn doubles_after_hit(
     impact: &DoublesImpact,
     ins: &mut StateInstructions,
 ) {
-    if impact.damage > 0 {
+    if impact.damage > 0 || impact.choice.blocked_by_forme {
         let user = state.get_side(&side_ref).get_active();
         let loafing = user.ability == Abilities::TRUANT;
         if loafing {
@@ -5271,7 +5331,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
             Some((fixed_damage, fixed_damage))
         }
     } else {
-        calculate_damage(state, &attacking_side, &choice, DamageRolls::Max)
+        calculate_hit_damage(state, &attacking_side, choice)
     };
     check_move_hit_or_miss(
         state,
@@ -5299,7 +5359,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
             defender_active,
             max_damage_dealt,
             max_crit_damage,
-            fixed_damage.is_some(),
+            fixed_damage.is_some() || forme_absorbs_move(state, choice, &attacking_side),
             branch_on_damage,
         ),
         None => ((1.0, 0), None),
@@ -9980,6 +10040,12 @@ pub fn calculate_damage_rolls(
 
     if choice.move_id == Choices::FUTURESIGHT {
         choice = MOVES.get(&Choices::FUTURESIGHT)?.clone();
+    }
+    if forme_absorbs_hit(&state, &choice, attacking_side_ref) {
+        let defender = state
+            .get_side_immutable(&attacking_side_ref.get_other_side())
+            .get_active_immutable();
+        return (defender.id != PokemonName::EISCUE).then(|| vec![0, 0]);
     }
 
     let mut return_vec = Vec::with_capacity(4);

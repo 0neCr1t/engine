@@ -1,3 +1,4 @@
+use super::abilities::break_blocking_forme;
 #[cfg(feature = "doubles")]
 use super::abilities::{
     ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
@@ -13,8 +14,8 @@ use super::damage_calc::{calculate_damage, poke_round, DamageRolls};
 #[cfg(feature = "doubles")]
 use super::doubles::ally::{focused, with_focus};
 use super::generate_instructions::{
-    add_remove_status_instructions, apply_boost_instruction, push_and_apply, set_terrain,
-    set_weather, substitute_stops_status_move,
+    add_remove_status_instructions, apply_boost_instruction, forme_absorbs_hit, push_and_apply,
+    set_terrain, set_weather, substitute_stops_status_move,
 };
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{
@@ -1342,6 +1343,27 @@ pub fn choice_hazard_clear(
     }
 }
 
+fn deal_retaliation_damage(
+    state: &mut State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+    damage_amount: i16,
+    instructions: &mut StateInstructions,
+) {
+    if forme_absorbs_hit(state, choice, attacking_side_ref) {
+        break_blocking_forme(state, attacking_side_ref, instructions);
+        return;
+    }
+    let target_ref = attacking_side_ref.get_other_side();
+    instructions
+        .instruction_list
+        .push(Instruction::Damage(DamageInstruction {
+            side_ref: target_ref,
+            damage_amount,
+        }));
+    state.get_side(&target_ref).get_active().hp -= damage_amount;
+}
+
 pub fn choice_special_effect(
     state: &mut State,
     choice: &mut Choice,
@@ -1391,13 +1413,13 @@ pub fn choice_special_effect(
                     defending_side.get_active_immutable().hp,
                 );
                 if damage_amount > 0 {
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Damage(DamageInstruction {
-                            side_ref: attacking_side_ref.get_other_side(),
-                            damage_amount: damage_amount,
-                        }));
-                    defending_side.get_active().hp -= damage_amount;
+                    deal_retaliation_damage(
+                        state,
+                        choice,
+                        attacking_side_ref,
+                        damage_amount,
+                        instructions,
+                    );
                 }
             }
         }
@@ -1412,13 +1434,13 @@ pub fn choice_special_effect(
                     defending_side.get_active_immutable().hp,
                 );
                 if damage_amount > 0 {
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Damage(DamageInstruction {
-                            side_ref: attacking_side_ref.get_other_side(),
-                            damage_amount: damage_amount,
-                        }));
-                    defending_side.get_active().hp -= damage_amount;
+                    deal_retaliation_damage(
+                        state,
+                        choice,
+                        attacking_side_ref,
+                        damage_amount,
+                        instructions,
+                    );
                 }
             }
         }
@@ -1432,13 +1454,13 @@ pub fn choice_special_effect(
                     defending_side.get_active_immutable().hp,
                 );
                 if damage_amount > 0 {
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Damage(DamageInstruction {
-                            side_ref: attacking_side_ref.get_other_side(),
-                            damage_amount: damage_amount,
-                        }));
-                    defending_side.get_active().hp -= damage_amount;
+                    deal_retaliation_damage(
+                        state,
+                        choice,
+                        attacking_side_ref,
+                        damage_amount,
+                        instructions,
+                    );
                 }
             }
         }
@@ -2652,6 +2674,8 @@ pub(super) fn run_beat_up_doubles(
                     }),
                 );
             }
+        } else if forme_absorbs_hit(state, &hit_choice, attacking_side_ref) {
+            break_blocking_forme(state, attacking_side_ref, instructions);
         } else {
             let dealt = damage_after_survival(
                 state,
