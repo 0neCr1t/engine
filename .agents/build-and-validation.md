@@ -123,16 +123,19 @@ With `CARGO_TARGET_DIR` set, give its path in `PARITY_BRIDGE`.
 
 [Makefile](../Makefile) has one target per generation that builds a release
 binary, `fmt` to format, and `test`, which runs the Rust gates of every feature,
-the `compile_error!` check and pytest for both Python builds. Its targets expect
-a POSIX shell.
+the `compile_error!` check and pytest for both Python builds. `golden` runs the
+golden corpus without doubles (`golden_singles`) and with them
+(`golden_doubles`). Its targets expect a POSIX shell.
 
 ## CI
 
-[tests.yml](../.github/workflows/tests.yml) runs `make ci` on Linux for every
-push and pull request to `main`: it installs the Python requirements, checks the
-Rust and Python formatting, and runs the gates of `test_ci`. It runs neither the
-golden corpus, the benchmark nor the Python examples; run those locally when the
-change affects them.
+[tests.yml](../.github/workflows/tests.yml) runs on Linux for every push and pull
+request to `main`. Its `build` job runs `make ci`: it installs the Python
+requirements, checks the Rust and Python formatting, and runs the gates of
+`test_ci`. Its `golden` job runs `make golden_singles` and `make golden_doubles`
+in parallel, outside `make ci`, and fails when the output of any case of the
+corpus changes. The workflow runs neither the benchmark nor the Python examples;
+run those locally when the change affects them.
 
 When a gate changes, change it here, in the Makefile and in the workflow in the
 same commit.

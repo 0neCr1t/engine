@@ -1,0 +1,10 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		ApplyVolatileStatus SideTwo: SPIKYSHIELD
+		Heal SideOne: -43
+		Heal SideOne: 21
+		RemoveVolatileStatus SideTwo: SPIKYSHIELD
+		ChangeSideCondition SideTwo Protect: 1
+
