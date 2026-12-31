@@ -19,6 +19,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `before_move` | `data/mods/gen2/scripts.ts:199-203`, `data/mods/gen3/scripts.ts:391-401`, `data/mods/gen4/moves.ts:1040-1056`, `sim/battle.ts:1324-1332` |
 
+## src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_move`, Sleep Talk without a move to call | `data/moves.ts:16883-16900`, `data/mods/gen2/moves.ts:650-663`, `data/mods/gen3/moves.ts:559-578` |
+
 ## src/gen1/generate_instructions.rs, src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
 
 | Function | Sources |
@@ -494,6 +500,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn` | `data/mods/gen1/conditions.ts:37-50,145-164`, `data/mods/gen1/moves.ts:716-720` |
 | `trick_room_from_both_sides_stays_active_when_the_first_is_fully_paralyzed` | `data/moves.ts:19956-19975`, `data/conditions.ts:40-45`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
 | `charge_beam_keeps_its_boost_chance_when_the_foe_triggers_the_ability_of_its_user` | `data/moves.ts:2321-2341`, `data/abilities.ts:2344-2352,4647-4655` |
+
+## tests/test_sleep_talk.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `data/moves.ts:16870-16906`, `data/mods/gen2/moves.ts:647-664`, `data/mods/gen3/moves.ts:557-579`, `data/conditions.ts:47-82`, `data/mods/gen2/conditions.ts:27-56`, `data/mods/gen3/conditions.ts:2-42`, `data/mods/gen4/conditions.ts:22-54`, `data/mods/champions/conditions.ts:11-30` |
 
 ## tests/test_gen3.rs
 
