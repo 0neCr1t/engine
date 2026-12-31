@@ -177,6 +177,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_pursuit_called_by_sleep_talk_hits_the_entering_pokemon_with_normal_power` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506` |
 | `test_replacement_of_a_fainted_protector_starts_without_its_streak`, `test_replacement_after_a_residual_knockout_starts_without_a_protect_streak`, `test_protector_knocked_out_by_a_residual_in_the_same_turn_leaves_no_streak`, `test_double_knockout_clears_both_protect_streaks`, `test_protect_streak_is_not_inherited_when_the_switched_in_pokemon_faints_first` | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 | `test_protect_streak_stays_with_the_pokemon_that_was_not_replaced`, `test_voluntary_switch_resets_the_protect_streak_at_the_end_of_the_turn`, `test_pivot_moves_reset_the_protect_streak_at_the_end_of_the_turn` | `data/conditions.ts:443-466`, `sim/battle-actions.ts:134`, `sim/pokemon.ts:1267-1288,1556` |
+| `test_wind_rider_is_immune_to_blizzard_and_air_cutter` | `data/moves.ts:236-249,1491-1510`, `data/abilities.ts:5540-5565` |
+| `test_sharpness_boosts_air_cutter_and_fury_cutter` | `data/moves.ts:236-249,6311-6343`, `data/abilities.ts:4175-4187` |
+| `test_swagger_accuracy_follows_the_generation` | `data/moves.ts:18562-18579`, `data/mods/gen6/moves.ts:144-147` |
+| `test_take_down_recoil_is_a_quarter_of_the_damage` | `data/moves.ts:18922-18935`, `sim/battle-actions.ts:1443-1444` |
 
 ## tests/test_gen2_gen3_protect.rs
 
@@ -211,6 +215,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | File level | `data/pokedex.ts`, `sim/team-validator.ts:1316`, `data/mods/champions/scripts.ts:24-39`, `data/mods/champions/{formats-data,items,learnsets,moves,scripts}.ts` |
 | `nature_modifiers` | `data/moves.ts`, `data/mods/champions/moves.ts` |
 | `champions_pp` | `data/mods/champions/scripts.ts:4-8,41-43` |
+
+## tests/test_champions_move_data.rs
+
+| Function | Sources |
+| --- | --- |
+| `wind_and_slicing_moves_match_showdown` | `wind` and `slicing` flags of `data/moves.ts` and `data/mods/champions/moves.ts:149-152,205-215,256-259,620-624,897-900` |
 
 ## tests/test_doubles_abilities.rs
 
@@ -509,6 +519,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
 | `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
 | `champions_move_data_overrides_bp_accuracy_flags_and_secondaries` | `data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035` |
+| `beat_up_species_stats_do_not_depend_on_iv_nature_or_investment` | `data/moves.ts:1150-1168`, `data/pokedex.ts:14108-14121` |
+| `take_down_recoil_is_a_quarter_of_the_damage_in_doubles` | `data/moves.ts:18922-18935`, `sim/battle-actions.ts:1443-1444`, `data/mods/gen4/scripts.ts:184` |
+| `blizzard_and_air_cutter_are_wind_moves_in_doubles` | `data/moves.ts:236-249,1491-1510`, `data/abilities.ts:5522-5565` |
 
 ## tests/test_doubles_perf.rs
 
@@ -589,6 +602,20 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_recharge_turn_runs_the_end_of_turn_when_the_foe_switches` | `data/mods/gen2/scripts.ts:114-119`, `data/mods/gen2/conditions.ts:80-92` |
 | `test_slow_baton_pass_runs_the_end_of_turn_after_the_relay` | `data/mods/gen2/scripts.ts:139`, `data/mods/gen2/conditions.ts:80-92`, `sim/battle.ts:3019-3022,3081-3095` |
 | `test_replacing_fainted_pokemon_does_not_run_the_end_of_turn` | `sim/battle.ts:3019-3022`, `sim/battle-actions.ts:198-200` |
+
+## tests/test_move_data.rs
+
+| Function | Sources |
+| --- | --- |
+| `swagger_accuracy_follows_the_generation` | `data/moves.ts:18562-18579`, `data/mods/gen6/moves.ts:144-147` |
+| `take_down_recoil_is_a_quarter_of_the_damage` | `data/moves.ts:18922-18935` |
+
+## tests/test_state_text.rs
+
+| Function | Sources |
+| --- | --- |
+| `rockruff_dusk_is_read_and_written_back` | `data/pokedex.ts:14108-14121` |
+| `every_gen9_species_is_in_the_enum` | `tests/fixtures/gen9_species.txt` lists the gen9 species of `data/pokedex.ts` without `isNonstandard` |
 
 ## tests/test_speed_tie.rs
 

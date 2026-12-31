@@ -1699,9 +1699,6 @@
       "options: extra move blocked by Torment",
       "outcome: Anger Point: boosts"
     ],
-    "pr-0025#11": [
-      "probability: accuracy of Swagger"
-    ],
     "pr-0025#12": [
       "options: extra move blocked by Torment",
       "options: extra target of a charging move",
@@ -1733,9 +1730,6 @@
       "outcome: Anger Point: boosts",
       "outcome: Energy Ball: hp",
       "outcome: Skill Swap without the move: ability"
-    ],
-    "pr-0025#6": [
-      "probability: accuracy of Swagger"
     ],
     "pr-0025#7": [
       "options: extra target of a charging move",
@@ -3996,14 +3990,12 @@
       "outcome: Toxic Orb: status"
     ],
     "pr-0129#12": [
-      "outcome: Mountain Gale: action",
-      "probability: accuracy of Swagger"
+      "outcome: Mountain Gale: action"
     ],
     "pr-0129#13": [
       "outcome: Iron Defense: action",
       "outcome: confusion: CONFUSION turns",
-      "outcome: confusion: hp",
-      "probability: accuracy of Swagger"
+      "outcome: confusion: hp"
     ],
     "pr-0129#14": [
       "outcome: confusion: +CONFUSION",
@@ -4689,8 +4681,7 @@
     "pr-0160#1": [
       "outcome: Mega Evolution: weight",
       "outcome: Simple Beam: ability",
-      "outcome: Tearful Look: boosts",
-      "probability: accuracy of Swagger"
+      "outcome: Tearful Look: boosts"
     ],
     "pr-0160#10": [
       "outcome: confusion: +CONFUSION",
@@ -5514,9 +5505,6 @@
     "pr-0197#7": [
       "engine-error: state: added type is not represented"
     ],
-    "pr-0198#1": [
-      "probability: accuracy of Swagger"
-    ],
     "pr-0198#11": [
       "outcome: Power Swap: boosts"
     ],
@@ -5877,9 +5865,6 @@
     ],
     "pr-0214#14": [
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0214#7": [
-      "probability: accuracy of Swagger"
     ],
     "pr-0214#8": [
       "outcome: confusion: CONFUSION turns",

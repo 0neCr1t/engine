@@ -12,12 +12,14 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{
-    ChangeItemInstruction, DamageInstruction, Instruction, StateInstructions,
+    ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction, DamageInstruction,
+    DecrementPPInstruction, Instruction, StateInstructions,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
-    pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonIndex, PokemonMoveIndex,
-    PokemonNature, PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State,
+    pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonBoostableStat,
+    PokemonIndex, PokemonMoveIndex, PokemonNature, PokemonSideCondition, PokemonStatus,
+    PokemonType, SideReference, State,
 };
 
 use PokemonIndex::{P0, P1, P2, P3};
@@ -782,6 +784,11 @@ fn beat_up_species_stats_do_not_depend_on_iv_nature_or_investment() {
     assert_eq!(
         beat_up_hit_powers(&state.side_one)[0],
         if cfg!(feature = "gen4") { 10.0 } else { 12.0 }
+    );
+    state.side_one.pokemon[P0].id = PokemonName::ROCKRUFFDUSK;
+    assert_eq!(
+        beat_up_hit_powers(&state.side_one)[0],
+        if cfg!(feature = "gen4") { 10.0 } else { 11.0 }
     );
     state.side_one.pokemon[P0].id = PokemonName::GARCHOMP;
     state.side_one.pokemon[P0].base_ability = Abilities::IMPOSTER;
@@ -2731,6 +2738,84 @@ fn dragon_cheer_crit_stages_follow_effective_abilities() {
             cheer,
             move_id,
             chance
+        );
+    }
+}
+
+#[test]
+fn take_down_recoil_is_a_quarter_of_the_damage_in_doubles() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].attack = 314;
+    set_move(&mut state, A, P0, Choices::TAKEDOWN);
+
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[1].percentage, 85.0);
+    assert_eq!(
+        out[1].instruction_list,
+        vec![
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: A,
+                move_index: M0,
+                amount: 1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: B,
+                damage_amount: 174,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: A,
+                damage_amount: if cfg!(feature = "gen4") { 43 } else { 44 },
+            }),
+        ]
+    );
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn blizzard_and_air_cutter_are_wind_moves_in_doubles() {
+    for (attack, hit_chance, damage_amount) in [
+        (Choices::BLIZZARD, 63.0, 34),
+        (Choices::AIRCUTTER, 95.0, 19),
+    ] {
+        let mut state = battle();
+        state.side_two.pokemon[P0].ability = Abilities::WINDRIDER;
+        state.side_two.pokemon[P1].ability = Abilities::WINDPOWER;
+        set_move(&mut state, A, P0, attack);
+
+        let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+
+        assert_eq!(out[1].percentage, hit_chance);
+        assert_eq!(
+            out[1].instruction_list,
+            vec![
+                Instruction::DecrementPP(DecrementPPInstruction {
+                    side_ref: A,
+                    move_index: M0,
+                    amount: 1,
+                }),
+                Instruction::Boost(BoostInstruction {
+                    side_ref: B,
+                    stat: PokemonBoostableStat::Attack,
+                    amount: 1,
+                }),
+                Instruction::SwapSlots(B),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: B,
+                    damage_amount,
+                }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: B,
+                    volatile_status: PokemonVolatileStatus::CHARGE,
+                }),
+                Instruction::SwapSlots(B),
+            ]
         );
     }
 }
