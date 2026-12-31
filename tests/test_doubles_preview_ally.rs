@@ -1,16 +1,18 @@
 #![cfg(feature = "doubles")]
 
 use poke_engine::choices::{Choices, MOVES};
+use poke_engine::decision::{generate_instructions_from_side_actions, get_all_side_options};
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::damage_calc::{calculate_damage, DamageRolls};
 use poke_engine::engine::doubles::ally::generate_instructions_against_ally;
 use poke_engine::engine::doubles::preview::generate_instructions_for_vgc_team_preview;
 use poke_engine::engine::items::Items;
-use poke_engine::engine::state::Weather;
+use poke_engine::engine::state::{MoveChoice, SlotChoice, SlotTarget, Weather};
 use poke_engine::instruction::{
     ChangeStatusInstruction, DamageInstruction, DecrementPPInstruction, DisableMoveInstruction,
     Instruction, StateInstructions,
 };
+use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     ActiveSlot, BattlePosition, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
     PokemonStatus, PokemonType, SideReference, State,
@@ -361,4 +363,231 @@ fn test_actor_bookkeeping_stays_on_the_actor() {
     assert_eq!(4, actor.moves[&PokemonMoveIndex::M0].pp);
     assert!(actor.moves[&PokemonMoveIndex::M1].disabled);
     assert!(state.side_one.pokemon[PokemonIndex::P0].hp < 100);
+}
+
+#[test]
+fn vgc_preview_unselected_do_not_boost_last_respects_or_supreme_overlord() {
+    let mut state = doubles_state();
+    let s1_species = [
+        PokemonName::BASCULEGION,
+        PokemonName::KINGAMBIT,
+        PokemonName::SNORLAX,
+        PokemonName::PIKACHU,
+        PokemonName::GLACEON,
+        PokemonName::SYLVEON,
+    ];
+    let s2_species = [
+        PokemonName::HIPPOWDON,
+        PokemonName::DONPHAN,
+        PokemonName::CLEFABLE,
+        PokemonName::AUDINO,
+        PokemonName::AZUMARILL,
+        PokemonName::ESPEON,
+    ];
+    for (i, &id) in s1_species.iter().enumerate() {
+        let p = &mut state.side_one.pokemon.pkmn[i];
+        p.id = id;
+        p.types = (PokemonType::NORMAL, PokemonType::TYPELESS);
+        p.base_types = p.types;
+        p.hp = 300;
+        p.maxhp = 300;
+        p.attack = 200;
+        p.defense = 100;
+        p.speed = 200 - i as i16 * 10;
+        p.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    }
+    for (i, &id) in s2_species.iter().enumerate() {
+        let p = &mut state.side_two.pokemon.pkmn[i];
+        p.id = id;
+        p.types = (PokemonType::GROUND, PokemonType::TYPELESS);
+        p.base_types = p.types;
+        p.hp = 2000;
+        p.maxhp = 2000;
+        p.defense = 100;
+        p.speed = 20 - i as i16;
+        p.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    }
+    state.side_one.pokemon[PokemonIndex::P0]
+        .replace_move(PokemonMoveIndex::M0, Choices::LASTRESPECTS);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SUPREMEOVERLORD;
+    state.side_one.pokemon[PokemonIndex::P1].base_ability = Abilities::SUPREMEOVERLORD;
+    state.side_one.pokemon[PokemonIndex::P1]
+        .replace_move(PokemonMoveIndex::M0, Choices::KOWTOWCLEAVE);
+    state.team_preview = true;
+
+    let pick = [
+        PokemonIndex::P0,
+        PokemonIndex::P1,
+        PokemonIndex::P2,
+        PokemonIndex::P3,
+    ];
+    let before = format!("{state:?}");
+    let branches = preview(&mut state, pick, pick);
+    assert_eq!(branches.len(), 1);
+    let list = &branches[0].instruction_list;
+    for expected in [
+        Instruction::TeamPreviewFaintIndex(
+            SideReference::SideOne,
+            PokemonIndex::P4,
+            PokemonName::GLACEON,
+            300,
+        ),
+        Instruction::TeamPreviewFaintIndex(
+            SideReference::SideOne,
+            PokemonIndex::P5,
+            PokemonName::SYLVEON,
+            300,
+        ),
+        Instruction::TeamPreviewFaintIndex(
+            SideReference::SideTwo,
+            PokemonIndex::P4,
+            PokemonName::AZUMARILL,
+            2000,
+        ),
+        Instruction::TeamPreviewFaintIndex(
+            SideReference::SideTwo,
+            PokemonIndex::P5,
+            PokemonName::ESPEON,
+            2000,
+        ),
+    ] {
+        assert!(list.contains(&expected));
+    }
+
+    state.apply_instructions(list);
+    assert!(!state.team_preview);
+    assert_eq!(state.side_one.num_fainted_pkmn(), 0);
+    assert_eq!(state.side_two.num_fainted_pkmn(), 0);
+    assert_eq!(
+        state.side_one.bench_indices(),
+        vec![PokemonIndex::P2, PokemonIndex::P3]
+    );
+    assert_eq!(state.battle_is_over(), 0.0);
+    assert!(!state.battle_has_ended());
+    for unselected in [PokemonIndex::P4, PokemonIndex::P5] {
+        assert_eq!(state.side_one.pokemon[unselected].id, PokemonName::NONE);
+        assert_eq!(state.side_one.pokemon[unselected].hp, 0);
+        assert_eq!(state.side_two.pokemon[unselected].id, PokemonName::NONE);
+        assert_eq!(state.side_two.pokemon[unselected].hp, 0);
+    }
+
+    let reloaded = State::try_deserialize(&state.serialize()).unwrap();
+    assert_eq!(reloaded.side_one.num_fainted_pkmn(), 0);
+    let (s1_opts, _) = get_all_side_options(&state);
+    assert!(s1_opts.iter().all(|a| {
+        !matches!(
+            a[0].choice,
+            MoveChoice::Switch(PokemonIndex::P4 | PokemonIndex::P5)
+        ) && !matches!(
+            a[1].choice,
+            MoveChoice::Switch(PokemonIndex::P4 | PokemonIndex::P5)
+        )
+    }));
+
+    let s1_turn = [
+        SlotChoice {
+            choice: MoveChoice::Move(PokemonMoveIndex::M0),
+            target: SlotTarget::Foe(0),
+        },
+        SlotChoice {
+            choice: MoveChoice::Move(PokemonMoveIndex::M0),
+            target: SlotTarget::Foe(1),
+        },
+    ];
+    let s2_turn = [
+        SlotChoice {
+            choice: MoveChoice::Move(PokemonMoveIndex::M0),
+            target: SlotTarget::None,
+        },
+        SlotChoice {
+            choice: MoveChoice::Move(PokemonMoveIndex::M0),
+            target: SlotTarget::None,
+        },
+    ];
+
+    let turn_0 = generate_instructions_from_side_actions(&mut state, &s1_turn, &s2_turn, false);
+    assert_eq!(turn_0.len(), 1);
+    assert_branches(&mut state, &turn_0);
+    let mut after_0 = state.clone();
+    after_0.apply_instructions(&turn_0[0].instruction_list);
+    assert_eq!(2000 - after_0.side_two.pokemon[PokemonIndex::P0].hp, 79);
+    assert_eq!(2000 - after_0.side_two.pokemon[PokemonIndex::P1].hp, 133);
+
+    let mut swapped = state.clone();
+    swapped.side_one.swap_slots();
+    let kowtow = MOVES.get(&Choices::KOWTOWCLEAVE).unwrap();
+    assert_eq!(
+        calculate_damage(&swapped, &SideReference::SideOne, kowtow, DamageRolls::Max)
+            .map(|(d, _)| d),
+        Some(144)
+    );
+
+    let ally_0 = [
+        SlotChoice::NONE,
+        SlotChoice {
+            choice: MoveChoice::Move(PokemonMoveIndex::M0),
+            target: SlotTarget::Own(0),
+        },
+    ];
+    let ally_turn_0 = generate_instructions_from_side_actions(&mut state, &ally_0, &s2_turn, false);
+    assert_eq!(ally_turn_0.len(), 1);
+    assert_branches(&mut state, &ally_turn_0);
+    let mut after_ally_0 = state.clone();
+    after_ally_0.apply_instructions(&ally_turn_0[0].instruction_list);
+    assert_eq!(
+        300 - after_ally_0.side_one.pokemon[PokemonIndex::P0].hp,
+        133
+    );
+
+    state.side_one.pokemon[PokemonIndex::P2].hp = 0;
+    assert_eq!(state.side_one.num_fainted_pkmn(), 1);
+    let mut swapped_1 = state.clone();
+    swapped_1.side_one.swap_slots();
+    assert_eq!(
+        calculate_damage(
+            &swapped_1,
+            &SideReference::SideOne,
+            kowtow,
+            DamageRolls::Max
+        )
+        .map(|(d, _)| d),
+        Some(159)
+    );
+    let turn_1 = generate_instructions_from_side_actions(&mut state, &s1_turn, &s2_turn, false);
+    assert_eq!(turn_1.len(), 1);
+    assert_branches(&mut state, &turn_1);
+    let mut after_1 = state.clone();
+    after_1.apply_instructions(&turn_1[0].instruction_list);
+    assert_eq!(2000 - after_1.side_two.pokemon[PokemonIndex::P0].hp, 157);
+    assert_eq!(2000 - after_1.side_two.pokemon[PokemonIndex::P1].hp, 147);
+
+    let ally_turn_1 = generate_instructions_from_side_actions(&mut state, &ally_0, &s2_turn, false);
+    assert_eq!(ally_turn_1.len(), 1);
+    assert_branches(&mut state, &ally_turn_1);
+    let mut after_ally_1 = state.clone();
+    after_ally_1.apply_instructions(&ally_turn_1[0].instruction_list);
+    assert_eq!(
+        300 - after_ally_1.side_one.pokemon[PokemonIndex::P0].hp,
+        147
+    );
+
+    let mut gas_state = state.clone();
+    gas_state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::NEUTRALIZINGGAS;
+    let turn_gas =
+        generate_instructions_from_side_actions(&mut gas_state, &s1_turn, &s2_turn, false);
+    let mut after_gas = gas_state.clone();
+    after_gas.apply_instructions(&turn_gas[0].instruction_list);
+    assert_eq!(2000 - after_gas.side_two.pokemon[PokemonIndex::P0].hp, 157);
+    assert_eq!(2000 - after_gas.side_two.pokemon[PokemonIndex::P1].hp, 133);
+
+    let mut end_state = state.clone();
+    for idx in pick {
+        end_state.side_one.pokemon[idx].hp = 0;
+    }
+    assert_eq!(end_state.battle_is_over(), -1.0);
+    assert!(end_state.battle_has_ended());
+
+    state.side_one.pokemon[PokemonIndex::P2].hp = 300;
+    state.reverse_instructions(list);
+    assert_eq!(format!("{state:?}"), before);
 }

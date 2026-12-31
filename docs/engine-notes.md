@@ -39,9 +39,9 @@ PP" row in
   `ChangeAbilityInstruction.ability_change` hold the difference between two enum
   indices, not the new value. This makes them reversible without storing the old
   one.
-- `TeamPreviewFaintIndex`, used by the BSS preview, restores maximum HP when it
-  is reversed. It is exact only for reserves at full HP. The doubles preview uses
-  `TeamPreviewFaintHp`, which stores the previous HP.
+- `TeamPreviewFaintIndex`, used by both BSS and VGC team previews, stores the
+  previous species and HP and sets them to `NONE` and `0`. Reversing it restores
+  the exact roster, including damaged reserves.
 - `reset_damage_dealt` adds instructions without changing the side, because it
   runs before they are applied.
 
@@ -214,8 +214,9 @@ types, would change the damage.
   ignoring them, and removes the screens after the hit. In singles the result is
   right for a normal hit. Critical hits and users with Infiltrator already ignore
   screens, so they deal double damage by mistake.
-- Last Respects counts the Pokémon that are fainted now. It does not count one
-  that was revived.
+- Last Respects and Supreme Overlord count the Pokémon that have `0` HP and a
+  species other than `NONE`. They do not count unselected team-preview slots or
+  a Pokémon that was revived.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.

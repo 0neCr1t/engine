@@ -118,7 +118,7 @@
       "issue": 109
     },
     "outcome: Aerial Ace: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Anger Point: boosts": {
       "issue": 170
@@ -160,7 +160,7 @@
       "issue": 153
     },
     "outcome: Bone Rush: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Bounce: hp": {
       "issue": null
@@ -493,13 +493,13 @@
       "issue": 136
     },
     "outcome: Kowtow Cleave: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Lash Out: hp": {
       "issue": 162
     },
     "outcome: Last Respects: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Leaf Blade: hp": {
       "issue": 170
@@ -736,7 +736,7 @@
       "issue": 70
     },
     "outcome: Shadow Claw: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Shadow Sneak: species": {
       "issue": 57
@@ -844,7 +844,7 @@
       "issue": 109
     },
     "outcome: Syrup Bomb: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Tearful Look: boosts": {
       "issue": null
@@ -1294,7 +1294,7 @@
       "issue": 116
     },
     "probability: critical hit of Shadow Claw": {
-      "issue": 65
+      "issue": 730
     },
     "probability: critical hit of Sparkling Aria": {
       "issue": 194
