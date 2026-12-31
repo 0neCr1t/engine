@@ -25909,3 +25909,343 @@ fn test_sheer_force_boosts_attacks_and_removes_their_secondary_effects() {
         assert_eq!(initial_state, format!("{state:?}"), "{move_id:?}");
     }
 }
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_glaiverush_user_takes_double_damage_later_in_the_turn() {
+    let mut state = State::default();
+    state.side_one.get_active().speed = 200;
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.get_active().hp = 400;
+        side.get_active().maxhp = 400;
+    }
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::GLAIVERUSH,
+        Choices::TACKLE,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 94,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 97,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_glaiverush_exposure_makes_attacks_certain_and_doubled_until_the_user_acts() {
+    let remove_exposure = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+    });
+    let damage = |damage_amount| {
+        Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideOne,
+            damage_amount,
+        })
+    };
+    let drop = Instruction::Boost(BoostInstruction {
+        side_ref: SideReference::SideOne,
+        stat: PokemonBoostableStat::SpecialDefense,
+        amount: -1,
+    });
+    for (user_speed, expected) in [
+        (
+            50,
+            vec![
+                (90.0, vec![damage(377), remove_exposure.clone()]),
+                (
+                    10.0,
+                    vec![damage(377), drop.clone(), remove_exposure.clone()],
+                ),
+            ],
+        ),
+        (
+            200,
+            vec![
+                (30.0, vec![remove_exposure.clone()]),
+                (63.0, vec![remove_exposure.clone(), damage(188)]),
+                (
+                    7.0,
+                    vec![remove_exposure.clone(), damage(188), drop.clone()],
+                ),
+            ],
+        ),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().speed = user_speed;
+        state.side_one.get_active().hp = 400;
+        state.side_one.get_active().maxhp = 400;
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::GLAIVERUSH);
+
+        let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::SPLASH,
+            Choices::FOCUSBLAST,
+        );
+
+        assert_eq!(vec_of_instructions.len(), expected.len(), "{}", user_speed);
+        for (branch, (percentage, instruction_list)) in vec_of_instructions.iter().zip(expected) {
+            assert!(
+                (branch.percentage - percentage).abs() < 0.001,
+                "{}",
+                user_speed
+            );
+            assert_eq!(branch.instruction_list, instruction_list, "{}", user_speed);
+        }
+    }
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_glaiverush_leaves_the_user_exposed_only_when_it_hits() {
+    let exposure = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+    });
+    let protect = [
+        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::PROTECT,
+        }),
+        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::PROTECT,
+        }),
+        Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+            side_ref: SideReference::SideTwo,
+            side_condition: PokemonSideCondition::Protect,
+            amount: 1,
+        }),
+    ];
+    let into_substitute = [
+        Instruction::DamageSubstitute(DamageInstruction {
+            side_ref: SideReference::SideTwo,
+            damage_amount: 94,
+        }),
+        exposure.clone(),
+    ];
+    for (target_move, target_type, substitute, expected) in [
+        (Choices::PROTECT, PokemonType::NORMAL, 0, &protect[..]),
+        (Choices::SPLASH, PokemonType::FAIRY, 0, &[]),
+        (
+            Choices::SPLASH,
+            PokemonType::NORMAL,
+            100,
+            &into_substitute[..],
+        ),
+    ] {
+        let mut state = State::default();
+        state.side_two.get_active().types.0 = target_type;
+        if substitute > 0 {
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::SUBSTITUTE);
+            state.side_two.substitute_health = substitute;
+        }
+
+        let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::GLAIVERUSH,
+            target_move,
+        );
+
+        assert_eq!(vec_of_instructions.len(), 1, "{target_move:?}");
+        assert_eq!(
+            vec_of_instructions[0].instruction_list, expected,
+            "{target_move:?} {target_type:?}"
+        );
+    }
+
+    let mut state = State::default();
+    state.side_one.accuracy_boost = -1;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::GLAIVERUSH,
+        Choices::SPLASH,
+    );
+
+    assert_eq!(
+        vec_of_instructions,
+        vec![
+            StateInstructions {
+                percentage: 25.0,
+                instruction_list: vec![],
+            },
+            StateInstructions {
+                percentage: 75.0,
+                instruction_list: vec![
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: SideReference::SideTwo,
+                        damage_amount: 94,
+                    }),
+                    exposure,
+                ],
+            },
+        ]
+    );
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_glaiverush_exposure_ends_on_a_lost_action_but_not_while_waiting() {
+    let remove = |volatile_status| {
+        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status,
+        })
+    };
+    let exposed = || {
+        let mut state = State::default();
+        state.side_one.get_active().speed = 200;
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::GLAIVERUSH);
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+        state
+            .side_two
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+        state
+    };
+    let act = MoveChoice::Move(PokemonMoveIndex::M0);
+
+    let mut asleep = exposed();
+    asleep.side_one.get_active().status = PokemonStatus::SLEEP;
+    asleep.side_one.get_active().rest_turns = 3;
+    let mut loafing = exposed();
+    loafing
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    let mut recharging = exposed();
+    recharging
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::MUSTRECHARGE);
+    let mut waiting = exposed();
+    waiting.side_two.get_active().hp = 0;
+
+    for (mut state, side_one_move, side_two_move, expected) in [
+        (
+            asleep,
+            act.clone(),
+            act.clone(),
+            vec![
+                remove(PokemonVolatileStatus::GLAIVERUSH),
+                Instruction::DecrementRestTurns(DecrementRestTurnsInstruction {
+                    side_ref: SideReference::SideOne,
+                }),
+            ],
+        ),
+        (
+            loafing,
+            act.clone(),
+            act.clone(),
+            vec![
+                remove(PokemonVolatileStatus::GLAIVERUSH),
+                remove(PokemonVolatileStatus::TRUANT),
+            ],
+        ),
+        (
+            recharging,
+            MoveChoice::None,
+            act.clone(),
+            vec![
+                remove(PokemonVolatileStatus::GLAIVERUSH),
+                remove(PokemonVolatileStatus::MUSTRECHARGE),
+            ],
+        ),
+        (
+            waiting,
+            MoveChoice::None,
+            MoveChoice::Switch(PokemonIndex::P1),
+            vec![Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideTwo,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            })],
+        ),
+    ] {
+        let vec_of_instructions =
+            generate_instructions_with_state_assertion(&mut state, &side_one_move, &side_two_move);
+
+        assert_eq!(
+            vec_of_instructions,
+            vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: expected,
+            }]
+        );
+    }
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_glaiverush_exposure_does_not_make_a_bounced_move_certain() {
+    let mut state = State::default();
+    state.side_one.get_active().speed = 200;
+    state.side_two.get_active().ability = Abilities::MAGICBOUNCE;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::GLAIVERUSH);
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::WILLOWISP,
+        Choices::SPLASH,
+    );
+
+    let remove_exposure = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideTwo,
+        volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+    });
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 14.999998,
+            instruction_list: vec![remove_exposure.clone()],
+        },
+        StateInstructions {
+            percentage: 85.0,
+            instruction_list: vec![
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::BURN,
+                }),
+                remove_exposure,
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 6,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}

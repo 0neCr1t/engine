@@ -1945,11 +1945,19 @@ pub(crate) fn check_move_hit_or_miss(
     incoming_instructions: &mut StateInstructions,
     frozen_instructions: &mut Vec<StateInstructions>,
 ) {
-    let attacking_side = state.get_side(attacking_side_ref);
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
     let mut percent_hit =
         ((choice.accuracy / 100.0) * boosted_accuracy(attacking_side.accuracy_boost)).min(1.0);
+    if percent_hit > 0.0
+        && choice.aims_at_opponent()
+        && defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GLAIVERUSH)
+    {
+        percent_hit = 1.0;
+    }
     if Some((0, 0)) == damage {
         percent_hit = 0.0;
     }
@@ -2560,14 +2568,20 @@ pub(crate) fn prepare_doubles_move(
     }
 
     let struggle = choice.move_id == Choices::STRUGGLE;
-    let volatiles = &state.get_side_immutable(&side_ref).volatile_statuses;
     let stop = choice.move_id == Choices::NONE;
     let incapacitated = if stop {
         PokemonVolatileStatus::MUSTRECHARGE
     } else {
         PokemonVolatileStatus::TRUANT
     };
-    if volatiles.contains(&incapacitated) {
+    let incapacitated_now = state
+        .get_side_immutable(&side_ref)
+        .volatile_statuses
+        .contains(&incapacitated);
+    if !stop || incapacitated_now {
+        remove_residual_volatile(state, side_ref, PokemonVolatileStatus::GLAIVERUSH, &mut ins);
+    }
+    if incapacitated_now {
         push_and_apply(
             state,
             &mut ins,
@@ -4849,6 +4863,26 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     }
 }
 
+fn push_glaive_rush_removal(
+    side: &Side,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::GLAIVERUSH)
+    {
+        instructions
+            .instruction_list
+            .push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+                },
+            ));
+    }
+}
+
 #[inline]
 pub fn generate_instructions_from_move(
     state: &mut State,
@@ -4899,6 +4933,7 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
             .volatile_statuses
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
+            push_glaive_rush_removal(attacker_side, attacking_side, &mut incoming_instructions);
             incoming_instructions
                 .instruction_list
                 .push(Instruction::RemoveVolatileStatus(
@@ -4916,6 +4951,7 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         .volatile_statuses
         .contains(&PokemonVolatileStatus::TRUANT)
     {
+        push_glaive_rush_removal(attacker_side, attacking_side, &mut incoming_instructions);
         incoming_instructions
             .instruction_list
             .push(Instruction::RemoveVolatileStatus(
@@ -4965,6 +5001,13 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         final_instructions.push(incoming_instructions);
         return;
     }
+
+    remove_residual_volatile(
+        state,
+        attacking_side,
+        PokemonVolatileStatus::GLAIVERUSH,
+        &mut incoming_instructions,
+    );
 
     if choice.flags.charge {
         let side = state.get_side(&attacking_side);

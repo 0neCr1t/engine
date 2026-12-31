@@ -381,9 +381,6 @@
     "outcome: Future Sight: hp": {
       "issue": 158
     },
-    "outcome: Glaive Rush: -GLAIVERUSH": {
-      "issue": 55
-    },
     "outcome: Glaive Rush: hp": {
       "issue": 164
     },
@@ -897,9 +894,6 @@
     "outcome: Venoshock: hp": {
       "issue": 161
     },
-    "outcome: Volt Switch: hp": {
-      "issue": 55
-    },
     "outcome: Water Compaction: boosts": {
       "issue": 62
     },
@@ -1004,9 +998,6 @@
     },
     "outcome: flashfire: +FLASHFIRE": {
       "issue": null
-    },
-    "outcome: glaiverush: +GLAIVERUSH": {
-      "issue": 55
     },
     "outcome: lockedmove ended by a failed use: +LOCKEDMOVE": {
       "issue": 44
@@ -2727,12 +2718,6 @@
     "pr-0077#10": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0077#12": [
-      "outcome: Glaive Rush: -GLAIVERUSH"
-    ],
-    "pr-0077#13": [
-      "outcome: glaiverush: +GLAIVERUSH"
-    ],
     "pr-0077#2": [
       "options: extra target of a charging move"
     ],
@@ -4068,9 +4053,7 @@
       "probability: accuracy of Horn Drill"
     ],
     "pr-0141#11": [
-      "outcome: Double Team: boosts",
-      "outcome: Volt Switch: hp",
-      "outcome: glaiverush: +GLAIVERUSH"
+      "outcome: Double Team: boosts"
     ],
     "pr-0141#2": [
       "probability: accuracy of Sand Tomb"
@@ -4086,7 +4069,6 @@
     ],
     "pr-0141#8": [
       "outcome: Fire Spin: hp",
-      "outcome: Glaive Rush: -GLAIVERUSH",
       "outcome: Glaive Rush: hp",
       "outcome: no visible cause: hp",
       "probability: accuracy of Horn Drill"
@@ -5309,9 +5291,6 @@
       "outcome: confusion: hp",
       "probability: only in the engine: unseen effect on THERMALEXCHANGE: boosts"
     ],
-    "pr-0198#9": [
-      "outcome: Glaive Rush: -GLAIVERUSH"
-    ],
     "pr-0199#1": [
       "outcome: Mega Evolution: weight"
     ],
@@ -5703,7 +5682,6 @@
       "outcome: confusion: hp"
     ],
     "pr-0219#4": [
-      "outcome: Glaive Rush: -GLAIVERUSH",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0219#6": [
