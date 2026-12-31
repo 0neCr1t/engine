@@ -77,6 +77,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `add_after_action_instructions` | `data/mods/gen2/scripts.ts:114-119,139`, `data/mods/gen2/conditions.ts:2-15,80-115,232-257`, `data/mods/gen2/moves.ts:297-317`, `sim/battle-actions.ts:198-200` |
 | `cannot_use_move` after a knockout | `sim/battle.ts:2656-2662` |
+| `cancel_pivot_after_fainting` | `sim/battle.ts:2656-2662`, `sim/battle-actions.ts:89-96,130-132` |
 | `generate_instructions_from_switch` | `sim/pokemon.ts:1267-1288,1548-1552,2070-2080`, `data/mods/gen4/conditions.ts:102-105` |
 
 ## src/gen2/state.rs
@@ -601,6 +602,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_knocking_out_the_foe_avoids_the_residuals`, `test_residuals_follow_each_action_and_keep_their_total`, `test_status_from_the_slower_side_waits_until_the_next_action`, `test_two_turn_move_takes_the_residual_on_the_charging_turn` | `data/mods/gen2/scripts.ts:139`, `data/mods/gen2/conditions.ts:2-15,80-115`, `data/mods/gen2/moves.ts:297-317` |
 | `test_residuals_reach_a_pokemon_that_cannot_act`, `test_recharging_against_a_fast_baton_pass_takes_the_residual_once` | `data/mods/gen2/scripts.ts:114-119` |
 | `test_sleep_talk_takes_the_residual_once`, `test_sleep_talk_calling_baton_pass_takes_the_residual` | `data/mods/gen2/scripts.ts:137-139`, `data/mods/gen2/moves.ts:647-664` |
+| `test_pursuit_against_baton_pass_takes_the_residual_once` | `data/mods/gen2/scripts.ts:139` |
+| `test_fainting_after_sleep_talk_calls_baton_pass_asks_for_a_replacement` | `data/mods/gen2/scripts.ts:137-139`, `data/mods/gen2/moves.ts:297-317,647-664`, `sim/battle.ts:2656-2662`, `sim/battle-actions.ts:89-96,130-132` |
 | `test_switching_in_takes_the_status_damage_before_the_foe_acts`, `test_dragged_pokemon_takes_no_status_damage_on_entry`, `test_pursuit_knockout_leaves_no_status_damage` | `data/mods/gen2/conditions.ts:12-14,90-92,112-114`, `sim/battle-actions.ts:198-200` |
 | `test_fast_baton_pass_charges_the_recipient_and_the_pending_foe`, `test_baton_pass_without_reserves_avoids_the_residuals` | `data/mods/gen2/scripts.ts:139`, `sim/battle-actions.ts:198-200` |
 

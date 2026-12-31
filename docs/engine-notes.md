@@ -230,7 +230,9 @@ Gen2:
 
 - The user of Baton Pass takes no poison, burn or Leech Seed damage that turn,
   except when Sleep Talk calls the move. With no reserves left, the engine also
-  spares a user that flinches or cannot move.
+  spares an awake user that flinches or cannot move.
+- If that damage knocks out a user that Sleep Talk made use Baton Pass, a normal
+  replacement comes in instead of the recipient.
 - If the foe recharges while the first Pokémon uses Baton Pass, the foe takes its
   damage before the recipient comes in, so Leech Seed heals the user of the move.
 - A second Protect in a row always fails.

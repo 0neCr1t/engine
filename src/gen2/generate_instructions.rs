@@ -1733,16 +1733,44 @@ fn add_after_action_instructions(
     } else if choice.move_id == Choices::NONE {
         !foe_is_being_replaced
     } else {
-        !other_side.force_switch && !used_pivot_move(side, choice)
+        (!other_side.force_switch || foe_is_being_replaced) && !used_pivot_move(side, choice)
     };
     if takes_residuals {
         add_status_damage(state, side_ref, incoming_instructions);
         if !is_switch {
             add_leech_seed_damage(state, side_ref, incoming_instructions);
+            cancel_pivot_after_fainting(state, side_ref, incoming_instructions);
         }
     }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
+}
+
+fn cancel_pivot_after_fainting(
+    state: &mut State,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let side = state.get_side(side_ref);
+    if !side.force_switch || side.get_active_immutable().hp > 0 {
+        return;
+    }
+
+    side.force_switch = false;
+    incoming_instructions.instruction_list.push(match side_ref {
+        SideReference::SideOne => Instruction::ToggleSideOneForceSwitch,
+        SideReference::SideTwo => Instruction::ToggleSideTwoForceSwitch,
+    });
+    if side.baton_passing {
+        side.baton_passing = false;
+        incoming_instructions
+            .instruction_list
+            .push(Instruction::ToggleBatonPassing(
+                ToggleBatonPassingInstruction {
+                    side_ref: *side_ref,
+                },
+            ));
+    }
 }
 
 fn used_pivot_move(side: &Side, choice: &Choice) -> bool {
