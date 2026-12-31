@@ -168,6 +168,91 @@ fn simultaneous_replacements_install_both_before_weather() {
     );
 }
 
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn switch_in_weather_does_not_reorder_mega_evolutions() {
+    use poke_engine::engine::state::Weather;
+    use poke_engine::pokemon::PokemonName;
+
+    let mut state = battle();
+    let (fast, fast_stone, slow, slow_stone) = if cfg!(feature = "champions") {
+        (
+            PokemonName::ALAKAZAM,
+            Items::ALAKAZITE,
+            PokemonName::SCOVILLAIN,
+            Items::SCOVILLAINITE,
+        )
+    } else {
+        (
+            PokemonName::CHARIZARD,
+            Items::CHARIZARDITEY,
+            PokemonName::ABOMASNOW,
+            Items::ABOMASITE,
+        )
+    };
+    for (side, species, stone, speed, ability) in [
+        (&mut state.side_one, fast, fast_stone, 140, Abilities::NONE),
+        (
+            &mut state.side_two,
+            slow,
+            slow_stone,
+            80,
+            Abilities::CHLOROPHYLL,
+        ),
+    ] {
+        let lead = side.get_active();
+        lead.id = species;
+        lead.item = stone;
+        lead.speed = speed;
+        lead.ability = ability;
+        lead.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    }
+    let entrant = &mut state.side_two.pokemon[PokemonIndex::P2];
+    entrant.id = PokemonName::TORKOAL;
+    entrant.hp = 160;
+    entrant.ability = Abilities::DROUGHT;
+    let mega = SlotChoice {
+        choice: MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        target: SlotTarget::None,
+    };
+    let branches = turn(
+        &mut state,
+        [mega, SlotChoice::NONE],
+        [mega, switch(PokemonIndex::P2)],
+    );
+    assert!(!branches.is_empty());
+    for branch in branches {
+        let order: Vec<_> = branch
+            .instruction_list
+            .iter()
+            .filter_map(|instruction| {
+                if let Instruction::ToggleMegaEvolved(event) = instruction {
+                    Some(event.side_ref)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                poke_engine::state::SideReference::SideOne,
+                poke_engine::state::SideReference::SideTwo
+            ]
+        );
+        if !cfg!(feature = "champions") {
+            assert_eq!(
+                apply(&state, &branch).weather.weather_type,
+                if cfg!(feature = "gen8") {
+                    Weather::HAIL
+                } else {
+                    Weather::SNOW
+                }
+            );
+        }
+    }
+}
+
 #[cfg(feature = "gen4")]
 #[test]
 fn gen4_weather_priority_overrides_intimidate_speed() {
@@ -1688,4 +1773,135 @@ fn waiting_trace_copies_a_foe_that_faints_to_entry_hazards_from_gen5() {
             }
         );
     }
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn mega_evolution_terrain_activates_both_sides_seeds_before_moves() {
+    use poke_engine::instruction::BoostInstruction;
+    use poke_engine::pokemon::PokemonName;
+    use poke_engine::state::{PokemonBoostableStat, SideReference};
+
+    let mut state = battle();
+    let lead = state.side_one.get_active();
+    lead.id = PokemonName::RAICHU;
+    lead.item = Items::RAICHUNITEX;
+    lead.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    let partner = &mut state.side_one.pokemon[PokemonIndex::P1];
+    partner.item = Items::ELECTRICSEED;
+    partner.ability = Abilities::UNBURDEN;
+    partner.replace_move(PokemonMoveIndex::M0, Choices::SWORDSDANCE);
+    let foe = &mut state.side_two.pokemon[PokemonIndex::P1];
+    foe.item = Items::ELECTRICSEED;
+    foe.replace_move(PokemonMoveIndex::M0, Choices::IRONDEFENSE);
+
+    let actions = [
+        SlotChoice {
+            choice: MoveChoice::MoveMega(PokemonMoveIndex::M0),
+            target: SlotTarget::None,
+        },
+        action(SlotTarget::None),
+    ];
+    let branches = turn(
+        &mut state,
+        actions,
+        [SlotChoice::NONE, action(SlotTarget::None)],
+    );
+
+    assert_eq!(branches.len(), 1);
+    let branch = &branches[0];
+    let boosts: Vec<_> = branch
+        .instruction_list
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::Boost(BoostInstruction {
+                side_ref,
+                stat,
+                amount,
+            }) => Some((*side_ref, *stat, *amount)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(boosts.len(), 4);
+    for side in [SideReference::SideOne, SideReference::SideTwo] {
+        assert!(boosts[..2].contains(&(side, PokemonBoostableStat::Defense, 1)));
+    }
+    assert_eq!(
+        boosts[2..],
+        [
+            (SideReference::SideOne, PokemonBoostableStat::Attack, 2),
+            (SideReference::SideTwo, PokemonBoostableStat::Defense, 2),
+        ]
+    );
+    let mut after = apply(&state, branch);
+    assert_eq!(after.terrain.terrain_type, Terrain::ELECTRICTERRAIN);
+    for (side, defense) in [(&mut after.side_one, 1), (&mut after.side_two, 3)] {
+        side.swap_slots();
+        assert_eq!(side.get_active_immutable().item, Items::NONE);
+        assert_eq!(side.defense_boost, defense);
+    }
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn terrain_seed_is_consumed_at_max_defense_and_triggers_unburden() {
+    use poke_engine::instruction::BoostInstruction;
+    use poke_engine::pokemon::PokemonName;
+    use poke_engine::state::{PokemonBoostableStat, SideReference};
+
+    let mut state = battle();
+    let lead = state.side_one.get_active();
+    lead.id = PokemonName::RAICHU;
+    lead.item = Items::RAICHUNITEX;
+    lead.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    let partner = &mut state.side_one.pokemon[PokemonIndex::P1];
+    partner.item = Items::ELECTRICSEED;
+    partner.ability = Abilities::UNBURDEN;
+    partner.replace_move(PokemonMoveIndex::M0, Choices::SWORDSDANCE);
+    state.side_one.slot_b.as_mut().unwrap().defense_boost = 6;
+    let foe = &mut state.side_two.pokemon[PokemonIndex::P1];
+    foe.replace_move(PokemonMoveIndex::M0, Choices::IRONDEFENSE);
+
+    let actions = [
+        SlotChoice {
+            choice: MoveChoice::MoveMega(PokemonMoveIndex::M0),
+            target: SlotTarget::None,
+        },
+        action(SlotTarget::None),
+    ];
+    let branches = turn(
+        &mut state,
+        actions,
+        [SlotChoice::NONE, action(SlotTarget::None)],
+    );
+
+    assert_eq!(branches.len(), 1);
+    let branch = &branches[0];
+    let boosts: Vec<_> = branch
+        .instruction_list
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::Boost(BoostInstruction {
+                side_ref,
+                stat,
+                amount,
+            }) => Some((*side_ref, *stat, *amount)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        boosts,
+        [
+            (SideReference::SideOne, PokemonBoostableStat::Attack, 2),
+            (SideReference::SideTwo, PokemonBoostableStat::Defense, 2),
+        ]
+    );
+    let mut after = apply(&state, branch);
+    after.side_one.swap_slots();
+    assert_eq!(after.side_one.get_active_immutable().item, Items::NONE);
+    assert_eq!(after.side_one.defense_boost, 6);
+    assert!(after
+        .side_one
+        .volatile_statuses
+        .contains(&Volatile::UNBURDEN));
 }

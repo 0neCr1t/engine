@@ -1,0 +1,12 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		RemoveVolatileStatus SideOne: NONE
+		RemoveVolatileStatus SideOne: DESTINYBOND
+		Switch SideOne: P0 -> P1
+		ChangeWeather: NONE,-1 -> SUN,5
+		Switch SideTwo: P0 -> P1
+		Boost SideOne Attack: -1
+		DecrementWeatherTurnsRemaining
+
