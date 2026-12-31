@@ -168,6 +168,7 @@ fn stench_does_not_make_status_moves_flinch() {
 #[cfg(not(feature = "gen3"))]
 mod gen4_and_later {
     use super::*;
+    use poke_engine::engine::items::Items;
     use poke_engine::instruction::{BoostInstruction, ChangeSideConditionInstruction};
     use poke_engine::state::{PokemonBoostableStat, PokemonSideCondition};
 
@@ -262,6 +263,32 @@ mod gen4_and_later {
             PokemonVolatileStatus::DIG,
             vec![defender_heals(25)],
         );
+    }
+
+    #[test]
+    fn moves_that_skip_the_charge_are_absorbed_at_once() {
+        let mut sunny = damaged_defender(Choices::SOLARBEAM, Abilities::SAPSIPPER);
+        sunny.weather.weather_type = Weather::SUN;
+        sunny.weather.turns_remaining = -1;
+        let mut with_herb = damaged_defender(Choices::DIG, Abilities::EARTHEATER);
+        with_herb.side_one.get_active().item = Items::POWERHERB;
+
+        for (mut state, absorption) in [
+            (
+                sunny,
+                boost(SideReference::SideTwo, PokemonBoostableStat::Attack),
+            ),
+            (with_herb, defender_heals(25)),
+        ] {
+            let turn = branches(&mut state);
+
+            assert_eq!(turn.len(), 1);
+            assert!(turn[0].instruction_list.contains(&absorption));
+            assert!(!turn[0]
+                .instruction_list
+                .iter()
+                .any(|instruction| matches!(instruction, Instruction::ApplyVolatileStatus(_))));
+        }
     }
 
     #[test]

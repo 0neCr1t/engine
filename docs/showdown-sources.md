@@ -13,6 +13,12 @@ from Showdown.
 Tables copied from Showdown data are distributed under its MIT license, in
 [data/showdown-license.txt](../data/showdown-license.txt).
 
+## src/choices.rs
+
+| Function | Sources |
+| --- | --- |
+| `aims_at_opponent` | `target` of each move in `data/moves.ts` |
+
 ## src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
 
 | Function | Sources |
@@ -710,7 +716,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `surf_still_heals_water_absorb` | `data/abilities.ts:5375-5388` |
 | `self_targeted_moves_do_not_activate_the_ability_of_the_foe`, `burning_bulwark_does_not_activate_flash_fire` | `data/moves.ts:2023-2073,2267-2320,20965-20981` |
 | `spikes_are_set_against_earth_eater`, `magic_bounce_still_reflects_spikes` | `data/moves.ts:17507-17538`, `data/abilities.ts:1133-1146,2438-2465` |
-| `dive_charges_and_is_then_absorbed_by_water_absorb`, `solar_beam_charges_and_is_then_absorbed_by_sap_sipper`, `dig_charges_and_is_then_absorbed_by_earth_eater` | `data/moves.ts:3588-3631,3753-3800,17228-17263`, `data/abilities.ts:1133-1146,4024-4033,5375-5388` |
+| `dive_charges_and_is_then_absorbed_by_water_absorb`, `solar_beam_charges_and_is_then_absorbed_by_sap_sipper`, `dig_charges_and_is_then_absorbed_by_earth_eater`, `moves_that_skip_the_charge_are_absorbed_at_once` | `data/moves.ts:3588-3631,3753-3800,17228-17263`, `data/abilities.ts:1133-1146,4024-4033,5375-5388` |
 | `dig_charges_and_then_does_nothing_against_wonder_guard`, `meteor_beam_boosts_and_charges_against_wonder_guard` | `data/moves.ts:3588-3631,11749-11772`, `data/abilities.ts:5566-5584` |
 | `stench_does_not_make_status_moves_flinch`, `toxic_chain_does_not_poison_with_status_moves` | `data/abilities.ts:4613-4627,5102-5110` |
 

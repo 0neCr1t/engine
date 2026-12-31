@@ -208,9 +208,11 @@ These notes apply to gen4 and later unless they name another generation.
 - **Ice Face** turns the move into a status move. This removes the damage and
   keeps the secondary effects; setting the power to 0 would remove both.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
-- **Good as Gold:** `MoveTarget` does not separate the foe from the foe's side.
-  Stealth Rock, Spikes, Toxic Spikes and Sticky Web are therefore an explicit
-  list of exceptions. A new move that targets the foe's side must be added to it.
+- **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
+  field or the foe's side. `Choice::aims_at_opponent` lists the moves that
+  Showdown targets at `all` or `foeSide`. In singles, gen3 included, the ability
+  of the foe does not react to them, except Magic Bounce. Add a new field or
+  foe-side move to that list. Perish Song, Flower Shield and Teatime stay out.
 - **Mold Breaker:** `mold_breaker_ignores` lists the abilities it ignores, from
   Bulbapedia. Dark Aura and Fairy Aura are on it only in gen6 and gen7.
 - **Berries:** a move that inflicts a status uses up Lum Berry, or Chesto Berry
