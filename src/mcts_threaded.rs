@@ -380,9 +380,9 @@ fn run_mcts_loop(
 ) {
     let mut rng = rng();
     let mut path = Vec::with_capacity(16);
-    let mut current_iterations = started_iterations.load(Ordering::Acquire);
     match search_limit {
         SearchLimit::Time(max_time, max_iterations) => {
+            let mut current_iterations = started_iterations.load(Ordering::Acquire);
             while start_time.elapsed() < max_time && current_iterations < max_iterations {
                 mcts_iteration(
                     &root,
@@ -395,8 +395,9 @@ fn run_mcts_loop(
                 current_iterations = started_iterations.fetch_add(1, Ordering::AcqRel) + 1;
             }
         }
-        SearchLimit::Iterations(max_iterations) => loop {
-            for _ in 0..1000 {
+        SearchLimit::Iterations(max_iterations) => {
+            let limit = max_iterations.min(MCTS_MAX_ITERATIONS_PER_TREE);
+            while started_iterations.fetch_add(1, Ordering::Relaxed) < limit {
                 mcts_iteration(
                     &root,
                     worker_state,
@@ -405,14 +406,8 @@ fn run_mcts_loop(
                     &children,
                     &mut path,
                 );
-                current_iterations = started_iterations.fetch_add(1, Ordering::AcqRel);
             }
-            if current_iterations >= MCTS_MAX_ITERATIONS_PER_TREE
-                || current_iterations >= max_iterations
-            {
-                break;
-            }
-        },
+        }
     }
 }
 

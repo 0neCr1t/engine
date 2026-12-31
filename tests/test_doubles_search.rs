@@ -18,7 +18,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const ITERATIONS: u32 = 2000;
+const ITERATIONS: u32 = 128;
 
 fn set_team(side: &mut Side, names: [PokemonName; 3], speeds: [i16; 3]) {
     for (index, (id, speed)) in [PokemonIndex::P0, PokemonIndex::P1, PokemonIndex::P2]
@@ -112,7 +112,9 @@ fn root_options(state: &State) -> (Vec<SideAction>, Vec<SideAction>) {
 
 fn assert_legal_mcts_result(state: &State, result: &MctsResult) {
     let (s1_legal, s2_legal) = get_all_side_options(state);
-    assert!(result.iteration_count >= ITERATIONS);
+    assert_eq!(result.iteration_count, ITERATIONS);
+    assert_eq!(result.s1.iter().map(|r| r.visits).sum::<u32>(), ITERATIONS);
+    assert_eq!(result.s2.iter().map(|r| r.visits).sum::<u32>(), ITERATIONS);
     assert!(result.s1.iter().all(|r| s1_legal.contains(&r.move_choice)));
     assert!(result.s2.iter().all(|r| s2_legal.contains(&r.move_choice)));
     let best = result.s1.iter().max_by_key(|r| r.visits).unwrap();
@@ -499,6 +501,42 @@ fn test_mcts_indexes_more_than_255_side_actions() {
         result.iteration_count,
         result.s1.iter().map(|r| r.visits).sum::<u32>()
     );
+}
+
+#[test]
+fn test_expectiminimax_prefers_the_winning_knockout_in_doubles() {
+    let mut state = doubles_state();
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in [PokemonIndex::P1, PokemonIndex::P2] {
+            side.pokemon[index].hp = 0;
+        }
+    }
+    let foe = &mut state.side_two.pokemon[PokemonIndex::P0];
+    foe.hp = 1;
+    foe.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    foe.replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+    state.validate().unwrap();
+    let before = state.serialize();
+    let (s1, s2) = root_options(&state);
+
+    for depth in 1..=3 {
+        let result = expectiminimax_search(
+            &mut state,
+            depth,
+            s1.clone(),
+            s2.clone(),
+            false,
+            &Arc::new(Mutex::new(true)),
+        );
+
+        let (index, _) = pick_safest(&result, s1.len(), s2.len());
+        assert_eq!(
+            MoveChoice::Move(PokemonMoveIndex::M0),
+            s1[index][0].choice,
+            "depth {depth}: {result:?}"
+        );
+        assert_eq!(before, state.serialize());
+    }
 }
 
 #[test]
