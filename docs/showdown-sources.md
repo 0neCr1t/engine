@@ -127,6 +127,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `add_end_of_turn_instructions` | `data/mods/gen4/moves.ts:1019-1025,1518-1533`, `data/mods/gen4/conditions.ts:134-160`, `sim/battle.ts:408-427,480-491,2869-2875` |
 | `POKEMON_RESIDUALS` | `data/mods/gen3/abilities.ts:189-199`, `data/mods/gen4/abilities.ts:417-421,451-455`, `data/mods/gen4/items.ts:233-237`, `data/mods/gen4/moves.ts:737-744,1401-1414,1550-1556`, `data/mods/gen4/conditions.ts:2-6,55-64,105-114` |
 
+## src/gen3/items.rs and src/genx/items.rs
+
+| Function | Sources |
+| --- | --- |
+| `release_choice_lock` | `data/conditions.ts:324-363`, `data/items.ts:971-1041`, `data/mods/gen4/items.ts:33-56`, `data/abilities.ts:1655-1697` |
+| `lock_received_choice_item` | `data/mods/gen4/items.ts:33-56`, `data/mods/gen4/conditions.ts:119-125`, `data/moves.ts:19309-19337,19872-19918` |
+
 ## src/genx/abilities.rs
 
 | Function | Sources |
@@ -245,6 +252,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `activate_terrain_seed` | `data/items.ts:1811-1830`, `sim/pokemon.ts:1857-1866`, `data/abilities.ts:5247-5252` |
 | `item_modify_attack_against`, Absorb Bulb and Cell Battery | `data/items.ts:58-74,756-772`, `data/abilities.ts:1979-1986`, `sim/battle-actions.ts:1171-1191` |
 | `item_end_of_turn` | `data/items.ts:552-558,2163-2165,6377-6379`, `data/abilities.ts:2467-2472`, `sim/pokemon.ts:1691-1692` |
+| `apply_choice_lock` | `sim/pokemon.ts:900-907`, `sim/battle.ts:624-628` |
+
+## src/genx/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `choice_lock_suspended` | `data/conditions.ts:349-363`, `sim/pokemon.ts:900-907` |
 
 ## src/genx/state.rs and src/gen3/state.rs
 
@@ -301,6 +315,20 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `leech_seed_ignores_overcoat_but_not_grass_immunity` | `data/moves.ts:10209-10243` |
 | `armor_cannon_lowers_the_users_defenses_only_on_a_hit` | `data/moves.ts:524-541` |
 | `test_unseenfist`, `test_champions_protect_breakers_deal_full_damage_without_protection`, `test_champions_protect_breakers_deal_a_quarter_through_a_shield`, `test_champions_protect_breakers_leave_moves_without_contact_unchanged`, `test_champions_protect_breakers_damage_rolls_match_showdown` | `data/mods/champions/abilities.ts:83,126-133`, `data/abilities.ts:3283-3290`, `data/mods/champions/scripts.ts:471-478`, `sim/battle.ts:1324-1333` |
+
+## tests/test_choice_lock.rs
+
+| Function | Sources |
+| --- | --- |
+| `a_foe_that_takes_a_choice_item_frees_every_move` | `data/conditions.ts:349-363`, `data/moves.ts:9966-9991,19309-19337` |
+| `giving_a_choice_item_away_with_trick_frees_the_user`, `a_second_choice_item_locks_the_move_used_after_it`, `trick_between_identical_choice_items_resets_both_locks` | `data/moves.ts:18651-18697,19872-19918`, `data/items.ts:971-1041`, `data/mods/gen4/items.ts:33-56` |
+| `other_locks_survive_losing_the_choice_item`, `embargo_keeps_rampage_and_gorilla_tactics_locks` | `data/conditions.ts:253-286`, `data/abilities.ts:1655-1697` |
+| `embargo_suspends_the_choice_lock_until_it_ends`, `embargo_suspends_the_choice_lock_of_a_slot` | `data/conditions.ts:349-363`, `sim/pokemon.ts:900-907` |
+| `a_trick_called_by_sleep_talk_locks_sleep_talk` | `data/moves.ts:16870-16906,19872-19918`, `data/mods/gen4/items.ts:33-56`, `data/mods/gen4/conditions.ts:119-125` |
+| `flinging_a_choice_item_frees_every_move` | `data/moves.ts:5739-5792` |
+| `a_trick_on_the_partner_frees_the_user` | `data/moves.ts:19872-19918` |
+| `bestowing_a_choice_item_frees_every_move` | `data/moves.ts:1237-1263` |
+| `magician_and_symbiosis_free_the_holder_they_take_from` | `data/abilities.ts:2478-2501,4849-4868` |
 
 ## tests/test_bss_mechanics.rs
 
@@ -923,6 +951,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_wish_heals_before_sand_damage` | `data/mods/gen4/moves.ts:1518-1533`, `data/mods/gen4/conditions.ts:152-155` |
 | `test_leftovers_heals_before_partial_trap_and_perish_song`, `test_future_sight_hits_after_the_residuals_of_each_pokemon` | `data/mods/gen4/items.ts:233-237`, `data/mods/gen4/conditions.ts:105-114,134-137`, `data/mods/gen4/moves.ts:1019-1025` |
 | `test_residuals_start_with_the_faster_side_after_a_priority_move`, `test_residuals_follow_the_speed_reached_during_the_turn`, `test_faster_pokemon_takes_all_its_residuals_before_the_slower_one`, `test_tied_pokemon_take_their_residuals_effect_by_effect` | `sim/battle.ts:408-427,2869-2875` |
+| `test_gen3_choice_band_lock_follows_the_item` | `data/conditions.ts:349-363`, `data/mods/gen4/items.ts:33-56`, `data/mods/gen4/conditions.ts:119-125` |
 
 ## tests/test_substitute_effects.rs
 

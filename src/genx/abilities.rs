@@ -1518,24 +1518,10 @@ pub fn ability_on_ally_use_item(
         _ => return,
     };
     run_focused_pos(state, &partner_pos, instructions, |state, ins| {
-        let p = state.get_side(&partner_pos.side).get_active();
-        p.item = Items::NONE;
-        ins.instruction_list
-            .push(Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: partner_pos.side,
-                current_item: transfer_item,
-                new_item: Items::NONE,
-            }));
+        change_held_item(state, partner_pos.side, Items::NONE, ins);
     });
     run_focused_pos(state, consumer, instructions, |state, ins| {
-        let c = state.get_side(&consumer.side).get_active();
-        c.item = transfer_item;
-        ins.instruction_list
-            .push(Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: consumer.side,
-                current_item: Items::NONE,
-                new_item: transfer_item,
-            }));
+        change_held_item(state, consumer.side, transfer_item, ins);
     });
 }
 
