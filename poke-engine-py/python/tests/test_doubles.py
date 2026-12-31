@@ -769,7 +769,10 @@ def test_default_state_kwargs_with_field_conditions_and_mcts():
         trick_room=True,
         trick_room_turns_remaining=0,
     )
-    assert explicit_zero.to_string().endswith("/NONE;-1/ELECTRICTERRAIN;0/true;0/false")
+    assert explicit_zero.terrain_turns_remaining == 0
+    assert explicit_zero.trick_room_turns_remaining == 0
+    with pytest.raises(ValueError, match="turns_remaining"):
+        explicit_zero.to_string()
 
     legacy_inactive = State(
         side_one=base.side_one,
@@ -838,7 +841,7 @@ def test_trap_source_survives_serialization():
         assert bool(trapped.side_two.volatile_status_durations.timed[6]) == active
 
 
-def test_doubles_effects_and_ally_switch_streak_round_trip():
+def test_doubles_effects_round_trip():
     def mon(species, move):
         return Pokemon(
             id=species, level=50, hp=100, maxhp=100, speed=100, moves=[Move(id=move)]
@@ -862,7 +865,18 @@ def test_doubles_effects_and_ally_switch_streak_round_trip():
     after = state.apply_instructions(branch)
     serialized = after.to_string()
     assert ";d:" in serialized
-    assert len(serialized.split("/")[0].split("=")[9].split(";")) > 6
+    assert State.from_string(serialized).to_string() == serialized
+
+
+def test_ally_switch_streak_round_trip():
+    side = Side(
+        pokemon=[Pokemon(hp=100, maxhp=100), Pokemon(hp=100, maxhp=100)],
+        active_indices=["0", "1"],
+    )
+    first, rest = State(side_one=side, side_two=side).to_string().split("/", 1)
+    fields = first.split("=")
+    fields[9] = "0;0;0;0;0;0;1"
+    serialized = "/".join(["=".join(fields), rest])
     assert State.from_string(serialized).to_string() == serialized
 
 
