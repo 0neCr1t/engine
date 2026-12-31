@@ -333,7 +333,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `coaching_aromatic_mist_and_decorate_target_rules_and_slot_orders` | `data/moves.ts:591,2593,3394` |
 | `pollen_puff_heals_ally_damages_foe_and_respects_protect_bulletproof_and_heal_block` | `data/moves.ts:13567-13599`, `data/mods/gen7/moves.ts:691` |
 | `floral_healing_and_heal_pulse_exact_amounts_terrain_mega_launcher_and_heal_block` | `data/moves.ts:5824,8405`, `data/mods/gen5/moves.ts:360`, `data/mods/gen7/moves.ts:214,341` |
-| `life_dew_jungle_healing_and_howl_group_scopes_and_generations` | `data/moves.ts:9015,9863,10293`, `data/mods/gen7/moves.ts:444` |
+| `life_dew_jungle_healing_and_howl_group_scopes_and_generations` | `data/moves.ts:9015,9863,10293`, `data/mods/gen7/moves.ts:444`, `data/mods/champions/moves.ts:491` |
 | `gear_up_and_magnetic_flux_boost_only_plus_minus_actives_not_bench` | `data/moves.ts:6484,10833` |
 | `aromatherapy_and_heal_bell_team_cure_toxic_reset_and_gen_immunities` | `data/moves.ts:556,8246`, `data/mods/gen4/moves.ts:26,622`, `data/mods/gen5/moves.ts:18,349`, `data/mods/gen7/moves.ts:303` |
 | `beat_up_hits_per_healthy_teammate_including_ally_and_triggers_justified` | `data/moves.ts:1150`, `data/mods/gen4/moves.ts:72` |
