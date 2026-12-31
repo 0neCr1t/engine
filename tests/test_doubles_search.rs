@@ -2,7 +2,8 @@
 
 use poke_engine::choices::Choices;
 use poke_engine::decision::{
-    get_all_side_options, root_get_all_side_options, side_action_from_string, SideAction,
+    generate_instructions_from_side_actions, get_all_side_options, root_get_all_side_options,
+    side_action_from_string, SideAction,
 };
 use poke_engine::engine::evaluate::evaluate;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
@@ -16,7 +17,7 @@ use poke_engine::state::{ActiveSlot, PokemonIndex, PokemonMoveIndex, Side, State
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const ITERATIONS: u32 = 128;
 
@@ -247,6 +248,126 @@ fn test_depth_one_checks_the_clock_between_outcomes() {
         action,
         Duration::from_micros(100),
     );
+}
+
+fn doubles_pivot_state() -> State {
+    let mut state = doubles_state();
+    let user = &mut state.side_one.pokemon[PokemonIndex::P0];
+    user.speed = 200;
+    user.replace_move(PokemonMoveIndex::M0, Choices::UTURN);
+    state
+}
+
+fn first_moves(first: SlotTarget, second: SlotTarget) -> SideAction {
+    [first, second].map(|target| SlotChoice {
+        choice: MoveChoice::Move(PokemonMoveIndex::M0),
+        target,
+    })
+}
+
+#[test]
+fn test_expectiminimax_finishes_the_turn_of_a_doubles_pivot_at_the_horizon() {
+    for pivot_slot in 0..2 {
+        let mut state = doubles_pivot_state();
+        state.side_two.pokemon[PokemonIndex::P0]
+            .replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+        let mut own = first_moves(SlotTarget::Foe(1), SlotTarget::Foe(1));
+        if pivot_slot == 1 {
+            state.side_one.swap_slots();
+            own.swap(0, 1);
+        }
+        let before = state.serialize();
+        let attack = first_moves(SlotTarget::Foe(pivot_slot), SlotTarget::Foe(1 - pivot_slot));
+        let mut splash = attack;
+        splash[0] = SlotChoice {
+            choice: MoveChoice::Move(PokemonMoveIndex::M1),
+            target: SlotTarget::None,
+        };
+
+        let result = expectiminimax_search(
+            &mut state,
+            1,
+            vec![own],
+            vec![attack, splash],
+            false,
+            &Arc::new(Mutex::new(true)),
+        );
+
+        assert!(result[0] < result[1], "slot {}: {:?}", pivot_slot, result);
+        assert_eq!(before, state.serialize());
+    }
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+#[test]
+fn test_expectiminimax_resolves_an_end_of_turn_emergency_exit_at_the_horizon() {
+    use poke_engine::engine::abilities::Abilities;
+    use poke_engine::state::PokemonStatus;
+
+    let mut state = doubles_state();
+    let user = &mut state.side_one.pokemon[PokemonIndex::P0];
+    user.ability = Abilities::EMERGENCYEXIT;
+    user.hp = 51;
+    user.status = PokemonStatus::POISON;
+    state.side_one.attack_boost = 2;
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in [PokemonIndex::P0, PokemonIndex::P1] {
+            side.pokemon[index].replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+        }
+    }
+    let splash = first_moves(SlotTarget::None, SlotTarget::None);
+    let turn = generate_instructions_from_side_actions(&mut state, &splash, &splash, false);
+    assert_eq!(1, turn.len());
+    state.apply_instructions(&turn[0].instruction_list);
+    assert!(state.side_one.force_switch);
+    let (s1, s2) = root_options(&state);
+    assert_eq!((1, 1), (s1.len(), s2.len()));
+    let exit = generate_instructions_from_side_actions(&mut state, &s1[0], &s2[0], false);
+    assert_eq!(1, exit.len());
+    state.apply_instructions(&exit[0].instruction_list);
+    let expected = evaluate(&state);
+    state.reverse_instructions(&exit[0].instruction_list);
+    let paused = evaluate(&state);
+    state.reverse_instructions(&turn[0].instruction_list);
+    assert_ne!(expected, paused);
+
+    let result = expectiminimax_search(
+        &mut state,
+        1,
+        vec![splash],
+        vec![splash],
+        false,
+        &Arc::new(Mutex::new(true)),
+    );
+
+    assert_eq!(vec![expected], result);
+}
+
+#[test]
+fn test_depth_one_checks_the_clock_inside_a_pivot() {
+    let mut state = doubles_pivot_state();
+    state.side_one.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::ROCKSLIDE);
+    for index in [PokemonIndex::P0, PokemonIndex::P1] {
+        state.side_two.pokemon[index].replace_move(PokemonMoveIndex::M0, Choices::ROCKSLIDE);
+    }
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for pokemon in side.pokemon.pkmn.iter_mut() {
+            pokemon.hp = 1000;
+            pokemon.maxhp = 1000;
+        }
+    }
+    let own = first_moves(SlotTarget::Foe(0), SlotTarget::None);
+    let foe = first_moves(SlotTarget::None, SlotTarget::None);
+    let first_half = (0..5)
+        .map(|_| {
+            let start = Instant::now();
+            generate_instructions_from_side_actions(&mut state, &own, &foe, false);
+            start.elapsed()
+        })
+        .min()
+        .unwrap();
+
+    assert_cut_before_depth_one(&mut state, vec![own], vec![foe], first_half * 5);
 }
 
 #[test]
@@ -501,6 +622,90 @@ fn test_mcts_indexes_more_than_255_side_actions() {
         result.iteration_count,
         result.s1.iter().map(|r| r.visits).sum::<u32>()
     );
+}
+
+#[test]
+fn test_expectiminimax_prefers_the_winning_knockout_in_doubles() {
+    let mut state = doubles_state();
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in [PokemonIndex::P1, PokemonIndex::P2] {
+            side.pokemon[index].hp = 0;
+        }
+    }
+    let foe = &mut state.side_two.pokemon[PokemonIndex::P0];
+    foe.hp = 1;
+    foe.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    foe.replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+    state.validate().unwrap();
+    let before = state.serialize();
+    let (s1, s2) = root_options(&state);
+
+    for depth in 1..=3 {
+        let result = expectiminimax_search(
+            &mut state,
+            depth,
+            s1.clone(),
+            s2.clone(),
+            false,
+            &Arc::new(Mutex::new(true)),
+        );
+
+        let (index, _) = pick_safest(&result, s1.len(), s2.len());
+        assert_eq!(
+            MoveChoice::Move(PokemonMoveIndex::M0),
+            s1[index][0].choice,
+            "depth {depth}: {result:?}"
+        );
+        assert_eq!(before, state.serialize());
+    }
+}
+
+#[test]
+fn test_replacing_a_fainted_pokemon_does_not_delay_a_doubles_win() {
+    use poke_engine::state::PokemonStatus;
+
+    let mut state = doubles_state();
+    state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::MEMENTO);
+    for index in [PokemonIndex::P0, PokemonIndex::P1] {
+        state.side_one.pokemon[index].replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+    }
+    state.side_one.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    for index in [PokemonIndex::P1, PokemonIndex::P2] {
+        state.side_two.pokemon[index].hp = 0;
+    }
+    let foe = &mut state.side_two.pokemon[PokemonIndex::P0];
+    foe.hp = 36;
+    foe.status = PokemonStatus::POISON;
+    for index in [PokemonMoveIndex::M0, PokemonMoveIndex::M1] {
+        foe.replace_move(index, Choices::SPLASH);
+    }
+    let splash = SlotChoice {
+        choice: MoveChoice::Move(PokemonMoveIndex::M1),
+        target: SlotTarget::None,
+    };
+    let memento = SlotChoice {
+        choice: MoveChoice::Move(PokemonMoveIndex::M0),
+        target: SlotTarget::Foe(0),
+    };
+
+    for depth in [3, 4] {
+        let result = expectiminimax_search(
+            &mut state,
+            depth,
+            vec![[memento, splash], [splash, splash]],
+            vec![[splash, SlotChoice::NONE]],
+            false,
+            &Arc::new(Mutex::new(true)),
+        );
+
+        assert!(result[1] > 9_000.0, "depth {}: {:?}", depth, result);
+        assert!(
+            result[0] > result[1] + 90.0,
+            "depth {}: {:?}",
+            depth,
+            result
+        );
+    }
 }
 
 #[test]

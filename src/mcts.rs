@@ -26,6 +26,8 @@ pub(crate) const MCTS_MAX_ITERATIONS_PER_TREE: u32 = 10_000_000;
 const SINGLE_OPTION_MAX_ITERATIONS: u32 = 1000;
 const DAMAGE_BRANCH_DEPTH: usize = 2;
 const ROOT_INDEX: usize = 0;
+pub(crate) const NO_WEIGHT_ERROR: &str =
+    "the engine generated no outcome with a positive probability for a pair of actions";
 
 type ChildMap = HashMap<(usize, ChoiceIndex, ChoiceIndex), Range<usize>>;
 
@@ -90,6 +92,7 @@ fn sample_node(nodes: &[Node], rng: &mut impl Rng) -> usize {
         .iter()
         .map(|n| n.instructions.percentage.max(0.0))
         .sum();
+    assert!(total_weight > 0.0, "{}", NO_WEIGHT_ERROR);
 
     let mut threshold = rng.random_range(0.0..total_weight);
 
@@ -373,6 +376,21 @@ pub fn perform_mcts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[should_panic(expected = "no outcome with a positive probability")]
+    fn sampling_without_branches_reports_the_missing_weight() {
+        sample_node(&[], &mut rng());
+    }
+
+    #[test]
+    #[should_panic(expected = "no outcome with a positive probability")]
+    fn sampling_branches_without_weight_reports_the_missing_weight() {
+        let mut instructions = StateInstructions::default();
+        instructions.percentage = 0.0;
+
+        sample_node(&[Node::new(instructions)], &mut rng());
+    }
 
     #[test]
     fn short_search_revisits_expanded_branches_and_restores_state() {

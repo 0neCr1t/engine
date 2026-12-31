@@ -174,34 +174,90 @@ fn typed_redirection_includes_allies_and_gen4_only_redirects() {
 }
 
 #[test]
-fn equal_speed_redirectors_share_probability() {
-    let mut state = battle();
-    moves(
-        &mut state,
-        [Choices::WATERGUN, Choices::NONE],
-        [Choices::NONE; 2],
-    );
-    for side in [&mut state.side_one, &mut state.side_two] {
-        side.pokemon[P1].ability = Abilities::STORMDRAIN;
-        side.pokemon[P1].speed = 100;
+fn trick_room_reverses_redirector_speed_order() {
+    for active in [false, true] {
+        let mut state = battle();
+        moves(
+            &mut state,
+            [Choices::WATERGUN, Choices::NONE],
+            [Choices::FOLLOWME, Choices::FOLLOWME],
+        );
+        state.trick_room.active = active;
+        state.trick_room.turns_remaining = if active { 3 } else { 0 };
+        state.side_two.pokemon[P0].speed = 150;
+        state.side_two.pokemon[P1].speed = 70;
+        let branches = simulate(&state, [action(Foe(0)), PASS], [SELF, SELF]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            assert_eq!(after.side_two.pokemon[P0].hp < 200, !active);
+            assert_eq!(after.side_two.pokemon[P1].hp < 200, active);
+        }
     }
-    let branches = simulate(&state, [action(Foe(0)), PASS], [PASS; 2]);
-    assert_eq!(branches.len(), 2);
-    let mut receivers = [false; 2];
-    for (branch, after) in branches {
-        assert_eq!(branch.percentage, 50.0);
-        assert_eq!(after.side_two.pokemon[P0].hp, 200);
-        let received = [&after.side_one, &after.side_two].map(|side| {
-            if cfg!(feature = "gen4") {
-                side.pokemon[P1].hp < 200
-            } else {
-                side.slot_b.as_ref().unwrap().special_attack_boost == 1
+
+    for (move_id, ability) in [
+        (Choices::SHOCKWAVE, Abilities::LIGHTNINGROD),
+        (Choices::WATERGUN, Abilities::STORMDRAIN),
+    ] {
+        for active in [false, true] {
+            let mut state = battle();
+            moves(&mut state, [move_id, Choices::NONE], [Choices::NONE; 2]);
+            state.trick_room.active = active;
+            state.trick_room.turns_remaining = if active { 3 } else { 0 };
+            state.side_two.pokemon[P0].ability = ability;
+            state.side_two.pokemon[P0].speed = 150;
+            state.side_two.pokemon[P1].ability = ability;
+            state.side_two.pokemon[P1].speed = 70;
+            let branches = simulate(&state, [action(Foe(0)), PASS], [PASS; 2]);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                if cfg!(feature = "gen4") {
+                    assert_eq!(after.side_two.pokemon[P0].hp < 200, !active);
+                    assert_eq!(after.side_two.pokemon[P1].hp < 200, active);
+                } else {
+                    assert_eq!(after.side_two.special_attack_boost, i8::from(!active));
+                    assert_eq!(
+                        after.side_two.slot_b.as_ref().unwrap().special_attack_boost,
+                        i8::from(active)
+                    );
+                }
             }
-        });
-        assert_ne!(received[0], received[1]);
-        receivers[usize::from(received[1])] = true;
+        }
     }
-    assert_eq!(receivers, [true; 2]);
+}
+
+#[test]
+fn equal_speed_redirectors_share_probability() {
+    for active in [false, true] {
+        let mut state = battle();
+        moves(
+            &mut state,
+            [Choices::WATERGUN, Choices::NONE],
+            [Choices::NONE; 2],
+        );
+        state.trick_room.active = active;
+        state.trick_room.turns_remaining = if active { 3 } else { 0 };
+        for side in [&mut state.side_one, &mut state.side_two] {
+            side.pokemon[P1].ability = Abilities::STORMDRAIN;
+            side.pokemon[P1].speed = 100;
+        }
+        let branches = simulate(&state, [action(Foe(0)), PASS], [PASS; 2]);
+        assert_eq!(branches.len(), 2);
+        let mut receivers = [false; 2];
+        for (branch, after) in branches {
+            assert_eq!(branch.percentage, 50.0);
+            assert_eq!(after.side_two.pokemon[P0].hp, 200);
+            let received = [&after.side_one, &after.side_two].map(|side| {
+                if cfg!(feature = "gen4") {
+                    side.pokemon[P1].hp < 200
+                } else {
+                    side.slot_b.as_ref().unwrap().special_attack_boost == 1
+                }
+            });
+            assert_ne!(received[0], received[1]);
+            receivers[usize::from(received[1])] = true;
+        }
+        assert_eq!(receivers, [true; 2]);
+    }
 }
 
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
@@ -464,6 +520,97 @@ fn guard_bypass_does_not_remove_protect_for_the_next_attacker() {
                 assert!((damage * 4 - full).abs() <= 4);
             } else {
                 assert_eq!(damage, full);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target() {
+    use poke_engine::engine::state::SlotTarget;
+
+    let boost = if cfg!(any(feature = "gen6", feature = "gen7")) {
+        Choices::AROMATICMIST
+    } else {
+        Choices::COACHING
+    };
+
+    for (pair, actions, expected_slot0) in [
+        (
+            [Choices::ALLYSWITCH, boost],
+            [SELF, action(SlotTarget::Own(0))],
+            P1,
+        ),
+        (
+            [boost, Choices::ALLYSWITCH],
+            [action(SlotTarget::Own(1)), SELF],
+            P1,
+        ),
+    ] {
+        let mut state = battle();
+        moves(&mut state, pair, [Choices::NONE; 2]);
+        let branches = simulate(&state, actions, [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            assert_eq!(after.side_one.active_index, expected_slot0);
+            assert_eq!(after.side_one.attack_boost, 0);
+            assert_eq!(after.side_one.defense_boost, 0);
+            assert_eq!(after.side_one.special_defense_boost, 0);
+            let slot_b = after.side_one.slot_b.as_ref().unwrap();
+            assert_eq!(slot_b.attack_boost, 0);
+            assert_eq!(slot_b.defense_boost, 0);
+            assert_eq!(slot_b.special_defense_boost, 0);
+        }
+    }
+
+    let sum_boosts = |s: &poke_engine::state::Side| {
+        s.attack_boost
+            + s.defense_boost
+            + s.special_attack_boost
+            + s.special_defense_boost
+            + s.speed_boost
+            + s.accuracy_boost
+            + s.evasion_boost
+    };
+    let sum_slot_b_boosts = |s: &poke_engine::state::Side| {
+        let b = s.slot_b.as_ref().unwrap();
+        b.attack_boost
+            + b.defense_boost
+            + b.special_attack_boost
+            + b.special_defense_boost
+            + b.speed_boost
+            + b.accuracy_boost
+            + b.evasion_boost
+    };
+
+    for (actions, boost_on_slot0) in [
+        ([action(SlotTarget::Own(0)), PASS], true),
+        ([action(SlotTarget::Own(1)), PASS], false),
+        ([action(SlotTarget::Own(1)), SELF], false),
+    ] {
+        let mut state = battle();
+        let partner_move = if actions[1] == SELF {
+            Choices::ALLYSWITCH
+        } else {
+            Choices::NONE
+        };
+        moves(
+            &mut state,
+            [Choices::ACUPRESSURE, partner_move],
+            [Choices::NONE; 2],
+        );
+        let branches = simulate(&state, actions, [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            let slot0_total = sum_boosts(&after.side_one);
+            let slot1_total = sum_slot_b_boosts(&after.side_one);
+            if boost_on_slot0 {
+                assert_eq!(slot0_total, 2);
+                assert_eq!(slot1_total, 0);
+            } else {
+                assert_eq!(slot0_total, 0);
+                assert_eq!(slot1_total, 2);
             }
         }
     }
@@ -1354,6 +1501,55 @@ fn an_aborted_move_that_cannot_repeat_stays_available() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn legacy_cotton_spore_and_poison_gas_select_one_foe() {
+    use poke_engine::decision::side_action_from_string;
+    use poke_engine::state::PokemonStatus;
+
+    for (attack, name, single) in [
+        (
+            Choices::COTTONSPORE,
+            "cottonspore",
+            cfg!(any(feature = "gen4", feature = "gen5")),
+        ),
+        (Choices::POISONGAS, "poisongas", cfg!(feature = "gen4")),
+    ] {
+        let mut state = battle();
+        moves(&mut state, [attack, Choices::NONE], [Choices::NONE; 2]);
+        let targeted = format!("{},0;none", name);
+        let untargeted = format!("{};none", name);
+        let selected_targeted = side_action_from_string(&targeted, &state.side_one);
+        let selected_untargeted = side_action_from_string(&untargeted, &state.side_one);
+        assert_eq!(selected_targeted.is_ok(), single);
+        assert_eq!(selected_untargeted.is_ok(), !single);
+        if let Ok(selected) = selected_targeted {
+            let branches = simulate(&state, selected, [PASS; 2]);
+            assert!(branches.iter().any(|(_, after)| {
+                if attack == Choices::COTTONSPORE {
+                    after.side_two.speed_boost == -2
+                } else {
+                    after.side_two.pokemon[P0].status == PokemonStatus::POISON
+                }
+            }));
+            for (_, after) in branches {
+                assert_eq!(after.side_two.slot_b.as_ref().unwrap().speed_boost, 0);
+                assert_eq!(after.side_two.pokemon[P1].status, PokemonStatus::NONE);
+            }
+        } else if let Ok(selected) = selected_untargeted {
+            let branches = simulate(&state, selected, [PASS; 2]);
+            assert!(branches.iter().any(|(_, after)| {
+                if attack == Choices::COTTONSPORE {
+                    after.side_two.speed_boost == -2
+                        && after.side_two.slot_b.as_ref().unwrap().speed_boost == -2
+                } else {
+                    after.side_two.pokemon[P0].status == PokemonStatus::POISON
+                        && after.side_two.pokemon[P1].status == PokemonStatus::POISON
+                }
+            }));
         }
     }
 }

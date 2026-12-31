@@ -50,6 +50,13 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+- When both moves have the same priority and Speed, each order gets half of the
+  probability. Resolving a move changes its `Choice`, so each order starts from
+  its own copy.
+- The second move is resolved once for each branch of the first one. Its results
+  go to a separate list and only branches that are already there are merged. A
+  branch that still waits for the second move can have the same instructions as a
+  finished one, and merging them would run the second move twice.
 - When both sides Mega Evolve with the same Speed, side two goes first. The
   engine does not branch on this tie.
 
@@ -171,8 +178,8 @@ These notes apply to gen4 and later unless they name another generation.
 Gen1:
 
 - `special_attack` holds the Special stat.
-- Rest sets two turns of sleep, because the turn on which the Pokémon wakes up is
-  lost.
+- A Pokémon loses the turn on which it wakes up. Rest therefore sets two turns of
+  sleep, and any other sleep lasts one to seven turns, each equally likely.
 - A frozen Pokémon never thaws by itself.
 - The recharge turn is skipped when the move knocks the target out.
 - A secondary paralysis does not affect a target that shares the move's type.
@@ -197,6 +204,28 @@ Gen2:
 - In gen3, a move with 10 PP or less costs `30 - 3 * pp`. Gen4 and later have no
   PP term.
 
+## Expectiminimax
+
+- A finished battle scores `±(10000 + 100 * turns) + evaluation / 100`, where
+  `turns` is the search depth minus the turns played. The sign is the one of
+  `State::battle_is_over`.
+- The evaluation of a legal state stays within ±5000. A win therefore beats, and
+  a loss trails, every ongoing battle, and a faster win or a slower loss beats
+  any difference in evaluation. The evaluation only orders results reached at
+  the same turn, such as the damage dealt before an unavoidable loss.
+- A switch request in the middle of a turn, such as the one of U-turn or Eject
+  Button, uses up no level. The search always resolves it, also at the horizon, so
+  every position is scored with the turn finished, and a win after a pivot scores
+  like any other win of that turn. In doubles this includes the switch of Emergency
+  Exit at the end of the turn.
+- The replacement of a fainted Pokémon uses up a level of its own but does not
+  count as a turn: it does not lower the score of a win or raise the one of a loss.
+  At the horizon the fainted Pokémon is scored without its replacement. A pivot
+  user that faints before it switches counts as fainted here.
+- The scores are averaged over the branches of a turn, so one percent of chance
+  to win or lose is worth about 100 points, the HP of one Pokémon. Larger
+  constants would make the search give up any material to avoid a remote loss.
+
 ## MCTS
 
 - The score of a node is `1 / (1 + exp(-0.0125 * x))`, where `x` is the change in
@@ -218,6 +247,9 @@ Gen2:
   version, in short timed searches of one singles state with two threads.
 - Two threads can expand the same pair of moves. `entry().or_insert()` keeps the
   first result, and both threads use it.
+- Both versions stop with an explicit panic when the engine gives a pair of actions
+  no branch with a positive probability. That breaks the rule that the branches
+  add up to 100 %, so it is a bug of the engine and not a result to search.
 - Every virtual loss must be undone, also when a node is not expanded because the
   battle is over or neither side can act.
 
