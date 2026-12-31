@@ -1917,7 +1917,7 @@ pub fn item_end_of_turn(
                     side_ref: side_ref.clone(),
                     pokemon_index: side.active_index,
                     new_status: PokemonStatus::BURN,
-                    old_status: PokemonStatus::NONE,
+                    old_status: side.get_active_immutable().status,
                 });
                 side.get_active().status = PokemonStatus::BURN;
                 instructions.instruction_list.push(ins);
@@ -1942,7 +1942,7 @@ pub fn item_end_of_turn(
                     side_ref: side_ref.clone(),
                     pokemon_index: side.active_index,
                     new_status: PokemonStatus::TOXIC,
-                    old_status: PokemonStatus::NONE,
+                    old_status: side.get_active_immutable().status,
                 });
                 side.get_active().status = PokemonStatus::TOXIC;
                 instructions.instruction_list.push(ins);
