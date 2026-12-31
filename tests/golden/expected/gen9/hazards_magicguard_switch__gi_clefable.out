@@ -1,0 +1,38 @@
+Index: 0
+StateInstruction: 
+	Percentage: 76.666664
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Boost SideOne Speed: -1
+		ChangeStatus SideOne-P1: NONE -> POISON
+		Damage SideOne: 47
+
+Index: 1
+StateInstruction: 
+	Percentage: 19.166666
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Boost SideOne Speed: -1
+		ChangeStatus SideOne-P1: NONE -> POISON
+		Damage SideOne: 47
+		Boost SideOne Defense: -1
+
+Index: 2
+StateInstruction: 
+	Percentage: 3.3333337
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Boost SideOne Speed: -1
+		ChangeStatus SideOne-P1: NONE -> POISON
+		Damage SideOne: 71
+
+Index: 3
+StateInstruction: 
+	Percentage: 0.83333343
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Boost SideOne Speed: -1
+		ChangeStatus SideOne-P1: NONE -> POISON
+		Damage SideOne: 71
+		Boost SideOne Defense: -1
+

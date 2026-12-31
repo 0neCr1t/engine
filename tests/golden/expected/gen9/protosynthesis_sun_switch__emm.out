@@ -1,0 +1,5 @@
+side one options: flamethrower,tackle,none,none,dragonite
+side two options: bodyslam,earthquake,none,none,blastoise
+matrix: -130.00,130.00,130.00,130.00,40.55,-130.00,-98.00,-98.00,-98.00,16.00,-130.00,-130.00,-130.00,-130.00,-73.50,-130.00,-130.00,-130.00,-130.00,-73.50,-130.00,-130.00,-130.00,-130.00,-9.31
+choice: flamethrower
+evaluation: -130

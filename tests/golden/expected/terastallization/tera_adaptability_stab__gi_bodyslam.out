@@ -1,0 +1,36 @@
+Index: 0
+StateInstruction: 
+	Percentage: 8.036026
+	Instructions:
+		Damage SideOne: 97
+		Damage SideTwo: 151
+
+Index: 1
+StateInstruction: 
+	Percentage: 3.4440112
+	Instructions:
+		Damage SideOne: 97
+		Damage SideTwo: 151
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+
+Index: 2
+StateInstruction: 
+	Percentage: 0.3493924
+	Instructions:
+		Damage SideOne: 97
+		Damage SideTwo: 227
+
+Index: 3
+StateInstruction: 
+	Percentage: 0.14973962
+	Instructions:
+		Damage SideOne: 97
+		Damage SideTwo: 227
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+
+Index: 4
+StateInstruction: 
+	Percentage: 88.02083
+	Instructions:
+		Damage SideOne: 100
+

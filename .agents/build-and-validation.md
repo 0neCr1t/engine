@@ -28,21 +28,19 @@ cargo fmt -- --check
 
 ### Golden corpus (Git Bash from PowerShell)
 
-The corpus in `../.docs/doubles/golden` is local to the maintainer: it is not part
-of this repository or published. Without it, report this gate as not run. In a
-checkout whose parent folder does not hold the corpus, such as a separate Git
-worktree, use its absolute path instead.
+Run it when a change can reach singles. The same scripts run on Linux:
+[tests/golden/README.md](../tests/golden/README.md) explains them and how to
+update the expected output.
 
 ```powershell
 $pokeBash = 'C:\Program Files\Git\bin\bash.exe'
-$pokeRepo = (Get-Location).Path
-& $pokeBash ../.docs/doubles/golden/run_golden.sh $pokeRepo "$pokeScratch/golden-target" "$pokeScratch/golden-actual"
+& $pokeBash tests/golden/run_golden.sh . "$pokeScratch/golden-target" "$pokeScratch/golden-actual"
 if ($LASTEXITCODE -ne 0) { throw 'Singles golden run failed' }
-& $pokeBash ../.docs/doubles/golden/compare.sh "$pokeScratch/golden-actual"
+& $pokeBash tests/golden/compare.sh "$pokeScratch/golden-actual"
 if ($LASTEXITCODE -ne 0) { throw 'Singles golden differs' }
-& $pokeBash ../.docs/doubles/golden/run_golden.sh $pokeRepo "$pokeScratch/golden-target" "$pokeScratch/golden-doubles" doubles
+& $pokeBash tests/golden/run_golden.sh . "$pokeScratch/golden-target" "$pokeScratch/golden-doubles" doubles
 if ($LASTEXITCODE -ne 0) { throw 'Doubles-enabled golden run failed' }
-& $pokeBash ../.docs/doubles/golden/compare.sh "$pokeScratch/golden-doubles"
+& $pokeBash tests/golden/compare.sh "$pokeScratch/golden-doubles"
 if ($LASTEXITCODE -ne 0) { throw 'Doubles-enabled golden differs' }
 ```
 
@@ -102,6 +100,25 @@ try {
 
 The singles build skips `test_doubles.py`. With `POKE_ENGINE_EXPECT_DOUBLES=1` those tests run even if the build silently lacks doubles, so a broken doubles build fails instead of skipping. The doubles examples need the doubles build, which is the last one installed.
 
+### Parity comparator (Git Bash)
+
+Run it when a change affects `parity/` or the doubles mechanics of Champions.
+[parity.md](parity.md) explains how to work with it and read its results.
+[parity/README.md](../parity/README.md) has the requirements, the options and the
+meaning of the exit codes.
+
+```bash
+node parity/src/setup.ts
+cargo fmt --manifest-path parity/bridge/Cargo.toml -- --check
+cargo build --release --locked --manifest-path parity/bridge/Cargo.toml
+cargo test --release --locked --manifest-path parity/bridge/Cargo.toml
+node --test "parity/test/**/*.test.ts"
+node parity/src/cli.ts run --battles parity/suites/pr.json --baseline parity/baseline.json --out parity/runs/pr
+```
+
+The bridge is built in `parity/bridge/target`, where the comparator looks for it.
+With `CARGO_TARGET_DIR` set, give its path in `PARITY_BRIDGE`.
+
 ## Makefile
 
 [Makefile](../Makefile) has one target per generation that builds a release
@@ -119,6 +136,25 @@ change affects them.
 
 When a gate changes, change it here, in the Makefile and in the workflow in the
 same commit.
+
+[parity.yml](../.github/workflows/parity.yml) runs the parity gates on Linux for
+every pull request and push to `main`, outside `make ci`. It compares the fixed
+suite with the executable built by Bun and leaves the report in the job summary
+and as an artifact. Pull requests only restore caches; pushes to `main` save
+them.
+
+[parity-showdown-update.yml](../.github/workflows/parity-showdown-update.yml)
+looks for a new Showdown commit every week, or when it is started by hand, and
+opens or updates one pull request. Its logic is in
+[update-showdown.ts](../parity/src/update-showdown.ts), which also runs locally:
+[Automatic Showdown update](../parity/README.md#automatic-showdown-update).
+
+- Keep the job that runs Showdown without write permission, and the job that
+  publishes without third-party code.
+- Pin actions by commit and name the version in the step name.
+- A new Bun version changes `parity/BUN_VERSION` and `BUN_SHA256` in
+  [install-bun](../.github/actions/install-bun/action.yml). The checksum is the one of `bun-linux-x64.zip` in the
+  `SHASUMS256.txt` of the Bun release.
 
 ## Python reference
 
