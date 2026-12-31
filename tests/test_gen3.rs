@@ -1,18 +1,18 @@
 #![cfg(feature = "gen3")]
 
 use poke_engine::choices::{Choices, MOVES};
-use poke_engine::engine::abilities::Abilities;
+use poke_engine::engine::abilities::{Abilities, WEATHER_ABILITY_TURNS};
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Weather};
 use poke_engine::instruction::ChangeSideConditionInstruction;
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
-    ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, DamageInstruction,
-    DecrementFutureSightInstruction, DecrementWishInstruction, DisableMoveInstruction,
-    EnableMoveInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
-    SetSecondMoveSwitchOutMoveInstruction, SetSleepTurnsInstruction, StateInstructions,
-    SwitchInstruction, ToggleBatonPassingInstruction,
+    ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, ChangeWeather,
+    DamageInstruction, DecrementFutureSightInstruction, DecrementWishInstruction,
+    DisableMoveInstruction, EnableMoveInstruction, HealInstruction, Instruction,
+    RemoveVolatileStatusInstruction, SetSecondMoveSwitchOutMoveInstruction,
+    SetSleepTurnsInstruction, StateInstructions, SwitchInstruction, ToggleBatonPassingInstruction,
 };
 use poke_engine::state::PokemonSideCondition;
 use poke_engine::state::{
@@ -1005,6 +1005,55 @@ fn test_spikes_spare_flying_and_levitate_pokemon() {
             })],
         }];
         assert_eq!(expected_instructions, vec_of_instructions);
+    }
+}
+
+#[test]
+fn test_entry_abilities_need_the_entrant_to_survive_spikes() {
+    let weather = |new_weather| {
+        Instruction::ChangeWeather(ChangeWeather {
+            new_weather,
+            new_weather_turns_remaining: WEATHER_ABILITY_TURNS,
+            previous_weather: Weather::NONE,
+            previous_weather_turns_remaining: -1,
+        })
+    };
+    let intimidate = Instruction::Boost(BoostInstruction {
+        side_ref: SideReference::SideTwo,
+        stat: PokemonBoostableStat::Attack,
+        amount: -1,
+    });
+    for (ability, effect) in [
+        (Abilities::DRIZZLE, weather(Weather::RAIN)),
+        (Abilities::DROUGHT, weather(Weather::SUN)),
+        (Abilities::INTIMIDATE, intimidate),
+    ]
+    .iter()
+    {
+        for &(hp, survives) in [(30, false), (31, true)].iter() {
+            let mut state = State::default();
+            state.side_one.side_conditions.spikes = 1;
+            state.side_one.pokemon[PokemonIndex::P1].ability = *ability;
+            state.side_one.pokemon[PokemonIndex::P1].hp = hp;
+            state.side_one.pokemon[PokemonIndex::P1].maxhp = 240;
+
+            let vec_of_instructions = switch_in_against_spikes(&mut state);
+
+            let expected = vec![
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P0,
+                    next_index: PokemonIndex::P1,
+                }),
+                damage_side(SideReference::SideOne, 30),
+                if survives {
+                    effect.clone()
+                } else {
+                    Instruction::ToggleEndOfTurnPending
+                },
+            ];
+            assert_eq!(vec_of_instructions, single_branch(expected));
+        }
     }
 }
 

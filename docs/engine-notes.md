@@ -72,6 +72,12 @@ PP" row in
   that evolved, with its Speed right after its own Mega Evolution, so the weather
   it sets does not speed up the foe. Gen8, gen9 and Champions also read the foe's
   Speed again.
+- From gen4, when both sides switch, the faster leaving Pokémon switches first,
+  or the slower one under Trick Room, and its entry effects resolve before the
+  other one switches. When both sides replace fainted Pokémon, both enter first,
+  and their entry effects then run by switch-in priority and by the Speed of the
+  entering Pokémon; only gen4 applies entry hazards as each one enters. A tie
+  gives each order half of the probability.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
@@ -270,6 +276,11 @@ These notes apply to gen4 and later unless they name another generation.
   that misses also breaks them.
 - **Ice Face** turns the move into a status move. This removes the damage and
   keeps the secondary effects; setting the power to 0 would remove both.
+- **Reactions to a damaging hit** are secondary effects that the engine adds to
+  the move. Abilities skip status moves, which include absorbed hits and a failed
+  Fake Out or First Impression. Absorb Bulb and Cell Battery only skip
+  status moves without power, because a move that Ice Face stops becomes a
+  status move and keeps its power.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that

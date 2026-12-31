@@ -1721,6 +1721,9 @@ pub fn item_modify_attack_against(
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
     match defending_side.get_active_immutable().item {
+        Items::ABSORBBULB | Items::CELLBATTERY
+            if attacking_choice.category == MoveCategory::Status
+                && attacking_choice.base_power == 0.0 => {}
         Items::ABSORBBULB => {
             if attacking_choice.move_type == PokemonType::WATER {
                 attacking_choice.add_or_create_secondaries(Secondary {
