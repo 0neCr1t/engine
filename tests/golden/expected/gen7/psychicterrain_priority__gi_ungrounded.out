@@ -8,8 +8,8 @@ StateInstruction:
 		DisableMove SideOne: M3
 		Damage SideTwo: 44
 		Heal SideOne: -54
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo Tailwind: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 1
 StateInstruction: 
@@ -21,6 +21,6 @@ StateInstruction:
 		DisableMove SideOne: M3
 		Damage SideTwo: 66
 		Heal SideOne: -54
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo Tailwind: -1
+		DecrementTerrainTurnsRemaining
 

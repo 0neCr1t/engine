@@ -173,7 +173,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `get_effective_speed` (Unburden in doubles) | `data/abilities.ts:5259-5264` |
-| `add_per_active_end_of_turn_instructions`, weather abilities before the item | `data/conditions.ts:509,541,587,623,688`, `data/mods/gen4/conditions.ts:146,150,158`, `data/items.ts:550-551,3358-3359`, `data/mods/gen4/items.ts:19-23,233-237` |
+| `add_end_of_turn_instructions`, `residual_events`, singles Speed and residual order | `sim/battle.ts:408-427,480-585,973-1030,2869-2875`, `sim/pokemon.ts:662-669`, `data/mods/gen4/conditions.ts:2-6,55-64,106-114,134-158`, `data/mods/gen4/moves.ts:737-744,1019-1025,1518-1533,1550-1556`, `data/mods/gen4/items.ts:19-23,233-237,456-459`, `data/mods/gen4/abilities.ts:27-34,220-229,417-421,451-455` |
+| `singles_residual`, recovery, weather and late items | `data/conditions.ts:15,133,155,228,381,509,541,587,623,658,688`, `data/abilities.ts:320-331,1926-1937,3332-3340,4188-4199`, `data/items.ts:550-551,3358-3359,5778-5782,6375-6379`, `data/moves.ts:7717-7726,10223-10238,13272-13279,15650-15657,20946-20953,21165-21178` |
 | `damage_after_survival` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/abilities.ts:493-497`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
 | `Gen4FocusSash` | `data/mods/gen4/items.ts:147-166`, `sim/battle-actions.ts:1058-1071` |
 | `survival_effects_leave_nonlethal_damage_unchanged`, `sturdy_survives_lethal_damage_from_gen5_unless_suppressed`, `focus_sash_is_used_only_when_active_and_needed` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |

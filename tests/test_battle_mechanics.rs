@@ -8395,11 +8395,11 @@ fn test_end_of_turn_triggered_when_switchout_flag_is_removed() {
                 damage_amount: 48,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
+                side_ref: SideReference::SideTwo,
                 damage_amount: 6,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
+                side_ref: SideReference::SideOne,
                 damage_amount: 6,
             }),
         ],
@@ -8433,11 +8433,11 @@ fn test_end_of_turn_triggered_when_switchout_flag_is_removed_and_other_side_did_
                 next_index: PokemonIndex::P1,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
+                side_ref: SideReference::SideTwo,
                 damage_amount: 6,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
+                side_ref: SideReference::SideOne,
                 damage_amount: 6,
             }),
         ],
@@ -13806,6 +13806,14 @@ fn test_perish_bypasses_protect() {
                 volatile_status: PokemonVolatileStatus::PERISH3,
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::PERISH4,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::PERISH3,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 volatile_status: PokemonVolatileStatus::PROTECT,
             }),
@@ -13813,14 +13821,6 @@ fn test_perish_bypasses_protect() {
                 side_ref: SideReference::SideTwo,
                 side_condition: PokemonSideCondition::Protect,
                 amount: 1,
-            }),
-            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
-                side_ref: SideReference::SideOne,
-                volatile_status: PokemonVolatileStatus::PERISH4,
-            }),
-            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
-                side_ref: SideReference::SideOne,
-                volatile_status: PokemonVolatileStatus::PERISH3,
             }),
         ],
     }];
@@ -20661,11 +20661,11 @@ fn test_pre_gen9_snowwarning() {
             }),
             Instruction::DecrementWeatherTurnsRemaining,
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
+                side_ref: SideReference::SideTwo,
                 damage_amount: 6,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
+                side_ref: SideReference::SideOne,
                 damage_amount: 6,
             }),
         ],
@@ -24508,18 +24508,12 @@ fn test_hydration_end_of_turn() {
 
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
-        instruction_list: vec![
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 12,
-            }),
-            Instruction::ChangeStatus(ChangeStatusInstruction {
-                side_ref: SideReference::SideTwo,
-                pokemon_index: PokemonIndex::P0,
-                old_status: PokemonStatus::POISON,
-                new_status: PokemonStatus::NONE,
-            }),
-        ],
+        instruction_list: vec![Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::POISON,
+            new_status: PokemonStatus::NONE,
+        })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
@@ -24710,13 +24704,13 @@ fn test_icebody_heal() {
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
-                damage_amount: 6,
-            }),
             Instruction::Heal(HealInstruction {
                 side_ref: SideReference::SideTwo,
                 heal_amount: 6,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 6,
             }),
         ],
     }];
