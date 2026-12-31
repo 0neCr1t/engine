@@ -235,8 +235,13 @@ fn generate_instructions_from_switch(
     let side = state.get_side(&switching_side_ref);
     let switched_in_pkmn = side.get_active_immutable();
     if side.side_conditions.spikes > 0 && switched_in_pkmn.is_grounded() {
+        let layer_numerator = match side.side_conditions.spikes {
+            1 => 3,
+            2 => 4,
+            _ => 6,
+        };
         let dmg_amount = cmp::min(
-            switched_in_pkmn.maxhp * side.side_conditions.spikes as i16 / 8,
+            switched_in_pkmn.maxhp * layer_numerator / 24,
             switched_in_pkmn.hp,
         );
         let spikes_dmg_instruction = Instruction::Damage(DamageInstruction {
@@ -1203,6 +1208,7 @@ fn before_move(
         && choice.flags.protect
     {
         choice.remove_effects_for_protect();
+        choice.move_id = Choices::NONE;
         if choice.crash.is_some() {
             choice.accuracy = 0.0;
         }
@@ -2856,8 +2862,8 @@ pub fn generate_instructions_from_move_pair(
 
             handle_both_moves(
                 state,
-                &mut side_one_choice,
-                &mut side_two_choice,
+                &mut side_one_choice.clone(),
+                &mut side_two_choice.clone(),
                 SideReference::SideOne,
                 side_one_moves_first_instruction,
                 &mut state_instructions_vec,

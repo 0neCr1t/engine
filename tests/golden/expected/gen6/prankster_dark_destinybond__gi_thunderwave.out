@@ -1,0 +1,16 @@
+Index: 0
+StateInstruction: 
+	Percentage: 25
+	Instructions:
+		RemoveVolatileStatus SideOne: DESTINYBOND
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+
+Index: 1
+StateInstruction: 
+	Percentage: 75
+	Instructions:
+		RemoveVolatileStatus SideOne: DESTINYBOND
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		Damage SideOne: 230
+		Heal SideTwo: -22
+

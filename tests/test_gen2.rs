@@ -1629,3 +1629,119 @@ fn test_superfang_at_1hp() {
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
+
+fn assert_hit_and_crit_damage(
+    move_name: Choices,
+    attack_stage: i8,
+    defense_stage: i8,
+    burned_behind_screens: bool,
+    normal_damage: i16,
+    crit_damage: i16,
+) {
+    let mut state = State::default();
+    state.side_two.get_active().hp = 703;
+    state.side_two.get_active().maxhp = 703;
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, move_name);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    if move_name == Choices::TACKLE {
+        state.side_one.get_active().attack = 318;
+        state.side_two.get_active().defense = 108;
+        state.side_one.attack_boost = attack_stage;
+        state.side_two.defense_boost = defense_stage;
+    } else {
+        state.side_one.get_active().types.0 = PokemonType::WATER;
+        state.side_one.get_active().special_attack = 318;
+        state.side_two.get_active().special_defense = 108;
+        state.side_one.special_attack_boost = attack_stage;
+        state.side_two.special_defense_boost = defense_stage;
+    }
+    let mut residuals = vec![];
+    if burned_behind_screens {
+        state.side_one.get_active().status = PokemonStatus::BURN;
+        state.side_two.side_conditions.reflect = 5;
+        state.side_two.side_conditions.light_screen = 5;
+        residuals.push(Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideOne,
+            damage_amount: 12,
+        }));
+    }
+    let initial_state = format!("{:?}", state);
+
+    let branches = generate_instructions_from_move_pair(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        true,
+    );
+
+    let expected_branches =
+        [(93.359375, normal_damage), (6.640625, crit_damage)].map(|(percentage, damage_amount)| {
+            let mut instruction_list = vec![Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount,
+            })];
+            instruction_list.extend(residuals.clone());
+            StateInstructions {
+                percentage,
+                instruction_list,
+            }
+        });
+    assert_eq!(
+        expected_branches.to_vec(),
+        branches,
+        "{move_name} {attack_stage} {defense_stage}"
+    );
+    for branch in &branches {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(initial_state, format!("{:?}", state));
+    }
+}
+
+#[test]
+fn test_crit_keeps_stat_stages_only_when_attack_stage_is_higher() {
+    for (attack_stage, defense_stage, normal_damage, crit_damage) in [
+        (0, 0, 138, 277),
+        (2, 0, 275, 552),
+        (-2, 0, 70, 277),
+        (0, 2, 70, 277),
+    ] {
+        for move_name in [Choices::TACKLE, Choices::WATERGUN] {
+            assert_hit_and_crit_damage(
+                move_name,
+                attack_stage,
+                defense_stage,
+                false,
+                normal_damage,
+                crit_damage,
+            );
+        }
+    }
+}
+
+#[test]
+fn test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages() {
+    for (move_name, attack_stage, defense_stage, normal_damage, crit_damage) in [
+        (Choices::TACKLE, 2, 0, 68, 137),
+        (Choices::TACKLE, 0, 0, 34, 277),
+        (Choices::TACKLE, 0, 2, 17, 277),
+        (Choices::WATERGUN, 2, 0, 137, 275),
+        (Choices::WATERGUN, 0, 0, 69, 277),
+        (Choices::WATERGUN, 0, 2, 35, 277),
+    ] {
+        assert_hit_and_crit_damage(
+            move_name,
+            attack_stage,
+            defense_stage,
+            true,
+            normal_damage,
+            crit_damage,
+        );
+    }
+}
