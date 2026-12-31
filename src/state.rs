@@ -1844,6 +1844,9 @@ impl Side {
         }
         self.visible_alive_pkmn() > 1
     }
+    pub(crate) fn must_switch(&self) -> bool {
+        self.force_switch || self.get_active_immutable().hp == 0
+    }
     pub fn get_active(&mut self) -> &mut Pokemon {
         &mut self.pokemon[self.active_index]
     }
@@ -3987,6 +3990,7 @@ mod slots {
         }
 
         fn validate_across_fields(&self) -> Result<(), String> {
+            self.validate_team_preview()?;
             #[cfg(feature = "doubles")]
             {
                 self.validate_saved_quash()?;
@@ -3995,6 +3999,21 @@ mod slots {
                 }
             }
             self.validate_saved_moves()
+        }
+
+        fn validate_team_preview(&self) -> Result<(), String> {
+            if self.team_preview {
+                for (side_name, side) in
+                    [("side_one", &self.side_one), ("side_two", &self.side_two)]
+                {
+                    check(
+                        side.pokemon.into_iter().any(|pkmn| pkmn.hp > 0),
+                        "team_preview",
+                        || format!("{} has no pokemon with hp > 0", side_name),
+                    )?;
+                }
+            }
+            Ok(())
         }
 
         fn validate_saved_moves(&self) -> Result<(), String> {
@@ -4061,7 +4080,8 @@ mod slots {
 
         fn validate(&self) -> Result<(), String> {
             check(
-                (-1..=16).contains(&self.turns_remaining),
+                (-1..=16).contains(&self.turns_remaining)
+                    && (self.weather_type == Weather::NONE || self.turns_remaining != 0),
                 "weather turns_remaining",
                 || self.turns_remaining,
             )
@@ -4081,7 +4101,8 @@ mod slots {
 
         fn validate(&self) -> Result<(), String> {
             check(
-                (-1..=16).contains(&self.turns_remaining),
+                (-1..=16).contains(&self.turns_remaining)
+                    && (self.terrain_type == Terrain::NONE || self.turns_remaining > 0),
                 "terrain turns_remaining",
                 || self.turns_remaining,
             )
@@ -4101,7 +4122,8 @@ mod slots {
 
         fn validate(&self) -> Result<(), String> {
             check(
-                (-1..=16).contains(&self.turns_remaining),
+                (-1..=16).contains(&self.turns_remaining)
+                    && (!self.active || self.turns_remaining > 0),
                 "trick_room turns_remaining",
                 || self.turns_remaining,
             )
@@ -4305,7 +4327,33 @@ mod checked {
         }
 
         fn validate(&self) -> Result<(), String> {
-            check((MIN_PP..=MAX_PP).contains(&self.pp), "pp", || self.pp)
+            check((MIN_PP..=MAX_PP).contains(&self.pp), "pp", || self.pp)?;
+            #[cfg(any(feature = "gen1", feature = "gen2"))]
+            check(
+                !self.choice.flags.charge
+                    || crate::engine::choice_effects::try_charge_choice_to_volatile(&self.id)
+                        .is_some(),
+                "move",
+                || self.id,
+            )?;
+            #[cfg(feature = "gen1")]
+            {
+                let uses_spd_boost = self
+                    .choice
+                    .boost
+                    .as_ref()
+                    .is_some_and(|boost| boost.boosts.special_defense != 0)
+                    || self.choice.secondaries.as_ref().is_some_and(|secondaries| {
+                        secondaries.iter().any(|secondary| {
+                            matches!(
+                                &secondary.effect,
+                                crate::choices::Effect::Boost(boosts) if boosts.special_defense != 0
+                            )
+                        })
+                    });
+                check(!uses_spd_boost, "move", || self.id)?;
+            }
+            Ok(())
         }
     }
 
@@ -4382,6 +4430,20 @@ mod checked {
         }
 
         pub(super) fn validate(&self) -> Result<(), String> {
+            #[cfg(feature = "gen1")]
+            check(self.id.try_base_speed().is_some(), "species", || self.id)?;
+            #[cfg(any(feature = "gen1", feature = "gen2"))]
+            {
+                let types = [
+                    self.types.0,
+                    self.types.1,
+                    self.base_types.0,
+                    self.base_types.1,
+                ];
+                check(!types.contains(&PokemonType::STELLAR), "types", || {
+                    format!("{:?}", types)
+                })?;
+            }
             check((1..=100).contains(&self.level), "level", || self.level)?;
             #[cfg(feature = "champions")]
             {

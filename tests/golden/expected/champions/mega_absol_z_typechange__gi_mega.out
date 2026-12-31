@@ -8,8 +8,8 @@ StateInstruction:
 		ChangeSpecialAttack SideOne: 107
 		ChangeSpecialDefense SideOne: 77
 		ChangeSpeed SideOne: 259
-		ChangeAbility SideOne: 109
-		ChangeBaseAbility SideOne: 109
+		ChangeAbility SideOne: -68
+		ChangeBaseAbility SideOne: -68
 		ChangeType SideOne: (DARK, TYPELESS) -> (DARK, GHOST)
 		ToggleMegaEvolved SideOne
 		Damage SideTwo: 240

@@ -272,6 +272,18 @@ INVALID_INPUTS = {
     "item": lambda: _state(_side(Pokemon(item="lifeorbb"))).to_string(),
     "move": lambda: _state(_side(Pokemon(moves=[Move(id="fakeoutt")]))).to_string(),
     "damage-move": lambda: calculate_damage(State(), "tackel", "tackle", True),
+    "empty-team-preview": lambda: monte_carlo_tree_search(
+        State(side_one=Side(pokemon=[Pokemon(hp=0)] * 6), team_preview=True), 10
+    ),
+    "zero-turn-weather": lambda: _state(
+        weather="rain", weather_turns_remaining=0
+    ).to_string(),
+    "zero-turn-terrain": lambda: _state(
+        terrain="electricterrain", terrain_turns_remaining=0
+    ).to_string(),
+    "zero-turn-trick-room": lambda: _state(
+        trick_room=True, trick_room_turns_remaining=0
+    ).to_string(),
     "seven-pokemon": lambda: Side(pokemon=[Pokemon()] * 7),
     "five-moves": lambda: Pokemon(moves=[Move()] * 5),
 }
@@ -322,3 +334,70 @@ def test_names_with_spaces_and_hyphens_are_normalized():
 def test_calculate_damage_accepts_actions_without_damage(action):
     rolls, _ = calculate_damage(state, action, "ember", True)
     assert rolls == [0, 0]
+
+
+def test_field_turn_defaults_and_expiry():
+    default = State()
+    assert default.weather_turns_remaining == -1
+    assert default.terrain_turns_remaining == 0
+    assert default.trick_room_turns_remaining == 0
+    assert State(weather="rain").weather_turns_remaining == -1
+    assert State(terrain="electricterrain").terrain_turns_remaining == 5
+    assert State(trick_room=True).trick_room_turns_remaining == 5
+
+    splash_side = Side(pokemon=[Pokemon(moves=[Move(id="splash")])])
+    active = State(
+        side_one=splash_side,
+        side_two=splash_side,
+        weather="rain",
+        weather_turns_remaining=5,
+        terrain="electricterrain",
+        trick_room=True,
+    )
+    assert active.terrain_turns_remaining == 5
+    assert active.trick_room_turns_remaining == 5
+
+    for _ in range(5):
+        branch = generate_instructions(active, "splash", "splash")[0]
+        active = active.apply_instructions(branch)
+    assert active.weather == "NONE"
+    assert active.weather_turns_remaining == 0
+    assert active.terrain == "NONE"
+    assert active.terrain_turns_remaining == 0
+    assert active.trick_room is False
+    assert active.trick_room_turns_remaining == 0
+
+
+def test_apply_and_reverse_instructions_validate_resulting_state():
+    one = lambda **kw: Side(pokemon=[Pokemon(moves=[Move(id="swordsdance")])], **kw)
+    foe = Side(pokemon=[Pokemon(moves=[Move(id="tackle")])])
+    source = State(side_one=one(), side_two=foe)
+    branch = generate_instructions(source, "swordsdance", "tackle")[0]
+
+    applied = source.apply_instructions(branch)
+    assert applied.reverse_instructions(branch).to_string() == source.to_string()
+
+    boosted = State(side_one=one(attack_boost=6), side_two=foe)
+    with pytest.raises(ValueError, match="boosts"):
+        boosted.apply_instructions(branch)
+
+    with pytest.raises(ValueError, match="hp"):
+        source.reverse_instructions(branch)
+
+    dropped = State(
+        side_one=Side(
+            pokemon=[Pokemon(hp=50, maxhp=100, moves=[Move(id="swordsdance")])],
+            attack_boost=-6,
+        ),
+        side_two=foe,
+    )
+    with pytest.raises(ValueError, match="boosts"):
+        dropped.reverse_instructions(branch)
+
+
+def test_empty_team_preview_raises_value_error():
+    empty = State(side_one=Side(pokemon=[Pokemon(hp=0)] * 6), team_preview=True)
+    with pytest.raises(ValueError, match="team_preview"):
+        monte_carlo_tree_search(empty, 10)
+    with pytest.raises(ValueError, match="team_preview"):
+        iterative_deepening_expectiminimax(empty, 10)

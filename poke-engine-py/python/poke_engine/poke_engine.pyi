@@ -228,11 +228,11 @@ class State:
         side_one: Optional[Side] = None,
         side_two: Optional[Side] = None,
         weather: Weather = Weather.NONE,
-        weather_turns_remaining: int = 0,
+        weather_turns_remaining: int = -1,
         terrain: Terrain = Terrain.NONE,
-        terrain_turns_remaining: int = 0,
+        terrain_turns_remaining: int = -1,
         trick_room: bool = False,
-        trick_room_turns_remaining: int = 0,
+        trick_room_turns_remaining: int = -1,
         team_preview: bool = False,
     ) -> None: ...
     def apply_instructions(self, instructions: StateInstructions) -> State: ...

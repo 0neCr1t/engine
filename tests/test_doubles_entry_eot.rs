@@ -10,11 +10,13 @@ use poke_engine::engine::state::{
 };
 #[cfg(not(feature = "gen4"))]
 use poke_engine::instruction::{ChangeItemInstruction, DamageInstruction};
-use poke_engine::instruction::{Instruction, StateInstructions};
+use poke_engine::instruction::{
+    ChangeSideConditionInstruction, Instruction, StateInstructions, SwitchInstruction,
+};
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
-    pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
-    SideReference, State,
+    pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
+    PokemonStatus, PokemonType, SideReference, State,
 };
 
 #[cfg(any(feature = "gen6", feature = "gen7"))]
@@ -660,6 +662,173 @@ fn emergency_exit_at_residual_does_not_run_residual_twice() {
     let after = apply(&after, &branches[0]);
     assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 140);
     assert_eq!(after.side_one.active_index_of(1), Some(PokemonIndex::P1));
+}
+
+fn protecting_battle() -> State {
+    let mut state = battle();
+    for index in [PokemonIndex::P0, PokemonIndex::P1, PokemonIndex::P2] {
+        state.side_one.pokemon[index].replace_move(PokemonMoveIndex::M0, Choices::PROTECT);
+        state.side_two.pokemon[index].replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    }
+    state.side_one.pokemon[PokemonIndex::P2].hp = 160;
+    state
+}
+
+fn protect_both(state: &mut State) -> State {
+    let attacks = [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(1))];
+    let branches = turn(state, [action(SlotTarget::None); 2], attacks);
+    let after = reload(&apply(state, &branches[0]));
+    assert_eq!(after.side_one.side_conditions.protect, 1);
+    assert_eq!(after.side_one.slot_b.as_ref().unwrap().protect, 1);
+    after
+}
+
+fn protect_streak_change(amount: i8) -> Instruction {
+    Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+        side_ref: SideReference::SideOne,
+        side_condition: PokemonSideCondition::Protect,
+        amount,
+    })
+}
+
+fn side_one_switch_to_reserve() -> Instruction {
+    Instruction::Switch(SwitchInstruction {
+        side_ref: SideReference::SideOne,
+        previous_index: PokemonIndex::P0,
+        next_index: PokemonIndex::P2,
+    })
+}
+
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+fn replace_the_ejected_and_protect(state: &mut State) -> StateInstructions {
+    assert!(state.side_one.force_switch);
+    assert!(state.side_one.doubles_effects.residual_switch);
+    assert_eq!(state.side_one.side_conditions.protect, 1);
+
+    let replacement = [switch(PokemonIndex::P2), SlotChoice::NONE];
+    let mut branches = turn(state, replacement, PASS);
+    let mut after = reload(&apply(state, &branches[0]));
+    assert_eq!(after.side_one.active_index_of(0), Some(PokemonIndex::P2));
+    assert_eq!(after.side_one.side_conditions.protect, 0);
+    assert_eq!(after.side_one.slot_b.as_ref().unwrap().protect, 1);
+
+    let attacked = turn(
+        &mut after,
+        [action(SlotTarget::None), SlotChoice::NONE],
+        [action(SlotTarget::Foe(0)), SlotChoice::NONE],
+    );
+    for branch in &attacked {
+        let protected = apply(&after, branch);
+        assert_eq!(protected.side_one.pokemon[PokemonIndex::P2].hp, 160);
+    }
+    branches.remove(0)
+}
+
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn ability_switch_after_the_turn_does_not_pass_the_protect_streak_on() {
+    for ability in [Abilities::EMERGENCYEXIT, Abilities::WIMPOUT] {
+        let mut state = protecting_battle();
+        let user = &mut state.side_one.pokemon[PokemonIndex::P0];
+        user.hp = 81;
+        user.ability = ability;
+        user.base_ability = ability;
+        user.status = PokemonStatus::POISON;
+        let mut after = protect_both(&mut state);
+
+        let replaced = replace_the_ejected_and_protect(&mut after);
+
+        assert_eq!(
+            replaced.instruction_list,
+            vec![
+                Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                    side_ref: SideReference::SideOne,
+                    side_condition: PokemonSideCondition::ResidualSwitch,
+                    amount: -1,
+                }),
+                protect_streak_change(-1),
+                Instruction::ToggleSideOneForceSwitch,
+                side_one_switch_to_reserve(),
+            ],
+            "{ability:?}"
+        );
+    }
+}
+
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn eject_pack_after_the_turn_does_not_pass_the_protect_streak_on() {
+    let mut octolocked = protecting_battle();
+    octolocked.side_one.pokemon[PokemonIndex::P0].item = Items::EJECTPACK;
+    octolocked
+        .side_one
+        .volatile_statuses
+        .insert(Volatile::OCTOLOCK);
+    octolocked
+        .side_one
+        .damage_dealt
+        .occupant_effects
+        .octolock_source = 7;
+    let mut after = protect_both(&mut octolocked);
+    replace_the_ejected_and_protect(&mut after);
+
+    let mut intimidated = protecting_battle();
+    intimidated.side_one.pokemon[PokemonIndex::P0].item = Items::EJECTPACK;
+    let fainting = &mut intimidated.side_two.pokemon[PokemonIndex::P0];
+    fainting.hp = 10;
+    fainting.status = PokemonStatus::POISON;
+    let intimidator = &mut intimidated.side_two.pokemon[PokemonIndex::P2];
+    intimidator.hp = 160;
+    intimidator.ability = Abilities::INTIMIDATE;
+    let mut fainted = protect_both(&mut intimidated);
+    let entry = [switch(PokemonIndex::P2), SlotChoice::NONE];
+    let branches = turn(&mut fainted, PASS, entry);
+    let mut after = reload(&apply(&fainted, &branches[0]));
+    replace_the_ejected_and_protect(&mut after);
+}
+
+#[test]
+fn switches_during_the_turn_still_reset_the_protect_streak_at_its_end() {
+    let both_streaks_end = [
+        Instruction::SwapSlots(SideReference::SideOne),
+        protect_streak_change(-1),
+        Instruction::SwapSlots(SideReference::SideOne),
+        protect_streak_change(-1),
+    ];
+    let mut state = protecting_battle();
+    let mut protected = protect_both(&mut state);
+    let voluntary = [switch(PokemonIndex::P2), SlotChoice::NONE];
+
+    let branches = turn(&mut protected, voluntary, PASS);
+
+    let mut expected = vec![side_one_switch_to_reserve()];
+    expected.extend(both_streaks_end.clone());
+    assert_eq!(branches[0].instruction_list, expected);
+
+    protected.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::UTURN);
+    let pivot = [action(SlotTarget::Foe(0)), SlotChoice::NONE];
+    let branches = turn(&mut protected, pivot, PASS);
+    let mut pivoting = reload(&apply(&protected, &branches[0]));
+    assert!(pivoting.side_one.force_switch);
+    assert_eq!(pivoting.side_one.side_conditions.protect, 1);
+    let branches = turn(&mut pivoting, voluntary, PASS);
+
+    let mut expected = vec![
+        Instruction::ToggleSideOneForceSwitch,
+        side_one_switch_to_reserve(),
+    ];
+    expected.extend(both_streaks_end);
+    assert_eq!(branches[0].instruction_list, expected);
 }
 
 #[cfg(not(feature = "gen4"))]

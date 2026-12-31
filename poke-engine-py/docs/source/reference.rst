@@ -109,10 +109,13 @@ and the range of each value.
 
    Battle state passed to and returned from poke-engine.
 
-   In doubles builds, `weather_turns_remaining`, `terrain_turns_remaining`, and
+   `weather_turns_remaining`, `terrain_turns_remaining`, and
    `trick_room_turns_remaining` default to `-1` (unknown duration): weather
    keeps `-1` (indefinite), while terrain and Trick Room normalize `-1` to `5`
-   when active and `0` when inactive.
+   when active and `0` when inactive. An active weather, terrain, or Trick Room
+   with `0` turns raises `ValueError` when validated. `apply_instructions` and
+   `reverse_instructions` validate the resulting state and raise `ValueError` if
+   it is invalid.
 
    :param side_one: The first side of the battle
    :type side_one: Side
