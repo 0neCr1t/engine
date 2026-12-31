@@ -1,7 +1,8 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, break_blocking_forme, end_fainted_strong_weather, focused_abilities,
+    ability_on_switch_out, break_blocking_forme, dark_type_blocks_prankster,
+    end_fainted_strong_weather, focused_abilities, forget_supreme_overlord_fallen,
     ignores_target_ability_with, move_modifier_abilities, remove_unburden, usable_ability,
     Abilities,
 };
@@ -1980,11 +1981,19 @@ pub(crate) fn check_move_hit_or_miss(
     incoming_instructions: &mut StateInstructions,
     frozen_instructions: &mut Vec<StateInstructions>,
 ) {
-    let attacking_side = state.get_side(attacking_side_ref);
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
     let mut percent_hit =
         ((choice.accuracy / 100.0) * boosted_accuracy(attacking_side.accuracy_boost)).min(1.0);
+    if percent_hit > 0.0
+        && choice.aims_at_opponent()
+        && defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::GLAIVERUSH)
+    {
+        percent_hit = 1.0;
+    }
     if Some((0, 0)) == damage {
         percent_hit = 0.0;
     }
@@ -2648,14 +2657,20 @@ pub(crate) fn prepare_doubles_move(
     let mut ins = StateInstructions::default();
     let mut stopped = Vec::new();
     let struggle = choice.move_id == Choices::STRUGGLE;
-    let volatiles = &state.get_side_immutable(&side_ref).volatile_statuses;
     let stop = choice.move_id == Choices::NONE;
     let incapacitated = if stop {
         PokemonVolatileStatus::MUSTRECHARGE
     } else {
         PokemonVolatileStatus::TRUANT
     };
-    if volatiles.contains(&incapacitated) {
+    let incapacitated_now = state
+        .get_side_immutable(&side_ref)
+        .volatile_statuses
+        .contains(&incapacitated);
+    if !stop || incapacitated_now {
+        remove_residual_volatile(state, side_ref, PokemonVolatileStatus::GLAIVERUSH, &mut ins);
+    }
+    if incapacitated_now {
         push_and_apply(
             state,
             &mut ins,
@@ -4184,6 +4199,10 @@ fn move_has_no_effect(
     let (_attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let defender = defending_side.get_active_immutable();
 
+    if dark_type_blocks_prankster(state, choice, attacking_side_ref) {
+        return true;
+    }
+
     if choice.move_id == Choices::TRANSFORM {
         let (user_ability, _, target_ability) = focused_abilities(state, attacking_side_ref);
         if is_semi_invulnerable(&defending_side.volatile_statuses)
@@ -4930,6 +4949,33 @@ pub(crate) fn decrement_pp(
     }
 }
 
+fn encored_choice(state: &State, side_ref: &SideReference, choice: &Choice) -> Option<Choice> {
+    let side = state.get_side_immutable(side_ref);
+    if !side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::ENCORE)
+    {
+        return None;
+    }
+    let LastUsedMove::Move(last_used_move) = side.last_used_move else {
+        panic!("Encore should not be active when last used move is not a move");
+    };
+    if choice.move_index == last_used_move {
+        return None;
+    }
+    let mut encored = MOVES
+        .get(&side.get_active_immutable().moves[&last_used_move].id)
+        .unwrap()
+        .clone();
+    encored.move_index = last_used_move;
+    encored.prankster_boosted = if cfg!(feature = "champions") {
+        move_priority(state, side_ref, &encored).1
+    } else {
+        choice.prankster_boosted
+    };
+    Some(encored)
+}
+
 #[cfg_attr(feature = "gen4", allow(unused_variables))]
 pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     state: &mut State,
@@ -4937,26 +4983,16 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     attacking_side: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    if !STRUGGLE {
+        if let Some(encored) = encored_choice(state, &attacking_side, choice) {
+            *choice = encored;
+        }
+    }
     let side = state.get_side(&attacking_side);
     if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::ENCORE)
     {
-        if !STRUGGLE {
-            match side.last_used_move {
-                LastUsedMove::Move(last_used_move) => {
-                    if choice.move_index != last_used_move {
-                        *choice = MOVES
-                            .get(&side.get_active_immutable().moves[&last_used_move].id)
-                            .unwrap()
-                            .clone();
-                        choice.move_index = last_used_move;
-                    }
-                }
-                _ => panic!("Encore should not be active when last used move is not a move"),
-            }
-        }
-
         #[cfg(not(feature = "gen4"))]
         if side.volatile_status_durations.encore == 2 {
             incoming_instructions
@@ -5045,6 +5081,26 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     }
 }
 
+fn push_glaive_rush_removal(
+    side: &Side,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::GLAIVERUSH)
+    {
+        instructions
+            .instruction_list
+            .push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+                },
+            ));
+    }
+}
+
 #[inline]
 pub fn generate_instructions_from_move(
     state: &mut State,
@@ -5087,6 +5143,7 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
             .volatile_statuses
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
+            push_glaive_rush_removal(attacker_side, attacking_side, &mut incoming_instructions);
             incoming_instructions
                 .instruction_list
                 .push(Instruction::RemoveVolatileStatus(
@@ -5104,6 +5161,7 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         .volatile_statuses
         .contains(&PokemonVolatileStatus::TRUANT)
     {
+        push_glaive_rush_removal(attacker_side, attacking_side, &mut incoming_instructions);
         incoming_instructions
             .instruction_list
             .push(Instruction::RemoveVolatileStatus(
@@ -5159,6 +5217,13 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         final_instructions.push(incoming_instructions);
         return;
     }
+
+    remove_residual_volatile(
+        state,
+        attacking_side,
+        PokemonVolatileStatus::GLAIVERUSH,
+        &mut incoming_instructions,
+    );
 
     if choice.flags.charge {
         let side = state.get_side(&attacking_side);
@@ -5312,6 +5377,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
         let num_choices = new_choices.len() as f32;
         for mut new_choice in new_choices {
             new_choice.sleep_talk_move = true;
+            new_choice.prankster_boosted = choice.prankster_boosted;
             let mut sleep_talk_instructions = incoming_instructions.clone();
             sleep_talk_instructions.update_percentage(1.0 / num_choices);
             generate_instructions_from_move(
@@ -5777,13 +5843,20 @@ pub(crate) fn modify_choice_priority(
     side_reference: &SideReference,
     choice: &mut Choice,
 ) {
-    choice.priority = move_priority(state, side_reference, choice);
+    let (priority, prankster_boosted) = move_priority(state, side_reference, choice);
+    choice.priority = priority;
+    choice.prankster_boosted = prankster_boosted;
 }
 
-pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choice: &Choice) -> i8 {
+pub(crate) fn move_priority(
+    state: &State,
+    side_reference: &SideReference,
+    choice: &Choice,
+) -> (i8, bool) {
     let side = state.get_side_immutable(side_reference);
     let active_pkmn = side.get_active_immutable();
     let mut priority = choice.priority;
+    let mut prankster_boosted = false;
 
     if choice.move_id == Choices::GRASSYGLIDE && state.terrain_is_active(&Terrain::GRASSYTERRAIN) {
         #[cfg(not(feature = "doubles"))]
@@ -5815,7 +5888,10 @@ pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choic
     #[cfg(not(feature = "doubles"))]
     let ability = active_pkmn.ability;
     match ability {
-        Abilities::PRANKSTER if choice.category == MoveCategory::Status => priority += 1,
+        Abilities::PRANKSTER if choice.category == MoveCategory::Status => {
+            priority += 1;
+            prankster_boosted = true;
+        }
         Abilities::GALEWINGS
             if choice.move_type == PokemonType::FLYING && active_pkmn.hp == active_pkmn.maxhp =>
         {
@@ -5824,7 +5900,7 @@ pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choic
         Abilities::TRIAGE if choice.flags.heal => priority += 3,
         _ => {}
     }
-    priority
+    (priority, prankster_boosted)
 }
 
 fn pursuit_intercepts(switching_side: &Side, switching_choice: &Choice) -> bool {
@@ -9274,6 +9350,7 @@ pub(crate) fn mega_evolve(
     if loses_unburden {
         remove_unburden(side, side_ref, instructions);
     }
+    forget_supreme_overlord_fallen(side, side_ref, instructions);
     ability_on_switch_in(state, &side_ref, instructions);
 }
 

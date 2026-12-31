@@ -13,8 +13,8 @@ use crate::decision::SideAction;
 use crate::engine::abilities::{
     ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations, cotton_down_on_foes,
     effective_ability_at, extra_pressure_pp, ignores_target_ability_with, is_commanded,
-    is_commanding, is_dance_move, sheer_force_eligible, slot_volatiles, telepathy_blocks_ally_move,
-    Abilities,
+    is_commanding, is_dance_move, record_supreme_overlord_fallen, sheer_force_eligible,
+    slot_volatiles, telepathy_blocks_ally_move, Abilities,
 };
 use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
 use crate::engine::damage_calc::is_semi_invulnerable;
@@ -117,6 +117,7 @@ struct Branch {
     refreshed_stall: u8,
     gen4_custap: u8,
     fractional_advanced: u8,
+    prankster_boosted: u8,
 }
 
 impl Branch {
@@ -411,18 +412,22 @@ fn resume(
     new_actor(state, position, &SlotChoice { choice, target })
 }
 
-fn key(state: &mut State, position: BattlePosition, actor: &Actor) -> Key {
+fn key(state: &mut State, position: BattlePosition, actor: &Actor) -> (Key, bool) {
     let side_ref = position.side;
     with_focus(state, &position, |state| {
         let speed = focused_action_speed(state, &side_ref);
         let active = state.get_side_immutable(&side_ref).get_active_immutable();
-        Key {
-            priority: move_priority(state, &side_ref, &actor.choice),
-            advanced: !is_doubles_state(state)
-                && active.item == Items::CUSTAPBERRY
-                && active.hp < active.maxhp / 4,
-            speed,
-        }
+        let (priority, prankster_boosted) = move_priority(state, &side_ref, &actor.choice);
+        (
+            Key {
+                priority,
+                advanced: !is_doubles_state(state)
+                    && active.item == Items::CUSTAPBERRY
+                    && active.hp < active.maxhp / 4,
+                speed,
+            },
+            prankster_boosted,
+        )
     })
 }
 
@@ -436,8 +441,14 @@ fn compute_applied_keys(turn: &Turn, state: &mut State, branch: &mut Branch) {
     for (index, actor) in turn.actors.iter().enumerate() {
         if let Some(actor) = actor {
             if branch.pending & bit(index) != 0 {
-                branch.keys[index] = key(state, branch.actor_position(index), actor);
+                let (action_key, prankster) = key(state, branch.actor_position(index), actor);
+                branch.keys[index] = action_key;
                 branch.keys[index].advanced |= branch.fractional_advanced & bit(index) != 0;
+                if prankster {
+                    branch.prankster_boosted |= bit(index);
+                } else {
+                    branch.prankster_boosted &= !bit(index);
+                }
             }
         }
     }
@@ -563,9 +574,14 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
             }
         }
         if cfg!(feature = "gen7") && mega_evolved {
-            let updated = key(state, position, actor);
+            let (updated, prankster) = key(state, position, actor);
             branch.keys[index].priority = updated.priority;
             branch.keys[index].speed = updated.speed;
+            if prankster {
+                branch.prankster_boosted |= bit(index);
+            } else {
+                branch.prankster_boosted &= !bit(index);
+            }
         }
     }
     state.reverse_instructions(&branch.ins.instruction_list);
@@ -917,6 +933,7 @@ fn resolve_one_active_move(
         Some(actor) => {
             let mut choice = actor.choice.clone();
             choice.priority = branch.keys[defender_index].priority;
+            choice.prankster_boosted = branch.prankster_boosted & bit(defender_index) != 0;
             choice
         }
         None => Choice::default(),
@@ -927,6 +944,7 @@ fn resolve_one_active_move(
         None => return vec![branch.ins.clone()],
     };
     choice.priority = branch.keys[index].priority;
+    choice.prankster_boosted = branch.prankster_boosted & bit(index) != 0;
     choice.first_move = first_move;
 
     let prefix = &branch.ins.instruction_list;
@@ -1929,7 +1947,9 @@ fn execute_ready_move(
     } else {
         Some((choice.move_index, 1))
     };
-    let choices = if choice.move_id == Choices::SLEEPTALK && sleeping {
+    let called_by_sleep_talk = choice.move_id == Choices::SLEEPTALK && sleeping;
+    let prankster_boosted = choice.prankster_boosted;
+    let choices = if called_by_sleep_talk {
         let mut called = user.get_sleep_talk_choices();
         called.retain(|choice| {
             !choice.flags.charge
@@ -1978,9 +1998,12 @@ fn execute_ready_move(
     let mut executions = Vec::new();
     let mut outcomes = Vec::new();
     for mut choice in choices {
-        choice.sleep_talk_move = sleeping && choice.move_id != Choices::SLEEPTALK;
         if external && !locked && choice.move_id.is_rampage() {
             choice.volatile_status = None;
+        }
+        if called_by_sleep_talk && choice.move_id != Choices::SLEEPTALK {
+            choice.sleep_talk_move = true;
+            choice.prankster_boosted = prankster_boosted;
         }
         let selected = if bypasses_redirection(state, actor, &choice) {
             original_target
@@ -2154,6 +2177,7 @@ fn queued_target(
             context.choice = actor.choice.clone();
             context.choice.flags.drag = false;
             context.choice.priority = branch.keys[index].priority;
+            context.choice.prankster_boosted = branch.prankster_boosted & bit(index) != 0;
         }
         context.pending = !context.newly_switched && branch.pending & bit(index) != 0;
     }
@@ -2510,6 +2534,7 @@ fn move_step(
         }
         choice.first_move = others_pending;
         choice.priority = branch.keys[index].priority;
+        choice.prankster_boosted = branch.prankster_boosted & bit(index) != 0;
         if branch.round & bit(index) != 0 {
             choice.base_power *= 2.0;
         }
@@ -3090,6 +3115,28 @@ pub fn generate_instructions_from_side_actions(
     crate::engine::generate_instructions::expand_random_volatile_durations(out)
 }
 
+fn record_missing_fallen_counts(state: &mut State, ins: &mut StateInstructions) {
+    for position in state.live_active_positions() {
+        let recorded = slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+            .is_some_and(|volatiles| {
+                PokemonVolatileStatus::FALLEN
+                    .iter()
+                    .any(|status| volatiles.contains(status))
+            });
+        if recorded || effective_ability_at(state, &position) != Abilities::SUPREMEOVERLORD {
+            continue;
+        }
+        focused(state, ins, &position, |state, ins| {
+            record_supreme_overlord_fallen(
+                state.get_side(&position.side),
+                position.side,
+                true,
+                ins,
+            );
+        });
+    }
+}
+
 fn resolve_side_actions(
     state: &mut State,
     s1: &SideAction,
@@ -3116,6 +3163,7 @@ fn resolve_side_actions(
     };
 
     let mut ins = StateInstructions::default();
+    record_missing_fallen_counts(state, &mut ins);
     if kind == Kind::ResidualSwitch {
         push_and_apply(
             state,
@@ -3189,6 +3237,7 @@ fn resolve_side_actions(
         refreshed_stall: 0,
         gen4_custap: 0,
         fractional_advanced: 0,
+        prankster_boosted: 0,
     };
     compute_keys(&turn, state, &mut branch);
     let mut out = Vec::with_capacity(4);

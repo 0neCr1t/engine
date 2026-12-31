@@ -205,6 +205,10 @@ function volatileNames(pokemon: any, pending: any): string[] {
     } else if (VOLATILES.has(id) && !(id === 'partiallytrapped' && hasLeft(state.source))) names.add(upper(id));
   }
   if (slowStartTurns(pokemon)) names.add('SLOWSTART');
+  if (pokemon.ability === 'supremeoverlord') {
+    const { fallen } = pokemon.abilityState;
+    if (pokemon.isActive) names.add(`FALLEN${fallen ?? 0}`);
+  }
   if (pokemon.transformed) names.add('TRANSFORMED');
   else if (pokemon.types.join() !== pokemon.species.types.join()) names.add('TYPECHANGE');
   if (pending?.order === QUASHED_ORDER) names.add('SAVEDQUASH');

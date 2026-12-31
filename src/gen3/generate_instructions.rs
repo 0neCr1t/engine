@@ -819,10 +819,49 @@ fn check_move_hit_or_miss(
     let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
-    let mut percent_hit = (choice.accuracy / 100.0).min(1.0);
-    if Some((0, 0)) == damage {
-        percent_hit = 0.0;
-    }
+    let defending_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    let accuracy_stage = attacking_side.accuracy_boost.clamp(-6, 6);
+    let evasion_stage = defending_side.evasion_boost.clamp(-6, 6);
+    let percent_hit = if Some((0, 0)) == damage {
+        0.0
+    } else if choice.accuracy.is_finite() && choice.aims_at_opponent() {
+        let apply_stage = |accuracy: f64, stage: i8| {
+            let factor = f64::from(3 + stage.abs()) / 3.0;
+            if stage < 0 {
+                accuracy / factor
+            } else {
+                accuracy * factor
+            }
+        };
+        let accuracy = apply_stage(f64::from(choice.accuracy), accuracy_stage);
+        let mut accuracy = apply_stage(accuracy, -evasion_stage);
+        if accuracy.fract() == 0.0 {
+            let modifier = match attacking_pokemon.ability {
+                Abilities::COMPOUNDEYES => 5324.0,
+                Abilities::HUSTLE
+                    if matches!(
+                        choice.move_type,
+                        PokemonType::NORMAL
+                            | PokemonType::FIGHTING
+                            | PokemonType::FLYING
+                            | PokemonType::POISON
+                            | PokemonType::GROUND
+                            | PokemonType::ROCK
+                            | PokemonType::BUG
+                            | PokemonType::GHOST
+                            | PokemonType::STEEL
+                    ) =>
+                {
+                    3277.0
+                }
+                _ => 4096.0,
+            };
+            accuracy = ((accuracy * modifier + 2047.0) / 4096.0).floor();
+        }
+        accuracy.ceil().min(100.0) as f32 / 100.0
+    } else {
+        (choice.accuracy / 100.0).min(1.0)
+    };
 
     if percent_hit < 1.0 {
         let mut move_missed_instruction = incoming_instructions.clone();
@@ -1231,6 +1270,7 @@ fn before_move(
 
     if starts_charging(choice, attacking_side) {
         choice.remove_all_effects();
+        choice.accuracy = f32::INFINITY;
         choice.volatile_status = Some(VolatileStatus {
             target: MoveTarget::User,
             volatile_status: charge_choice_to_volatile(&choice.move_id),

@@ -125,7 +125,8 @@ fn full_paralysis_keeps_its_chance_after_a_frozen_foe() {
 fn seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn() {
     let mut state = state_where_side_two_moves_first(Choices::SPLASH, Choices::SEISMICTOSS);
     state.side_one.get_active().status = PokemonStatus::PARALYZE;
-    state.side_one.get_active().speed = 2000;
+    state.side_one.get_active().speed = 360;
+    state.side_two.get_active().speed = 80;
     state
         .side_one
         .volatile_statuses

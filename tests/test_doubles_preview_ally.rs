@@ -551,7 +551,7 @@ fn vgc_preview_unselected_do_not_boost_last_respects_or_supreme_overlord() {
             DamageRolls::Max
         )
         .map(|(d, _)| d),
-        Some(159)
+        Some(144)
     );
     let turn_1 = generate_instructions_from_side_actions(&mut state, &s1_turn, &s2_turn, false);
     assert_eq!(turn_1.len(), 1);
@@ -559,7 +559,7 @@ fn vgc_preview_unselected_do_not_boost_last_respects_or_supreme_overlord() {
     let mut after_1 = state.clone();
     after_1.apply_instructions(&turn_1[0].instruction_list);
     assert_eq!(2000 - after_1.side_two.pokemon[PokemonIndex::P0].hp, 157);
-    assert_eq!(2000 - after_1.side_two.pokemon[PokemonIndex::P1].hp, 147);
+    assert_eq!(2000 - after_1.side_two.pokemon[PokemonIndex::P1].hp, 133);
 
     let ally_turn_1 = generate_instructions_from_side_actions(&mut state, &ally_0, &s2_turn, false);
     assert_eq!(ally_turn_1.len(), 1);
@@ -568,7 +568,7 @@ fn vgc_preview_unselected_do_not_boost_last_respects_or_supreme_overlord() {
     after_ally_1.apply_instructions(&ally_turn_1[0].instruction_list);
     assert_eq!(
         300 - after_ally_1.side_one.pokemon[PokemonIndex::P0].hp,
-        147
+        133
     );
 
     let mut gas_state = state.clone();

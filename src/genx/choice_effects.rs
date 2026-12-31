@@ -3,9 +3,9 @@ use super::abilities::break_blocking_forme;
 use super::abilities::{
     ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
     ability_on_side_condition_start, ability_on_switch_in, effective_ability_at,
-    effective_ability_focused, foe_side_magic_bounce_active, ignores_target_ability_with,
-    magic_bounce_reflect, neutralizing_gas_on_end, order_up_boost_stat, remove_unburden,
-    slot_volatiles, veil_blocks_volatile,
+    effective_ability_focused, foe_side_magic_bounce_active, forget_supreme_overlord_fallen,
+    ignores_target_ability_with, magic_bounce_reflect, neutralizing_gas_on_end,
+    order_up_boost_stat, remove_unburden, slot_volatiles, veil_blocks_volatile,
 };
 use super::abilities::{ignores_target_ability, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
@@ -232,6 +232,7 @@ pub fn modify_choice(
                         special_defense: 1,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -266,6 +267,7 @@ pub fn modify_choice(
                         special_defense: 0,
                         speed: 2,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -294,6 +296,7 @@ pub fn modify_choice(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -414,6 +417,7 @@ pub fn modify_choice(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
             if defending_side.attack_boost != -6 {
@@ -454,6 +458,7 @@ pub fn modify_choice(
                             special_defense: 0,
                             speed: 0,
                             accuracy: 0,
+                            evasion: 0,
                         }),
                     })
                 }
@@ -1983,7 +1988,12 @@ pub(crate) fn trigger_ability_start_focused(
     if matches!(
         ability,
         Abilities::NONE | Abilities::NOABILITY | Abilities::IMPOSTER
-    ) {
+    ) && state
+        .get_side_immutable(side_ref)
+        .get_active_immutable()
+        .ability
+        != Abilities::SUPREMEOVERLORD
+    {
         return;
     }
     ability_on_switch_in(state, side_ref, instructions);
@@ -2011,6 +2021,7 @@ fn set_ability_focused(
     if old_ability == Abilities::UNBURDEN {
         remove_unburden(state.get_side(side_ref), *side_ref, instructions);
     }
+    forget_supreme_overlord_fallen(state.get_side(side_ref), *side_ref, instructions);
     old_ability
 }
 
@@ -2379,6 +2390,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }
@@ -2392,6 +2404,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }
@@ -2405,6 +2418,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }

@@ -83,6 +83,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -110,6 +111,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -137,6 +139,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: -1,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -161,6 +164,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -188,6 +192,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -2,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -281,6 +286,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 2,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -396,6 +402,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -420,6 +427,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 2,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -462,6 +470,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -488,6 +497,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -562,6 +572,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -650,6 +661,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -831,6 +843,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -858,6 +871,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -885,6 +899,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -925,6 +940,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 2,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -988,6 +1004,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -1078,6 +1095,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -1366,6 +1384,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -1450,6 +1469,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -1825,6 +1845,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -1896,6 +1917,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -1927,6 +1949,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -1954,6 +1977,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -1982,6 +2006,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -2009,6 +2034,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -2052,6 +2078,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -2075,6 +2102,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2101,6 +2129,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -2243,6 +2272,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2279,6 +2309,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2335,6 +2366,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             volatile_status: Some(VolatileStatus {
@@ -2366,6 +2398,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -2390,6 +2423,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2464,6 +2498,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -2601,6 +2636,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2654,6 +2690,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2677,6 +2714,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2700,6 +2738,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 1,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2789,6 +2828,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2853,6 +2893,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -2881,6 +2922,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -2967,6 +3009,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -2990,6 +3033,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -3021,6 +3065,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -2,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -3047,6 +3092,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -2,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -3234,6 +3280,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: -1,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -3263,6 +3310,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -3292,6 +3340,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -3328,6 +3377,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             volatile_status: Some(VolatileStatus {
@@ -3465,6 +3515,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -3488,6 +3539,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -3511,6 +3563,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             volatile_status: Some(VolatileStatus {
@@ -3539,6 +3592,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -3607,6 +3661,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -3635,6 +3690,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -4040,6 +4096,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -4072,6 +4129,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -4099,6 +4157,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -4126,6 +4185,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -4197,6 +4257,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -4463,6 +4524,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -4557,6 +4619,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -4610,6 +4673,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -4739,6 +4803,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -4856,6 +4921,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: -1,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -4884,6 +4950,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: -1,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -4938,6 +5005,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -5120,6 +5188,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -2,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -5174,6 +5243,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -5289,6 +5359,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -5315,6 +5386,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -5483,6 +5555,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -5686,6 +5759,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -5797,6 +5871,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -5823,6 +5898,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -5847,6 +5923,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             volatile_status: Some(VolatileStatus {
@@ -5877,6 +5954,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -6052,6 +6130,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -6545,6 +6624,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 2,
                     speed: 2,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -6674,6 +6754,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -6691,6 +6772,12 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 protect: true,
                 ..Default::default()
             },
+            volatile_status: (cfg!(feature = "gen9") || cfg!(feature = "champions")).then_some(
+                VolatileStatus {
+                    target: MoveTarget::User,
+                    volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+                },
+            ),
             ..Default::default()
         },
     );
@@ -6905,6 +6992,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -6941,6 +7029,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -6969,6 +7058,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -6993,6 +7083,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -7184,6 +7275,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -7219,6 +7311,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -7307,6 +7400,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -8153,6 +8247,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 1,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -8224,6 +8319,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -8418,6 +8514,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -8605,6 +8702,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -8739,6 +8837,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -8912,6 +9011,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -8960,6 +9060,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -9151,6 +9252,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -9418,6 +9520,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -9445,6 +9548,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -9473,6 +9577,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -9558,6 +9663,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -9701,6 +9807,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -9802,6 +9909,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -9830,6 +9938,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -9873,6 +9982,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -2,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -9930,6 +10040,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -9957,6 +10068,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: -1,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -9984,6 +10096,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: -1,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -10223,6 +10336,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -10319,6 +10433,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -10419,6 +10534,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             heal: Some(Heal {
@@ -10464,6 +10580,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -10490,6 +10607,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -2,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -10556,6 +10674,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -10586,6 +10705,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -10692,6 +10812,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             volatile_status: Some(VolatileStatus {
@@ -10765,6 +10886,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -10809,6 +10931,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -10837,6 +10960,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -10889,6 +11013,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11005,6 +11130,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11038,6 +11164,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: -1,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -11066,6 +11193,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: -1,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -11094,6 +11222,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11120,6 +11249,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11197,6 +11327,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -11224,6 +11355,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -11252,6 +11384,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11275,6 +11408,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -11360,6 +11494,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11430,6 +11565,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -11453,6 +11589,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             volatile_status: Some(VolatileStatus {
@@ -11569,6 +11706,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11628,6 +11766,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11746,6 +11885,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -11773,6 +11913,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -11812,6 +11953,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -11879,6 +12021,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -12130,6 +12273,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -12158,6 +12302,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -12459,6 +12604,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -12647,6 +12793,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -12786,6 +12933,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -12813,6 +12961,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: -1,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -12886,6 +13035,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -12973,6 +13123,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -13168,6 +13319,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -13290,6 +13442,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -13353,6 +13506,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -13740,6 +13894,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 2,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -13806,6 +13961,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -13834,6 +13990,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -13901,6 +14058,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -13929,6 +14087,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -14151,6 +14310,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: -1,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -14176,6 +14336,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: -1,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -14316,6 +14477,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -14346,6 +14508,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -2,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -14371,6 +14534,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: -2,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -14432,6 +14596,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -14528,6 +14693,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -2,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -14600,6 +14766,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -14626,6 +14793,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -14716,6 +14884,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -14739,6 +14908,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -14809,6 +14979,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: 2,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -14847,6 +15018,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -14870,6 +15042,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 2,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -14963,6 +15136,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 1,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -15066,6 +15240,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -15463,6 +15638,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: -1,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -15510,6 +15686,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -15797,6 +15974,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -15887,6 +16065,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -2,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -15914,6 +16093,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -16049,6 +16229,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -16167,6 +16348,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -16396,6 +16578,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -2,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -16443,6 +16626,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -16470,6 +16654,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 }]),
                 ..Default::default()
@@ -16660,6 +16845,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -16764,6 +16950,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 volatile_status: Some(VolatileStatus {
@@ -16794,6 +16981,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 volatile_status: Some(VolatileStatus {
@@ -16854,6 +17042,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -16903,6 +17092,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -17035,6 +17225,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -17059,6 +17250,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 }),
                 ..Default::default()
@@ -17100,6 +17292,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -17170,6 +17363,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             volatile_status: Some(VolatileStatus {
@@ -17214,6 +17408,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -17721,6 +17916,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -17831,6 +18027,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -17854,6 +18051,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -17894,6 +18092,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -17998,6 +18197,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -18025,6 +18225,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -18149,6 +18350,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 },
                 Secondary {
@@ -18230,6 +18432,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -18413,6 +18616,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: -1,
                     speed: -1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -18477,6 +18681,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -19097,6 +19302,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -19147,6 +19353,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             }),
             ..Default::default()
@@ -19368,6 +19575,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 }),
             }]),
             ..Default::default()
@@ -19438,6 +19646,7 @@ pub struct StatBoosts {
     pub special_defense: i8,
     pub speed: i8,
     pub accuracy: i8,
+    pub evasion: i8,
 }
 
 impl Default for StatBoosts {
@@ -19449,12 +19658,13 @@ impl Default for StatBoosts {
             special_defense: 0,
             speed: 0,
             accuracy: 0,
+            evasion: 0,
         }
     }
 }
 
 impl StatBoosts {
-    pub fn get_as_pokemon_boostable(&self) -> [(PokemonBoostableStat, i8); 6] {
+    pub fn get_as_pokemon_boostable(&self) -> [(PokemonBoostableStat, i8); 7] {
         [
             (PokemonBoostableStat::Attack, self.attack),
             (PokemonBoostableStat::Defense, self.defense),
@@ -19462,6 +19672,7 @@ impl StatBoosts {
             (PokemonBoostableStat::SpecialDefense, self.special_defense),
             (PokemonBoostableStat::Speed, self.speed),
             (PokemonBoostableStat::Accuracy, self.accuracy),
+            (PokemonBoostableStat::Evasion, self.evasion),
         ]
     }
 }
@@ -20604,6 +20815,7 @@ pub struct Choice {
 
     pub first_move: bool,
     pub sleep_talk_move: bool,
+    pub prankster_boosted: bool,
     pub blocked_by_forme: bool,
     #[cfg(feature = "champions")]
     pub pads_contact: bool,
@@ -20794,6 +21006,7 @@ impl Default for Choice {
             target: MoveTarget::Opponent,
             first_move: true,
             sleep_talk_move: false,
+            prankster_boosted: false,
             blocked_by_forme: false,
             #[cfg(feature = "champions")]
             pads_contact: false,
@@ -20836,14 +21049,25 @@ pub fn undo_physical_special_split(moves: &mut HashMap<Choices, Choice>) {
 #[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
 fn apply_gen1_to_gen3_modifiers(moves: &mut HashMap<Choices, Choice>) {
     moves.get_mut(&Choices::BIDE).unwrap().priority = 0;
+    for move_id in [Choices::DOUBLETEAM, Choices::MINIMIZE] {
+        moves.get_mut(&move_id).unwrap().boost = Some(Boost {
+            target: MoveTarget::User,
+            boosts: StatBoosts {
+                evasion: 1,
+                ..Default::default()
+            },
+        });
+    }
     moves.get_mut(&Choices::DISABLE).unwrap().accuracy = 55.0;
     moves.get_mut(&Choices::FLASH).unwrap().accuracy = 70.0;
     moves.get_mut(&Choices::FLY).unwrap().base_power = 70.0;
+    moves.get_mut(&Choices::MIRRORMOVE).unwrap().accuracy = f32::INFINITY;
     moves.get_mut(&Choices::PSYWAVE).unwrap().accuracy = 80.0;
     let string_shot = moves.get_mut(&Choices::STRINGSHOT).unwrap();
     string_shot.boost.as_mut().unwrap().boosts.speed = -1;
     moves.get_mut(&Choices::STRUGGLE).unwrap().recoil =
         Some(if cfg!(feature = "gen1") { 0.5 } else { 0.25 });
+    moves.get_mut(&Choices::SWIFT).unwrap().accuracy = f32::INFINITY;
     moves.get_mut(&Choices::TACKLE).unwrap().base_power = 35.0;
     moves.get_mut(&Choices::TACKLE).unwrap().accuracy = 95.0;
     moves.get_mut(&Choices::WATERFALL).unwrap().secondaries = None;
@@ -20878,9 +21102,46 @@ fn apply_gen1_to_gen3_modifiers(moves: &mut HashMap<Choices, Choice>) {
         moves.get_mut(&Choices::ANCIENTPOWER).unwrap().flags.contact = true;
         moves.get_mut(&Choices::EXTREMESPEED).unwrap().priority = 1;
         moves.get_mut(&Choices::FEINTATTACK).unwrap().flags.contact = false;
+        moves
+            .get_mut(&Choices::SWEETSCENT)
+            .unwrap()
+            .boost
+            .as_mut()
+            .unwrap()
+            .boosts
+            .evasion = -1;
+        for move_id in [
+            Choices::CONVERSION2,
+            Choices::CURSE,
+            Choices::FEINTATTACK,
+            Choices::MEANLOOK,
+            Choices::NIGHTMARE,
+            Choices::PERISHSONG,
+            Choices::PSYCHUP,
+            Choices::SKETCH,
+            Choices::SPIDERWEB,
+            Choices::VITALTHROW,
+        ] {
+            moves.get_mut(&move_id).unwrap().accuracy = f32::INFINITY;
+        }
     }
 
     if cfg!(feature = "gen3") {
+        for move_id in [
+            Choices::AERIALACE,
+            Choices::BLOCK,
+            Choices::MAGICALLEAF,
+            Choices::MEMENTO,
+            Choices::MIMIC,
+            Choices::PAINSPLIT,
+            Choices::ROLEPLAY,
+            Choices::SHADOWPUNCH,
+            Choices::SHOCKWAVE,
+            Choices::SKILLSWAP,
+            Choices::YAWN,
+        ] {
+            moves.get_mut(&move_id).unwrap().accuracy = f32::INFINITY;
+        }
         moves.get_mut(&Choices::BLOCK).unwrap().flags.protect = true;
         moves.get_mut(&Choices::CHARGE).unwrap().boost = None;
         moves.get_mut(&Choices::COVET).unwrap().flags.contact = false;
@@ -20940,6 +21201,7 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
             special_defense: 0,
             speed: 0,
             accuracy: 0,
+            evasion: 0,
         },
     });
     moves.get_mut(&Choices::METALCLAW).unwrap().flags.slicing = true;
@@ -20955,6 +21217,7 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
             special_defense: 0,
             speed: 0,
             accuracy: 0,
+            evasion: 0,
         }),
     }]);
     moves.get_mut(&Choices::MOUNTAINGALE).unwrap().base_power = 120.0;
@@ -20984,6 +21247,7 @@ fn apply_champions_modifiers(moves: &mut HashMap<Choices, Choice>) {
             special_defense: 0,
             speed: -2,
             accuracy: 0,
+            evasion: 0,
         },
     });
     moves.get_mut(&Choices::TRIPLEDIVE).unwrap().base_power = 35.0;
