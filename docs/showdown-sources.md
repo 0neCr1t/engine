@@ -62,7 +62,6 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `choice_special_effect` | `data/moves.ts:13142-13149` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
-| `pursuit_intercepts` | `data/moves.ts:1108-1112,14378-14385,16196-16200`, `sim/battle-actions.ts:62-77` |
 
 ## src/genx/doubles/targets.rs
 
@@ -93,6 +92,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
+| `pursuit_intercepts` | `data/moves.ts:1108-1112,16192-16196`, `sim/battle-actions.ts:62-77` |
+| `get_instructions_from_pursuit_hitting_switching_target` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506`, `sim/battle.ts:1799` |
 | `cancel_pivot` | `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 
 ## src/genx/items.rs
@@ -116,7 +117,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_baton_pass_completes_before_pursuit_hits_the_replacement` | `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:62-77` |
 | `test_side_two_baton_pass_completes_before_pursuit_hits_the_replacement` | `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:62-77` |
 | `test_stakeout_doubles_pursuit_against_the_baton_pass_replacement` | `data/abilities.ts:4487-4506`, `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:157` |
-| `test_shed_tail_completes_before_pursuit_hits_the_replacement_substitute` | `data/moves.ts:16196-16200`, `sim/battle-actions.ts:62-77` |
+| `test_shed_tail_completes_before_pursuit_hits_the_replacement_substitute` | `data/moves.ts:16192-16196`, `sim/battle-actions.ts:62-77` |
+| `test_stakeout_does_not_double_pursuit_against_a_leaving_pokemon` | `data/abilities.ts:4487-4506`, `sim/battle.ts:1799` |
+| `test_pursuit_called_by_sleep_talk_hits_the_entering_pokemon_with_normal_power` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506` |
 
 ## tests/test_gen2_gen3_protect.rs
 

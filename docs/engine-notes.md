@@ -53,6 +53,8 @@ PP" row in
   A Pokémon that Pursuit knocks out while it leaves with a pivot move does not
   switch: the turn ends, and then its side chooses a replacement. Pursuit does not
   intercept Baton Pass or Shed Tail: it hits the replacement with its normal power.
+  In singles, a move sees the action of its target as a switch only after the target
+  has come in. This is why Stakeout does not act when Pursuit intercepts a switch.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
@@ -141,10 +143,8 @@ handles this correctly.
 ### Move data and behavior in code
 
 `MOVES` does not describe every move completely. Rest and Shed Tail, for example,
-act in `choice_special_effect`. For a switch, `Choice.switch_id` names the Pokémon
-that comes in. In singles, `Choice.move_id` is Baton Pass or Shed Tail when one of
-them causes the switch, because Pursuit does not intercept them. Otherwise it has no
-meaning.
+act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning and
+`Choice.switch_id` names the Pokémon that comes in.
 
 ## Abilities and items
 

@@ -17,7 +17,7 @@ use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_fr
 use super::choice_effects::run_beat_up_doubles;
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
-    choice_special_effect, modify_choice, pursuit_intercepts, CHOICE_THAWS_USER,
+    choice_special_effect, modify_choice, CHOICE_THAWS_USER,
 };
 #[cfg(feature = "doubles")]
 use super::doubles::focus::{focused, with_focus, wrap_actor};
@@ -5204,6 +5204,12 @@ pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choic
     priority
 }
 
+fn pursuit_intercepts(switching_side: &Side, switching_choice: &Choice) -> bool {
+    switching_choice.category == MoveCategory::Switch
+        && !switching_side.baton_passing
+        && !switching_side.shed_tailing
+}
+
 fn moves_first(
     state: &State,
     side_one_choice: &Choice,
@@ -5225,14 +5231,15 @@ fn moves_first(
         };
     } else if side_one_choice.category == MoveCategory::Switch {
         return if side_two_choice.move_id != Choices::PURSUIT
-            || !pursuit_intercepts(side_one_choice)
+            || !pursuit_intercepts(&state.side_one, side_one_choice)
         {
             SideMovesFirst::SideOne
         } else {
             SideMovesFirst::SideTwo
         };
     } else if side_two_choice.category == MoveCategory::Switch {
-        return if side_one_choice.move_id == Choices::PURSUIT && pursuit_intercepts(side_two_choice)
+        return if side_one_choice.move_id == Choices::PURSUIT
+            && pursuit_intercepts(&state.side_two, side_two_choice)
         {
             SideMovesFirst::SideOne
         } else {
@@ -8813,21 +8820,6 @@ pub(crate) fn expand_random_volatile_durations(
     result
 }
 
-fn switch_choice(side: &Side, switch_id: PokemonIndex) -> Choice {
-    Choice {
-        move_id: if side.baton_passing {
-            Choices::BATONPASS
-        } else if side.shed_tailing {
-            Choices::SHEDTAIL
-        } else {
-            Choices::NONE
-        },
-        switch_id,
-        category: MoveCategory::Switch,
-        ..Default::default()
-    }
-}
-
 pub fn generate_instructions_from_move_pair(
     state: &mut State,
     side_one_move: &MoveChoice,
@@ -8860,7 +8852,9 @@ pub fn generate_instructions_from_move_pair(
             if state.side_one.get_active().hp == 0 {
                 s1_replacing_fainted_pkmn = true;
             }
-            side_one_choice = switch_choice(&state.side_one, *switch_id);
+            side_one_choice = Choice::default();
+            side_one_choice.switch_id = *switch_id;
+            side_one_choice.category = MoveCategory::Switch;
         }
         MoveChoice::Move(move_index) => {
             side_one_choice = state.side_one.get_active().moves[move_index].choice.clone();
@@ -8899,7 +8893,9 @@ pub fn generate_instructions_from_move_pair(
             if state.side_two.get_active().hp == 0 {
                 s2_replacing_fainted_pkmn = true;
             }
-            side_two_choice = switch_choice(&state.side_two, *switch_id);
+            side_two_choice = Choice::default();
+            side_two_choice.switch_id = *switch_id;
+            side_two_choice.category = MoveCategory::Switch;
         }
         MoveChoice::Move(move_index) => {
             side_two_choice = state.side_two.get_active().moves[move_index].choice.clone();
@@ -8932,7 +8928,9 @@ pub fn generate_instructions_from_move_pair(
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
 
-    if side_one_choice.move_id == Choices::PURSUIT && pursuit_intercepts(&side_two_choice) {
+    if side_one_choice.move_id == Choices::PURSUIT
+        && pursuit_intercepts(&state.side_two, &side_two_choice)
+    {
         get_instructions_from_pursuit_hitting_switching_target(
             state,
             SideReference::SideOne,
@@ -8946,7 +8944,9 @@ pub fn generate_instructions_from_move_pair(
             branch_on_damage,
         );
         return state_instructions_vec;
-    } else if side_two_choice.move_id == Choices::PURSUIT && pursuit_intercepts(&side_one_choice) {
+    } else if side_two_choice.move_id == Choices::PURSUIT
+        && pursuit_intercepts(&state.side_one, &side_one_choice)
+    {
         get_instructions_from_pursuit_hitting_switching_target(
             state,
             SideReference::SideTwo,
@@ -9167,10 +9167,11 @@ fn get_instructions_from_pursuit_hitting_switching_target(
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
 
+    pursuit_choice.base_power *= 2.0;
     generate_instructions_from_move(
         state,
         pursuit_choice,
-        switching_choice,
+        &Choice::default(),
         pursuiting_side_ref,
         incoming_instructions,
         state_instructions_vec,
@@ -9214,6 +9215,10 @@ pub fn calculate_damage_rolls(
     mut defending_choice: &Choice,
 ) -> Option<Vec<i16>> {
     let mut incoming_instructions = StateInstructions::default();
+    #[cfg(feature = "doubles")]
+    let is_doubles = is_doubles_state(&state);
+    #[cfg(not(feature = "doubles"))]
+    let is_doubles = false;
 
     if choice.flags.charge {
         choice.flags.charge = false;
@@ -9275,6 +9280,10 @@ pub fn calculate_damage_rolls(
         }
         Choices::SUCKERPUNCH | Choices::THUNDERCLAP => {
             defending_choice = MOVES.get(&Choices::TACKLE).unwrap();
+        }
+        Choices::PURSUIT if !is_doubles && defending_choice.category == MoveCategory::Switch => {
+            choice.base_power *= 2.0;
+            defending_choice = MOVES.get(&Choices::NONE).unwrap();
         }
 
         _ => {}
