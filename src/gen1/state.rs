@@ -14,7 +14,8 @@ use core::panic;
 use std::cmp;
 
 fn multiply_boost(boost_num: i8, stat_value: i16) -> i16 {
-    match boost_num {
+    let stat_value = i32::from(stat_value);
+    let boosted = match boost_num {
         -6 => stat_value * 25 / 100,
         -5 => stat_value * 28 / 100,
         -4 => stat_value * 33 / 100,
@@ -29,7 +30,8 @@ fn multiply_boost(boost_num: i8, stat_value: i16) -> i16 {
         5 => stat_value * 7 / 2,
         6 => stat_value * 8 / 2,
         _ => panic!("Invalid boost number"),
-    }
+    };
+    boosted.clamp(1, 999) as i16
 }
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone, Hash)]
@@ -251,6 +253,9 @@ impl Pokemon {
             if p.id == choice {
                 vec.push(MoveChoice::Move(iter.pokemon_move_index));
             }
+        }
+        if vec.len() == 0 {
+            vec.push(MoveChoice::None);
         }
     }
 

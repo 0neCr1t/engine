@@ -27,6 +27,17 @@ const MOVES: &[Choices] = &[
     Choices::TRICK,
 ];
 
+const PROTECTABLE_STATUS_MOVES: &[Choices] = &[
+    Choices::ROAR,
+    Choices::WHIRLWIND,
+    #[cfg(feature = "gen3")]
+    Choices::BLOCK,
+    #[cfg(feature = "gen3")]
+    Choices::MEANLOOK,
+    #[cfg(feature = "gen3")]
+    Choices::SPIDERWEB,
+];
+
 fn run_turn(
     attack: Choices,
     reply: Choices,
@@ -90,7 +101,7 @@ fn protect_blocks_move_specific_effects() {
         ],
     }];
     let mut failures = Vec::new();
-    for &attack in MOVES {
+    for &attack in MOVES.iter().chain(PROTECTABLE_STATUS_MOVES) {
         for status in [PokemonStatus::NONE, PokemonStatus::PARALYZE] {
             let actual = run_turn(attack, Choices::PROTECT, status);
             if actual != expected {
@@ -168,6 +179,24 @@ fn move_specific_effects_still_resolve_without_protect() {
             run_turn(attack, Choices::SPLASH, PokemonStatus::NONE),
             expected,
             "{attack:?}"
+        );
+    }
+}
+
+#[cfg(feature = "gen2")]
+#[test]
+fn protect_does_not_block_trapping_moves() {
+    let trapped = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref: SideReference::SideTwo,
+        volatile_status: PokemonVolatileStatus::TRAPPED,
+    });
+    for attack in [Choices::SPIDERWEB, Choices::MEANLOOK] {
+        let branches = run_turn(attack, Choices::PROTECT, PokemonStatus::NONE);
+        assert!(
+            branches[0].instruction_list.contains(&trapped),
+            "{:?}: {:?}",
+            attack,
+            branches
         );
     }
 }

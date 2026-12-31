@@ -1041,7 +1041,7 @@ fn doubles_base_power(
     }
     if atk_ab == Abilities::SUPREMEOVERLORD {
         const TABLE: [i32; 6] = [4096, 4506, 4915, 5325, 5734, 6144];
-        let fallen = (attacking_side.num_fainted_pkmn() as usize).min(5);
+        let fallen = super::abilities::supreme_overlord_fallen(attacking_side);
         if fallen > 0 {
             bp_mod = chain_mod(bp_mod, TABLE[fallen]);
         }

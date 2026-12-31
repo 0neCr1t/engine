@@ -425,13 +425,39 @@ fn get_instructions_from_status_effects(
 
 pub fn get_boost_amount(side: &Side, boost: &PokemonBoostableStat, amount: i8) -> i8 {
     let current_boost = side.get_boost_from_boost_enum(boost);
-
-    if amount > 0 {
-        return cmp::min(6 - current_boost, amount);
-    } else if amount < 0 {
-        return cmp::max(-6 - current_boost, amount);
+    let delta = current_boost.saturating_add(amount).clamp(-6, 6) - current_boost;
+    if matches!(
+        boost,
+        PokemonBoostableStat::Accuracy | PokemonBoostableStat::Evasion
+    ) {
+        return delta;
     }
-    0
+    let active = side.get_active_immutable();
+    let divisor = match (boost, active.status) {
+        (PokemonBoostableStat::Attack, PokemonStatus::BURN)
+            if !side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::GEN1BURNNULLIFY) =>
+        {
+            2
+        }
+        (PokemonBoostableStat::Speed, PokemonStatus::PARALYZE)
+            if !side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::GEN1PARALYSISNULLIFY) =>
+        {
+            4
+        }
+        _ => 1,
+    };
+    let current_stat = (side.calculate_boosted_stat(*boost) / divisor).max(1);
+    if delta > 0 && current_stat == 999 {
+        return delta - 1;
+    }
+    if delta < 0 && current_stat == 1 {
+        return delta + 1;
+    }
+    delta
 }
 
 pub fn apply_boost_instruction(
@@ -675,10 +701,26 @@ fn check_move_hit_or_miss(
     let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
-    let mut percent_hit = (choice.accuracy / 100.0).min(1.0);
-    if Some((0, 0)) == damage {
-        percent_hit = 0.0;
-    }
+    let defending_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    let accuracy_stage = attacking_side.accuracy_boost.clamp(-6, 6);
+    let evasion_stage = defending_side.evasion_boost.clamp(-6, 6);
+    let percent_hit = if Some((0, 0)) == damage {
+        0.0
+    } else if choice.accuracy > 0.0
+        && choice.accuracy.is_finite()
+        && choice.aims_at_opponent()
+        && (accuracy_stage != 0 || evasion_stage != 0)
+    {
+        let factors = [25, 28, 33, 40, 50, 66, 100, 150, 200, 250, 300, 350, 400];
+        let accuracy = (f64::from(choice.accuracy) * 255.0 / 100.0).floor();
+        let accuracy =
+            (accuracy * (f64::from(factors[(accuracy_stage + 6) as usize]) / 100.0)).floor();
+        let accuracy =
+            (accuracy * (f64::from(factors[(6 - evasion_stage) as usize]) / 100.0)).floor();
+        accuracy.clamp(1.0, 255.0) as f32 / 256.0
+    } else {
+        (choice.accuracy / 100.0).min(1.0)
+    };
 
     if percent_hit < 1.0 {
         let mut move_missed_instruction = incoming_instructions.clone();
@@ -911,6 +953,7 @@ pub fn before_move(
             .contains(&charge_volatile_status)
         {
             choice.remove_all_effects();
+            choice.accuracy = f32::INFINITY;
             choice.volatile_status = Some(VolatileStatus {
                 target: MoveTarget::User,
                 volatile_status: charge_volatile_status,
@@ -929,16 +972,6 @@ fn generate_instructions_from_existing_status_conditions(
     let current_active_index = attacking_side.active_index;
     let attacker_active = attacking_side.get_active();
     match attacker_active.status {
-        PokemonStatus::PARALYZE => {
-            let mut fully_paralyzed_instruction = incoming_instructions.clone();
-            fully_paralyzed_instruction.update_percentage(0.25);
-            fully_paralyzed_instruction
-                .instruction_list
-                .extend(attacking_side.partial_trap_lock_change(*attacking_side_ref, None));
-            final_instructions.push(fully_paralyzed_instruction);
-
-            incoming_instructions.update_percentage(0.75);
-        }
         PokemonStatus::FREEZE => {
             final_instructions.push(incoming_instructions.clone());
             incoming_instructions.update_percentage(0.0);
@@ -1090,6 +1123,18 @@ fn generate_instructions_from_existing_status_conditions(
 
         incoming_instructions.update_percentage(0.50);
     }
+
+    if attacking_side.get_active_immutable().status == PokemonStatus::PARALYZE {
+        for attempt in std::iter::once(&mut *incoming_instructions).chain(&mut confusion_ended) {
+            let mut fully_paralyzed_instruction = attempt.clone();
+            fully_paralyzed_instruction.update_percentage(0.25);
+            fully_paralyzed_instruction
+                .instruction_list
+                .extend(attacking_side.partial_trap_lock_change(*attacking_side_ref, None));
+            final_instructions.push(fully_paralyzed_instruction);
+            attempt.update_percentage(0.75);
+        }
+    }
     confusion_ended
 }
 
@@ -1144,19 +1189,33 @@ pub fn generate_instructions_from_move(
     }
 
     if choice.move_id == Choices::NONE {
+        let foe_side = attacking_side.get_other_side();
+        let foe_must_switch = state.get_side_immutable(&foe_side).must_switch();
         let started_recharging = must_recharge(state, &attacking_side);
         state.apply_instructions(&incoming_instructions.instruction_list);
         let still_recharging = must_recharge(state, &attacking_side);
+        let recharge_waits = !state
+            .get_side_immutable(&attacking_side)
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::FLINCH)
+            && (foe_must_switch
+                || state
+                    .get_side_immutable(&foe_side)
+                    .get_active_immutable()
+                    .hp
+                    == 0);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         if still_recharging {
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::RemoveVolatileStatus(
-                    RemoveVolatileStatusInstruction {
-                        side_ref: attacking_side,
-                        volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
-                    },
-                ));
+            if !recharge_waits {
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: attacking_side,
+                            volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+                        },
+                    ));
+            }
         } else if started_recharging {
             if let Some(repeated_choice) = recharging_move(state, &attacking_side) {
                 *choice = repeated_choice;

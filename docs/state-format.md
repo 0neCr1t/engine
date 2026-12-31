@@ -9,8 +9,15 @@ described in [State text](doubles.md#state-text).
 
 | Function | Builds | Invalid input |
 | --- | --- | --- |
+| `State::try_load` | all | Returns `Err`. Never panics. The CLI, the REPL and Python in singles builds use it. |
+| `State::try_deserialize` | all | Returns `Err`. Never panics. Python uses it in doubles builds. |
 | `State::deserialize` | all | Panics, or silently uses a default (see [Names](#names)). Use it only with trusted text. |
-| `State::try_deserialize` | `doubles` | Returns `Err`. Never panics. |
+
+`State::try_load` checks the text with `State::try_deserialize` and then reads a
+singles state with `State::deserialize`, so valid singles text loads as that
+reader always loaded it. `State::validate` checks a state built in Rust or
+Python. The checked readers require the field counts given below;
+`State::deserialize` ignores extra fields.
 
 Names are read without regard to case and written in upper case. Booleans are
 `true` or `false`, in lower case. There are no spaces.
@@ -44,7 +51,7 @@ in older states and states waiting to replace Pokémon that fainted to residuals
 | 0–5 | Pokémon | See [Pokémon](#pokémon). |
 | 6 | `active_index` | 0–5. |
 | 7 | side conditions | See below. |
-| 8 | volatile statuses | Names separated by `:`. Empty when there are none. |
+| 8 | volatile statuses | Names separated by `:`. Empty when there are none. `FALLEN0` to `FALLEN5` hold the Supreme Overlord count described in [State text](doubles.md#state-text). |
 | 9 | volatile durations | `confusion;encore;lockedmove;slowstart;taunt;yawn`, then optional parts described in [State text](doubles.md#state-text). `confusion` counts the attempts to move made while confused. Gen1 can add a [partial trap lock](#partial-trap-lock). |
 | 10 | `substitute_health` | |
 | 11–17 | boosts | Attack, Defense, Special Attack, Special Defense, Speed, accuracy, evasion. |
@@ -65,8 +72,8 @@ Side conditions are 19 integers separated by `;`, in this order: `aurora_veil`,
 `wide_guard`.
 
 The writer ends a non-empty volatile list with `:` and writes no `;` after
-`wide_guard`. `State::deserialize` accepts one extra trailing `;` there;
-`State::try_deserialize` does not.
+`wide_guard`. All readers accept one extra trailing `;` there on a side with 29
+fields.
 
 `State::deserialize` turns the empty item after the last `:` into a `NONE`
 volatile, so writing the state again adds `NONE:` to the list. This has no
@@ -85,8 +92,8 @@ on the side that has to repeat Bind, Clamp, Fire Spin or Wrap:
 
 It has an effect only while the other side has the volatile `PARTIALLYTRAPPED`.
 Omission means that the user is free, as in older texts. `State::deserialize`
-panics on an invalid value, and Python raises `ValueError`. Other generations
-neither write nor read it.
+panics on an invalid value, the checked readers return `Err` and Python raises
+`ValueError`. Other generations neither write nor read it.
 
 ## Pokémon
 
@@ -125,9 +132,12 @@ A transformed Pokémon has a 30th field with its original data. See
 | Terrain | `NONE`, `ELECTRICTERRAIN`, `PSYCHICTERRAIN`, `MISTYTERRAIN`, `GRASSYTERRAIN`. Gen3 defines only `NONE`. |
 | Status | `NONE`, `BURN`, `SLEEP`, `FREEZE`, `PARALYZE`, `POISON`, `TOXIC` |
 
-`State::try_deserialize` rejects an unknown name. `State::deserialize` panics on
-an unknown status, nature, weather or terrain, and replaces other unknown names
-without a warning:
+The checked readers and Python reject an unknown name. Python objects also
+ignore case, spaces, hyphens and other punctuation in species, move, ability,
+item, nature, type, status, weather and terrain names, so `Rough Skin` reads as
+`ROUGHSKIN`. Gen1 and gen2 define no abilities and gen1 no items, so their
+builds reject any real one. `State::deserialize` panics on an unknown status,
+nature, weather or terrain, and replaces other unknown names without a warning:
 
 | Kind | Replacement |
 | --- | --- |
@@ -136,20 +146,21 @@ without a warning:
 | Item | `UNKNOWNITEM` (`NONE` in gen1) |
 | Ability | `NONE` (`NOABILITY` in gen1 and gen2) |
 
-A misspelled move therefore becomes an empty slot. Check names before loading.
+With `State::deserialize` a misspelled move therefore becomes an empty slot.
 
 ## Counters
 
 - Wish starts at 2 and Future Sight at 3. Both go down at the end of each turn.
-- Rest sets `rest_turns` to 3, or to 2 in gen1. A value outside 0–3 panics when
-  the Pokémon tries to move.
+- Rest sets `rest_turns` to 3, or to 2 in gen1. In a state that no check has
+  read, a value outside 0–3 panics when the Pokémon tries to move.
 
-`State::try_deserialize` checks these ranges:
+`State::try_deserialize` and `State::validate` check these ranges. A doubles
+state is one with a side of 55 fields:
 
 | Value | Range |
 | --- | --- |
 | Level | 1–100 |
-| Maximum HP | 1–2047 |
+| Maximum HP | 0–2047; at least 1 in a doubles state |
 | HP | 0 to maximum HP |
 | Stats | 1–4095 |
 | PP | -16 to 64 |
@@ -160,18 +171,22 @@ A misspelled move therefore becomes an empty slot. Check names before loading.
 | Substitute health, Wish HP | 0–2047 |
 | Wish turns | 0–2 |
 | Future Sight turns | 0–3 |
-| Durations | `confusion` 0–5, `encore`, `lockedmove` and `taunt` 0–2, `slowstart` 0–6, `yawn` 0–1 |
+| Durations | `confusion` 0–5, `encore`, `lockedmove` and `taunt` 0–2 (`taunt` 0–1 in gen3), `slowstart` 0–6, `yawn` 0–1 |
 | Weather turns | -1 to 16 |
-| Terrain and Trick Room turns | 0–16 |
+| Terrain and Trick Room turns | -1 to 16; 0–16 in a doubles state |
 | Aurora Veil, Light Screen, Reflect, Tailwind | 0–8 |
 | Lucky Chant, Mist, Safeguard | 0–5 |
 | Spikes | 0–3 |
 | Toxic Spikes | 0–2 |
-| `protect`, `toxic_count` | 0–64 |
+| `protect` | 0–64 |
+| `toxic_count` | 0–100; 0–64 in a doubles state |
 | Other side conditions | 0–1 |
 
-It also requires a move as `last_used_move` while Encore is active, and
-`slowstart` of at least 1 while Slow Start is active.
+They also require a move as `last_used_move` while Encore is active, and
+`slowstart` of at least 1 while Slow Start is active. In a singles state where
+one side has `force_switch` and the other has a
+`switch_out_move_second_saved_move`, the active Pokémon of that other side must
+have the move.
 
 ## Root-only flags
 
@@ -204,4 +219,4 @@ The fields of a side after its six Pokémon, with no active effects:
 ```
 
 `tests/test_state_text.rs` contains a complete state. Its side conditions keep the
-extra trailing `;`, so only `State::deserialize` reads it.
+extra trailing `;`.

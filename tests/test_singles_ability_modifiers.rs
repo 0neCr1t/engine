@@ -9,7 +9,7 @@ use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Wea
 use poke_engine::instruction::ChangeStatusInstruction;
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, DamageInstruction, HealInstruction,
-    Instruction, StateInstructions, SwitchInstruction,
+    Instruction, RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -860,4 +860,74 @@ fn neutralizing_gas_entering_ends_slow_start_and_strong_weather() {
         .contains(&PokemonVolatileStatus::SLOWSTART));
     assert_eq!(slow_start.side_two.volatile_status_durations.slowstart, 0);
     assert_eq!(primordial.weather.weather_type, Weather::NONE);
+}
+
+#[test]
+fn supreme_overlord_keeps_the_count_it_had_when_it_switched_in() {
+    let mut state = singles_state(Choices::STRENGTH, Abilities::NONE, Abilities::NONE);
+    let mut overlord = state.side_one.get_active_immutable().clone();
+    overlord.ability = Abilities::SUPREMEOVERLORD;
+    overlord.base_ability = Abilities::SUPREMEOVERLORD;
+    state.side_one.pokemon[PokemonIndex::P1] = overlord;
+    state.side_one.pokemon[PokemonIndex::P2].id = PokemonName::MEW;
+    state.side_one.pokemon[PokemonIndex::P2].hp = 0;
+    let switch = |state: &mut State, index| {
+        let before = format!("{state:?}");
+        let branches = generate_instructions_from_move_pair(
+            state,
+            &MoveChoice::Switch(index),
+            &MoveChoice::Move(PokemonMoveIndex::M0),
+            false,
+        );
+        let instructions = &branches[0].instruction_list;
+        state.apply_instructions(instructions);
+        state.reverse_instructions(instructions);
+        assert_eq!(format!("{state:?}"), before);
+        state.apply_instructions(instructions);
+        branches
+    };
+    let switched = |previous_index, next_index| {
+        Instruction::Switch(SwitchInstruction {
+            side_ref: SideReference::SideOne,
+            previous_index,
+            next_index,
+        })
+    };
+
+    assert_eq!(
+        switch(&mut state, PokemonIndex::P1),
+        certain(vec![
+            switched(PokemonIndex::P0, PokemonIndex::P1),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::FALLEN1,
+            }),
+        ])
+    );
+    assert_eq!(run_turn(&mut state), certain(vec![hit_foe(69)]));
+    state.side_one.pokemon[PokemonIndex::P2].hp = 100;
+    assert_eq!(run_turn(&mut state), certain(vec![hit_foe(69)]));
+    assert_eq!(
+        switch(&mut state, PokemonIndex::P0),
+        certain(vec![
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::FALLEN1,
+            }),
+            switched(PokemonIndex::P1, PokemonIndex::P0),
+        ])
+    );
+
+    state.side_one.pokemon[PokemonIndex::P2].hp = 0;
+    state.side_two.get_active().ability = Abilities::NEUTRALIZINGGAS;
+    assert_eq!(
+        switch(&mut state, PokemonIndex::P1),
+        certain(vec![
+            switched(PokemonIndex::P0, PokemonIndex::P1),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::FALLEN0,
+            }),
+        ])
+    );
 }

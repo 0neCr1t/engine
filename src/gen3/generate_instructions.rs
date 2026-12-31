@@ -255,11 +255,33 @@ fn generate_instructions_from_switch(
             .push(spikes_dmg_instruction);
     }
 
+    start_truant(
+        state.get_side(&switching_side_ref),
+        switching_side_ref,
+        incoming_instructions,
+    );
+
     if state.get_side(&switching_side_ref).get_active().hp > 0 {
         ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
     }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
+}
+
+fn start_truant(side: &mut Side, side_ref: SideReference, instructions: &mut StateInstructions) {
+    let active = side.get_active_immutable();
+    if active.hp == 0 || active.ability != Abilities::TRUANT {
+        return;
+    }
+    instructions
+        .instruction_list
+        .push(Instruction::ApplyVolatileStatus(
+            ApplyVolatileStatusInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::TRUANT,
+            },
+        ));
+    side.volatile_statuses.insert(PokemonVolatileStatus::TRUANT);
 }
 
 fn generate_instructions_from_increment_side_condition(
@@ -374,9 +396,26 @@ fn get_instructions_from_volatile_statuses(
             volatile_status: volatile_status.volatile_status,
         });
 
+        let record_move = volatile_status.volatile_status == PokemonVolatileStatus::LOCKEDMOVE
+            && !attacker_choice.sleep_talk_move
+            && affected_pkmn.moves[&attacker_choice.move_index].id == attacker_choice.move_id
+            && affected_pkmn
+                .moves
+                .into_iter()
+                .filter(|mv| mv.id.is_rampage())
+                .count()
+                > 1;
         side.volatile_statuses
             .insert(volatile_status.volatile_status);
         incoming_instructions.instruction_list.push(ins);
+        if record_move {
+            set_last_used_move_as_move(
+                side,
+                attacker_choice.move_index,
+                target_side,
+                incoming_instructions,
+            );
+        }
     }
 }
 
@@ -554,15 +593,20 @@ pub fn apply_boost_instruction(
     boost: &i8,
     attacking_side_ref: &SideReference,
     target_side_ref: &SideReference,
+    bypasses_substitute: bool,
     instructions: &mut StateInstructions,
 ) -> bool {
     let mut boost_was_applied = false;
     let target_pkmn = target_side.get_active_immutable();
+    let blocked_by_substitute = !bypasses_substitute
+        && target_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE);
 
     if boost != &0
         && !(target_side_ref != attacking_side_ref
-            && target_pkmn
-                .immune_to_stats_lowered_by_opponent(&stat, &target_side.volatile_statuses))
+            && (blocked_by_substitute
+                || (*boost < 0 && target_pkmn.immune_to_stats_lowered_by_opponent(&stat))))
         && target_pkmn.hp != 0
     {
         let mut boost_amount = *boost;
@@ -598,6 +642,7 @@ fn get_instructions_from_boosts(
     state: &mut State,
     boosts: &Boost,
     attacking_side_reference: &SideReference,
+    bypasses_substitute: bool,
     incoming_instructions: &mut StateInstructions,
 ) {
     let target_side_ref: SideReference;
@@ -614,6 +659,7 @@ fn get_instructions_from_boosts(
             boost,
             attacking_side_reference,
             &target_side_ref,
+            bypasses_substitute,
             incoming_instructions,
         );
     }
@@ -694,6 +740,7 @@ fn get_instructions_from_secondaries(
                                 boosts: boost.clone(),
                             },
                             side_reference,
+                            false,
                             &mut secondary_hit_instructions,
                         );
                     }
@@ -794,10 +841,49 @@ fn check_move_hit_or_miss(
     let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
-    let mut percent_hit = (choice.accuracy / 100.0).min(1.0);
-    if Some((0, 0)) == damage {
-        percent_hit = 0.0;
-    }
+    let defending_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    let accuracy_stage = attacking_side.accuracy_boost.clamp(-6, 6);
+    let evasion_stage = defending_side.evasion_boost.clamp(-6, 6);
+    let percent_hit = if Some((0, 0)) == damage {
+        0.0
+    } else if choice.accuracy.is_finite() && choice.aims_at_opponent() {
+        let apply_stage = |accuracy: f64, stage: i8| {
+            let factor = f64::from(3 + stage.abs()) / 3.0;
+            if stage < 0 {
+                accuracy / factor
+            } else {
+                accuracy * factor
+            }
+        };
+        let accuracy = apply_stage(f64::from(choice.accuracy), accuracy_stage);
+        let mut accuracy = apply_stage(accuracy, -evasion_stage);
+        if accuracy.fract() == 0.0 {
+            let modifier = match attacking_pokemon.ability {
+                Abilities::COMPOUNDEYES => 5324.0,
+                Abilities::HUSTLE
+                    if matches!(
+                        choice.move_type,
+                        PokemonType::NORMAL
+                            | PokemonType::FIGHTING
+                            | PokemonType::FLYING
+                            | PokemonType::POISON
+                            | PokemonType::GROUND
+                            | PokemonType::ROCK
+                            | PokemonType::BUG
+                            | PokemonType::GHOST
+                            | PokemonType::STEEL
+                    ) =>
+                {
+                    3277.0
+                }
+                _ => 4096.0,
+            };
+            accuracy = ((accuracy * modifier + 2047.0) / 4096.0).floor();
+        }
+        accuracy.ceil().min(100.0) as f32 / 100.0
+    } else {
+        (choice.accuracy / 100.0).min(1.0)
+    };
 
     if percent_hit < 1.0 {
         let mut move_missed_instruction = incoming_instructions.clone();
@@ -814,6 +900,12 @@ fn check_move_hit_or_miss(
                 .push(crash_instruction);
         }
 
+        append_rampage_interruption(
+            state,
+            *attacking_side_ref,
+            &incoming_instructions.instruction_list,
+            &mut move_missed_instruction,
+        );
         frozen_instructions.push(move_missed_instruction);
     }
     incoming_instructions.update_percentage(percent_hit);
@@ -1200,10 +1292,12 @@ fn before_move(
 
     if starts_charging(choice, attacking_side) {
         choice.remove_all_effects();
+        choice.accuracy = f32::INFINITY;
         choice.volatile_status = Some(VolatileStatus {
             target: MoveTarget::User,
             volatile_status: charge_choice_to_volatile(&choice.move_id),
         });
+        choice.add_charge_turn_boost();
     }
 
     if defending_side
@@ -1219,7 +1313,68 @@ fn before_move(
     }
 }
 
-fn generate_instructions_from_existing_status_conditions(
+fn confusion_before_move(
+    state: &mut State,
+    attacking_side_ref: &SideReference,
+    attacker_choice: &Choice,
+    incoming_instructions: &mut StateInstructions,
+    final_instructions: &mut Vec<StateInstructions>,
+) -> Option<StateInstructions> {
+    let attacking_side = state.get_side(attacking_side_ref);
+    let confused = incoming_instructions.percentage > 0.0
+        && (attacking_side.get_active_immutable().status != PokemonStatus::SLEEP
+            || matches!(attacker_choice.move_id, Choices::SLEEPTALK | Choices::SNORE))
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::CONFUSION);
+    let mut confusion_ended = None;
+    if confused {
+        confusion_ended = state.count_confused_attempt(*attacking_side_ref, incoming_instructions);
+    }
+    let attacking_side = state.get_side(attacking_side_ref);
+    if confused
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::CONFUSION)
+    {
+        let mut hit_yourself_instruction = incoming_instructions.clone();
+        hit_yourself_instruction.update_percentage(HIT_SELF_IN_CONFUSION_CHANCE);
+
+        let attacking_stat = attacking_side.calculate_boosted_stat(PokemonBoostableStat::Attack);
+        let defending_stat = attacking_side.calculate_boosted_stat(PokemonBoostableStat::Defense);
+
+        let attacker_active = attacking_side.get_active();
+        let mut damage_dealt = 2.0 * attacker_active.level as f32;
+        damage_dealt = damage_dealt.floor() / 5.0;
+        damage_dealt = damage_dealt.floor() + 2.0;
+        damage_dealt = damage_dealt.floor() * 40.0;
+        damage_dealt = damage_dealt * attacking_stat as f32 / defending_stat as f32;
+        damage_dealt = damage_dealt.floor() / 50.0;
+        damage_dealt = damage_dealt.floor();
+        if attacker_active.status == PokemonStatus::BURN
+            && attacker_active.ability != Abilities::GUTS
+        {
+            damage_dealt = (damage_dealt / 2.0).floor();
+        }
+        damage_dealt = (damage_dealt + 2.0) * 0.925;
+
+        let damage_dealt = cmp::min(damage_dealt as i16, attacker_active.hp);
+        let damage_instruction = Instruction::Damage(DamageInstruction {
+            side_ref: *attacking_side_ref,
+            damage_amount: damage_dealt,
+        });
+        hit_yourself_instruction
+            .instruction_list
+            .push(damage_instruction);
+
+        final_instructions.push(hit_yourself_instruction);
+
+        incoming_instructions.update_percentage(1.0 - HIT_SELF_IN_CONFUSION_CHANCE);
+    }
+    confusion_ended
+}
+
+fn status_before_move(
     state: &mut State,
     attacking_side_ref: &SideReference,
     attacker_choice: &Choice,
@@ -1229,14 +1384,8 @@ fn generate_instructions_from_existing_status_conditions(
     let (attacking_side, _defending_side) = state.get_both_sides(attacking_side_ref);
     let current_active_index = attacking_side.active_index;
     let attacker_active = attacking_side.get_active();
+    let mut woken_up = None;
     match attacker_active.status {
-        PokemonStatus::PARALYZE => {
-            let mut fully_paralyzed_instruction = incoming_instructions.clone();
-            fully_paralyzed_instruction.update_percentage(0.25);
-            final_instructions.push(fully_paralyzed_instruction);
-
-            incoming_instructions.update_percentage(0.75);
-        }
         PokemonStatus::FREEZE => {
             let mut still_frozen_instruction = incoming_instructions.clone();
             still_frozen_instruction.update_percentage(0.80);
@@ -1361,7 +1510,11 @@ fn generate_instructions_from_existing_status_conditions(
                     }
                     do_nothing_instructions.update_percentage(do_nothing_percentage);
                     incoming_instructions.update_percentage(1.0 - do_nothing_percentage);
-                    final_instructions.push(do_nothing_instructions);
+                    if attacker_choice.move_id == Choices::SLEEPTALK {
+                        woken_up = Some(do_nothing_instructions);
+                    } else {
+                        final_instructions.push(do_nothing_instructions);
+                    }
                 }
             }
             1 => {
@@ -1397,53 +1550,53 @@ fn generate_instructions_from_existing_status_conditions(
         },
         _ => {}
     }
+    woken_up
+}
 
-    let confused = incoming_instructions.percentage > 0.0
-        && (attacking_side.get_active_immutable().status != PokemonStatus::SLEEP
-            || attacker_choice.move_id == Choices::SLEEPTALK)
-        && attacking_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::CONFUSION);
-    let mut confusion_ended = None;
-    if confused {
-        confusion_ended = state.count_confused_attempt(*attacking_side_ref, incoming_instructions);
+fn generate_instructions_from_existing_status_conditions(
+    state: &mut State,
+    attacking_side_ref: &SideReference,
+    attacker_choice: &Choice,
+    incoming_instructions: &mut StateInstructions,
+    final_instructions: &mut Vec<StateInstructions>,
+) -> Option<StateInstructions> {
+    let woken_up = status_before_move(
+        state,
+        attacking_side_ref,
+        attacker_choice,
+        incoming_instructions,
+        final_instructions,
+    );
+    if let Some(mut woken_up) = woken_up {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        state.apply_instructions(&woken_up.instruction_list);
+        let confusion_ended = confusion_before_move(
+            state,
+            attacking_side_ref,
+            attacker_choice,
+            &mut woken_up,
+            final_instructions,
+        );
+        state.reverse_instructions(&woken_up.instruction_list);
+        state.apply_instructions(&incoming_instructions.instruction_list);
+        final_instructions.extend(std::iter::once(woken_up).chain(confusion_ended));
     }
+    let mut confusion_ended = confusion_before_move(
+        state,
+        attacking_side_ref,
+        attacker_choice,
+        incoming_instructions,
+        final_instructions,
+    );
+
     let attacking_side = state.get_side(attacking_side_ref);
-    if confused
-        && attacking_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::CONFUSION)
-    {
-        let mut hit_yourself_instruction = incoming_instructions.clone();
-        hit_yourself_instruction.update_percentage(HIT_SELF_IN_CONFUSION_CHANCE);
-
-        let attacking_stat = attacking_side.calculate_boosted_stat(PokemonBoostableStat::Attack);
-        let defending_stat = attacking_side.calculate_boosted_stat(PokemonBoostableStat::Defense);
-
-        let attacker_active = attacking_side.get_active();
-        let mut damage_dealt = 2.0 * attacker_active.level as f32;
-        damage_dealt = damage_dealt.floor() / 5.0;
-        damage_dealt = damage_dealt.floor() + 2.0;
-        damage_dealt = damage_dealt.floor() * 40.0;
-        damage_dealt = damage_dealt * attacking_stat as f32 / defending_stat as f32;
-        damage_dealt = damage_dealt.floor() / 50.0;
-        damage_dealt = damage_dealt.floor() + 2.0;
-        if attacker_active.status == PokemonStatus::BURN {
-            damage_dealt /= 2.0;
+    if attacking_side.get_active_immutable().status == PokemonStatus::PARALYZE {
+        for attempt in std::iter::once(&mut *incoming_instructions).chain(&mut confusion_ended) {
+            let mut fully_paralyzed_instruction = attempt.clone();
+            fully_paralyzed_instruction.update_percentage(0.25);
+            final_instructions.push(fully_paralyzed_instruction);
+            attempt.update_percentage(0.75);
         }
-
-        let damage_dealt = cmp::min(damage_dealt as i16, attacker_active.hp);
-        let damage_instruction = Instruction::Damage(DamageInstruction {
-            side_ref: *attacking_side_ref,
-            damage_amount: damage_dealt,
-        });
-        hit_yourself_instruction
-            .instruction_list
-            .push(damage_instruction);
-
-        final_instructions.push(hit_yourself_instruction);
-
-        incoming_instructions.update_percentage(1.0 - HIT_SELF_IN_CONFUSION_CHANCE);
     }
 
     if attacking_side.side_conditions.protect > 0 {
@@ -1481,22 +1634,38 @@ pub fn generate_instructions_from_move(
     }
 
     if choice.category == MoveCategory::Switch {
-        generate_instructions_from_switch(
-            state,
-            choice.switch_id,
-            attacking_side,
-            &mut incoming_instructions,
-        );
+        state.apply_instructions(&incoming_instructions.instruction_list);
+        let cancelled_by_faint = !choice.first_move
+            && defender_choice.category == MoveCategory::Switch
+            && state.has_fainted_active()
+            && state
+                .get_side_immutable(&attacking_side)
+                .get_active_immutable()
+                .hp
+                != 0;
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        if !cancelled_by_faint {
+            generate_instructions_from_switch(
+                state,
+                choice.switch_id,
+                attacking_side,
+                &mut incoming_instructions,
+            );
+        }
         final_instructions.push(incoming_instructions);
         return;
     }
 
+    let foe_must_switch = state
+        .get_side_immutable(&attacking_side.get_other_side())
+        .must_switch();
     let attacker_side = state.get_side(&attacking_side);
 
     if choice.move_id == Choices::NONE {
-        if attacker_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::MUSTRECHARGE)
+        if !foe_must_switch
+            && attacker_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             incoming_instructions
                 .instruction_list
@@ -1511,28 +1680,54 @@ pub fn generate_instructions_from_move(
         return;
     }
 
-    if attacker_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::TRUANT)
+    state.apply_instructions(&incoming_instructions.instruction_list);
+
+    let attacker_side = state.get_side_immutable(&attacking_side);
+    if attacker_side.get_active_immutable().hp > 0
+        && attacker_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::TRUANT)
     {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::RemoveVolatileStatus(
-                RemoveVolatileStatusInstruction {
-                    side_ref: attacking_side,
-                    volatile_status: PokemonVolatileStatus::TRUANT,
-                },
-            ));
-        final_instructions.push(incoming_instructions);
+        let mut ended_volatiles = Vec::new();
+        if attacker_side.get_active_immutable().ability != Abilities::TRUANT {
+            ended_volatiles.push(PokemonVolatileStatus::TRUANT);
+        }
+        if choice.flags.charge {
+            let charge_volatile = charge_choice_to_volatile(&choice.move_id);
+            if attacker_side.volatile_statuses.contains(&charge_volatile) {
+                ended_volatiles.push(charge_volatile);
+            }
+        }
+        for volatile_status in ended_volatiles {
+            let instruction = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: attacking_side,
+                volatile_status,
+            });
+            state.apply_one_instruction(&instruction);
+            incoming_instructions.instruction_list.push(instruction);
+        }
+        end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
+        if let Some(woken_up) = status_before_move(
+            state,
+            &attacking_side,
+            choice,
+            &mut incoming_instructions,
+            final_instructions,
+        ) {
+            final_instructions.push(woken_up);
+        }
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        if incoming_instructions.percentage > 0.0 {
+            final_instructions.push(incoming_instructions);
+        }
         return;
     }
 
     if !choice.first_move && defender_choice.flags.drag {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
         return;
     }
-
-    state.apply_instructions(&incoming_instructions.instruction_list);
 
     let side = state.get_side(&attacking_side);
     if side
@@ -1592,6 +1787,7 @@ pub fn generate_instructions_from_move(
     }
 
     if cannot_use_move(state, &choice, &attacking_side) {
+        end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
         return;
@@ -1610,8 +1806,11 @@ pub fn generate_instructions_from_move(
     }
 
     let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
+    let locked = attacker_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LOCKEDMOVE);
     let active = attacker_side.get_active();
-    if active.moves[&choice.move_index].pp < 10 {
+    if !locked && active.moves[&choice.move_index].pp < 10 {
         let pp_decrement_amount = if choice.target == MoveTarget::Opponent
             && defender_side.get_active_immutable().ability == Abilities::PRESSURE
         {
@@ -1640,6 +1839,7 @@ pub fn generate_instructions_from_move(
 
     let mut confusion_ended = None;
     if !choice.sleep_talk_move {
+        let first_stopped = final_instructions.len();
         confusion_ended = generate_instructions_from_existing_status_conditions(
             state,
             &attacking_side,
@@ -1647,6 +1847,14 @@ pub fn generate_instructions_from_move(
             &mut incoming_instructions,
             &mut final_instructions,
         );
+        for stopped in &mut final_instructions[first_stopped..] {
+            append_rampage_interruption(
+                state,
+                attacking_side,
+                &incoming_instructions.instruction_list,
+                stopped,
+            );
+        }
     }
     if let Some(ended) = confusion_ended {
         state.reverse_instructions(&incoming_instructions.instruction_list);
@@ -1717,9 +1925,13 @@ fn generate_instructions_after_status_checks(
     }
 
     if move_has_no_effect(state, &choice, &attacking_side) {
+        end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
         return;
+    }
+    if rampage_nullified(choice) {
+        end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
     }
     choice_special_effect(state, choice, &attacking_side, &mut incoming_instructions);
     let (attacker_side, defender_side) = state.get_both_sides_immutable(&attacking_side);
@@ -2261,6 +2473,72 @@ fn advance_yawn(
     }
 }
 
+fn end_rampage(
+    state: &mut State,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+    fatigue: bool,
+) {
+    let active = state.get_side_immutable(&side_ref).get_active_immutable();
+    let keep_move_disables = active.item == Items::CHOICEBAND;
+    let fatigue = fatigue && active.hp > 0 && active.ability != Abilities::OWNTEMPO;
+    state.end_rampage(side_ref, ins, keep_move_disables, fatigue);
+}
+
+fn rampage_nullified(choice: &Choice) -> bool {
+    choice.move_id.is_rampage() && choice.category == MoveCategory::Status
+}
+
+fn end_interrupted_rampage(
+    state: &mut State,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    let side = state.get_side_immutable(&side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+    {
+        let fatigue = side.volatile_status_durations.lockedmove >= 2;
+        end_rampage(state, side_ref, ins, fatigue);
+    }
+}
+
+fn append_rampage_interruption(
+    state: &mut State,
+    side_ref: SideReference,
+    applied: &Vec<Instruction>,
+    branch: &mut StateInstructions,
+) {
+    if !state
+        .get_side_immutable(&side_ref)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+    {
+        return;
+    }
+    state.reverse_instructions(applied);
+    state.apply_instructions(&branch.instruction_list);
+    end_interrupted_rampage(state, side_ref, branch);
+    state.reverse_instructions(&branch.instruction_list);
+    state.apply_instructions(applied);
+}
+
+fn residual_locked_move(state: &mut State, side_ref: SideReference, ins: &mut StateInstructions) {
+    let side = state.get_side(&side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+    {
+        let fatigue = side.volatile_status_durations.lockedmove >= 2;
+        if fatigue || side.get_active_immutable().status == PokemonStatus::SLEEP {
+            end_rampage(state, side_ref, ins, fatigue);
+        } else {
+            side.advance_rampage(side_ref, ins);
+        }
+    }
+}
+
 fn add_end_of_turn_instructions(
     state: &mut State,
     incoming_instructions: &mut StateInstructions,
@@ -2482,59 +2760,8 @@ fn add_end_of_turn_instructions(
             }
         }
 
-        if side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
-        {
-            if side.volatile_status_durations.lockedmove == 2 {
-                side.volatile_status_durations.lockedmove = 0;
-                side.volatile_statuses
-                    .remove(&PokemonVolatileStatus::LOCKEDMOVE);
-                incoming_instructions.instruction_list.push(
-                    Instruction::ChangeVolatileStatusDuration(
-                        ChangeVolatileStatusDurationInstruction {
-                            side_ref: *side_ref,
-                            volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
-                            amount: -2,
-                        },
-                    ),
-                );
-                incoming_instructions
-                    .instruction_list
-                    .push(Instruction::RemoveVolatileStatus(
-                        RemoveVolatileStatusInstruction {
-                            side_ref: *side_ref,
-                            volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
-                        },
-                    ));
-                if !side
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::CONFUSION)
-                {
-                    incoming_instructions
-                        .instruction_list
-                        .push(Instruction::ApplyVolatileStatus(
-                            ApplyVolatileStatusInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::CONFUSION,
-                            },
-                        ));
-                    side.volatile_statuses
-                        .insert(PokemonVolatileStatus::CONFUSION);
-                }
-            } else {
-                side.volatile_status_durations.lockedmove += 1;
-                incoming_instructions.instruction_list.push(
-                    Instruction::ChangeVolatileStatusDuration(
-                        ChangeVolatileStatusDurationInstruction {
-                            side_ref: *side_ref,
-                            volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
-                            amount: 1,
-                        },
-                    ),
-                );
-            }
-        }
+        residual_locked_move(state, *side_ref, incoming_instructions);
+        let side = state.get_side(side_ref);
 
         if side
             .volatile_statuses
@@ -2687,6 +2914,26 @@ fn add_end_of_turn_instructions(
                 ));
             side.side_conditions.protect -= side.side_conditions.protect;
         }
+
+        if side.get_active_immutable().hp > 0
+            && side.get_active_immutable().ability == Abilities::TRUANT
+            && side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::TRUANT)
+        {
+            incoming_instructions
+                .instruction_list
+                .push(Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref: *side_ref,
+                        volatile_status: PokemonVolatileStatus::TRUANT,
+                    },
+                ));
+            side.volatile_statuses
+                .remove(&PokemonVolatileStatus::TRUANT);
+        } else {
+            start_truant(side, *side_ref, incoming_instructions);
+        }
     }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
@@ -2751,7 +2998,13 @@ fn run_move(
     }
 
     if let Some(boost) = &choice.boost {
-        get_instructions_from_boosts(state, boost, &attacking_side, &mut instructions);
+        get_instructions_from_boosts(
+            state,
+            boost,
+            &attacking_side,
+            choice.move_id == Choices::TICKLE,
+            &mut instructions,
+        );
     }
 
     if choice.flags.drag {

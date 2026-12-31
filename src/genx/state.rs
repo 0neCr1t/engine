@@ -331,7 +331,13 @@ define_enum_with_from_str! {
         UNBURDEN,
         UPROAR,
         YAWN,
-        TRAPPED
+        TRAPPED,
+        FALLEN0,
+        FALLEN1,
+        FALLEN2,
+        FALLEN3,
+        FALLEN4,
+        FALLEN5
         $(,$extra)*
     },
     default = NONE
@@ -362,6 +368,15 @@ impl PokemonVolatileStatus {
         Self::PARTIALLYTRAPPED,
     ];
 
+    pub(crate) const FALLEN: [Self; 6] = [
+        Self::FALLEN0,
+        Self::FALLEN1,
+        Self::FALLEN2,
+        Self::FALLEN3,
+        Self::FALLEN4,
+        Self::FALLEN5,
+    ];
+
     pub(crate) fn timed_index(self) -> Option<usize> {
         Self::TIMED.iter().position(|status| *status == self)
     }
@@ -376,6 +391,17 @@ impl Side {
             return true;
         }
         !choice.sleep_talk_move && self.disabled_move() == Some(choice.move_id)
+    }
+
+    pub(crate) fn has_gorilla_tactics_lock(&self) -> bool {
+        self.get_active_immutable().ability == Abilities::GORILLATACTICS
+    }
+
+    pub(crate) fn choice_lock_suspended(&self) -> bool {
+        self.volatile_statuses
+            .contains(&PokemonVolatileStatus::EMBARGO)
+            && self.get_active_immutable().item.is_choice()
+            && !self.has_gorilla_tactics_lock()
     }
 
     pub(crate) fn disabled_move(&self) -> Option<Choices> {
@@ -759,10 +785,11 @@ impl Pokemon {
         taunted: bool,
         can_tera: bool,
         side_can_mega: bool,
+        choice_lock_suspended: bool,
     ) {
         let mut iter = self.moves.into_iter();
         while let Some(p) = iter.next() {
-            if !p.disabled && p.pp > 0 {
+            if (!p.disabled || choice_lock_suspended) && p.pp > 0 {
                 match last_used_move {
                     LastUsedMove::Move(last_used_move) => {
                         if encored && last_used_move != &iter.pokemon_move_index {
@@ -799,6 +826,9 @@ impl Pokemon {
             if p.id == choice {
                 vec.push(MoveChoice::Move(iter.pokemon_move_index));
             }
+        }
+        if vec.len() == 0 {
+            vec.push(MoveChoice::None);
         }
     }
 
@@ -1399,8 +1429,12 @@ impl State {
                 taunted,
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
+                self.side_one.choice_lock_suspended(),
             );
             self.side_one.retain_unblocked_moves(&mut s1_options);
+            if let Some(mv_index) = self.side_one.rampage_move_index() {
+                s1_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if self.side_two.force_trapped {
@@ -1430,8 +1464,12 @@ impl State {
                 taunted,
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
+                self.side_two.choice_lock_suspended(),
             );
             self.side_two.retain_unblocked_moves(&mut s2_options);
+            if let Some(mv_index) = self.side_two.rampage_move_index() {
+                s2_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if s1_options.len() == 0 {
@@ -1502,7 +1540,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_one_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_one.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_one
+            .active_is_charging_move()
+            .or_else(|| self.side_one.rampage_move_index())
+        {
             side_one_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
@@ -1520,6 +1562,7 @@ impl State {
                 taunted,
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
+                self.side_one.choice_lock_suspended(),
             );
             self.side_one.retain_unblocked_moves(&mut side_one_options);
             if !self.side_one.trapped(side_two_active) {
@@ -1533,7 +1576,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_two_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_two.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_two
+            .active_is_charging_move()
+            .or_else(|| self.side_two.rampage_move_index())
+        {
             side_two_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
@@ -1551,6 +1598,7 @@ impl State {
                 taunted,
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
+                self.side_two.choice_lock_suspended(),
             );
             self.side_two.retain_unblocked_moves(&mut side_two_options);
             if !self.side_two.trapped(side_one_active) {
@@ -1696,12 +1744,10 @@ impl State {
         [SideReference::SideOne, SideReference::SideTwo]
             .iter()
             .any(|side_ref| {
-                matches!(
-                    self.get_side_immutable(side_ref)
-                        .get_active_immutable()
-                        .ability,
-                    Abilities::AIRLOCK | Abilities::CLOUDNINE
-                ) && effective_ability_focused(self, side_ref) != Abilities::NONE
+                let active = self.get_side_immutable(side_ref).get_active_immutable();
+                active.hp > 0
+                    && matches!(active.ability, Abilities::AIRLOCK | Abilities::CLOUDNINE)
+                    && effective_ability_focused(self, side_ref) != Abilities::NONE
             })
     }
 

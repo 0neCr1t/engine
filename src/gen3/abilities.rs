@@ -306,6 +306,7 @@ pub fn ability_on_switch_in(
                 &-1,
                 side_ref,
                 &side_ref.get_other_side(),
+                false,
                 instructions,
             );
         }
@@ -360,9 +361,6 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Abilities::COMPOUNDEYES => {
-            attacker_choice.accuracy *= 1.3;
-        }
         Abilities::STENCH if attacker_choice.category != MoveCategory::Status => {
             let mut already_flinches = false;
             if let Some(secondaries) = &mut attacker_choice.secondaries {
@@ -404,7 +402,6 @@ pub fn ability_modify_attack_being_used(
         Abilities::HUSTLE => {
             if attacker_choice.category == MoveCategory::Physical {
                 attacker_choice.base_power *= 1.5;
-                attacker_choice.accuracy *= 0.80
             }
         }
         Abilities::GUTS => {
@@ -431,6 +428,7 @@ pub fn ability_modify_attack_against(
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let attacking_pkmn = attacking_side.get_active_immutable();
     let target_pkmn = defending_side.get_active_immutable();
+    let accuracy = attacker_choice.accuracy;
 
     match target_pkmn.ability {
         Abilities::SOUNDPROOF => {
@@ -451,7 +449,7 @@ pub fn ability_modify_attack_against(
         Abilities::LIGHTNINGROD => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
                 attacker_choice.remove_all_effects();
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = accuracy;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
                     boosts: StatBoosts {
@@ -461,6 +459,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -540,6 +539,7 @@ pub fn ability_modify_attack_against(
         Abilities::FLASHFIRE => {
             if attacker_choice.move_type == PokemonType::FIRE {
                 attacker_choice.remove_all_effects();
+                attacker_choice.accuracy = accuracy;
                 attacker_choice.volatile_status = Some(VolatileStatus {
                     target: MoveTarget::Opponent,
                     volatile_status: PokemonVolatileStatus::FLASHFIRE,
@@ -563,6 +563,7 @@ pub fn ability_modify_attack_against(
         Abilities::WATERABSORB => {
             if attacker_choice.move_type == PokemonType::WATER {
                 attacker_choice.remove_all_effects();
+                attacker_choice.accuracy = accuracy;
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,
@@ -574,6 +575,7 @@ pub fn ability_modify_attack_against(
         Abilities::DRYSKIN => {
             if attacker_choice.move_type == PokemonType::WATER {
                 attacker_choice.remove_all_effects();
+                attacker_choice.accuracy = accuracy;
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,
@@ -603,7 +605,7 @@ pub fn ability_modify_attack_against(
 
             if activate {
                 attacker_choice.remove_all_effects();
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = accuracy;
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,

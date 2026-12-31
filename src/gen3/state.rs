@@ -245,6 +245,9 @@ impl Pokemon {
                 vec.push(MoveChoice::Move(iter.pokemon_move_index));
             }
         }
+        if vec.len() == 0 {
+            vec.push(MoveChoice::None);
+        }
     }
 
     pub fn has_type(&self, pkmn_type: &PokemonType) -> bool {
@@ -307,16 +310,8 @@ impl Pokemon {
         }
     }
 
-    pub fn immune_to_stats_lowered_by_opponent(
-        &self,
-        stat: &PokemonBoostableStat,
-        volatiles: &VolatileStatusBitset,
-    ) -> bool {
+    pub fn immune_to_stats_lowered_by_opponent(&self, stat: &PokemonBoostableStat) -> bool {
         if [Abilities::CLEARBODY, Abilities::WHITESMOKE].contains(&self.ability) {
-            return true;
-        }
-
-        if volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
             return true;
         }
 
@@ -504,6 +499,9 @@ impl State {
                 encored,
                 taunted,
             );
+            if let Some(mv_index) = self.side_one.rampage_move_index() {
+                s1_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if self.side_two.force_trapped {
@@ -529,6 +527,9 @@ impl State {
                 encored,
                 taunted,
             );
+            if let Some(mv_index) = self.side_two.rampage_move_index() {
+                s2_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if s1_options.len() == 0 {
@@ -599,7 +600,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_one_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_one.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_one
+            .active_is_charging_move()
+            .or_else(|| self.side_one.rampage_move_index())
+        {
             side_one_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
@@ -627,7 +632,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_two_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_two.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_two
+            .active_is_charging_move()
+            .or_else(|| self.side_two.rampage_move_index())
+        {
             side_two_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
@@ -759,13 +768,11 @@ impl State {
     }
 
     pub fn weather_is_active(&self, weather: &Weather) -> bool {
-        let s1_active = self.side_one.get_active_immutable();
-        let s2_active = self.side_two.get_active_immutable();
-        &self.weather.weather_type == weather
-            && s1_active.ability != Abilities::AIRLOCK
-            && s1_active.ability != Abilities::CLOUDNINE
-            && s2_active.ability != Abilities::AIRLOCK
-            && s2_active.ability != Abilities::CLOUDNINE
+        let suppressed = [&self.side_one, &self.side_two].iter().any(|side| {
+            let active = side.get_active_immutable();
+            active.hp > 0 && matches!(active.ability, Abilities::AIRLOCK | Abilities::CLOUDNINE)
+        });
+        &self.weather.weather_type == weather && !suppressed
     }
 
     fn _state_contains_any_move(&self, moves: &[Choices]) -> bool {
