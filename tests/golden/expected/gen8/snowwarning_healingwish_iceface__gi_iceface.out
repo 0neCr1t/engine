@@ -1,0 +1,23 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		Switch SideOne: P0 -> P2
+		Heal SideOne: 70
+		ChangeSideCondition SideOne HealingWish: -1
+		FormeChange SideOne -1
+		ChangeAttack SideOne: 107
+		ChangeDefense SideOne: 187
+		ChangeSpecialAttack SideOne: 107
+		ChangeSpecialDefense SideOne: 167
+		ChangeSpeed SideOne: 7
+		FormeChange SideOne 1
+		ChangeDefense SideOne: -80
+		ChangeSpecialDefense SideOne: -80
+		ChangeSpeed SideOne: 160
+		DisableMove SideTwo: M1
+		DisableMove SideTwo: M2
+		DisableMove SideTwo: M3
+		DecrementWeatherTurnsRemaining
+		Damage SideTwo: 21
+

@@ -1,0 +1,92 @@
+Index: 0
+StateInstruction: 
+	Percentage: 14.062498
+	Instructions:
+		Damage SideTwo: 102
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 1
+StateInstruction: 
+	Percentage: 59.765625
+	Instructions:
+		Damage SideTwo: 102
+		Damage SideOne: 18
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 2
+StateInstruction: 
+	Percentage: 14.941406
+	Instructions:
+		Damage SideTwo: 102
+		Damage SideOne: 18
+		Boost SideTwo Attack: 1
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 3
+StateInstruction: 
+	Percentage: 3.984375
+	Instructions:
+		Damage SideTwo: 102
+		Damage SideOne: 37
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 4
+StateInstruction: 
+	Percentage: 0.99609375
+	Instructions:
+		Damage SideTwo: 102
+		Damage SideOne: 37
+		Boost SideTwo Attack: 1
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 5
+StateInstruction: 
+	Percentage: 0.9374999
+	Instructions:
+		Damage SideTwo: 205
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 6
+StateInstruction: 
+	Percentage: 3.984375
+	Instructions:
+		Damage SideTwo: 205
+		Damage SideOne: 18
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 7
+StateInstruction: 
+	Percentage: 0.99609375
+	Instructions:
+		Damage SideTwo: 205
+		Damage SideOne: 18
+		Boost SideTwo Attack: 1
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 8
+StateInstruction: 
+	Percentage: 0.265625
+	Instructions:
+		Damage SideTwo: 205
+		Damage SideOne: 37
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
+Index: 9
+StateInstruction: 
+	Percentage: 0.06640625
+	Instructions:
+		Damage SideTwo: 205
+		Damage SideOne: 37
+		Boost SideTwo Attack: 1
+		Damage SideTwo: 38
+		Heal SideOne: 12
+
