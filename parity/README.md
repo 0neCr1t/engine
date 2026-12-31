@@ -216,7 +216,7 @@ counts once for each case.
 | --- | --- |
 | `new` | Divergences that the baseline does not have |
 | `known` | Divergences of the baseline |
-| `resolved` | Cases of the baseline that no longer appear in a decision that was compared. They are a notice, not a failure |
+| `resolved` | Cases of the baseline that no longer appear in a decision that was compared and whose probability check was conclusive. They are a notice, not a failure |
 
 `pathDigest` identifies the path of all the battles. It must be the same for two
 versions of the engine with the same battles and Showdown commit.
