@@ -843,7 +843,7 @@ pub(crate) fn effective_move_user_ability(state: &State, side_ref: &SideReferenc
     )
 }
 
-fn move_modifier_abilities(
+pub(crate) fn move_modifier_abilities(
     state: &State,
     side_ref: &SideReference,
 ) -> Option<(Abilities, Abilities)> {

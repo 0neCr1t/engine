@@ -2721,7 +2721,11 @@ fn run_move(
             );
         }
         choice_hazard_clear(state, &choice, &attacking_side, &mut instructions);
-        if let Some(volatile_status) = &choice.volatile_status {
+        if let Some(volatile_status) = choice
+            .volatile_status
+            .as_ref()
+            .filter(|effect| !(hit_sub && effect.target == MoveTarget::Opponent))
+        {
             get_instructions_from_volatile_statuses(
                 state,
                 &choice,
