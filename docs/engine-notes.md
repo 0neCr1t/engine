@@ -187,6 +187,19 @@ Gen2:
 - In gen3, a move with 10 PP or less costs `30 - 3 * pp`. Gen4 and later have no
   PP term.
 
+## Expectiminimax
+
+- A finished battle scores `±(10000 + 100 * depth) + evaluation / 100`, where
+  `depth` is the number of levels left to search and is 0 at the horizon. The
+  sign is the one of `State::battle_is_over`.
+- The evaluation of a legal state stays within ±5000. A win therefore beats, and
+  a loss trails, every ongoing battle, and a faster win or a slower loss beats
+  any difference in evaluation. The evaluation only orders results reached at
+  the same depth, such as the damage dealt before an unavoidable loss.
+- The scores are averaged over the branches of a turn, so one percent of chance
+  to win or lose is worth about 100 points, the HP of one Pokémon. Larger
+  constants would make the search give up any material to avoid a remote loss.
+
 ## MCTS
 
 - The score of a node is `1 / (1 + exp(-0.0125 * x))`, where `x` is the change in
