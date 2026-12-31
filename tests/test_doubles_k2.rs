@@ -18,11 +18,17 @@ use poke_engine::engine::items::Items;
 ))]
 use poke_engine::engine::state::Terrain;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+use poke_engine::instruction::{
+    BoostInstruction, ChangeStatusInstruction, DamageInstruction, HealInstruction,
+};
 use poke_engine::instruction::{Instruction, StateInstructions};
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, LastUsedMove, PokemonIndex, PokemonMoveIndex, PokemonType,
     SideReference, State, VolatileStatusDurations,
 };
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+use poke_engine::state::{PokemonBoostableStat, PokemonStatus};
 #[cfg(any(feature = "gen9", feature = "champions"))]
 use poke_engine::{decision::get_all_side_options, pokemon::PokemonName, state::PokemonIndex::P2};
 
@@ -451,6 +457,127 @@ fn slot_shields_use_the_correct_status_filter_and_contact_effect() {
                 "{shield:?}"
             );
         }
+    }
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles() {
+    let kings_shield_drop = if cfg!(any(feature = "gen6", feature = "gen7")) {
+        -2
+    } else {
+        -1
+    };
+    let shield_damage = Instruction::Heal(HealInstruction {
+        side_ref: A,
+        heal_amount: -25,
+    });
+    let boost = |stat, amount| {
+        Instruction::Boost(BoostInstruction {
+            side_ref: A,
+            stat,
+            amount,
+        })
+    };
+    let status = |new_status| {
+        Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: A,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::NONE,
+            new_status,
+        })
+    };
+    let burn_damage = if cfg!(feature = "gen6") { 25 } else { 12 };
+    for (shield, effect, residual_damage) in [
+        (Choices::PROTECT, None, None),
+        (Choices::DETECT, None, None),
+        (Choices::SPIKYSHIELD, Some(shield_damage), None),
+        (
+            Choices::BANEFULBUNKER,
+            Some(status(PokemonStatus::POISON)),
+            Some(25),
+        ),
+        (
+            Choices::BURNINGBULWARK,
+            Some(status(PokemonStatus::BURN)),
+            Some(burn_damage),
+        ),
+        (
+            Choices::KINGSSHIELD,
+            Some(boost(PokemonBoostableStat::Attack, kings_shield_drop)),
+            None,
+        ),
+        (
+            Choices::OBSTRUCT,
+            Some(boost(PokemonBoostableStat::Defense, -2)),
+            None,
+        ),
+        (
+            Choices::SILKTRAP,
+            Some(boost(PokemonBoostableStat::Speed, -1)),
+            None,
+        ),
+    ] {
+        let mut state = battle();
+        moves(
+            &mut state,
+            [Choices::HIGHJUMPKICK, Choices::NONE],
+            [shield, Choices::NONE],
+        );
+
+        let branches = simulate(&state, [action(Foe(0)), PASS], [SELF, PASS]);
+
+        let mut expected = effect.into_iter().collect::<Vec<_>>();
+        expected.extend(
+            std::iter::once(100)
+                .chain(residual_damage)
+                .map(|damage_amount| {
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: A,
+                        damage_amount,
+                    })
+                }),
+        );
+        for (branch, _) in branches {
+            let effects = branch
+                .instruction_list
+                .into_iter()
+                .filter(|instruction| {
+                    matches!(
+                        instruction,
+                        Instruction::Heal(_)
+                            | Instruction::Boost(_)
+                            | Instruction::ChangeStatus(_)
+                            | Instruction::Damage(_)
+                    )
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(effects, expected, "{shield:?}");
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn an_older_text_that_holds_protect_for_obstruct_still_lowers_defense() {
+    let mut state = battle();
+    moves(
+        &mut state,
+        [Choices::AERIALACE, Choices::NONE],
+        [Choices::OBSTRUCT, Choices::NONE],
+    );
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::PROTECT);
+    state.side_two.last_used_move = LastUsedMove::Move(M0);
+    let state = State::try_deserialize(&state.serialize()).unwrap();
+
+    let branches = simulate(&state, [action(Foe(0)), PASS], [PASS, PASS]);
+
+    for (_, after) in branches {
+        assert_eq!(after.side_two.pokemon[P0].hp, 200);
+        assert_eq!(after.side_one.defense_boost, -2);
     }
 }
 

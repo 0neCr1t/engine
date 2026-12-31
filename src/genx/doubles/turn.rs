@@ -31,7 +31,7 @@ use crate::engine::generate_instructions::{
     mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
     place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
     push_and_apply, remove_doubles_guards, roster_source_code, set_doubles_side_condition,
-    spend_doubles_pp, white_herb_after_move, DoublesImpact, DoublesRecipient,
+    spend_doubles_pp, white_herb_after_move, DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
@@ -52,11 +52,6 @@ use crate::state::{
     SideReference, State,
 };
 
-const DYNAMIC_ORDER: bool = cfg!(any(
-    feature = "gen8",
-    feature = "gen9",
-    feature = "champions"
-));
 const PURSUIT_INTERCEPTS: bool = cfg!(any(
     feature = "gen4",
     feature = "gen5",
