@@ -314,16 +314,11 @@ fn run_mcts_loop(
                 mcts_iteration(root_node, state, root_eval, children, &mut rng);
             }
         }
-        SearchLimit::Iterations(n) => loop {
-            for _ in 0..1000 {
+        SearchLimit::Iterations(n) => {
+            for _ in 0..n.min(MCTS_MAX_ITERATIONS_PER_TREE) {
                 mcts_iteration(root_node, state, root_eval, children, &mut rng);
             }
-            if root_node.times_visited >= MCTS_MAX_ITERATIONS_PER_TREE
-                || root_node.times_visited >= n
-            {
-                break;
-            }
-        },
+        }
     }
 }
 

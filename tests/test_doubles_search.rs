@@ -18,7 +18,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const ITERATIONS: u32 = 2000;
+const ITERATIONS: u32 = 128;
 
 fn set_team(side: &mut Side, names: [PokemonName; 3], speeds: [i16; 3]) {
     for (index, (id, speed)) in [PokemonIndex::P0, PokemonIndex::P1, PokemonIndex::P2]
@@ -112,7 +112,9 @@ fn root_options(state: &State) -> (Vec<SideAction>, Vec<SideAction>) {
 
 fn assert_legal_mcts_result(state: &State, result: &MctsResult) {
     let (s1_legal, s2_legal) = get_all_side_options(state);
-    assert!(result.iteration_count >= ITERATIONS);
+    assert_eq!(result.iteration_count, ITERATIONS);
+    assert_eq!(result.s1.iter().map(|r| r.visits).sum::<u32>(), ITERATIONS);
+    assert_eq!(result.s2.iter().map(|r| r.visits).sum::<u32>(), ITERATIONS);
     assert!(result.s1.iter().all(|r| s1_legal.contains(&r.move_choice)));
     assert!(result.s2.iter().all(|r| s2_legal.contains(&r.move_choice)));
     let best = result.s1.iter().max_by_key(|r| r.visits).unwrap();

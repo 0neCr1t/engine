@@ -39,6 +39,6 @@ on top of a genx engine.
 - The Python crate is a workspace member that depends on the root crate and
   forwards its features; it holds no battle mechanics.
 - `parity/` depends on the engine and nothing depends on it. The bridge is a
-  crate with its own workspace, and the published crate excludes the folder.
+  crate with its own workspace, and the root package excludes the folder.
   Differences with Showdown are recorded in the baseline, never compensated in
   the comparator.
