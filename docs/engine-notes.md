@@ -42,6 +42,9 @@ PP" row in
 - `TeamPreviewFaintIndex`, used by both BSS and VGC team previews, stores the
   previous species and HP and sets them to `NONE` and `0`. Reversing it restores
   the exact roster, including damaged reserves.
+- `ChangePartialTrapLockInstruction` holds differences too. It packs the move slot
+  in the high nibble and the uses in the low one, so that an instruction still
+  takes six bytes in gen1.
 - `reset_damage_dealt` adds instructions without changing the side, because it
   runs before they are applied.
 
@@ -277,8 +280,9 @@ Both:
   in gen1, also its pending switch.
 - A Pokémon that switches in takes only the poison or burn damage, before the foe
   acts. A Pokémon that replaces a fainted one or is dragged in takes none.
-- `none` counts as an action, because it is the recharge turn, except while the
-  foe chooses a replacement or a Baton Pass recipient.
+- `none` counts as an action, because it is the recharge turn or, in gen1, the turn
+  that a trapped Pokémon loses, except while the foe chooses a replacement or a
+  Baton Pass recipient.
 
 Gen1:
 
@@ -289,10 +293,26 @@ Gen1:
 - A Substitute stops only the status moves that poison, confuse or lower stats.
   Paralysis, sleep and Leech Seed reach the Pokémon behind it. The engine follows
   the code of Showdown, whose comment also lists Leech Seed as blocked.
-- The recharge turn is skipped when the move knocks the target out.
+- The recharge turn is skipped when the move knocks the target out. A trapping
+  move of the foe cancels it too, even when it misses.
 - A secondary paralysis does not affect a target that shares the move's type.
 - Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.
   The volatiles `GEN1BURNNULLIFY` and `GEN1PARALYSISNULLIFY` record it.
+- Bind, Clamp, Fire Spin and Wrap last two to five uses in total, with chances of
+  3/8, 3/8, 1/8 and 1/8. The user can only repeat the move or switch. The repeated
+  uses do not miss, spend PP or change their damage. The target loses its action
+  but can switch, and then the move has to hit the new target like a first use.
+  Bind and Wrap hold a Ghost without damaging it.
+- `PartialTrapLock` stores the move, the uses and the damage on the user's side.
+  `PARTIALLYTRAPPED` marks the target. Both end together, at the latest when the
+  turn ends. The engine counts the uses and draws the end after each one, so a
+  search does not know the length in advance. In Showdown the players only find
+  out that the trap ended when they choose their next action; here it already
+  shows in the options.
+- The only move option of a trapped Pokémon is `none`. An asleep one keeps its
+  moves, because choosing one is what counts the sleep turn.
+- `PARTIALLYTRAPPED` without a lock on the other side, as in older state text,
+  cancels the action of that turn and ends with it.
 - Seismic Toss, Night Shade and Super Fang deal fixed damage in
   `calculate_damage`, so type effectiveness and screens do not change it. A
   Substitute takes it first, and Super Fang still halves the HP of the Pokémon
