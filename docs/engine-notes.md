@@ -191,31 +191,25 @@ Gen2:
 
 - The score of a node is `1 / (1 + exp(-0.0125 * x))`, where `x` is the change in
   evaluation since the root. A lead of 200 points gives 0.92.
-- The child map uses the memory address of the parent node as its key, so nodes
-  must never move. This is why the children are stored in a boxed slice, or in an
-  `Arc<[Node]>` in the threaded version, and never in a `Vec` that can grow.
+- The single-threaded version keeps every node in one `Vec`, with the root first,
+  and refers to nodes by index. The child map gives the range of indices of each
+  expanded pair of moves. Nodes are only added during a search, so an index stays
+  valid until it ends.
+- Both versions record the path from the root to the leaf in a list instead of
+  using recursion, so a long forced line does not use up the stack.
+- In the threaded version the child map uses the memory address of the parent node
+  as its key, so nodes must never move. This is why the children are stored in an
+  `Arc<[Node]>` and never in a `Vec` that can grow.
 - In the threaded version the root and the child map own every node until the
   search ends, which keeps the raw pointers valid. No branch may be removed or
   replaced during a search.
+- `cargo +nightly miri test --lib mcts::tests`, with the features of one build,
+  checks a short single-threaded search. Miri also found no problem in the threaded
+  version, in short timed searches of one singles state with two threads.
 - Two threads can expand the same pair of moves. `entry().or_insert()` keeps the
   first result, and both threads use it.
 - Every virtual loss must be undone, also when a node is not expanded because the
   battle is over or neither side can act.
-
-### Known issue: aliasing in `src/mcts.rs`
-
-The single-threaded search breaks Rust's aliasing rules, so it has undefined
-behavior. It takes raw pointers to nodes and then creates new `&mut` references
-to the same nodes while those pointers are still in use. Miri reports it with
-both of its aliasing models: in `mcts_iteration` with Stacked Borrows, and in
-`sample_node`, called from `selection`, with Tree Borrows. The tests pass in
-compiled builds, but the compiler gives no guarantee.
-
-The four `unsafe` blocks in `mcts_iteration` therefore have no `SAFETY` comment:
-there is no valid justification to write. A fix must remove the overlapping
-references, for example with indices or with the shared-reference design of
-`src/mcts_threaded.rs`. Miri found no problem in that one, in short timed
-searches of one singles state with two threads.
 
 ## Item size in doubles builds
 
