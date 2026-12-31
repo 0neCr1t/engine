@@ -294,7 +294,7 @@ mod doubles {
         );
         assert_eq!(
             scores,
-            vec![200.0 * state.battle_is_over() + evaluate(&state)]
+            vec![10_300.0 * state.battle_is_over() + 0.01 * evaluate(&state)]
         );
     }
 

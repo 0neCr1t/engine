@@ -50,6 +50,13 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+- When both moves have the same priority and Speed, each order gets half of the
+  probability. Resolving a move changes its `Choice`, so each order starts from
+  its own copy.
+- The second move is resolved once for each branch of the first one. Its results
+  go to a separate list and only branches that are already there are merged. A
+  branch that still waits for the second move can have the same instructions as a
+  finished one, and merging them would run the second move twice.
 - When both sides Mega Evolve with the same Speed, side two goes first. The
   engine does not branch on this tie.
 
@@ -75,7 +82,7 @@ PP" row in
   knockout.
 - If no normal roll can knock out, the branches are average and critical damage.
 - Gen1 always branches on the critical hit, unless normal damage already knocks
-  the target out.
+  the target out or the move deals fixed damage.
 
 ### Multi-hit moves
 
@@ -89,6 +96,16 @@ The number of hits is fixed instead of branching:
 
 Accuracy is checked once per move, not once per hit. `Choice::multi_accuracy`
 only excludes moves from the minimum power of Terastallized moves.
+
+### Lethal hits
+
+Survival effects check the incoming damage against the target's current HP.
+From gen5, a lethal hit checks Endure first, then effective Sturdy at full HP,
+then an active Focus Sash at full HP. Focus Sash is consumed before applying
+the reduced damage, including a hit that deals 0 HP to Shedinja. Gen4 prepares
+Focus Sash at full HP and consumes it after the move if any hit needed it.
+The gen3 damage path applies Endure to lethal hits. Sturdy's immunity to
+one-hit knockout moves depends on support for those moves.
 
 ### Defense stat selection
 
@@ -161,19 +178,24 @@ These notes apply to gen4 and later unless they name another generation.
 Gen1:
 
 - `special_attack` holds the Special stat.
-- Rest sets two turns of sleep, because the turn on which the Pokémon wakes up is
-  lost.
+- A Pokémon loses the turn on which it wakes up. Rest therefore sets two turns of
+  sleep, and any other sleep lasts one to seven turns, each equally likely.
 - A frozen Pokémon never thaws by itself.
 - The recharge turn is skipped when the move knocks the target out.
 - A secondary paralysis does not affect a target that shares the move's type.
 - Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.
   The volatiles `GEN1BURNNULLIFY` and `GEN1PARALYSISNULLIFY` record it.
-- Seismic Toss, Night Shade and Super Fang ignore type effectiveness in
-  `calculate_damage_rolls`.
+- Seismic Toss, Night Shade and Super Fang deal fixed damage in
+  `calculate_damage`, so type effectiveness and screens do not change it. A
+  Substitute takes it first, and Super Fang still halves the HP of the Pokémon
+  behind the Substitute.
 
 Gen2:
 
 - A second Protect in a row always fails.
+- The state does not record who used Mean Look or Spider Web. The target stays
+  trapped until the foe's active Pokémon leaves the field other than by Baton
+  Pass, which hands the trap on as in Showdown.
 
 ## Evaluation
 
@@ -185,35 +207,54 @@ Gen2:
 - In gen3, a move with 10 PP or less costs `30 - 3 * pp`. Gen4 and later have no
   PP term.
 
+## Expectiminimax
+
+- A finished battle scores `±(10000 + 100 * turns) + evaluation / 100`, where
+  `turns` is the search depth minus the turns played. The sign is the one of
+  `State::battle_is_over`.
+- The evaluation of a legal state stays within ±5000. A win therefore beats, and
+  a loss trails, every ongoing battle, and a faster win or a slower loss beats
+  any difference in evaluation. The evaluation only orders results reached at
+  the same turn, such as the damage dealt before an unavoidable loss.
+- A switch request in the middle of a turn, such as the one of U-turn or Eject
+  Button, uses up no level. The search always resolves it, also at the horizon, so
+  every position is scored with the turn finished, and a win after a pivot scores
+  like any other win of that turn. In doubles this includes the switch of Emergency
+  Exit at the end of the turn.
+- The replacement of a fainted Pokémon uses up a level of its own but does not
+  count as a turn: it does not lower the score of a win or raise the one of a loss.
+  At the horizon the fainted Pokémon is scored without its replacement. A pivot
+  user that faints before it switches counts as fainted here.
+- The scores are averaged over the branches of a turn, so one percent of chance
+  to win or lose is worth about 100 points, the HP of one Pokémon. Larger
+  constants would make the search give up any material to avoid a remote loss.
+
 ## MCTS
 
 - The score of a node is `1 / (1 + exp(-0.0125 * x))`, where `x` is the change in
   evaluation since the root. A lead of 200 points gives 0.92.
-- The child map uses the memory address of the parent node as its key, so nodes
-  must never move. This is why the children are stored in a boxed slice, or in an
-  `Arc<[Node]>` in the threaded version, and never in a `Vec` that can grow.
+- The single-threaded version keeps every node in one `Vec`, with the root first,
+  and refers to nodes by index. The child map gives the range of indices of each
+  expanded pair of moves. Nodes are only added during a search, so an index stays
+  valid until it ends.
+- Both versions record the path from the root to the leaf in a list instead of
+  using recursion, so a long forced line does not use up the stack.
+- In the threaded version the child map uses the memory address of the parent node
+  as its key, so nodes must never move. This is why the children are stored in an
+  `Arc<[Node]>` and never in a `Vec` that can grow.
 - In the threaded version the root and the child map own every node until the
   search ends, which keeps the raw pointers valid. No branch may be removed or
   replaced during a search.
+- `cargo +nightly miri test --lib mcts::tests`, with the features of one build,
+  checks a short single-threaded search. Miri also found no problem in the threaded
+  version, in short timed searches of one singles state with two threads.
 - Two threads can expand the same pair of moves. `entry().or_insert()` keeps the
   first result, and both threads use it.
+- Both versions stop with an explicit panic when the engine gives a pair of actions
+  no branch with a positive probability. That breaks the rule that the branches
+  add up to 100 %, so it is a bug of the engine and not a result to search.
 - Every virtual loss must be undone, also when a node is not expanded because the
   battle is over or neither side can act.
-
-### Known issue: aliasing in `src/mcts.rs`
-
-The single-threaded search breaks Rust's aliasing rules, so it has undefined
-behavior. It takes raw pointers to nodes and then creates new `&mut` references
-to the same nodes while those pointers are still in use. Miri reports it with
-both of its aliasing models: in `mcts_iteration` with Stacked Borrows, and in
-`sample_node`, called from `selection`, with Tree Borrows. The tests pass in
-compiled builds, but the compiler gives no guarantee.
-
-The four `unsafe` blocks in `mcts_iteration` therefore have no `SAFETY` comment:
-there is no valid justification to write. A fix must remove the overlapping
-references, for example with indices or with the shared-reference design of
-`src/mcts_threaded.rs`. Miri found no problem in that one, in short timed
-searches of one singles state with two threads.
 
 ## Item size in doubles builds
 

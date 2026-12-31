@@ -3338,7 +3338,12 @@ fn test_earlier_gen_nothing_happens_if_destinybond_is_used_while_already_having_
 }
 
 #[test]
-#[cfg(any(feature = "gen7", feature = "gen8", feature = "gen9",))]
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_later_gen_destinybond_cannot_be_used_twice_in_a_row() {
     let mut state = State::default();
     state.side_one.get_active().speed = 150;
@@ -6107,7 +6112,7 @@ fn test_weatherball_with_megasol() {
 }
 
 #[test]
-#[cfg(any(feature = "gen9"))]
+#[cfg(any(feature = "gen9", feature = "champions"))]
 fn test_terrainpulse_gen9() {
     let mut state = State::default();
     state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
@@ -6207,7 +6212,7 @@ fn test_rising_voltage_requires_active_electric_terrain_and_grounded_target() {
 }
 
 #[test]
-#[cfg(feature = "gen9")]
+#[cfg(any(feature = "gen9", feature = "champions"))]
 fn test_rising_voltage_terrain_boost_is_independent_of_users_grounding() {
     for (ability, expected_damage) in [(Abilities::NONE, 142), (Abilities::LEVITATE, 110)] {
         let mut state = State::default();
@@ -10209,7 +10214,7 @@ fn test_healing_wish_activates_if_only_statused() {
 }
 
 #[test]
-#[cfg(any(feature = "gen8", feature = "gen9"))]
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 fn test_healing_wish_does_not_consume_on_healthy_pkmn() {
     let mut state = State::default();
     state.side_one.side_conditions.healing_wish = 1;
@@ -15304,7 +15309,7 @@ fn test_snowscape() {
 }
 
 #[test]
-#[cfg(any(feature = "gen8", feature = "gen9"))]
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 fn test_sandspit() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::SANDSPIT;
@@ -15393,7 +15398,7 @@ fn test_toxicdebris_when_max_kayers_already_hit() {
 }
 
 #[test]
-#[cfg(any(feature = "gen8", feature = "gen9"))]
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
 fn test_sandspit_does_not_activate_on_miss() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::SANDSPIT;
@@ -16386,7 +16391,12 @@ fn test_contact_multi_hit_move_versus_rockyhelmet() {
 }
 
 #[test]
-#[cfg(any(feature = "gen7", feature = "gen8", feature = "gen9"))]
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_souldew_20_percent_boost_on_dragon_move() {
     let mut state = State::default();
     state.side_one.get_active().id = PokemonName::LATIOS;
@@ -16855,6 +16865,32 @@ fn test_absorbbulb() {
 }
 
 #[test]
+fn test_status_orbs_do_not_overwrite_existing_status() {
+    for ability in [Abilities::LEAFGUARD, Abilities::SHIELDSDOWN] {
+        for orb in [Items::FLAMEORB, Items::TOXICORB] {
+            let mut state = State::default();
+            let active = state.side_one.get_active();
+            active.ability = ability;
+            active.item = orb;
+            active.status = PokemonStatus::PARALYZE;
+            active.hp = active.maxhp / 2;
+
+            let instructions = generate_instructions_with_state_assertion(
+                &mut state,
+                &MoveChoice::None,
+                &MoveChoice::None,
+            );
+
+            let expected_instructions = vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![],
+            }];
+            assert_eq!(expected_instructions, instructions);
+        }
+    }
+}
+
+#[test]
 fn test_leafguard() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::LEAFGUARD;
@@ -16871,6 +16907,118 @@ fn test_leafguard() {
         instruction_list: vec![],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_inactive_leafguard_and_shields_down_do_not_replace_a_status() {
+    for ability in [Abilities::LEAFGUARD, Abilities::SHIELDSDOWN] {
+        for (status_move, existing_status) in [
+            (Choices::THUNDERWAVE, PokemonStatus::SLEEP),
+            (Choices::TOXIC, PokemonStatus::PARALYZE),
+            (Choices::WILLOWISP, PokemonStatus::PARALYZE),
+            (Choices::YAWN, PokemonStatus::PARALYZE),
+        ] {
+            let mut state = State::default();
+            let target = state.side_two.get_active();
+            target.ability = ability;
+            target.status = existing_status;
+            target.hp = target.maxhp / 2;
+            state
+                .side_one
+                .get_active()
+                .replace_move(PokemonMoveIndex::M0, status_move);
+
+            let instructions = generate_instructions_with_state_assertion(
+                &mut state,
+                &MoveChoice::Move(PokemonMoveIndex::M0),
+                &MoveChoice::None,
+            );
+
+            let expected_instructions = vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![],
+            }];
+            assert_eq!(expected_instructions, instructions);
+        }
+    }
+}
+
+#[test]
+fn test_inactive_leafguard_and_shields_down_keep_other_status_immunities() {
+    let substitute: fn(&mut State) = |state| {
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        state.side_two.substitute_health = 25;
+    };
+    let safeguard: fn(&mut State) = |state| state.side_two.side_conditions.safeguard = 5;
+    let protections: [(Choices, fn(&mut State)); 7] = [
+        (Choices::WILLOWISP, |state| {
+            state.side_two.get_active().types.0 = PokemonType::FIRE
+        }),
+        (Choices::TOXIC, |state| {
+            state.side_two.get_active().types.0 = PokemonType::STEEL
+        }),
+        (Choices::THUNDERWAVE, |state| {
+            state.terrain.terrain_type = Terrain::MISTYTERRAIN
+        }),
+        (Choices::TOXIC, substitute),
+        (Choices::YAWN, substitute),
+        (Choices::TOXIC, safeguard),
+        (Choices::YAWN, safeguard),
+    ];
+    for ability in [Abilities::LEAFGUARD, Abilities::SHIELDSDOWN] {
+        for (status_move, protect) in protections {
+            let mut state = State::default();
+            let target = state.side_two.get_active();
+            target.ability = ability;
+            target.hp = target.maxhp / 2;
+            protect(&mut state);
+
+            let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                status_move,
+                Choices::SPLASH,
+            );
+
+            let expected_instructions = vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![],
+            }];
+            assert_eq!(expected_instructions, vec_of_instructions);
+        }
+    }
+}
+
+#[test]
+fn test_leafguard_blocks_status_in_sun_and_harsh_sun() {
+    for weather in [Weather::SUN, Weather::HARSHSUN] {
+        for (status_move, orb) in [
+            (Choices::THUNDERWAVE, Items::NONE),
+            (Choices::TOXIC, Items::NONE),
+            (Choices::WILLOWISP, Items::NONE),
+            (Choices::SPLASH, Items::FLAMEORB),
+            (Choices::SPLASH, Items::TOXICORB),
+        ] {
+            let mut state = State::default();
+            state.side_two.get_active().ability = Abilities::LEAFGUARD;
+            state.side_two.get_active().item = orb;
+            state.weather.weather_type = weather;
+
+            let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                status_move,
+                Choices::SPLASH,
+            );
+
+            let expected_instructions = vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![],
+            }];
+            assert_eq!(expected_instructions, vec_of_instructions);
+        }
+    }
 }
 
 #[test]
@@ -18312,7 +18460,13 @@ fn test_oblivious_versus_intimidate() {
 }
 
 #[test]
-#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8", feature = "gen9"))]
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_drizzle() {
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::DRIZZLE;
@@ -19050,7 +19204,13 @@ fn test_drought() {
 }
 
 #[test]
-#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8", feature = "gen9"))]
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_drought() {
     let mut state = State::default();
     state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::DROUGHT;
@@ -21467,7 +21627,13 @@ fn test_taunt_into_glare() {
 }
 
 #[test]
-#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8", feature = "gen9"))]
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
 fn test_glare_into_electric_type() {
     let mut state = State::default();
     state.side_two.get_active().types.1 = PokemonType::ELECTRIC;
@@ -21935,7 +22101,7 @@ fn test_transistor_higher_boost_before_gen8() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
-#[cfg(any(feature = "gen9"))]
+#[cfg(any(feature = "gen9", feature = "champions"))]
 #[test]
 fn test_wickedblow_gen9() {
     let mut state = State::default();

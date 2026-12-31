@@ -8,8 +8,8 @@ use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeDamageDealtDamageInstruction,
     ChangeDamageDealtMoveCategoryInstruction, ChangeItemInstruction, ChangeStatusInstruction,
     DamageInstruction, DecrementRestTurnsInstruction, HealInstruction, Instruction,
-    RemoveVolatileStatusInstruction, SetSleepTurnsInstruction, StateInstructions,
-    SwitchInstruction,
+    RemoveVolatileStatusInstruction, SetSecondMoveSwitchOutMoveInstruction,
+    SetSleepTurnsInstruction, StateInstructions, SwitchInstruction, ToggleBatonPassingInstruction,
 };
 use poke_engine::state::{
     PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
@@ -1628,4 +1628,444 @@ fn test_superfang_at_1hp() {
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+fn assert_hit_and_crit_damage(
+    move_name: Choices,
+    attack_stage: i8,
+    defense_stage: i8,
+    burned_behind_screens: bool,
+    normal_damage: i16,
+    crit_damage: i16,
+) {
+    let mut state = State::default();
+    state.side_two.get_active().hp = 703;
+    state.side_two.get_active().maxhp = 703;
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, move_name);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    if move_name == Choices::TACKLE {
+        state.side_one.get_active().attack = 318;
+        state.side_two.get_active().defense = 108;
+        state.side_one.attack_boost = attack_stage;
+        state.side_two.defense_boost = defense_stage;
+    } else {
+        state.side_one.get_active().types.0 = PokemonType::WATER;
+        state.side_one.get_active().special_attack = 318;
+        state.side_two.get_active().special_defense = 108;
+        state.side_one.special_attack_boost = attack_stage;
+        state.side_two.special_defense_boost = defense_stage;
+    }
+    let mut residuals = vec![];
+    if burned_behind_screens {
+        state.side_one.get_active().status = PokemonStatus::BURN;
+        state.side_two.side_conditions.reflect = 5;
+        state.side_two.side_conditions.light_screen = 5;
+        residuals.push(Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideOne,
+            damage_amount: 12,
+        }));
+    }
+    let initial_state = format!("{:?}", state);
+
+    let branches = generate_instructions_from_move_pair(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        true,
+    );
+
+    let expected_branches =
+        [(93.359375, normal_damage), (6.640625, crit_damage)].map(|(percentage, damage_amount)| {
+            let mut instruction_list = vec![Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount,
+            })];
+            instruction_list.extend(residuals.clone());
+            StateInstructions {
+                percentage,
+                instruction_list,
+            }
+        });
+    assert_eq!(
+        expected_branches.to_vec(),
+        branches,
+        "{move_name} {attack_stage} {defense_stage}"
+    );
+    for branch in &branches {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(initial_state, format!("{:?}", state));
+    }
+}
+
+#[test]
+fn test_crit_keeps_stat_stages_only_when_attack_stage_is_higher() {
+    for (attack_stage, defense_stage, normal_damage, crit_damage) in [
+        (0, 0, 138, 277),
+        (2, 0, 275, 552),
+        (-2, 0, 70, 277),
+        (0, 2, 70, 277),
+    ] {
+        for move_name in [Choices::TACKLE, Choices::WATERGUN] {
+            assert_hit_and_crit_damage(
+                move_name,
+                attack_stage,
+                defense_stage,
+                false,
+                normal_damage,
+                crit_damage,
+            );
+        }
+    }
+}
+
+#[test]
+fn test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages() {
+    for (move_name, attack_stage, defense_stage, normal_damage, crit_damage) in [
+        (Choices::TACKLE, 2, 0, 68, 137),
+        (Choices::TACKLE, 0, 0, 34, 277),
+        (Choices::TACKLE, 0, 2, 17, 277),
+        (Choices::WATERGUN, 2, 0, 137, 275),
+        (Choices::WATERGUN, 0, 0, 69, 277),
+        (Choices::WATERGUN, 0, 2, 35, 277),
+    ] {
+        assert_hit_and_crit_damage(
+            move_name,
+            attack_stage,
+            defense_stage,
+            true,
+            normal_damage,
+            crit_damage,
+        );
+    }
+}
+
+const ONLY_MOVES: [MoveChoice; 4] = [
+    MoveChoice::Move(PokemonMoveIndex::M0),
+    MoveChoice::Move(PokemonMoveIndex::M1),
+    MoveChoice::Move(PokemonMoveIndex::M2),
+    MoveChoice::Move(PokemonMoveIndex::M3),
+];
+
+const RESERVE_SWITCHES: [MoveChoice; 5] = [
+    MoveChoice::Switch(PokemonIndex::P1),
+    MoveChoice::Switch(PokemonIndex::P2),
+    MoveChoice::Switch(PokemonIndex::P3),
+    MoveChoice::Switch(PokemonIndex::P4),
+    MoveChoice::Switch(PokemonIndex::P5),
+];
+
+fn generate_reversible_instructions(
+    state: &mut State,
+    side_one_move: MoveChoice,
+    side_two_move: MoveChoice,
+) -> Vec<StateInstructions> {
+    let branches =
+        generate_instructions_with_state_assertion(state, &side_one_move, &side_two_move);
+    let before = format!("{:?}", state);
+    for branch in &branches {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before, format!("{:?}", state));
+    }
+    branches
+}
+
+fn state_with_side_two_trapped() -> State {
+    let mut state = State::default();
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRAPPED);
+    state
+}
+
+fn remove_side_two_trapped() -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideTwo,
+        volatile_status: PokemonVolatileStatus::TRAPPED,
+    })
+}
+
+#[test]
+fn test_mean_look_and_spider_web_remove_the_switches_of_the_target() {
+    for trapping_move in [Choices::MEANLOOK, Choices::SPIDERWEB] {
+        let mut state = State::default();
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, trapping_move);
+        state
+            .side_two
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::BATONPASS);
+        state
+            .side_two
+            .get_active()
+            .replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+        let initial_state = format!("{:?}", state);
+
+        let branches = generate_reversible_instructions(
+            &mut state,
+            MoveChoice::Move(PokemonMoveIndex::M0),
+            MoveChoice::Move(PokemonMoveIndex::M1),
+        );
+
+        assert_eq!(
+            vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: vec![Instruction::ApplyVolatileStatus(
+                    ApplyVolatileStatusInstruction {
+                        side_ref: SideReference::SideTwo,
+                        volatile_status: PokemonVolatileStatus::TRAPPED,
+                    },
+                )],
+            }],
+            branches,
+            "{trapping_move:?}"
+        );
+        state.apply_instructions(&branches[0].instruction_list);
+        assert_eq!(
+            ONLY_MOVES.to_vec(),
+            state.get_all_options().1,
+            "{trapping_move:?}"
+        );
+        state.reverse_instructions(&branches[0].instruction_list);
+        assert_eq!(initial_state, format!("{:?}", state));
+    }
+}
+
+#[test]
+fn test_switching_out_the_trapper_frees_the_target() {
+    let mut state = state_with_side_two_trapped();
+
+    let branches = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Switch(PokemonIndex::P1),
+        MoveChoice::None,
+    );
+
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                remove_side_two_trapped(),
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P0,
+                    next_index: PokemonIndex::P1,
+                }),
+            ],
+        }],
+        branches
+    );
+    state.apply_instructions(&branches[0].instruction_list);
+    assert_eq!(
+        [&ONLY_MOVES[..], &RESERVE_SWITCHES[..]].concat(),
+        state.get_all_options().1
+    );
+}
+
+#[test]
+fn test_replacing_a_fainted_trapper_frees_the_target() {
+    let mut state = state_with_side_two_trapped();
+    state.side_one.get_active().hp = 0;
+
+    let branches = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Switch(PokemonIndex::P1),
+        MoveChoice::None,
+    );
+
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                remove_side_two_trapped(),
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P0,
+                    next_index: PokemonIndex::P1,
+                }),
+            ],
+        }],
+        branches
+    );
+}
+
+#[test]
+fn test_roaring_out_the_trapper_frees_the_target() {
+    let mut state = state_with_side_two_trapped();
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::ROAR);
+
+    let branches = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Move(PokemonMoveIndex::M0),
+        MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_branches = [
+        PokemonIndex::P1,
+        PokemonIndex::P2,
+        PokemonIndex::P3,
+        PokemonIndex::P4,
+        PokemonIndex::P5,
+    ]
+    .map(|next_index| StateInstructions {
+        percentage: 20.0,
+        instruction_list: vec![
+            remove_side_two_trapped(),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index,
+            }),
+        ],
+    });
+    assert_eq!(expected_branches.to_vec(), branches);
+}
+
+#[test]
+fn test_baton_pass_by_the_trapper_keeps_the_target_trapped() {
+    let mut state = state_with_side_two_trapped();
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::BATONPASS);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    let initial_state = format!("{:?}", state);
+
+    let baton_pass = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Move(PokemonMoveIndex::M0),
+        MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+                    side_ref: SideReference::SideOne,
+                }),
+                Instruction::ToggleSideOneForceSwitch,
+                Instruction::SetSideTwoMoveSecondSwitchOutMove(
+                    SetSecondMoveSwitchOutMoveInstruction {
+                        new_choice: Choices::NONE,
+                        previous_choice: Choices::NONE,
+                    },
+                ),
+            ],
+        }],
+        baton_pass
+    );
+    state.apply_instructions(&baton_pass[0].instruction_list);
+
+    let pass_on = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Switch(PokemonIndex::P1),
+        MoveChoice::None,
+    );
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::ToggleSideOneForceSwitch,
+                Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+                    side_ref: SideReference::SideOne,
+                }),
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P0,
+                    next_index: PokemonIndex::P1,
+                }),
+            ],
+        }],
+        pass_on
+    );
+    state.apply_instructions(&pass_on[0].instruction_list);
+    assert_eq!(ONLY_MOVES.to_vec(), state.get_all_options().1);
+
+    let recipient_leaves = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Switch(PokemonIndex::P0),
+        MoveChoice::None,
+    );
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                remove_side_two_trapped(),
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P1,
+                    next_index: PokemonIndex::P0,
+                }),
+            ],
+        }],
+        recipient_leaves
+    );
+
+    state.reverse_instructions(&pass_on[0].instruction_list);
+    state.reverse_instructions(&baton_pass[0].instruction_list);
+    assert_eq!(initial_state, format!("{:?}", state));
+}
+
+#[test]
+fn test_trapped_pokemon_can_still_baton_pass_out() {
+    let mut state = state_with_side_two_trapped();
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::BATONPASS);
+    let initial_state = format!("{:?}", state);
+    assert_eq!(ONLY_MOVES.to_vec(), state.get_all_options().1);
+
+    let branches = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Move(PokemonMoveIndex::M0),
+        MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+                    side_ref: SideReference::SideTwo,
+                }),
+                Instruction::ToggleSideTwoForceSwitch,
+                Instruction::SetSideOneMoveSecondSwitchOutMove(
+                    SetSecondMoveSwitchOutMoveInstruction {
+                        new_choice: Choices::SPLASH,
+                        previous_choice: Choices::NONE,
+                    },
+                ),
+            ],
+        }],
+        branches
+    );
+    state.apply_instructions(&branches[0].instruction_list);
+    assert_eq!(RESERVE_SWITCHES.to_vec(), state.get_all_options().1);
+    state.reverse_instructions(&branches[0].instruction_list);
+    assert_eq!(initial_state, format!("{:?}", state));
 }
