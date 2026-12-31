@@ -1,7 +1,7 @@
 from poke_engine import IterativeDeepeningResult
 
 
-def test_get_safest_move_preserves_singles_result():
+def test_get_safest_move_returns_the_best_worst_case():
     result = IterativeDeepeningResult(
         side_one=["tackle", "protect"],
         side_two=["tackle", "sandattack"],
@@ -9,4 +9,16 @@ def test_get_safest_move_preserves_singles_result():
         depth_searched=1,
     )
 
-    assert result.get_safest_move() == "tackle"
+    assert result.get_safest_move() == "protect"
+
+
+def test_get_safest_move_ignores_pruned_entries_like_pick_safest():
+    pruned = float("nan")
+    result = IterativeDeepeningResult(
+        side_one=["tackle", "protect", "surf"],
+        side_two=["tackle", "sandattack", "growl"],
+        matrix=[1.0, 2.0, 3.0, 3.0, 5.0, 4.0, 6.0, 3.0, pruned],
+        depth_searched=1,
+    )
+
+    assert result.get_safest_move() == "protect"
