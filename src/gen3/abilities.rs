@@ -363,7 +363,7 @@ pub fn ability_modify_attack_being_used(
         Abilities::COMPOUNDEYES => {
             attacker_choice.accuracy *= 1.3;
         }
-        Abilities::STENCH => {
+        Abilities::STENCH if attacker_choice.category != MoveCategory::Status => {
             let mut already_flinches = false;
             if let Some(secondaries) = &mut attacker_choice.secondaries {
                 for secondary in secondaries.iter() {

@@ -2734,3 +2734,20 @@ fn dragon_cheer_crit_stages_follow_effective_abilities() {
         );
     }
 }
+
+#[test]
+fn stench_and_toxic_chain_ignore_status_moves() {
+    for ability in [Abilities::STENCH, Abilities::TOXICCHAIN] {
+        let mut without_ability = battle();
+        set_move(&mut without_ability, A, P0, Choices::GROWL);
+        let mut state = without_ability.clone();
+        state.side_one.pokemon[P0].ability = ability;
+
+        let expected = simulate(&mut without_ability, [SPREAD, PASS], [PASS, PASS], false);
+
+        assert_eq!(
+            simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false),
+            expected
+        );
+    }
+}
