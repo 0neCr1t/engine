@@ -32,8 +32,8 @@ Search
    :type state: State
    :param duration_ms: time in milliseconds to run the search. ignored if iterations > 0
    :type duration_ms: int
-   :param iterations: Number of monte-carlo iterations to run, in batches of 1,000 per
-       thread. If side one has at most one option, only one batch per thread runs.
+   :param iterations: Number of Monte Carlo iterations shared across all threads,
+       capped at 10,000,000 per tree or 100 when side one has at most one option.
    :type iterations: int
    :param threads: number of threads. Doubles builds accept values from 1 through the
        lower of 64 and the available parallelism.
@@ -210,7 +210,7 @@ and the range of each value.
    :type item: str
    :param nature: Nature
    :type nature: str
-   :param evs: Effort values
+   :param evs: Effort values (0-32 stat points per stat in Champions, defaulting to 11 each; 85 each in other generations)
    :type evs: tuple[int, int, int, int, int, int]
    :param attack: Attack stat
    :type attack: int
@@ -343,7 +343,8 @@ Low-level functions
 
    :param py_state: The game state to analyze
    :param duration_ms: Duration in milliseconds to run MCTS. ignored if iterations > 0
-   :param iterations: Number of monte-carlo iterations to run
+   :param iterations: Number of Monte Carlo iterations shared across all threads,
+       capped at 10,000,000 per tree or 100 when side one has at most one option.
    :param threads: Number of threads
    :return: MCTS results for both sides, with the attributes `s1`, `s2` and
        `iteration_count`

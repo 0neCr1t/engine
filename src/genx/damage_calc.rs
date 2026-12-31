@@ -6,6 +6,8 @@ use super::abilities::{
 use super::abilities::{ignores_target_ability, Abilities};
 #[cfg(all(feature = "doubles", feature = "champions"))]
 use super::doubles::targets::{move_target_category, MoveTargetCategory};
+#[cfg(feature = "champions")]
+use super::generate_instructions::active_shield;
 #[cfg(feature = "doubles")]
 use super::items::Items;
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
@@ -156,7 +158,7 @@ fn strong_winds_type_effectiveness_modifier(
     modifier
 }
 
-fn weather_modifier(attacking_move_type: &PokemonType, weather: &Weather) -> f32 {
+pub(crate) fn weather_modifier(attacking_move_type: &PokemonType, weather: &Weather) -> f32 {
     match weather {
         Weather::SUN => match attacking_move_type {
             PokemonType::FIRE => 1.5,
@@ -340,26 +342,28 @@ fn volatile_status_modifier(choice: &Choice, attacking_side: &Side, defending_si
 fn get_defending_types(
     side: &Side,
     defending_pkmn: &Pokemon,
-    attacking_pkmn: &Pokemon,
+    attacking_ability: Abilities,
     attacking_choice: &Choice,
 ) -> (PokemonType, PokemonType) {
-    if defending_pkmn.terastallized && !(defending_pkmn.tera_type == PokemonType::STELLAR) {
-        return (defending_pkmn.tera_type, PokemonType::TYPELESS);
-    }
-    let mut defender_types = defending_pkmn.types;
-    if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::ROOST)
-    {
-        if defender_types.0 == PokemonType::FLYING {
-            defender_types = (PokemonType::TYPELESS, defender_types.1);
-        }
-        if defender_types.1 == PokemonType::FLYING {
-            defender_types = (defender_types.0, PokemonType::TYPELESS);
-        }
-    }
-    if (attacking_pkmn.ability == Abilities::SCRAPPY
-        || attacking_pkmn.ability == Abilities::MINDSEYE)
+    let mut defender_types =
+        if defending_pkmn.terastallized && !(defending_pkmn.tera_type == PokemonType::STELLAR) {
+            (defending_pkmn.tera_type, PokemonType::TYPELESS)
+        } else {
+            let mut types = defending_pkmn.types;
+            if side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::ROOST)
+            {
+                if types.0 == PokemonType::FLYING {
+                    types = (PokemonType::TYPELESS, types.1);
+                }
+                if types.1 == PokemonType::FLYING {
+                    types = (types.0, PokemonType::TYPELESS);
+                }
+            }
+            types
+        };
+    if (attacking_ability == Abilities::SCRAPPY || attacking_ability == Abilities::MINDSEYE)
         && (attacking_choice.move_type == PokemonType::NORMAL
             || attacking_choice.move_type == PokemonType::FIGHTING)
     {
@@ -371,6 +375,39 @@ fn get_defending_types(
         }
     }
     defender_types
+}
+
+pub(crate) fn type_chart_immunity(
+    attacking_side: &Side,
+    defending_side: &Side,
+    choice: &Choice,
+) -> bool {
+    let defending_types = get_defending_types(
+        defending_side,
+        defending_side.get_active_immutable(),
+        attacking_side.get_active_immutable().ability,
+        choice,
+    );
+    _type_effectiveness_modifier(&choice.move_type, &defending_types) == 0.0
+}
+
+#[cfg(feature = "doubles")]
+pub(super) fn doubles_hit_type_multiplier(
+    defending_side: &Side,
+    choice: &Choice,
+    attacking_ability: Abilities,
+) -> f32 {
+    let defender = defending_side.get_active_immutable();
+    if !matches!(attacking_ability, Abilities::SCRAPPY | Abilities::MINDSEYE)
+        || !matches!(
+            choice.move_type,
+            PokemonType::NORMAL | PokemonType::FIGHTING
+        )
+    {
+        return type_effectiveness_modifier(&choice.move_type, defender);
+    }
+    let types = get_defending_types(defending_side, defender, attacking_ability, choice);
+    _type_effectiveness_modifier(&choice.move_type, &types)
 }
 
 fn get_attacking_and_defending_stats(
@@ -577,7 +614,8 @@ fn common_pkmn_damage_calc(
     if defender.terastallized && choice.move_type == PokemonType::STELLAR {
         damage_modifier *= 2.0;
     } else {
-        let defending_types = get_defending_types(&defending_side, defender, attacker, choice);
+        let defending_types =
+            get_defending_types(&defending_side, defender, attacker.ability, choice);
         damage_modifier *= if *weather == Weather::DELTASTREAM {
             strong_winds_type_effectiveness_modifier(&choice.move_type, &defending_types)
         } else {
@@ -711,12 +749,34 @@ pub fn calculate_damage(
     {
         let halve = |damage: f32| {
             if damage > 0.0 {
-                ((damage as i16) / 2).max(1)
+                ((damage as i16) / 2).max(1) as f32
             } else {
-                0
+                0.0
             }
         };
-        return Some((halve(damage), halve(crit_damage)));
+        damage = halve(damage);
+        crit_damage = halve(crit_damage);
+    }
+
+    #[cfg(feature = "champions")]
+    if matches!(
+        attacker.ability,
+        Abilities::UNSEENFIST | Abilities::PIERCINGDRILL
+    ) && !choice.flags.protect
+        && MOVES
+            .get(&choice.move_id)
+            .map_or(false, |m| m.flags.protect)
+        && active_shield(defending_side).is_some()
+    {
+        let quarter = |damage: f32| {
+            if damage > 0.0 {
+                poke_round(damage as i32, 1024).max(1) as f32
+            } else {
+                0.0
+            }
+        };
+        damage = quarter(damage);
+        crit_damage = quarter(crit_damage);
     }
 
     Some((damage as i16, crit_damage as i16))
@@ -802,7 +862,7 @@ fn chain_mod(prev: i32, next: i32) -> i32 {
     (((prev as i64 * next as i64) + 2048) >> 12) as i32
 }
 
-#[cfg(feature = "doubles")]
+#[cfg(any(feature = "champions", feature = "doubles"))]
 #[inline]
 pub(crate) fn poke_round(value: i32, modifier: i32) -> i32 {
     (((value as i64 * modifier as i64) + 2047) / 4096).clamp(0, i32::MAX as i64) as i32
@@ -944,10 +1004,9 @@ fn doubles_base_power(
         let sf_boosted = if choice.move_id == Choices::NONE {
             super::abilities::sheer_force_eligible(choice)
         } else {
-            choice.move_id == Choices::DIRECLAW
-                || MOVES
-                    .get(&choice.move_id)
-                    .is_some_and(super::abilities::sheer_force_eligible)
+            MOVES
+                .get(&choice.move_id)
+                .is_some_and(super::abilities::sheer_force_eligible)
         };
         if sf_boosted {
             bp_mod = chain_mod(bp_mod, 5325);
@@ -1361,7 +1420,7 @@ fn doubles_stats(
 #[cfg(feature = "doubles")]
 fn doubles_type_steps(
     defending_side: &Side,
-    attacker: &Pokemon,
+    attacking_ability: Abilities,
     defender: &Pokemon,
     choice: &Choice,
     field_weather: Weather,
@@ -1369,7 +1428,8 @@ fn doubles_type_steps(
     let eff = if defender.terastallized && choice.move_type == PokemonType::STELLAR {
         2.0
     } else {
-        let defending_types = get_defending_types(defending_side, defender, attacker, choice);
+        let defending_types =
+            get_defending_types(defending_side, defender, attacking_ability, choice);
         if field_weather == Weather::DELTASTREAM {
             strong_winds_type_effectiveness_modifier(&choice.move_type, &defending_types)
         } else {
@@ -1468,6 +1528,7 @@ fn champions_bypass_protect(
         || vs.contains(&PokemonVolatileStatus::SPIKYSHIELD)
         || vs.contains(&PokemonVolatileStatus::BANEFULBUNKER)
         || vs.contains(&PokemonVolatileStatus::KINGSSHIELD)
+        || vs.contains(&PokemonVolatileStatus::OBSTRUCT)
         || vs.contains(&PokemonVolatileStatus::BURNINGBULWARK)
         || vs.contains(&PokemonVolatileStatus::SILKTRAP);
     let sc = &defending_side.side_conditions;
@@ -1796,9 +1857,13 @@ pub fn calculate_damage_16_rolls(
         field_weather
     };
 
-    let Some(type_steps) =
-        doubles_type_steps(defending_side, attacker, defender, choice, field_weather)
-    else {
+    let Some(type_steps) = doubles_type_steps(
+        defending_side,
+        abilities[0],
+        defender,
+        choice,
+        field_weather,
+    ) else {
         return Some(([0; 16], [0; 16]));
     };
 

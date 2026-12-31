@@ -771,8 +771,24 @@ mod doubles {
         };
         if doubles_item_active(state, *position) {
             focused(state, position, ins, |state, side, ins| {
-                if apply_boost_focused(state, &stat, &1, &side, &side, ins) {
-                    consume_focused(state, side, ins);
+                let boosted = apply_boost_focused(state, &stat, &1, &side, &side, ins);
+                consume_focused(state, side, ins);
+                if effective_ability_at(state, &slot(side)) == Abilities::UNBURDEN
+                    && !state
+                        .get_side_immutable(&side)
+                        .volatile_statuses
+                        .contains(&PokemonVolatileStatus::UNBURDEN)
+                {
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                            side_ref: side,
+                            volatile_status: PokemonVolatileStatus::UNBURDEN,
+                        }),
+                    );
+                }
+                if boosted {
                     ability_opportunist_on_boosts(state, &side, &[(stat, 1)], ins);
                 }
             });
@@ -1906,9 +1922,8 @@ pub fn item_end_of_turn(
                     active_pkmn.hp += heal_amount;
                     instructions.instruction_list.push(ins);
                 }
-            } else {
-                let damage_amount =
-                    cmp::min(active_pkmn.maxhp / 16, active_pkmn.maxhp - active_pkmn.hp);
+            } else if active_pkmn.ability != Abilities::MAGICGUARD {
+                let damage_amount = cmp::min(active_pkmn.maxhp / 8, active_pkmn.hp);
                 let ins = Instruction::Damage(DamageInstruction {
                     side_ref: side_ref.clone(),
                     damage_amount: damage_amount,
@@ -1924,7 +1939,7 @@ pub fn item_end_of_turn(
                     side_ref: side_ref.clone(),
                     pokemon_index: side.active_index,
                     new_status: PokemonStatus::BURN,
-                    old_status: PokemonStatus::NONE,
+                    old_status: side.get_active_immutable().status,
                 });
                 side.get_active().status = PokemonStatus::BURN;
                 instructions.instruction_list.push(ins);
@@ -1949,7 +1964,7 @@ pub fn item_end_of_turn(
                     side_ref: side_ref.clone(),
                     pokemon_index: side.active_index,
                     new_status: PokemonStatus::TOXIC,
-                    old_status: PokemonStatus::NONE,
+                    old_status: side.get_active_immutable().status,
                 });
                 side.get_active().status = PokemonStatus::TOXIC;
                 instructions.instruction_list.push(ins);

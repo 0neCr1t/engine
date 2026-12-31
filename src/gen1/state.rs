@@ -4,6 +4,7 @@ use crate::instruction::{
     ChangeSideConditionInstruction, ChangeStatusInstruction, Instruction,
     RemoveVolatileStatusInstruction,
 };
+use crate::state::reset_confusion_duration;
 use crate::state::VolatileStatusBitset;
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
@@ -130,6 +131,7 @@ define_enum_with_from_str! {
         MUSTRECHARGE,
         NIGHTMARE,
         NORETREAT,
+        OBSTRUCT,
         OCTOLOCK,
         PARTIALLYTRAPPED,
         PERISH4,
@@ -281,7 +283,7 @@ impl Pokemon {
             return false;
         }
         match volatile_status {
-            PokemonVolatileStatus::LEECHSEED | PokemonVolatileStatus::CONFUSION => {
+            PokemonVolatileStatus::CONFUSION => {
                 if active_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
                     return false;
                 }
@@ -311,6 +313,31 @@ impl Pokemon {
 }
 
 impl Side {
+    pub fn active_is_charging_move(&self) -> Option<PokemonMoveIndex> {
+        const CHARGE_VOLATILES: &[(PokemonVolatileStatus, Choices)] = &[
+            (PokemonVolatileStatus::DIG, Choices::DIG),
+            (PokemonVolatileStatus::FLY, Choices::FLY),
+            (PokemonVolatileStatus::RAZORWIND, Choices::RAZORWIND),
+            (PokemonVolatileStatus::SKULLBASH, Choices::SKULLBASH),
+            (PokemonVolatileStatus::SKYATTACK, Choices::SKYATTACK),
+            (PokemonVolatileStatus::SOLARBEAM, Choices::SOLARBEAM),
+        ];
+
+        let vs = &self.volatile_statuses;
+
+        for (volatile, choice_id) in CHARGE_VOLATILES {
+            if vs.contains(volatile) {
+                let mut iter = self.get_active_immutable().moves.into_iter();
+                while let Some(mv) = iter.next() {
+                    if mv.id == *choice_id {
+                        return Some(iter.pokemon_move_index);
+                    }
+                }
+            }
+        }
+        None
+    }
+
     pub fn get_boost_from_boost_enum(&self, boost_enum: &PokemonBoostableStat) -> i8 {
         match boost_enum {
             PokemonBoostableStat::Attack => self.attack_boost,
@@ -530,6 +557,8 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_one_options.push(MoveChoice::None);
+        } else if let Some(mv_index) = self.side_one.active_is_charging_move() {
+            side_one_options.push(MoveChoice::Move(mv_index));
         } else {
             self.side_one.get_active_immutable().add_available_moves(
                 &mut side_one_options,
@@ -547,6 +576,8 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_two_options.push(MoveChoice::None);
+        } else if let Some(mv_index) = self.side_two.active_is_charging_move() {
+            side_two_options.push(MoveChoice::Move(mv_index));
         } else {
             self.side_two.get_active_immutable().add_available_moves(
                 &mut side_two_options,
@@ -598,7 +629,11 @@ impl State {
         vec_to_add_to: &mut Vec<Instruction>,
     ) {
         let side = self.get_side(side_ref);
+        let confusion_duration = &mut side.volatile_status_durations.confusion;
         side.volatile_statuses.retain(&mut |pkmn_volatile_status| {
+            if *pkmn_volatile_status == PokemonVolatileStatus::CONFUSION {
+                reset_confusion_duration(confusion_duration, *side_ref, vec_to_add_to);
+            }
             vec_to_add_to.push(Instruction::RemoveVolatileStatus(
                 RemoveVolatileStatusInstruction {
                     side_ref: *side_ref,

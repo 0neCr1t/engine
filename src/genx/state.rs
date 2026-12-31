@@ -277,6 +277,7 @@ define_enum_with_from_str! {
         MUSTRECHARGE,
         NIGHTMARE,
         NORETREAT,
+        OBSTRUCT,
         OCTOLOCK,
         PARTIALLYTRAPPED,
         PERISH4,
@@ -935,7 +936,9 @@ impl Pokemon {
                 }
                 true
             }
-            PokemonVolatileStatus::PROTECT => first_move,
+            PokemonVolatileStatus::PROTECT
+            | PokemonVolatileStatus::KINGSSHIELD
+            | PokemonVolatileStatus::OBSTRUCT => first_move,
             PokemonVolatileStatus::TAUNT
             | PokemonVolatileStatus::TORMENT
             | PokemonVolatileStatus::ENCORE
@@ -1608,6 +1611,14 @@ impl State {
                     side.volatile_status_durations.lockedmove = 0;
                     false
                 }
+                PokemonVolatileStatus::CONFUSION => {
+                    crate::state::reset_confusion_duration(
+                        &mut side.volatile_status_durations.confusion,
+                        *side_ref,
+                        instructions,
+                    );
+                    false
+                }
                 PokemonVolatileStatus::YAWN => {
                     crate::state::reset_yawn_duration(
                         &mut side.volatile_status_durations.yawn,
@@ -1696,6 +1707,10 @@ impl State {
             && s1_active.ability != Abilities::CLOUDNINE
             && s2_active.ability != Abilities::AIRLOCK
             && s2_active.ability != Abilities::CLOUDNINE
+    }
+
+    pub(crate) fn hail_or_snow_is_active(&self) -> bool {
+        self.weather_is_active(&Weather::HAIL) || self.weather_is_active(&Weather::SNOW)
     }
 
     fn _state_contains_any_move(&self, moves: &[Choices]) -> bool {
