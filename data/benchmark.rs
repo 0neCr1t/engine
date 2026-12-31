@@ -1,10 +1,12 @@
 use clap::Parser;
 use poke_engine::decision::root_get_all_side_options;
-use poke_engine::mcts::perform_mcts;
-use poke_engine::mcts_threaded::perform_mcts_shared_tree;
+use poke_engine::mcts::perform_mcts_with_seed;
+use poke_engine::mcts_threaded::perform_mcts_shared_tree_with_seed;
 use poke_engine::state::State;
 use std::panic::{catch_unwind, set_hook, take_hook};
 use std::process::ExitCode;
+
+const SEED: u64 = 1;
 
 #[derive(Parser)]
 struct Args {
@@ -80,21 +82,23 @@ fn run(args: Args) -> Result<(), String> {
         let (side_one_options, side_two_options) = root_get_all_side_options(state);
 
         if args.threads > 1 {
-            perform_mcts_shared_tree(
+            perform_mcts_shared_tree_with_seed(
                 state,
                 side_one_options,
                 side_two_options,
                 std::time::Duration::from_millis(0),
                 args.iterations,
                 args.threads,
+                Some(SEED),
             );
         } else {
-            perform_mcts(
+            perform_mcts_with_seed(
                 state,
                 side_one_options,
                 side_two_options,
                 std::time::Duration::from_millis(0),
                 args.iterations,
+                Some(SEED),
             );
         }
         println!("{}", i);

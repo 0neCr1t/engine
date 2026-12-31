@@ -230,13 +230,8 @@ impl Tree {
             let parent = &mut self.nodes[step.parent];
             parent.times_visited += 1;
 
-            let s1_movenode = &mut parent.s1_options.as_mut().unwrap()[step.s1_choice as usize];
-            s1_movenode.total_score += score;
-            s1_movenode.visits += 1;
-
-            let s2_movenode = &mut parent.s2_options.as_mut().unwrap()[step.s2_choice as usize];
-            s2_movenode.total_score += 1.0 - score;
-            s2_movenode.visits += 1;
+            parent.s1_options.as_mut().unwrap()[step.s1_choice as usize].add_result(score);
+            parent.s2_options.as_mut().unwrap()[step.s2_choice as usize].add_result(1.0 - score);
         }
     }
 
@@ -250,18 +245,31 @@ impl Tree {
 
 struct MoveNode {
     move_choice: SideAction,
-    total_score: f32,
+    total_score: f64,
     visits: u32,
 }
 
 impl MoveNode {
+    fn add_result(&mut self, score: f32) {
+        self.total_score += f64::from(score);
+        self.visits += 1;
+    }
+
     fn ucb1(&self, parent_visits: u32) -> f32 {
         if self.visits == 0 {
             return f32::INFINITY;
         }
-        let score = (self.total_score / self.visits as f32)
+        let score = (self.total_score / f64::from(self.visits)) as f32
             + (2.0 * (parent_visits as f32).ln() / self.visits as f32).sqrt();
         score
+    }
+
+    fn to_result(&self) -> MctsSideResult {
+        MctsSideResult {
+            move_choice: self.move_choice.clone(),
+            total_score: self.total_score as f32,
+            visits: self.visits,
+        }
     }
 }
 
@@ -288,11 +296,18 @@ pub struct MctsResult {
     pub iteration_count: u32,
 }
 
-pub(crate) fn timed_iteration_limit(side_one_options: usize) -> u32 {
-    if side_one_options <= 1 {
+pub(crate) fn timed_iteration_limit(side_one_options: usize, side_two_options: usize) -> u32 {
+    if side_one_options <= 1 && side_two_options <= 1 {
         SINGLE_OPTION_MAX_ITERATIONS
     } else {
         MCTS_MAX_ITERATIONS_PER_TREE
+    }
+}
+
+pub(crate) fn search_rng(seed: Option<u64>) -> StdRng {
+    match seed {
+        Some(seed) => StdRng::seed_from_u64(seed),
+        None => StdRng::from_rng(&mut rng()),
     }
 }
 
@@ -307,8 +322,9 @@ fn run_mcts_loop(
     root_eval: f32,
     limit: SearchLimit,
     start_time: Instant,
+    seed: Option<u64>,
 ) {
-    let mut rng = rng();
+    let mut rng = search_rng(seed);
     match limit {
         SearchLimit::Time(max_time, max_iterations) => {
             while start_time.elapsed() < max_time
@@ -332,16 +348,37 @@ pub fn perform_mcts(
     max_time: Duration,
     max_iterations: u32,
 ) -> MctsResult {
+    perform_mcts_with_seed(
+        state,
+        side_one_options,
+        side_two_options,
+        max_time,
+        max_iterations,
+        None,
+    )
+}
+
+pub fn perform_mcts_with_seed(
+    state: &mut State,
+    side_one_options: Vec<SideAction>,
+    side_two_options: Vec<SideAction>,
+    max_time: Duration,
+    max_iterations: u32,
+    seed: Option<u64>,
+) -> MctsResult {
     let start_time = Instant::now();
     let search_limit = if max_iterations > 0 {
         SearchLimit::Iterations(max_iterations)
     } else {
-        SearchLimit::Time(max_time, timed_iteration_limit(side_one_options.len()))
+        SearchLimit::Time(
+            max_time,
+            timed_iteration_limit(side_one_options.len(), side_two_options.len()),
+        )
     };
     let mut tree = Tree::new(side_one_options, side_two_options);
 
     let root_eval = evaluate(state);
-    run_mcts_loop(&mut tree, state, root_eval, search_limit, start_time);
+    run_mcts_loop(&mut tree, state, root_eval, search_limit, start_time, seed);
 
     let root_node = &tree.nodes[ROOT_INDEX];
     let result = MctsResult {
@@ -350,22 +387,14 @@ pub fn perform_mcts(
             .as_ref()
             .unwrap()
             .iter()
-            .map(|v| MctsSideResult {
-                move_choice: v.move_choice.clone(),
-                total_score: v.total_score,
-                visits: v.visits,
-            })
+            .map(MoveNode::to_result)
             .collect(),
         s2: root_node
             .s2_options
             .as_ref()
             .unwrap()
             .iter()
-            .map(|v| MctsSideResult {
-                move_choice: v.move_choice.clone(),
-                total_score: v.total_score,
-                visits: v.visits,
-            })
+            .map(MoveNode::to_result)
             .collect(),
         iteration_count: root_node.times_visited,
     };
@@ -390,6 +419,23 @@ mod tests {
         instructions.percentage = 0.0;
 
         sample_node(&[Node::new(instructions)], &mut rng());
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn ten_million_results_keep_their_average() {
+        let mut node = MoveNode {
+            move_choice: get_all_side_options(&State::default()).0.swap_remove(0),
+            total_score: 0.0,
+            visits: 0,
+        };
+
+        for _ in 0..10_000_000 {
+            node.add_result(0.62);
+        }
+
+        let average = node.to_result().average_score();
+        assert!((average - 0.62).abs() < 0.0001, "{}", average);
     }
 
     #[test]

@@ -25,15 +25,17 @@ Search
 
    Perform monte-carlo-tree-search on the given state and for the given duration
 
-   A very small duration_ms can return total_visits == 0. If side one has at most
-   one option, the search stops after about 1,000 iterations even if time remains.
+   A very small duration_ms can return total_visits == 0. If neither side has more
+   than one option, the search stops after about 1,000 iterations even if time
+   remains.
 
    :param state: the state to search through
    :type state: State
    :param duration_ms: time in milliseconds to run the search. ignored if iterations > 0
    :type duration_ms: int
    :param iterations: Number of Monte Carlo iterations shared across all threads,
-       capped at 10,000,000 per tree or 100 when side one has at most one option.
+       capped at 10,000,000 per tree or 100 when neither side has more than one
+       option.
    :type iterations: int
    :param threads: number of threads. Doubles builds accept values from 1 through the
        lower of 64 and the available parallelism.
@@ -355,7 +357,8 @@ Low-level functions
    :param py_state: The game state to analyze
    :param duration_ms: Duration in milliseconds to run MCTS. ignored if iterations > 0
    :param iterations: Number of Monte Carlo iterations shared across all threads,
-       capped at 10,000,000 per tree or 100 when side one has at most one option.
+       capped at 10,000,000 per tree or 100 when neither side has more than one
+       option.
    :param threads: Number of threads
    :return: MCTS results for both sides, with the attributes `s1`, `s2` and
        `iteration_count`
