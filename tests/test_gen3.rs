@@ -815,3 +815,75 @@ fn test_ingrain_blocks_drag_and_holder_still_acts() {
         }
     }
 }
+
+fn switch_in_against_spikes(state: &mut State) -> Vec<StateInstructions> {
+    generate_instructions_with_state_assertion(
+        state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    )
+}
+
+#[test]
+fn test_spikes_damage_by_layers() {
+    for (layers, hp, damage_amount) in [(1, 240, 30), (2, 240, 40), (3, 240, 60), (3, 20, 20)] {
+        let mut state = State::default();
+        state.side_one.side_conditions.spikes = layers;
+        state.side_one.pokemon[PokemonIndex::P1].hp = hp;
+        state.side_one.pokemon[PokemonIndex::P1].maxhp = 240;
+
+        let vec_of_instructions = switch_in_against_spikes(&mut state);
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P0,
+                    next_index: PokemonIndex::P1,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount,
+                }),
+            ],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions);
+        let before = (state.serialize(), format!("{state:?}"));
+        state.apply_instructions(&vec_of_instructions[0].instruction_list);
+        assert_eq!(state.side_one.get_active().hp, hp - damage_amount);
+        state.reverse_instructions(&vec_of_instructions[0].instruction_list);
+        assert_eq!((state.serialize(), format!("{state:?}")), before);
+    }
+}
+
+#[test]
+fn test_spikes_spare_flying_and_levitate_pokemon() {
+    for (types, ability) in [
+        (
+            (PokemonType::FLYING, PokemonType::TYPELESS),
+            Abilities::NONE,
+        ),
+        (
+            (PokemonType::NORMAL, PokemonType::TYPELESS),
+            Abilities::LEVITATE,
+        ),
+    ] {
+        let mut state = State::default();
+        state.side_one.side_conditions.spikes = 3;
+        state.side_one.pokemon[PokemonIndex::P1].types = types;
+        state.side_one.pokemon[PokemonIndex::P1].ability = ability;
+
+        let vec_of_instructions = switch_in_against_spikes(&mut state);
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            })],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions);
+    }
+}
