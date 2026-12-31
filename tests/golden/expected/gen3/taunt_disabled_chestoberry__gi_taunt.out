@@ -1,0 +1,71 @@
+Index: 0
+StateInstruction: 
+	Percentage: 49.21875
+	Instructions:
+		Damage SideOne: 95
+		Damage SideTwo: 49
+		RemoveVolatileStatus SideOne: TAUNT
+		ChangeVolatileStatusDuration SideOne TAUNT: -1
+		EnableMove SideOne: M1
+
+Index: 1
+StateInstruction: 
+	Percentage: 21.09375
+	Instructions:
+		Damage SideOne: 95
+		Damage SideTwo: 49
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		RemoveVolatileStatus SideOne: TAUNT
+		ChangeVolatileStatusDuration SideOne TAUNT: -1
+		EnableMove SideOne: M1
+
+Index: 2
+StateInstruction: 
+	Percentage: 4.6875
+	Instructions:
+		Damage SideOne: 95
+		Damage SideTwo: 100
+		RemoveVolatileStatus SideOne: TAUNT
+		ChangeVolatileStatusDuration SideOne TAUNT: -1
+		EnableMove SideOne: M1
+
+Index: 3
+StateInstruction: 
+	Percentage: 12.3046875
+	Instructions:
+		Damage SideOne: 95
+		Boost SideOne SpecialDefense: -1
+		Damage SideTwo: 49
+		RemoveVolatileStatus SideOne: TAUNT
+		ChangeVolatileStatusDuration SideOne TAUNT: -1
+		EnableMove SideOne: M1
+
+Index: 4
+StateInstruction: 
+	Percentage: 5.2734375
+	Instructions:
+		Damage SideOne: 95
+		Boost SideOne SpecialDefense: -1
+		Damage SideTwo: 49
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		RemoveVolatileStatus SideOne: TAUNT
+		ChangeVolatileStatusDuration SideOne TAUNT: -1
+		EnableMove SideOne: M1
+
+Index: 5
+StateInstruction: 
+	Percentage: 1.171875
+	Instructions:
+		Damage SideOne: 95
+		Boost SideOne SpecialDefense: -1
+		Damage SideTwo: 100
+		RemoveVolatileStatus SideOne: TAUNT
+		ChangeVolatileStatusDuration SideOne TAUNT: -1
+		EnableMove SideOne: M1
+
+Index: 6
+StateInstruction: 
+	Percentage: 6.25
+	Instructions:
+		Damage SideOne: 110
+

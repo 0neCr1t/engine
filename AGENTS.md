@@ -17,6 +17,7 @@ repository.
 | Changing behavior or tests | [.agents/testing.md](.agents/testing.md) |
 | Building, validating a change, or changing the Makefile or CI | [.agents/build-and-validation.md](.agents/build-and-validation.md) |
 | Fixing or changing anything that can reach a doubles mechanic of Champions, investigating a difference with Pokémon Showdown, or a failed `parity` check | [.agents/parity.md](.agents/parity.md) |
+| Checking that singles do not change, or updating their expected output | [tests/golden/README.md](tests/golden/README.md) |
 | Changing the parity comparator, its suites or its Showdown commit, or looking up its commands | [parity/README.md](parity/README.md) |
 | Changing documentation, agent instructions or ADRs | [.agents/documentation.md](.agents/documentation.md) |
 
