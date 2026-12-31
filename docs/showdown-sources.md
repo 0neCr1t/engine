@@ -182,6 +182,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
+| `generate_instructions_from_switch_pair`, `switch_in_replacements`, `moves_first` on two switches | `sim/battle-queue.ts:177-183`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:419-425,464-471,967-1031,2731`, `sim/pokemon.ts:662-669`, `data/mods/gen4/scripts.ts:6`, `data/mods/champions/scripts.ts:219`, `data/abilities.ts:3515`, `data/items.ts:7718-7726` |
 | `install_switch`, Protect streak of a fainted Pokémon | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
 | `substitute_stops_status_move` | `data/moves.ts:18349`, `data/mods/gen5/moves.ts:855`, `data/abilities.ts:2132-2135`, `data/mods/champions/abilities.ts:110-117` |
@@ -220,6 +221,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `get_instructions_from_status_effects` and the end of Yawn, Sleep Clause | `data/rulesets.ts:1361-1384`, `data/moves.ts:21154-21169` |
+| `generate_instructions_from_switch`, no entry ability after the hazards knock out the entrant | `sim/battle-actions.ts:195-212`, `sim/battle.ts:523-528` |
 
 ## src/genx/items.rs
 
@@ -866,6 +868,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_gen3_partial_trapping_does_not_reach_a_substituted_target`, `test_gen3_nightmare_fails_against_a_substitute` | `data/mods/gen4/moves.ts:1310`, `sim/battle-actions.ts:1122-1127` |
 | `test_spikes_damage_by_layers` | `data/mods/gen4/moves.ts:1270-1274` |
+| `test_entry_abilities_need_the_entrant_to_survive_spikes` | `data/mods/gen4/moves.ts:1270-1274`, `sim/battle-actions.ts:195-212` |
 | `test_spikes_spare_flying_and_levitate_pokemon` | `data/mods/gen4/moves.ts:1271`, `sim/pokemon.ts:2170-2182` |
 | `test_gen3_endure_changes_only_lethal_damage_and_sturdy_does_not_save` | `data/mods/gen4/moves.ts:430-441`, `data/mods/gen4/abilities.ts:493-497` |
 | `test_recharge_turn_runs_the_end_of_turn_when_the_foe_switches` | `data/conditions.ts:364-373`, `sim/battle.ts:3019-3022` |
@@ -930,3 +933,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `move_ko_defers_residuals_until_the_replacement` | `sim/battle.ts:2656-2667,2918-2928,3019-3028`, `data/mods/gen2/scripts.ts:139`, `data/mods/gen2/conditions.ts:197-214`, `data/mods/gen4/conditions.ts:55-59,152-155`, `data/mods/gen4/moves.ts:737-744`, `data/mods/gen4/items.ts:233-237`, `data/conditions.ts:659-672`, `data/items.ts:3360-3362` |
 | `double_replacement_after_residual_kos_only_switches`, `double_replacement_after_move_kos_finishes_the_turn_once` | `sim/battle.ts:2656-2667,2869-2875,2918-2928,3019-3028,3081-3095` |
 | `pending_residuals_survive_state_text_and_entry_kos`, `searches_replay_and_finish_the_pending_turn` | `sim/battle.ts:2918-2928,3019-3028,3081-3095`, `sim/battle-actions.ts:195-203`, `data/mods/gen4/moves.ts:1268-1274` |
+
+## tests/test_switch_order.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `sim/battle-queue.ts:177-183`, `sim/battle-actions.ts:195-237`, `sim/battle.ts:419-425,464-471,523-528,967-1031,2731`, `sim/pokemon.ts:662-669`, `data/mods/gen4/scripts.ts:6` |
+| `replacement_protosynthesis_waits_for_the_sun_of_a_slower_replacement` | `data/abilities.ts:3514-3530` |
+| `white_herb_of_the_leaving_pokemon_reacts_to_the_faster_switch` | `data/items.ts:7718-7726` |
+| `pursuit_terastallizes_only_its_user`, `end_of_turn_after_pursuit_starts_with_the_pursuer_on_a_speed_tie` | `data/moves.ts:14378-14385`, `sim/battle.ts:419-425` |

@@ -274,14 +274,14 @@ With `doubles`, `src/decision.rs` sends any state where neither side has `slot_b
 | Case | Expected comparison |
 | --- | --- |
 | Ordinary moves, misses, status, hits and Protect | Same branch outcomes and weights when the targeted effects use the same singles helpers. |
-| Speed-ordered switches and Mega ties | The doubles queue can differ from singles' fixed side order and deterministic Mega ties. |
+| Double replacements and Mega ties | Singles lets both replacements enter before their entry effects, while the doubles queue resolves a one-active replacement one switch at a time. Singles also resolves Mega ties deterministically. |
 | Gen8+ Speed and target-relative priority | The next actor can change after a Speed or priority effect. Singles fixes its two-action order. |
 | Preview | Legacy BSS picks three, including one lead. VGC preview requires two active slots and selects four. |
 | Single-active damage oracle | One recipient never sets `spread_hit`. Doubles screens and exact PP differ from singles by design. |
 | Pursuit, pivots, recharge and final double KO | Record intentional queue and terminal-rule differences in targeted tests. |
 | Serialization | Compare the canonical legacy bytes. Legacy volatile normalization and omitted transient damage bookkeeping can affect an arbitrary string or an internal-state comparison. |
 
-`test_one_active_oracle` skips the pairs that differ by design: two switches, two Megas, Mega against Tera (singles always runs Tera first), Pursuit against a switch, and any pair with a forced switch or a pass. Singles intercepts with Pursuit in every generation; doubles does so only in gen4–7. The oracle states are copies of golden corpus states.
+`test_one_active_oracle` skips the pairs that can differ by design: two switches, two Megas, Mega against Tera (singles always runs Tera first), Pursuit against a switch, and any pair with a forced switch or a pass. Singles intercepts with Pursuit in every generation; doubles does so only in gen4–7. The oracle states are copies of golden corpus states.
 
 ## Test data
 

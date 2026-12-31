@@ -23,8 +23,6 @@ use super::choice_effects::{
 use super::doubles::focus::{focused, with_focus, wrap_actor};
 #[cfg(feature = "doubles")]
 use super::doubles::targets::MoveTargetCategory;
-#[cfg(feature = "doubles")]
-use super::doubles::turn::focused_action_speed;
 use crate::choices::{
     Boost, Choices, Effect, Heal, MoveTarget, MultiHitMove, Secondary, SideCondition, StatBoosts,
     Status, VolatileStatus, MOVES,
@@ -540,8 +538,38 @@ pub(crate) fn generate_instructions_from_switch(
     );
     switch_in_healing_wish(state, switching_side_ref, incoming_instructions);
     switch_in_singles_hazards(state, switching_side_ref, incoming_instructions);
-    ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
+    if state.get_side(&switching_side_ref).get_active().hp > 0 {
+        ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
+    }
     item_on_switch_in(state, &switching_side_ref, incoming_instructions);
+}
+
+fn switch_in_replacements(
+    state: &mut State,
+    order: [SideReference; 2],
+    instructions: &mut StateInstructions,
+) {
+    let ability_priorities = [
+        switch_in_ability_priority(state.get_side(&order[0]).get_active().ability),
+        switch_in_ability_priority(state.get_side(&order[1]).get_active().ability),
+    ];
+    for &priority in SWITCH_IN_PRIORITIES {
+        for (side_ref, &ability_priority) in order.iter().zip(&ability_priorities) {
+            if priority == 0 && !cfg!(feature = "gen4") {
+                switch_in_healing_wish(state, *side_ref, instructions);
+                switch_in_singles_hazards(state, *side_ref, instructions);
+            }
+            if state.get_side(side_ref).get_active().hp == 0 {
+                continue;
+            }
+            if ability_priority == priority {
+                ability_on_switch_in(state, side_ref, instructions);
+            }
+            if priority == -1 {
+                item_on_switch_in(state, side_ref, instructions);
+            }
+        }
+    }
 }
 
 fn switch_in_healing_wish(
@@ -730,7 +758,12 @@ fn speed_orders(sorted: &[(BattlePosition, i16)]) -> Vec<Vec<BattlePosition>> {
     orders
 }
 
-#[cfg(feature = "doubles")]
+const SWITCH_IN_PRIORITIES: &[i8] = if cfg!(feature = "gen4") {
+    &[13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 0, -1, -2]
+} else {
+    &[2, 1, 0, -1, -2]
+};
+
 fn switch_in_ability_priority(ability: Abilities) -> i8 {
     if cfg!(feature = "gen4") {
         return match ability {
@@ -881,18 +914,13 @@ pub(crate) fn generate_doubles_switch_in(
     let mut branches = Vec::new();
     let weight = base.percentage / orders.len() as f32;
     state.reverse_instructions(&base.instruction_list);
-    let priorities: &[i8] = if cfg!(feature = "gen4") {
-        &[13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 0, -1, -2]
-    } else {
-        &[2, 1, 0, -1, -2]
-    };
     for order in orders {
         let start = StateInstructions {
             percentage: weight,
             ..base.clone()
         };
         let mut order_branches = retry_trace(state, &waiting_trace_users, vec![start]);
-        for &priority in priorities {
+        for &priority in SWITCH_IN_PRIORITIES {
             for position in &order {
                 let mut next = Vec::new();
                 let entered = entrants.contains(position);
@@ -5612,6 +5640,24 @@ fn pursuit_intercepts(switching_side: &Side, switching_choice: &Choice) -> bool 
         && !switching_side.shed_tailing
 }
 
+pub(crate) fn focused_action_speed(state: &State, side_ref: &SideReference) -> i16 {
+    let speed = get_effective_speed(state, side_ref);
+    if cfg!(any(feature = "gen4", feature = "champions")) {
+        if state.trick_room.active {
+            speed.saturating_neg()
+        } else {
+            speed
+        }
+    } else {
+        let speed = speed.min(10000);
+        (if state.trick_room.active {
+            10000 - speed
+        } else {
+            speed
+        }) & 0x1fff
+    }
+}
+
 fn moves_first(
     state: &State,
     side_one_choice: &Choice,
@@ -5629,12 +5675,12 @@ fn moves_first(
     if side_one_choice.category == MoveCategory::Switch
         && side_two_choice.category == MoveCategory::Switch
     {
-        return if side_one_effective_speed > side_two_effective_speed {
-            SideMovesFirst::SideOne
-        } else if side_one_effective_speed == side_two_effective_speed {
-            SideMovesFirst::SpeedTie
-        } else {
-            SideMovesFirst::SideTwo
+        return match focused_action_speed(state, &SideReference::SideOne)
+            .cmp(&focused_action_speed(state, &SideReference::SideTwo))
+        {
+            cmp::Ordering::Greater => SideMovesFirst::SideOne,
+            cmp::Ordering::Equal => SideMovesFirst::SpeedTie,
+            cmp::Ordering::Less => SideMovesFirst::SideTwo,
         };
     } else if side_one_choice.category == MoveCategory::Switch {
         return if side_two_choice.move_id != Choices::PURSUIT
@@ -9244,6 +9290,68 @@ pub(crate) fn expand_random_volatile_durations(
     result
 }
 
+fn generate_instructions_from_switch_pair(
+    state: &mut State,
+    side_one_choice: &Choice,
+    side_two_choice: &Choice,
+    replacing: bool,
+    mut base: StateInstructions,
+) -> Vec<StateInstructions> {
+    let side_one = (SideReference::SideOne, side_one_choice.switch_id);
+    let side_two = (SideReference::SideTwo, side_two_choice.switch_id);
+    if replacing {
+        for &(side_ref, switch_id) in &[side_one, side_two] {
+            install_switch(state, switch_id, side_ref, &mut base);
+            if cfg!(feature = "gen4") {
+                switch_in_healing_wish(state, side_ref, &mut base);
+                switch_in_singles_hazards(state, side_ref, &mut base);
+            }
+        }
+    }
+    let orders = match moves_first(
+        state,
+        side_one_choice,
+        side_two_choice,
+        (None, None),
+        &mut StateInstructions::default(),
+    ) {
+        SideMovesFirst::SideOne => vec![[side_one, side_two]],
+        SideMovesFirst::SideTwo => vec![[side_two, side_one]],
+        SideMovesFirst::SpeedTie => vec![[side_one, side_two], [side_two, side_one]],
+    };
+    state.reverse_instructions(&base.instruction_list);
+    base.update_percentage(1.0 / orders.len() as f32);
+
+    orders
+        .into_iter()
+        .map(|order| {
+            let mut instructions = base.clone();
+            state.apply_instructions(&instructions.instruction_list);
+            if replacing {
+                switch_in_replacements(state, [order[0].0, order[1].0], &mut instructions);
+                for &(side_ref, _) in &order {
+                    white_herb_after_move(state, side_ref, &mut instructions);
+                }
+            } else {
+                for &(side_ref, switch_id) in &order {
+                    generate_instructions_from_switch(
+                        state,
+                        switch_id,
+                        side_ref,
+                        &mut instructions,
+                    );
+                    for &(herb_side_ref, _) in &order {
+                        white_herb_after_move(state, herb_side_ref, &mut instructions);
+                    }
+                }
+                add_end_of_turn_instructions(state, &mut instructions, &order[0].0);
+            }
+            state.reverse_instructions(&instructions.instruction_list);
+            instructions
+        })
+        .collect()
+}
+
 pub fn generate_instructions_from_move_pair(
     state: &mut State,
     side_one_move: &MoveChoice,
@@ -9366,6 +9474,18 @@ pub fn generate_instructions_from_move_pair(
             );
         }
         state.apply_instructions(&incoming_instructions.instruction_list);
+    }
+
+    if side_one_choice.category == MoveCategory::Switch
+        && side_two_choice.category == MoveCategory::Switch
+    {
+        return expand_random_volatile_durations(generate_instructions_from_switch_pair(
+            state,
+            &side_one_choice,
+            &side_two_choice,
+            s1_replacing_fainted_pkmn || s2_replacing_fainted_pkmn,
+            incoming_instructions,
+        ));
     }
 
     if side_one_choice.move_id == Choices::PURSUIT
@@ -9608,7 +9728,7 @@ fn get_instructions_from_pursuit_hitting_switching_target(
             .instruction_list
             .push(Instruction::ToggleTerastallized(
                 ToggleTerastallizedInstruction {
-                    side_ref: SideReference::SideOne,
+                    side_ref: pursuiting_side_ref,
                 },
             ));
     }
@@ -9651,7 +9771,7 @@ fn get_instructions_from_pursuit_hitting_switching_target(
 
     for state_instruction in state_instructions_vec.iter_mut() {
         state.apply_instructions(&state_instruction.instruction_list);
-        add_end_of_turn_instructions(state, state_instruction, &SideReference::SideOne);
+        add_end_of_turn_instructions(state, state_instruction, &pursuiting_side_ref);
         state.reverse_instructions(&state_instruction.instruction_list);
     }
 }
