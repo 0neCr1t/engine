@@ -180,26 +180,46 @@ fn trick_room_reverses_redirector_speed_order() {
         moves(
             &mut state,
             [Choices::WATERGUN, Choices::NONE],
-            [Choices::NONE; 2],
+            [Choices::FOLLOWME, Choices::FOLLOWME],
         );
         state.trick_room.active = active;
         state.trick_room.turns_remaining = if active { 3 } else { 0 };
-        state.side_two.pokemon[P0].ability = Abilities::STORMDRAIN;
         state.side_two.pokemon[P0].speed = 150;
-        state.side_two.pokemon[P1].ability = Abilities::STORMDRAIN;
         state.side_two.pokemon[P1].speed = 70;
-        let branches = simulate(&state, [action(Foe(0)), PASS], [PASS; 2]);
+        let branches = simulate(&state, [action(Foe(0)), PASS], [SELF, SELF]);
         assert!(!branches.is_empty());
         for (_, after) in branches {
-            if cfg!(feature = "gen4") {
-                assert_eq!(after.side_two.pokemon[P0].hp < 200, !active);
-                assert_eq!(after.side_two.pokemon[P1].hp < 200, active);
-            } else {
-                assert_eq!(after.side_two.special_attack_boost, i8::from(!active));
-                assert_eq!(
-                    after.side_two.slot_b.as_ref().unwrap().special_attack_boost,
-                    i8::from(active)
-                );
+            assert_eq!(after.side_two.pokemon[P0].hp < 200, !active);
+            assert_eq!(after.side_two.pokemon[P1].hp < 200, active);
+        }
+    }
+
+    for (move_id, ability) in [
+        (Choices::SHOCKWAVE, Abilities::LIGHTNINGROD),
+        (Choices::WATERGUN, Abilities::STORMDRAIN),
+    ] {
+        for active in [false, true] {
+            let mut state = battle();
+            moves(&mut state, [move_id, Choices::NONE], [Choices::NONE; 2]);
+            state.trick_room.active = active;
+            state.trick_room.turns_remaining = if active { 3 } else { 0 };
+            state.side_two.pokemon[P0].ability = ability;
+            state.side_two.pokemon[P0].speed = 150;
+            state.side_two.pokemon[P1].ability = ability;
+            state.side_two.pokemon[P1].speed = 70;
+            let branches = simulate(&state, [action(Foe(0)), PASS], [PASS; 2]);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                if cfg!(feature = "gen4") {
+                    assert_eq!(after.side_two.pokemon[P0].hp < 200, !active);
+                    assert_eq!(after.side_two.pokemon[P1].hp < 200, active);
+                } else {
+                    assert_eq!(after.side_two.special_attack_boost, i8::from(!active));
+                    assert_eq!(
+                        after.side_two.slot_b.as_ref().unwrap().special_attack_boost,
+                        i8::from(active)
+                    );
+                }
             }
         }
     }
@@ -207,33 +227,37 @@ fn trick_room_reverses_redirector_speed_order() {
 
 #[test]
 fn equal_speed_redirectors_share_probability() {
-    let mut state = battle();
-    moves(
-        &mut state,
-        [Choices::WATERGUN, Choices::NONE],
-        [Choices::NONE; 2],
-    );
-    for side in [&mut state.side_one, &mut state.side_two] {
-        side.pokemon[P1].ability = Abilities::STORMDRAIN;
-        side.pokemon[P1].speed = 100;
+    for active in [false, true] {
+        let mut state = battle();
+        moves(
+            &mut state,
+            [Choices::WATERGUN, Choices::NONE],
+            [Choices::NONE; 2],
+        );
+        state.trick_room.active = active;
+        state.trick_room.turns_remaining = if active { 3 } else { 0 };
+        for side in [&mut state.side_one, &mut state.side_two] {
+            side.pokemon[P1].ability = Abilities::STORMDRAIN;
+            side.pokemon[P1].speed = 100;
+        }
+        let branches = simulate(&state, [action(Foe(0)), PASS], [PASS; 2]);
+        assert_eq!(branches.len(), 2);
+        let mut receivers = [false; 2];
+        for (branch, after) in branches {
+            assert_eq!(branch.percentage, 50.0);
+            assert_eq!(after.side_two.pokemon[P0].hp, 200);
+            let received = [&after.side_one, &after.side_two].map(|side| {
+                if cfg!(feature = "gen4") {
+                    side.pokemon[P1].hp < 200
+                } else {
+                    side.slot_b.as_ref().unwrap().special_attack_boost == 1
+                }
+            });
+            assert_ne!(received[0], received[1]);
+            receivers[usize::from(received[1])] = true;
+        }
+        assert_eq!(receivers, [true; 2]);
     }
-    let branches = simulate(&state, [action(Foe(0)), PASS], [PASS; 2]);
-    assert_eq!(branches.len(), 2);
-    let mut receivers = [false; 2];
-    for (branch, after) in branches {
-        assert_eq!(branch.percentage, 50.0);
-        assert_eq!(after.side_two.pokemon[P0].hp, 200);
-        let received = [&after.side_one, &after.side_two].map(|side| {
-            if cfg!(feature = "gen4") {
-                side.pokemon[P1].hp < 200
-            } else {
-                side.slot_b.as_ref().unwrap().special_attack_boost == 1
-            }
-        });
-        assert_ne!(received[0], received[1]);
-        receivers[usize::from(received[1])] = true;
-    }
-    assert_eq!(receivers, [true; 2]);
 }
 
 #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]

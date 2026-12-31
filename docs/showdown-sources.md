@@ -267,6 +267,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `follow_me_deflects_an_enemy_move_and_spotlight_has_precedence` | `data/moves.ts:6045,17770`, `sim/battle.ts:428` |
 | `rage_powder_respects_grass_and_overcoat_since_gen6` | `data/moves.ts:14603`, `data/mods/gen5/moves.ts:685` |
 | `typed_redirection_includes_allies_and_gen4_only_redirects` | `data/abilities.ts:2344,4647`, `data/mods/gen4/abilities.ts:269,488` |
+| `trick_room_reverses_redirector_speed_order` | `sim/battle.ts:427-433,1011`, `sim/pokemon.ts:577,659`, `data/mods/champions/scripts.ts:218`, `data/mods/gen4/scripts.ts:6` |
 | `equal_speed_redirectors_share_probability` | `sim/battle.ts:428-433` |
 | `stalwart_propeller_tail_and_snipe_shot_bypass_follow_me` | `sim/battle.ts:2470-2487`, `data/moves.ts:17142`, `data/abilities.ts:3487,4514` |
 | `wide_guard_blocks_ally_spread_and_rolls_only_in_gen5` | `data/moves.ts:20815`, `data/mods/gen5/moves.ts:990` |
