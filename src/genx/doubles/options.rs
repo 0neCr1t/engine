@@ -298,7 +298,21 @@ fn slow_uturn_slot_options(
     opp: &Side,
     slot: usize,
 ) -> Vec<SlotChoice> {
-    let (mut out, _) = available_move_slot_options(focused, side, opp, slot);
+    let mut out = match focused.rampage_move_index() {
+        Some(mv_index) => {
+            let mut out = Vec::with_capacity(3);
+            expand_move_choice(
+                &mut out,
+                MoveChoice::Move(mv_index),
+                focused,
+                side,
+                opp,
+                slot,
+            );
+            out
+        }
+        None => available_move_slot_options(focused, side, opp, slot).0,
+    };
     if out.is_empty() {
         out.push(SlotChoice::NONE);
     }
@@ -323,7 +337,10 @@ fn normal_slot_options(
         return (vec![SlotChoice::NONE], SlotChoice::NONE);
     }
 
-    if let Some(mv_index) = focused.active_is_charging_move() {
+    if let Some(mv_index) = focused
+        .active_is_charging_move()
+        .or_else(|| focused.rampage_move_index())
+    {
         let mut out = Vec::with_capacity(3);
         expand_move_choice(
             &mut out,

@@ -22,10 +22,7 @@ use super::generate_instructions::{
     apply_boost_focused, damage_after_survival, doubles_active_is_grounded,
     knocked_out_destiny_bond_foe, Gen4FocusSash,
 };
-use super::items::{
-    change_held_item, get_choice_move_disable_instructions, lock_received_choice_item,
-    release_choice_lock, Items,
-};
+use super::items::{change_held_item, lock_received_choice_item, release_choice_lock, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
@@ -235,6 +232,7 @@ pub fn modify_choice(
                         special_defense: 1,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -269,6 +267,7 @@ pub fn modify_choice(
                         special_defense: 0,
                         speed: 2,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -297,6 +296,7 @@ pub fn modify_choice(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -417,6 +417,7 @@ pub fn modify_choice(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
             if defending_side.attack_boost != -6 {
@@ -457,6 +458,7 @@ pub fn modify_choice(
                             special_defense: 0,
                             speed: 0,
                             accuracy: 0,
+                            evasion: 0,
                         }),
                     })
                 }
@@ -1099,21 +1101,6 @@ pub fn choice_before_move(
     {
         choice.flags.charge = false;
         change_held_item(state, *attacking_side_ref, Items::NONE, instructions);
-    }
-    if let Some(choice_volatile_status) = &choice.volatile_status {
-        if choice_volatile_status.volatile_status == PokemonVolatileStatus::LOCKEDMOVE
-            && choice_volatile_status.target == MoveTarget::User
-        {
-            let attacker = state
-                .get_side_immutable(attacking_side_ref)
-                .get_active_immutable();
-            let ins =
-                get_choice_move_disable_instructions(attacker, attacking_side_ref, &choice.move_id);
-            for i in ins {
-                state.apply_one_instruction(&i);
-                instructions.instruction_list.push(i);
-            }
-        }
     }
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
@@ -2403,6 +2390,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }
@@ -2416,6 +2404,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }
@@ -2429,6 +2418,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }

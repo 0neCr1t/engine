@@ -4623,6 +4623,7 @@ fn is_priority_blocked_by_foe_ability(
 
 pub(crate) fn magic_bounce_reflect(attacker_choice: &mut Choice) {
     attacker_choice.target = MoveTarget::User;
+    attacker_choice.prankster_boosted = false;
     if let Some(side_condition) = &mut attacker_choice.side_condition {
         if side_condition.target == MoveTarget::Opponent {
             side_condition.target = MoveTarget::User;
@@ -4661,6 +4662,44 @@ pub(crate) fn foe_side_magic_bounce_active(
                 || slot_volatiles(defending_side, slot)
                     .is_some_and(|vs| !is_semi_invulnerable_for_bounce(vs)))
     })
+}
+
+pub(crate) fn dark_type_blocks_prankster(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> bool {
+    if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"))
+        || !choice.prankster_boosted
+        || !choice.aims_at_opponent()
+        || matches!(
+            choice.move_id,
+            Choices::PERISHSONG | Choices::FLOWERSHIELD | Choices::TEATIME
+        )
+    {
+        return false;
+    }
+    #[cfg(feature = "doubles")]
+    if choice.ally_target {
+        return false;
+    }
+    let Some((user_ability, _)) = move_modifier_abilities(state, attacking_side_ref) else {
+        return false;
+    };
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
+    user_ability == Abilities::PRANKSTER
+        && defending_side
+            .get_active_immutable()
+            .has_type(&PokemonType::DARK)
+        && !(choice.move_id == Choices::CURSE
+            && !attacking_side
+                .get_active_immutable()
+                .has_type(&PokemonType::GHOST))
+}
+
+fn absorb_attack(choice: &mut Choice) {
+    choice.remove_all_effects();
+    choice.prankster_boosted = false;
 }
 
 fn targets_defense(choice: &Choice) -> bool {
@@ -4724,21 +4763,6 @@ pub fn ability_modify_attack_being_used(
         return;
     };
     match attacking_ability {
-        #[cfg(any(
-            feature = "champions",
-            feature = "gen9",
-            feature = "gen8",
-            feature = "gen7"
-        ))]
-        Abilities::PRANKSTER => {
-            if attacker_choice.category == MoveCategory::Status
-                && defending_side
-                    .get_active_immutable()
-                    .has_type(&PokemonType::DARK)
-            {
-                attacker_choice.remove_all_effects();
-            }
-        }
         Abilities::BEADSOFRUIN if !is_doubles => {
             if attacking_pkmn.hp > 0
                 && attacker_choice.targets_special_defense()
@@ -5312,7 +5336,7 @@ pub fn ability_modify_attack_against(
         #[cfg(not(feature = "gen4"))]
         Abilities::LIGHTNINGROD => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5323,6 +5347,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5331,7 +5356,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::EARTHEATER => {
             if attacker_choice.move_type == PokemonType::GROUND {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,
@@ -5354,6 +5379,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 6,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5370,6 +5396,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5392,6 +5419,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 2,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5409,6 +5437,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5421,7 +5450,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::SAPSIPPER => {
             if attacker_choice.move_type == PokemonType::GRASS {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5432,6 +5461,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5498,13 +5528,14 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 })
             }
         }
         Abilities::MOTORDRIVE => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5515,6 +5546,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5523,7 +5555,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::WINDRIDER => {
             if attacker_choice.flags.wind {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5534,6 +5566,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5583,7 +5616,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::FLASHFIRE => {
             if attacker_choice.move_type == PokemonType::FIRE {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.volatile_status = Some(VolatileStatus {
                     target: MoveTarget::Opponent,
                     volatile_status: PokemonVolatileStatus::FLASHFIRE,
@@ -5592,7 +5625,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::WELLBAKEDBODY => {
             if attacker_choice.move_type == PokemonType::FIRE {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.boost = Some(Boost {
                     boosts: StatBoosts {
                         attack: 0,
@@ -5601,6 +5634,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5663,6 +5697,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 })
             }
@@ -5680,7 +5715,7 @@ pub fn ability_modify_attack_against(
         #[cfg(not(feature = "gen4"))]
         Abilities::STORMDRAIN => {
             if attacker_choice.move_type == PokemonType::WATER {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5691,6 +5726,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5709,6 +5745,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5725,6 +5762,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 })
             }
@@ -5736,7 +5774,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::WATERABSORB => {
             if attacker_choice.move_type == PokemonType::WATER {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,
@@ -5747,7 +5785,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::DRYSKIN => {
             if attacker_choice.move_type == PokemonType::WATER {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,
@@ -5786,7 +5824,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::VOLTABSORB => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
@@ -5829,6 +5867,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }

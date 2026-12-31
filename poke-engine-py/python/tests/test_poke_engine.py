@@ -1,5 +1,8 @@
+import os
+
 import pytest
 
+import poke_engine
 from poke_engine import (
     State,
     Side,
@@ -237,3 +240,85 @@ def test_malformed_transform_snapshots_raise_value_error():
             bad = text.replace(wire, snapshot.replace(",", separator), 1)
             with pytest.raises(ValueError):
                 State.from_string(bad)
+
+
+def _side(pokemon=None, **kwargs):
+    return Side(pokemon=[pokemon or Pokemon(moves=[Move(id="tackle")])], **kwargs)
+
+
+def _state(side_one=None, side_two=None, **kwargs):
+    return State(side_one=side_one or _side(), side_two=side_two or _side(), **kwargs)
+
+
+INVALID_INPUTS = {
+    "status": lambda: _state(_side(Pokemon(status="par"))).to_string(),
+    "weather": lambda: _state(weather="sunny").to_string(),
+    "terrain": lambda: _state(terrain="grassy").to_string(),
+    "empty-text": lambda: State.from_string(""),
+    "truncated-text": lambda: State.from_string(_state().to_string()[:200]),
+    "boost": lambda: monte_carlo_tree_search(_state(_side(attack_boost=7)), 10),
+    "rest-turns": lambda: generate_instructions(
+        _state(_side(Pokemon(status="sleep", rest_turns=9))), "none", "tackle"
+    ),
+    "pending-move": lambda: monte_carlo_tree_search(
+        _state(
+            _side(force_switch=True), _side(switch_out_move_second_saved_move="surf")
+        ),
+        10,
+    ),
+    "species": lambda: _state(_side(Pokemon(id="nidoran"))).to_string(),
+    "type": lambda: _state(_side(Pokemon(types=("fuego", "typeless")))).to_string(),
+    "ability": lambda: _state(_side(Pokemon(ability="roughskinn"))).to_string(),
+    "item": lambda: _state(_side(Pokemon(item="lifeorbb"))).to_string(),
+    "move": lambda: _state(_side(Pokemon(moves=[Move(id="fakeoutt")]))).to_string(),
+    "damage-move": lambda: calculate_damage(State(), "tackel", "tackle", True),
+    "seven-pokemon": lambda: Side(pokemon=[Pokemon()] * 7),
+    "five-moves": lambda: Pokemon(moves=[Move()] * 5),
+}
+
+
+@pytest.mark.parametrize("call", INVALID_INPUTS.values(), ids=INVALID_INPUTS.keys())
+def test_invalid_input_raises_value_error(call):
+    with pytest.raises(ValueError):
+        call()
+
+
+@pytest.mark.skipif(
+    poke_engine.DOUBLES_ENABLED, reason="doubles builds read 55-field sides"
+)
+def test_doubles_position_raises_value_error_without_doubles():
+    fields = _state().to_string().split("/")
+    fields[:2] = [side + "=0" * 26 for side in fields[:2]]
+    with pytest.raises(ValueError, match="side has 55 fields, expected 29"):
+        State.from_string("/".join(fields))
+
+
+@pytest.mark.skipif(
+    os.environ.get("POKE_ENGINE_EXPECT_GEN1") == "1"
+    or os.environ.get("POKE_ENGINE_EXPECT_EARLY_RESIDUALS") == "1",
+    reason="gen1, gen2 and gen3 lack some of these names",
+)
+def test_names_with_spaces_and_hyphens_are_normalized():
+    pokemon = Pokemon(
+        id="Nidoran-F",
+        ability="Rough Skin",
+        item="Life Orb",
+        moves=[Move(id="Fake Out")],
+    )
+    text = _state(_side(pokemon), terrain="Grassy Terrain").to_string()
+    restored = State.from_string(text)
+    normalized = restored.side_one.pokemon[0]
+    assert (normalized.id, normalized.ability, normalized.item) == (
+        "NIDORANF",
+        "ROUGHSKIN",
+        "LIFEORB",
+    )
+    assert normalized.moves[0].id == "FAKEOUT"
+    assert restored.terrain == "GRASSYTERRAIN"
+
+
+@pytest.mark.skipif(poke_engine.DOUBLES_ENABLED, reason="singles action text")
+@pytest.mark.parametrize("action", ["No Move", "none", "switch charmander"])
+def test_calculate_damage_accepts_actions_without_damage(action):
+    rolls, _ = calculate_damage(state, action, "ember", True)
+    assert rolls == [0, 0]
