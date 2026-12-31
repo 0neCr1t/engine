@@ -289,7 +289,7 @@ impl Pokemon {
                 }
                 true
             }
-            PokemonVolatileStatus::TRAPPED => {
+            PokemonVolatileStatus::NIGHTMARE | PokemonVolatileStatus::TRAPPED => {
                 if active_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
                     return false;
                 }

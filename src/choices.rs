@@ -308,6 +308,8 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 move_type: PokemonType::FLYING,
                 flags: Flags {
                     protect: true,
+                    slicing: true,
+                    wind: true,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -1500,6 +1502,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 move_type: PokemonType::ICE,
                 flags: Flags {
                     protect: true,
+                    wind: true,
                     ..Default::default()
                 },
                 secondaries: Some(vec![Secondary {
@@ -6349,6 +6352,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 flags: Flags {
                     contact: true,
                     protect: true,
+                    slicing: true,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -6366,6 +6370,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 flags: Flags {
                     contact: true,
                     protect: true,
+                    slicing: true,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -16725,7 +16730,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::SWAGGER,
             Choice {
                 move_id: Choices::SWAGGER,
-                accuracy: 85.0,
+                accuracy: 90.0,
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
                     protect: true,
@@ -16755,7 +16760,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::SWAGGER,
             Choice {
                 move_id: Choices::SWAGGER,
-                accuracy: 90.0,
+                accuracy: 85.0,
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
                     protect: true,
@@ -17112,7 +17117,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 protect: true,
                 ..Default::default()
             },
-            recoil: Some(0.33),
+            recoil: Some(0.25),
             ..Default::default()
         },
     );
@@ -20540,6 +20545,7 @@ pub enum FlingEffect {
     SitrusBerry,
     CureAnyStatus,
     CureStatus(PokemonStatus),
+    MentalHerb,
     WhiteHerb,
 }
 

@@ -51,6 +51,11 @@ pub fn generate_instructions_with_state_assertion(
         generate_instructions_from_move_pair(state, side_one_move, side_two_move, false);
     let after_state_string = format!("{:?}", state);
     assert_eq!(before_state_string, after_state_string);
+    for branch in &instructions {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before_state_string, format!("{:?}", state));
+    }
     instructions
 }
 
@@ -8395,11 +8400,11 @@ fn test_end_of_turn_triggered_when_switchout_flag_is_removed() {
                 damage_amount: 48,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
+                side_ref: SideReference::SideTwo,
                 damage_amount: 6,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
+                side_ref: SideReference::SideOne,
                 damage_amount: 6,
             }),
         ],
@@ -8433,11 +8438,11 @@ fn test_end_of_turn_triggered_when_switchout_flag_is_removed_and_other_side_did_
                 next_index: PokemonIndex::P1,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
+                side_ref: SideReference::SideTwo,
                 damage_amount: 6,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
+                side_ref: SideReference::SideOne,
                 damage_amount: 6,
             }),
         ],
@@ -12000,6 +12005,85 @@ fn test_fakeout_into_fakeout_sets_last_used_move() {
 }
 
 #[test]
+#[cfg(feature = "champions")]
+fn test_sleep_clause_is_off_in_champions() {
+    let mut state = State::default();
+    state.side_two.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPORE,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::NONE,
+            new_status: PokemonStatus::SLEEP,
+        })],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+#[cfg(not(feature = "champions"))]
+fn test_sleep_clause_prevents_sleep_from_effectspore() {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+    state.side_two.get_active().ability = Abilities::EFFECTSPORE;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::TACKLE,
+        Choices::SPLASH,
+    );
+
+    let damage = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: 48,
+    });
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 81.9,
+            instruction_list: vec![damage.clone()],
+        },
+        StateInstructions {
+            percentage: 9.1,
+            instruction_list: vec![
+                damage.clone(),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::PARALYZE,
+                }),
+            ],
+        },
+        StateInstructions {
+            percentage: 8.999999,
+            instruction_list: vec![
+                damage.clone(),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::POISON,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 12,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+#[cfg(not(feature = "champions"))]
 fn test_sleep_clause_prevents_sleep_move_used_on_opponent() {
     let mut state = State::default();
     state.side_two.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
@@ -13806,6 +13890,14 @@ fn test_perish_bypasses_protect() {
                 volatile_status: PokemonVolatileStatus::PERISH3,
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::PERISH4,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::PERISH3,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 volatile_status: PokemonVolatileStatus::PROTECT,
             }),
@@ -13813,14 +13905,6 @@ fn test_perish_bypasses_protect() {
                 side_ref: SideReference::SideTwo,
                 side_condition: PokemonSideCondition::Protect,
                 amount: 1,
-            }),
-            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
-                side_ref: SideReference::SideOne,
-                volatile_status: PokemonVolatileStatus::PERISH4,
-            }),
-            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
-                side_ref: SideReference::SideOne,
-                volatile_status: PokemonVolatileStatus::PERISH3,
             }),
         ],
     }];
@@ -18421,6 +18505,7 @@ fn test_moongeistbeam_into_ice_scales() {
 }
 
 #[test]
+#[cfg(not(feature = "gen4"))]
 fn test_lightning_rod() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::LIGHTNINGROD;
@@ -18555,6 +18640,7 @@ fn test_waterbubble_boost() {
 }
 
 #[test]
+#[cfg(not(feature = "gen4"))]
 fn test_lightning_rod_versus_status_move() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::LIGHTNINGROD;
@@ -20661,11 +20747,11 @@ fn test_pre_gen9_snowwarning() {
             }),
             Instruction::DecrementWeatherTurnsRemaining,
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
+                side_ref: SideReference::SideTwo,
                 damage_amount: 6,
             }),
             Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
+                side_ref: SideReference::SideOne,
                 damage_amount: 6,
             }),
         ],
@@ -22562,6 +22648,7 @@ fn test_thermal_exchange() {
 }
 
 #[test]
+#[cfg(not(feature = "gen4"))]
 fn test_stormdrain() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::STORMDRAIN;
@@ -24508,18 +24595,12 @@ fn test_hydration_end_of_turn() {
 
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
-        instruction_list: vec![
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 12,
-            }),
-            Instruction::ChangeStatus(ChangeStatusInstruction {
-                side_ref: SideReference::SideTwo,
-                pokemon_index: PokemonIndex::P0,
-                old_status: PokemonStatus::POISON,
-                new_status: PokemonStatus::NONE,
-            }),
-        ],
+        instruction_list: vec![Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::POISON,
+            new_status: PokemonStatus::NONE,
+        })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
@@ -24710,13 +24791,13 @@ fn test_icebody_heal() {
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
-                damage_amount: 6,
-            }),
             Instruction::Heal(HealInstruction {
                 side_ref: SideReference::SideTwo,
                 heal_amount: 6,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 6,
             }),
         ],
     }];
@@ -25601,6 +25682,145 @@ fn test_pechaberry_cures_poison() {
 #[test]
 fn test_pechaberry_cures_toxic() {
     assert_status_cure_berry(Items::PECHABERRY, PokemonStatus::TOXIC);
+}
+
+fn assert_branches_reverse(state: &mut State, branches: &[StateInstructions]) {
+    let before = format!("{:?}", state);
+    for branch in branches {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(format!("{:?}", state), before);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn test_wind_rider_is_immune_to_blizzard_and_air_cutter() {
+    for attack in [Choices::BLIZZARD, Choices::AIRCUTTER] {
+        let mut state = State::default();
+        state.side_two.get_active().ability = Abilities::WINDRIDER;
+
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, Choices::SPLASH);
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideTwo,
+                stat: PokemonBoostableStat::Attack,
+                amount: 1,
+            })],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions);
+        assert_branches_reverse(&mut state, &vec_of_instructions);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn test_sharpness_boosts_air_cutter_and_fury_cutter() {
+    for (attack, damage_amount) in [(Choices::AIRCUTTER, 71), (Choices::FURYCUTTER, 48)] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = Abilities::SHARPNESS;
+        state.side_two.get_active().hp = 200;
+        state.side_two.get_active().maxhp = 200;
+
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, Choices::SPLASH);
+
+        let expected_instructions = vec![
+            StateInstructions {
+                percentage: 5.000001,
+                instruction_list: vec![],
+            },
+            StateInstructions {
+                percentage: 95.0,
+                instruction_list: vec![Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount,
+                })],
+            },
+        ];
+        assert_eq!(expected_instructions, vec_of_instructions);
+        assert_branches_reverse(&mut state, &vec_of_instructions);
+    }
+}
+
+#[test]
+fn test_swagger_accuracy_follows_the_generation() {
+    let (miss_chance, hit_chance) =
+        if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6")) {
+            (10.000002, 90.0)
+        } else {
+            (14.999998, 85.0)
+        };
+    let mut state = State::default();
+    state.side_two.get_active().speed = 200;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SWAGGER,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: miss_chance,
+            instruction_list: vec![],
+        },
+        StateInstructions {
+            percentage: hit_chance,
+            instruction_list: vec![
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: SideReference::SideTwo,
+                    volatile_status: PokemonVolatileStatus::CONFUSION,
+                }),
+                Instruction::Boost(BoostInstruction {
+                    side_ref: SideReference::SideTwo,
+                    stat: PokemonBoostableStat::Attack,
+                    amount: 2,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+    assert_branches_reverse(&mut state, &vec_of_instructions);
+}
+
+#[test]
+fn test_take_down_recoil_is_a_quarter_of_the_damage() {
+    let mut state = State::default();
+    state.side_one.get_active().attack = 151;
+    state.side_two.get_active().hp = 500;
+    state.side_two.get_active().maxhp = 500;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::TAKEDOWN,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 14.999998,
+            instruction_list: vec![],
+        },
+        StateInstructions {
+            percentage: 85.0,
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 160,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 40,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+    assert_branches_reverse(&mut state, &vec_of_instructions);
 }
 
 #[test]

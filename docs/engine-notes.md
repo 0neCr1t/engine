@@ -24,6 +24,12 @@ move, must call it too.
 | gen3 | Encore, Fake Out | Counter, Mirror Coat, Focus Punch |
 | gen4 and later | The gen2 list and Disable | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch, Avalanche |
 
+In gen4 and later the damage record lasts one turn. It is cleared for every
+position when a turn starts, not when a switch request pauses the turn or a
+fainted Pokémon is replaced, so Counter still reaches the replacement of a
+pivot user. Avalanche is not doubled against a target whose action this turn is
+a switch.
+
 ### PP
 
 Singles spends PP only when the move has fewer than 10 left, which avoids an
@@ -40,9 +46,12 @@ PP" row in
   `ChangeAbilityInstruction.ability_change` hold the difference between two enum
   indices, not the new value. This makes them reversible without storing the old
   one.
-- `TeamPreviewFaintIndex`, used by the BSS preview, restores maximum HP when it
-  is reversed. It is exact only for reserves at full HP. The doubles preview uses
-  `TeamPreviewFaintHp`, which stores the previous HP.
+- `TeamPreviewFaintIndex`, used by both BSS and VGC team previews, stores the
+  previous species and HP and sets them to `NONE` and `0`. Reversing it restores
+  the exact roster, including damaged reserves.
+- `ChangePartialTrapLockInstruction` holds differences too. It packs the move slot
+  in the high nibble and the uses in the low one, so that an instruction still
+  takes six bytes in gen1.
 - `reset_damage_dealt` adds instructions without changing the side, because it
   runs before they are applied.
 
@@ -64,6 +73,12 @@ PP" row in
   that evolved, with its Speed right after its own Mega Evolution, so the weather
   it sets does not speed up the foe. Gen8, gen9 and Champions also read the foe's
   Speed again.
+- From gen4, when both sides switch, the faster leaving Pokémon switches first,
+  or the slower one under Trick Room, and its entry effects resolve before the
+  other one switches. When both sides replace fainted Pokémon, both enter first,
+  and their entry effects then run by switch-in priority and by the Speed of the
+  entering Pokémon; only gen4 applies entry hazards as each one enters. A tie
+  gives each order half of the probability.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
@@ -78,9 +93,7 @@ PP" row in
 
 - The end of turn runs once, when the engine finishes resolving a pair of
   actions. A switch request in the middle of the turn delays it until that switch.
-  Replacing one fainted Pokémon does not run it again.
-- In gen2 and gen3 it does run again when both sides replace a fainted Pokémon in
-  the same step.
+  Replacing Pokémon after residual KOs completes the switches alone.
 - In gen1 and gen2, poison, burn and Leech Seed are not part of it: see
   [Gen1 and gen2](#gen1-and-gen2).
 - In gen2 the effects run in this order, the faster Pokémon first: Future Sight,
@@ -91,17 +104,37 @@ PP" row in
   partial trapping, Taunt and Yawn. Future Sight and Perish Song close the turn.
   With the same Speed these effects alternate between the two Pokémon.
 - Gen2 and gen3 use the effective Speed at the end of the turn. On a tie the
-  Pokémon that acted first goes first in every effect. The game picks the order
-  at random for each effect; the engine does not branch on it.
-- In gen2 and gen3 the game brings in the replacement of a Pokémon that a move
-  knocks out before the end of turn. The engine runs the end of turn first, so a
-  single replacement takes none of its effects on that turn.
+  Pokémon that acted first goes first in every effect, or the one that switched
+  first if the phase was waiting for a replacement. The game picks the order at
+  random for each effect. The engine resolves ties without additional branches.
+- From gen4, singles takes a snapshot of effective Speed as the residual phase
+  begins, with Trick Room in effect if it is still active. The faster Pokémon
+  goes first within each residual order, and suborder resolves effects of the
+  same Pokémon. Speed ties use the side that acted first, as in gen2 and gen3.
+  In gen4 Wish precedes weather and most Pokémon effects share order 10.
+  From gen5, weather precedes Future Sight and Wish. Recovery effects such as
+  Leftovers precede Leech Seed and status damage, and status orbs follow them.
+  Sitrus Berry is checked before and after the phase, and from gen7 also after
+  the weather.
+- In gen2 and gen3 a mid-turn KO cancels pending moves and delays the end of
+  turn until all fainted actives have been replaced. The battle state records
+  the interruption, including when a replacement faints to entry hazards.
 
 ### Battle rules
 
-- Sleep Clause is always on. A foe cannot put a Pokémon to sleep if another one
-  on the same side is alive and asleep without having used Rest. Gen1 and
-  gen2 also prevent a second frozen Pokémon.
+- Sleep Clause is on in singles of gen1 to gen9 and off in `champions`, in `bss`
+  and in every doubles state, as in the Flat Rules and Standard Doubles of
+  Showdown. The state text does not name the format, so the formats that break
+  this rule are not covered. The clause should be off in singles BSS of gen6 to
+  gen9, in custom games and in gen4, gen5 and gen9 OU, which ban sleep moves
+  instead. It should be on in Champions Random Battle and Draft, in random
+  doubles, in Doubles OU of gen4 and gen5 and in other doubles formats that add
+  Sleep Clause Mod.
+- While the clause is on, a foe cannot put a Pokémon to sleep if another one on
+  the same side is alive and asleep without having used Rest. This covers moves,
+  Effect Spore and the end of Yawn. Yawn itself can still be used, and ends
+  without effect.
+- Gen1 and gen2 also prevent a second frozen Pokémon.
 - The BSS preview has 60 options per side: 20 groups of three, with three
   possible leads each. The order of the reserves does not matter.
 - `State::default()` gives side two's active Pokémon one more point of Speed.
@@ -147,6 +180,15 @@ the reduced damage, including a hit that deals 0 HP to Shedinja. Gen4 prepares
 Focus Sash at full HP and consumes it after the move if any hit needed it.
 The gen3 damage path applies Endure to lethal hits. Sturdy's immunity to
 one-hit knockout moves depends on support for those moves.
+
+### Unburden
+
+In gen4 and later, held-item loss records Unburden as a reversible volatile.
+The Speed multiplier requires an empty item slot and an effective Unburden
+ability. Gaining an item pauses the multiplier. An ability-ending effect or a
+switch clears the volatile. Focus Sash follows the consumption timing described
+above. Terrain Seeds are consumed when the terrain matches, including at the
+stat cap.
 
 ### Shields and type immunity
 
@@ -213,8 +255,9 @@ types, would change the damage.
   ignoring them, and removes the screens after the hit. In singles the result is
   right for a normal hit. Critical hits and users with Infiltrator already ignore
   screens, so they deal double damage by mistake.
-- Last Respects counts the Pokémon that are fainted now. It does not count one
-  that was revived.
+- Last Respects and Supreme Overlord count the Pokémon that have `0` HP and a
+  species other than `NONE`. They do not count unselected team-preview slots or
+  a Pokémon that was revived.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.
@@ -235,13 +278,18 @@ act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning an
 
 These notes apply to gen4 and later unless they name another generation.
 
-- **Shed Skin** always cures, also in gen3. The game cures one time in three. In
-  gen3 it cures after poison and burn damage, not before as in the game, so that
-  its holder does not always avoid that damage.
+- **Shed Skin** always cures in singles, starting in gen3. The game cures one
+  time in three. Singles schedules the cure after poison and burn damage so the
+  holder still takes that damage.
 - **Disguise and Ice Face** change forme before the accuracy check, so a move
   that misses also breaks them.
 - **Ice Face** turns the move into a status move. This removes the damage and
   keeps the secondary effects; setting the power to 0 would remove both.
+- **Reactions to a damaging hit** are secondary effects that the engine adds to
+  the move. Abilities skip status moves, which include absorbed hits and a failed
+  Fake Out or First Impression. Absorb Bulb and Cell Battery only skip
+  status moves without power, because a move that Ice Face stops becomes a
+  status move and keeps its power.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that
@@ -267,8 +315,9 @@ Both:
   in gen1, also its pending switch.
 - A Pokémon that switches in takes only the poison or burn damage, before the foe
   acts. A Pokémon that replaces a fainted one or is dragged in takes none.
-- `none` counts as an action, because it is the recharge turn, except while the
-  foe chooses a replacement or a Baton Pass recipient.
+- `none` counts as an action, because it is the recharge turn or, in gen1, the turn
+  that a trapped Pokémon loses, except while the foe chooses a replacement or a
+  Baton Pass recipient.
 
 Gen1:
 
@@ -279,10 +328,34 @@ Gen1:
 - A Substitute stops only the status moves that poison, confuse or lower stats.
   Paralysis, sleep and Leech Seed reach the Pokémon behind it. The engine follows
   the code of Showdown, whose comment also lists Leech Seed as blocked.
-- The recharge turn is skipped when the move knocks the target out.
+- The recharge turn is skipped when the move knocks the target out. A trapping
+  move of the foe cancels it too, even when it misses. If a faster trapping move
+  misses, the Pokémon that was going to recharge uses Hyper Beam again in that
+  turn and spends its PP.
+- A forced move with 0 PP ends with 63 PP. This happens to a repeated Hyper Beam
+  and to a trapping move whose target switches out.
 - A secondary paralysis does not affect a target that shares the move's type.
 - Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.
   The volatiles `GEN1BURNNULLIFY` and `GEN1PARALYSISNULLIFY` record it.
+- Bind, Clamp, Fire Spin and Wrap last two to five uses in total, with chances of
+  3/8, 3/8, 1/8 and 1/8. The user can only repeat the move or switch, and it
+  repeats the move even when the caller sends another one. The repeated uses do
+  not miss, spend PP or change their damage. The target loses its action but can
+  switch, and then the move has to hit the new target like a first use. A target
+  that is charging a move or using Thrash or Petal Dance cannot switch. Bind and
+  Wrap hold a Ghost without damaging it.
+- `PartialTrapLock` stores the move, the uses and the damage on the user's side.
+  `PARTIALLYTRAPPED` marks the target. Both end together, at the latest when the
+  turn ends. The engine counts the uses and draws the end after each one, so a
+  search does not know the length in advance. In Showdown the players only find
+  out that the trap ended when they choose their next action; here it already
+  shows in the options.
+- The only move option of a trapped Pokémon is `none`, with two exceptions. An
+  asleep one keeps its moves, because choosing one is what counts the sleep turn.
+  One that is charging a move, such as Solar Beam, only has that move: it does not
+  use it while trapped and keeps the charge.
+- `PARTIALLYTRAPPED` without a lock on the other side, as in older state text,
+  cancels the action of that turn and ends with it.
 - Seismic Toss, Night Shade and Super Fang deal fixed damage in
   `calculate_damage`, so type effectiveness and screens do not change it. A
   Substitute takes it first, and Super Fang still halves the HP of the Pokémon
@@ -324,9 +397,9 @@ Gen2:
 - A switch request in the middle of a turn, such as the one of U-turn or Eject
   Button, uses up no level. The search always resolves it, also at the horizon, so
   every position is scored with the turn finished, and a win after a pivot scores
-  like any other win of that turn. In doubles this includes the switch of Emergency
-  Exit at the end of the turn.
-- The replacement of a fainted Pokémon uses up a level of its own but does not
+  like any other win of that turn. This also covers replacements with residuals
+  pending in gen2 and gen3 and the switch of Emergency Exit in doubles.
+- The replacement of a Pokémon after the turn uses up a level of its own but does not
   count as a turn: it does not lower the score of a win or raise the one of a loss.
   At the horizon the fainted Pokémon is scored without its replacement. A pivot
   user that faints before it switches counts as fainted here.

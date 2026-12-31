@@ -26,10 +26,10 @@ use poke_engine::search::iterative_deepen_expectiminimax;
 #[cfg(feature = "doubles")]
 use poke_engine::state::{pokemon_index_iter, ActiveSlot, DamageDealt, DoublesSideEffects};
 use poke_engine::state::{
-    LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoves, PokemonNature, PokemonStatus,
-    PokemonType, Side, SideConditions, SidePokemon, SideReference, State, StateTerrain,
-    StateTrickRoom, StateWeather, TransformData, VolatileStatusBitset, VolatileStatusDurations,
-    DEFAULT_EVS,
+    LastUsedMove, Move, PartialTrapLock, Pokemon, PokemonIndex, PokemonMoves, PokemonNature,
+    PokemonStatus, PokemonType, Side, SideConditions, SidePokemon, SideReference, State,
+    StateTerrain, StateTrickRoom, StateWeather, TransformData, VolatileStatusBitset,
+    VolatileStatusDurations, DEFAULT_EVS,
 };
 
 #[cfg(feature = "doubles")]
@@ -148,6 +148,7 @@ pub struct PyState {
     pub trick_room: bool,
     pub trick_room_turns_remaining: i8,
     pub team_preview: bool,
+    pub end_of_turn_pending: bool,
 }
 
 impl From<State> for PyState {
@@ -162,6 +163,7 @@ impl From<State> for PyState {
             trick_room: other.trick_room.active,
             trick_room_turns_remaining: other.trick_room.turns_remaining,
             team_preview: other.team_preview,
+            end_of_turn_pending: other.end_of_turn_pending,
         }
     }
 }
@@ -185,6 +187,7 @@ impl Into<State> for PyState {
                 turns_remaining: self.trick_room_turns_remaining,
             },
             team_preview: self.team_preview,
+            end_of_turn_pending: self.end_of_turn_pending,
             use_last_used_move: false,
             use_damage_dealt: false,
         };
@@ -217,6 +220,7 @@ impl PyState {
                 turns_remaining: self.trick_room_turns_remaining,
             },
             team_preview: self.team_preview,
+            end_of_turn_pending: self.end_of_turn_pending,
             use_last_used_move: false,
             use_damage_dealt: false,
             ally_view_foes: [Abilities::NONE; 2],
@@ -263,6 +267,7 @@ impl PyState {
             trick_room,
             trick_room_turns_remaining,
             team_preview,
+            end_of_turn_pending: false,
         }
     }
 
@@ -306,6 +311,7 @@ impl PyState {
             trick_room,
             trick_room_turns_remaining,
             team_preview,
+            end_of_turn_pending: false,
         }
     }
     fn apply_instructions(&self, instructions: PyStateInstructions) -> PyResult<PyState> {
@@ -331,6 +337,8 @@ impl PyState {
                 TransformData::try_from_text(snapshot).map_err(PyValueError::new_err)?;
             }
             for field in state_str.split('=') {
+                let (field, _) = VolatileStatusDurations::split_partial_trap_lock(field)
+                    .map_err(PyValueError::new_err)?;
                 VolatileStatusDurations::split_timed(field).map_err(PyValueError::new_err)?;
             }
             State::deserialize(&state_str)
@@ -881,6 +889,7 @@ pub struct PyVolatileStatusDurations {
     pub yawn: i8,
     #[pyo3(get)]
     pub timed: [i8; 7],
+    pub partial_trap_lock: Option<PartialTrapLock>,
 }
 
 impl From<VolatileStatusDurations> for PyVolatileStatusDurations {
@@ -893,6 +902,7 @@ impl From<VolatileStatusDurations> for PyVolatileStatusDurations {
             taunt: other.taunt,
             yawn: other.yawn,
             timed: other.timed,
+            partial_trap_lock: other.partial_trap_lock,
         }
     }
 }
@@ -907,6 +917,7 @@ impl Into<VolatileStatusDurations> for PyVolatileStatusDurations {
             taunt: self.taunt,
             yawn: self.yawn,
             timed: self.timed,
+            partial_trap_lock: self.partial_trap_lock,
             #[cfg(feature = "doubles")]
             ally_switch_streak: 0,
             #[cfg(feature = "doubles")]
@@ -926,6 +937,7 @@ impl PyVolatileStatusDurations {
         taunt=0,
         yawn=0,
         timed=None,
+        partial_trap_lock=None,
     ))]
     fn new(
         confusion: i8,
@@ -935,6 +947,7 @@ impl PyVolatileStatusDurations {
         taunt: i8,
         yawn: i8,
         timed: Option<[i8; 7]>,
+        partial_trap_lock: Option<(i16, i16, i16)>,
     ) -> PyResult<Self> {
         let timed = timed.unwrap_or_default();
         if !VolatileStatusDurations::valid_timers(&timed) {
@@ -943,6 +956,12 @@ impl PyVolatileStatusDurations {
                 timed
             )));
         }
+        let partial_trap_lock = partial_trap_lock
+            .map(|(move_slot, uses, damage)| {
+                PartialTrapLock::try_from_values(move_slot, uses, damage)
+            })
+            .transpose()
+            .map_err(PyValueError::new_err)?;
         Ok(PyVolatileStatusDurations {
             confusion,
             encore,
@@ -951,7 +970,14 @@ impl PyVolatileStatusDurations {
             taunt,
             yawn,
             timed,
+            partial_trap_lock,
         })
+    }
+
+    #[getter]
+    fn partial_trap_lock(&self) -> Option<(u8, i8, i16)> {
+        self.partial_trap_lock
+            .map(|lock| (lock.move_index as u8, lock.uses, lock.damage))
     }
 }
 

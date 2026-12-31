@@ -1425,6 +1425,44 @@ mod doubles {
         }
     }
 
+    #[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+    #[test]
+    fn a_dancer_keeps_its_action_and_moves_after_copying_a_rampage() {
+        for speed in [100, 300] {
+            let mut state = double_battle();
+            teach(&mut state.side_one, 0, M1, Choices::PETALDANCE);
+            for (slot, id) in [
+                (M1, Choices::NASTYPLOT),
+                (M2, Choices::TACKLE),
+                (M3, Choices::ROOST),
+            ] {
+                teach(&mut state.side_two, 0, slot, id);
+            }
+            state.side_two.pokemon.pkmn[0].ability = Abilities::DANCER;
+            state.side_two.pokemon.pkmn[0].speed = speed;
+            for (_, after) in outcomes(&mut state, "petaldance;splash", "nastyplot;splash") {
+                assert!(after.side_one.volatile_statuses.contains(&V::LOCKEDMOVE));
+                assert!(texts(&after, A)
+                    .iter()
+                    .all(|option| option.starts_with("petaldance")));
+                assert!(
+                    after.side_one.pokemon.pkmn[0].hp + after.side_one.pokemon.pkmn[1].hp < 1000
+                );
+                let dancer = &after.side_two.pokemon[P0];
+                assert_eq!(after.side_two.special_attack_boost, 2);
+                assert_eq!(dancer.moves[&M1].pp, 4);
+                assert!([M0, M1, M2, M3]
+                    .iter()
+                    .all(|slot| !dancer.moves[slot].disabled));
+                assert!(!after.side_two.volatile_statuses.contains(&V::LOCKEDMOVE));
+                let options = texts(&after, B);
+                for action in ["splash", "nastyplot", "tackle", "roost", "switch eevee"] {
+                    assert!(options.iter().any(|option| option.starts_with(action)));
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_locked_slot_keeps_its_move_after_a_slow_pivot() {
         for slot in 0..2 {

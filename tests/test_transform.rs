@@ -651,7 +651,7 @@ fn reloading_keeps_the_mechanics_of_the_original_moves() {
 }
 
 #[test]
-fn entry_boosts_without_transform_ignore_fainting_and_the_cap() {
+fn entry_boosts_without_transform_ignore_the_cap_and_skip_fainted_entrants() {
     for ability in [Abilities::INTREPIDSWORD, Abilities::DAUNTLESSSHIELD] {
         for (boost, hp, stealth_rock) in [(6, 100, 0), (0, 1, 1)] {
             let mut state = mew_against(PokemonName::PIKACHU, Abilities::NONE);
@@ -678,10 +678,11 @@ fn entry_boosts_without_transform_ignore_fainting_and_the_cap() {
             assert_eq!(branches.len(), 1);
             state.apply_instructions(&branches[0].instruction_list);
             let side = &state.side_one;
+            let raise = if stealth_rock > 0 { 0 } else { 1 };
             let boosted = if ability == Abilities::INTREPIDSWORD {
-                (boost + 1, boost)
+                (boost + raise, boost)
             } else {
-                (boost, boost + 1)
+                (boost, boost + raise)
             };
             assert_eq!((side.attack_boost, side.defense_boost), boosted);
             assert_eq!(side.get_active_immutable().hp == 0, stealth_rock > 0);

@@ -169,7 +169,7 @@ pub(super) fn remap_ally_pair(
             DecrementPP(i) => &mut i.side_ref,
             ToggleTerastallized(i) => &mut i.side_ref,
             ToggleMegaEvolved(i) => &mut i.side_ref,
-            TeamPreviewFaintIndex(s, _) | TeamPreviewFaintHp(s, ..) => s,
+            TeamPreviewFaintIndex(s, ..) => s,
             SetSavedMoveTarget(i) => &mut i.side_ref,
             ToggleSideOneForceSwitch | ToggleSideTwoForceSwitch => {
                 let slot = if (instruction == ToggleSideOneForceSwitch)

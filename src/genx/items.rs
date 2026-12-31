@@ -1,23 +1,25 @@
 #![allow(unused_variables)]
 use super::abilities::Abilities;
 use super::damage_calc::type_effectiveness_modifier;
-use super::generate_instructions::{apply_boost_instruction, immune_to_status};
+use super::generate_instructions::{
+    apply_boost_focused, apply_boost_instruction, immune_to_status, push_and_apply,
+    survival_ability, unburden_ability_active,
+};
 use super::state::Terrain;
 use crate::choices::{Choice, Choices, Effect, MoveCategory, MoveTarget, Secondary, StatBoosts};
 use crate::engine::generate_instructions::add_remove_status_instructions;
 use crate::instruction::{
-    ChangeItemInstruction, ChangeStatusInstruction, DamageInstruction, DisableMoveInstruction,
-    HealInstruction, Instruction, StateInstructions,
+    ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeStatusInstruction,
+    DamageInstruction, DisableMoveInstruction, HealInstruction, Instruction, StateInstructions,
 };
 use crate::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
 use crate::state::{is_doubles_state, BattlePosition};
 use crate::state::{
-    Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType, Side, SideReference, State,
+    Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType, SideReference, State,
 };
 use std::cmp;
 
-#[cfg(any(feature = "gen4", feature = "doubles"))]
 use super::state::PokemonVolatileStatus;
 
 macro_rules! define_items {
@@ -311,6 +313,9 @@ macro_rules! define_items {
         impl Items {
             $(pub const $item: Self = Self((ItemId::$item as u16).to_le_bytes());)+
 
+            #[cfg(test)]
+            pub(super) const ALL: &[Self] = &[$(Self::$item),+];
+
             pub fn try_from_str(input: &str) -> Option<Self> {
                 ItemId::try_from_str(input).map(Self::from_id)
             }
@@ -532,16 +537,7 @@ mod doubles {
     }
 
     fn consume_focused(state: &mut State, side: SideReference, ins: &mut StateInstructions) {
-        let current_item = state.get_side_immutable(&side).get_active_immutable().item;
-        push_and_apply(
-            state,
-            ins,
-            Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: side,
-                current_item,
-                new_item: Items::NONE,
-            }),
-        );
+        change_held_item(state, side, Items::NONE, ins);
         item_consumed(state, &slot(side), ins);
     }
 
@@ -594,7 +590,9 @@ mod doubles {
         let target = state.get_side_immutable(&side);
         let pokemon = target.get_active_immutable();
         if pokemon.item == Items::MENTALHERB {
-            cure_mental_volatiles(state, side, ins);
+            if remove_mental_volatiles(state, side, ins) {
+                consume_focused(state, side, ins);
+            }
             return;
         }
         if foe_has_unnerve(state, &side) {
@@ -654,7 +652,11 @@ mod doubles {
         }
     }
 
-    fn cure_mental_volatiles(state: &mut State, side: SideReference, ins: &mut StateInstructions) {
+    pub(crate) fn remove_mental_volatiles(
+        state: &mut State,
+        side: SideReference,
+        ins: &mut StateInstructions,
+    ) -> bool {
         use PokemonVolatileStatus::*;
         let conditions: &[PokemonVolatileStatus] = if cfg!(feature = "gen4") {
             &[ATTRACT]
@@ -665,9 +667,7 @@ mod doubles {
         for &volatile_status in conditions {
             remove_item_volatile(state, side, volatile_status, ins);
         }
-        if ins.instruction_list.len() != start {
-            consume_focused(state, side, ins);
-        }
+        ins.instruction_list.len() != start
     }
 
     fn remove_item_volatile(
@@ -750,42 +750,11 @@ mod doubles {
         position: &BattlePosition,
         ins: &mut StateInstructions,
     ) {
-        let stat = match (
-            state.active_at(position).map(|p| p.item),
-            state.get_terrain(),
-        ) {
-            (Some(Items::ELECTRICSEED), Terrain::ELECTRICTERRAIN)
-            | (Some(Items::GRASSYSEED), Terrain::GRASSYTERRAIN) => PokemonBoostableStat::Defense,
-            (Some(Items::MISTYSEED), Terrain::MISTYTERRAIN)
-            | (Some(Items::PSYCHICSEED), Terrain::PSYCHICTERRAIN) => {
-                PokemonBoostableStat::SpecialDefense
+        focused(state, position, ins, |state, side, ins| {
+            if let Some((stat, true)) = activate_focused_terrain_seed(state, side, ins) {
+                ability_opportunist_on_boosts(state, &side, &[(stat, 1)], ins);
             }
-            _ => return,
-        };
-        if doubles_item_active(state, *position) {
-            focused(state, position, ins, |state, side, ins| {
-                let boosted = apply_boost_focused(state, &stat, &1, &side, &side, ins);
-                consume_focused(state, side, ins);
-                if effective_ability_at(state, &slot(side)) == Abilities::UNBURDEN
-                    && !state
-                        .get_side_immutable(&side)
-                        .volatile_statuses
-                        .contains(&PokemonVolatileStatus::UNBURDEN)
-                {
-                    push_and_apply(
-                        state,
-                        ins,
-                        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
-                            side_ref: side,
-                            volatile_status: PokemonVolatileStatus::UNBURDEN,
-                        }),
-                    );
-                }
-                if boosted {
-                    ability_opportunist_on_boosts(state, &side, &[(stat, 1)], ins);
-                }
-            });
-        }
+        });
     }
 
     pub fn activate_mirror_herb(
@@ -1132,6 +1101,89 @@ mod doubles {
     }
 }
 
+pub(super) fn unburden_activation(state: &State, side: SideReference) -> Option<Instruction> {
+    let holder = state.get_side_immutable(&side);
+    let pokemon = holder.get_active_immutable();
+    (pokemon.item != Items::NONE
+        && pokemon.hp > 0
+        && pokemon.ability == Abilities::UNBURDEN
+        && !holder
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::UNBURDEN)
+        && unburden_ability_active(state, side))
+    .then_some(Instruction::ApplyVolatileStatus(
+        ApplyVolatileStatusInstruction {
+            side_ref: side,
+            volatile_status: PokemonVolatileStatus::UNBURDEN,
+        },
+    ))
+}
+
+pub(super) fn change_held_item(
+    state: &mut State,
+    side: SideReference,
+    new_item: Items,
+    ins: &mut StateInstructions,
+) {
+    let current_item = state.get_side_immutable(&side).get_active_immutable().item;
+    let unburden = unburden_activation(state, side);
+    push_and_apply(
+        state,
+        ins,
+        Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: side,
+            current_item,
+            new_item,
+        }),
+    );
+    if let Some(instruction) = unburden {
+        push_and_apply(state, ins, instruction);
+    }
+}
+
+pub(super) fn activate_focused_terrain_seed(
+    state: &mut State,
+    side: SideReference,
+    ins: &mut StateInstructions,
+) -> Option<(PokemonBoostableStat, bool)> {
+    let holder = state.get_side_immutable(&side);
+    let pokemon = holder.get_active_immutable();
+    let stat = match (pokemon.item, state.get_terrain()) {
+        (Items::ELECTRICSEED, Terrain::ELECTRICTERRAIN)
+        | (Items::GRASSYSEED, Terrain::GRASSYTERRAIN) => PokemonBoostableStat::Defense,
+        (Items::MISTYSEED, Terrain::MISTYTERRAIN)
+        | (Items::PSYCHICSEED, Terrain::PSYCHICTERRAIN) => PokemonBoostableStat::SpecialDefense,
+        _ => return None,
+    };
+    if pokemon.hp == 0 {
+        return None;
+    }
+    #[cfg(feature = "doubles")]
+    let doubles = is_doubles_state(state);
+    #[cfg(not(feature = "doubles"))]
+    let doubles = false;
+    #[cfg(feature = "doubles")]
+    if doubles && !focused_item_active(state, side) {
+        return None;
+    }
+    if !doubles
+        && (holder
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::EMBARGO)
+            || survival_ability(state, side) == Abilities::KLUTZ)
+    {
+        return None;
+    }
+
+    let boosted = apply_boost_focused(state, &stat, &1, &side, &side, ins);
+    change_held_item(state, side, Items::NONE, ins);
+    #[cfg(feature = "doubles")]
+    if doubles {
+        item_consumed(state, &BattlePosition { side, slot: 0 }, ins);
+    }
+    Some((stat, boosted))
+}
+
 pub fn get_choice_move_disable_instructions(
     pkmn: &Pokemon,
     side_ref: &SideReference,
@@ -1151,36 +1203,30 @@ pub fn get_choice_move_disable_instructions(
 }
 
 fn damage_reduction_berry(
-    defending_pkmn: &mut Pokemon,
-    attacking_side_ref: &SideReference,
+    state: &mut State,
+    defender: SideReference,
     choice: &mut Choice,
-    berry: Items,
-    pkmn_type: &PokemonType,
+    pkmn_type: PokemonType,
     instructions: &mut StateInstructions,
 ) {
-    if &choice.move_type == pkmn_type
-        && type_effectiveness_modifier(pkmn_type, &defending_pkmn) > 1.0
+    let pokemon = state.get_side_immutable(&defender).get_active_immutable();
+    if choice.move_type == pkmn_type
+        && (pkmn_type == PokemonType::NORMAL
+            || type_effectiveness_modifier(&pkmn_type, pokemon) > 1.0)
     {
-        instructions
-            .instruction_list
-            .push(Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: attacking_side_ref.get_other_side(),
-                current_item: berry,
-                new_item: Items::NONE,
-            }));
-        defending_pkmn.item = Items::NONE;
+        change_held_item(state, defender, Items::NONE, instructions);
         choice.base_power /= 2.0;
     }
 }
 
 fn power_up_gem(
     attacking_side_ref: &SideReference,
-    attacking_pkmn: &mut Pokemon,
+    state: &mut State,
     choice: &mut Choice,
     gem_type: PokemonType,
     instructions: &mut StateInstructions,
 ) {
-    if &choice.move_type == &gem_type {
+    if choice.move_type == gem_type {
         #[cfg(feature = "gen5")]
         {
             choice.base_power *= 1.5;
@@ -1189,85 +1235,44 @@ fn power_up_gem(
         {
             choice.base_power *= 1.3;
         }
-
-        instructions
-            .instruction_list
-            .push(Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: *attacking_side_ref,
-                current_item: attacking_pkmn.item,
-                new_item: Items::NONE,
-            }));
-        attacking_pkmn.item = Items::NONE;
+        change_held_item(state, *attacking_side_ref, Items::NONE, instructions);
     }
 }
 
-fn lum_berry(
-    side_ref: &SideReference,
-    attacking_side: &mut Side,
-    instructions: &mut StateInstructions,
-) {
-    let active_index = attacking_side.active_index;
-    let active_pkmn = attacking_side.get_active();
-    instructions
-        .instruction_list
-        .push(Instruction::ChangeStatus(ChangeStatusInstruction {
-            side_ref: *side_ref,
-            pokemon_index: active_index,
-            new_status: PokemonStatus::NONE,
-            old_status: active_pkmn.status,
-        }));
-    active_pkmn.status = PokemonStatus::NONE;
-    instructions
-        .instruction_list
-        .push(Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: *side_ref,
-            current_item: Items::LUMBERRY,
-            new_item: Items::NONE,
-        }));
-    active_pkmn.item = Items::NONE;
+fn lum_berry(side_ref: &SideReference, state: &mut State, instructions: &mut StateInstructions) {
+    let side = state.get_side_immutable(side_ref);
+    let status = Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref: *side_ref,
+        pokemon_index: side.active_index,
+        old_status: side.get_active_immutable().status,
+        new_status: PokemonStatus::NONE,
+    });
+    push_and_apply(state, instructions, status);
+    change_held_item(state, *side_ref, Items::NONE, instructions);
 }
 
-fn sitrus_berry(
-    side_ref: &SideReference,
-    attacking_side: &mut Side,
-    instructions: &mut StateInstructions,
-) {
-    let active_pkmn = attacking_side.get_active();
+fn sitrus_berry(side_ref: &SideReference, state: &mut State, instructions: &mut StateInstructions) {
+    let active_pkmn = state.get_side_immutable(side_ref).get_active_immutable();
     let heal_amount = cmp::min(active_pkmn.maxhp / 4, active_pkmn.maxhp - active_pkmn.hp);
-    instructions
-        .instruction_list
-        .push(Instruction::Heal(HealInstruction {
+    push_and_apply(
+        state,
+        instructions,
+        Instruction::Heal(HealInstruction {
             side_ref: *side_ref,
-            heal_amount: heal_amount,
-        }));
-    active_pkmn.hp += heal_amount;
-    instructions
-        .instruction_list
-        .push(Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: *side_ref,
-            current_item: Items::SITRUSBERRY,
-            new_item: Items::NONE,
-        }));
-    active_pkmn.item = Items::NONE;
+            heal_amount,
+        }),
+    );
+    change_held_item(state, *side_ref, Items::NONE, instructions);
 }
 
 fn status_cure_berry(
-    berry: Items,
     side_ref: &SideReference,
-    attacking_side: &mut Side,
+    state: &mut State,
     instructions: &mut StateInstructions,
 ) {
-    let active_index = attacking_side.active_index;
-    let active_pkmn = attacking_side.get_active();
-    instructions
-        .instruction_list
-        .push(Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: *side_ref,
-            current_item: berry,
-            new_item: Items::NONE,
-        }));
-    active_pkmn.item = Items::NONE;
-    add_remove_status_instructions(instructions, active_index, *side_ref, attacking_side);
+    change_held_item(state, *side_ref, Items::NONE, instructions);
+    let side = state.get_side(side_ref);
+    add_remove_status_instructions(instructions, side.active_index, *side_ref, side);
 }
 
 fn boost_berry(
@@ -1284,15 +1289,7 @@ fn boost_berry(
         side_ref,
         instructions,
     );
-    let attacker = state.get_side(side_ref).get_active();
-    instructions
-        .instruction_list
-        .push(Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: *side_ref,
-            current_item: attacker.item,
-            new_item: Items::NONE,
-        }));
-    attacker.item = Items::NONE;
+    change_held_item(state, *side_ref, Items::NONE, instructions);
 }
 
 pub fn item_before_move(
@@ -1321,162 +1318,40 @@ pub(crate) fn item_before_move_against(
     {
         return;
     }
-    let defending_pkmn = state.get_side(&defender).get_active();
-    let item = defending_pkmn.item;
-    match item {
-        Items::CHOPLEBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::CHOPLEBERRY,
-            &PokemonType::FIGHTING,
-            instructions,
-        ),
-        Items::BABIRIBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::BABIRIBERRY,
-            &PokemonType::STEEL,
-            instructions,
-        ),
-        Items::CHARTIBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::CHARTIBERRY,
-            &PokemonType::ROCK,
-            instructions,
-        ),
-        Items::CHILANBERRY => {
-            if &choice.move_type == &PokemonType::NORMAL {
-                instructions.instruction_list.push(Instruction::ChangeItem(
-                    ChangeItemInstruction {
-                        side_ref: side_ref.get_other_side(),
-                        current_item: Items::CHILANBERRY,
-                        new_item: Items::NONE,
-                    },
-                ));
-                defending_pkmn.item = Items::NONE;
-                choice.base_power /= 2.0;
-            }
-        }
-        Items::COBABERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::COBABERRY,
-            &PokemonType::FLYING,
-            instructions,
-        ),
-        Items::COLBURBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::COLBURBERRY,
-            &PokemonType::DARK,
-            instructions,
-        ),
-        Items::HABANBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::HABANBERRY,
-            &PokemonType::DRAGON,
-            instructions,
-        ),
-        Items::KASIBBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::KASIBBERRY,
-            &PokemonType::GHOST,
-            instructions,
-        ),
-        Items::KEBIABERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::KEBIABERRY,
-            &PokemonType::POISON,
-            instructions,
-        ),
-        Items::OCCABERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::OCCABERRY,
-            &PokemonType::FIRE,
-            instructions,
-        ),
-        Items::PASSHOBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::PASSHOBERRY,
-            &PokemonType::WATER,
-            instructions,
-        ),
-        Items::PAYAPABERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::PAYAPABERRY,
-            &PokemonType::PSYCHIC,
-            instructions,
-        ),
-        Items::RINDOBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::RINDOBERRY,
-            &PokemonType::GRASS,
-            instructions,
-        ),
-        Items::ROSELIBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::ROSELIBERRY,
-            &PokemonType::FAIRY,
-            instructions,
-        ),
-        Items::SHUCABERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::SHUCABERRY,
-            &PokemonType::GROUND,
-            instructions,
-        ),
-        Items::TANGABERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::TANGABERRY,
-            &PokemonType::BUG,
-            instructions,
-        ),
-        Items::WACANBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::WACANBERRY,
-            &PokemonType::ELECTRIC,
-            instructions,
-        ),
-        Items::YACHEBERRY => damage_reduction_berry(
-            defending_pkmn,
-            side_ref,
-            choice,
-            Items::YACHEBERRY,
-            &PokemonType::ICE,
-            instructions,
-        ),
-        _ => {}
-    }
+    let item = state
+        .get_side_immutable(&defender)
+        .get_active_immutable()
+        .item;
+    let berry_type = match item {
+        Items::CHOPLEBERRY => PokemonType::FIGHTING,
+        Items::BABIRIBERRY => PokemonType::STEEL,
+        Items::CHARTIBERRY => PokemonType::ROCK,
+        Items::COBABERRY => PokemonType::FLYING,
+        Items::COLBURBERRY => PokemonType::DARK,
+        Items::HABANBERRY => PokemonType::DRAGON,
+        Items::KASIBBERRY => PokemonType::GHOST,
+        Items::KEBIABERRY => PokemonType::POISON,
+        Items::OCCABERRY => PokemonType::FIRE,
+        Items::PASSHOBERRY => PokemonType::WATER,
+        Items::PAYAPABERRY => PokemonType::PSYCHIC,
+        Items::RINDOBERRY => PokemonType::GRASS,
+        Items::ROSELIBERRY => PokemonType::FAIRY,
+        Items::SHUCABERRY => PokemonType::GROUND,
+        Items::TANGABERRY => PokemonType::BUG,
+        Items::WACANBERRY => PokemonType::ELECTRIC,
+        Items::YACHEBERRY => PokemonType::ICE,
+        Items::CHILANBERRY => PokemonType::NORMAL,
+        _ => return,
+    };
+    damage_reduction_berry(state, defender, choice, berry_type, instructions);
     #[cfg(feature = "doubles")]
-    if doubles && item != Items::NONE && defending_pkmn.item == Items::NONE {
+    if doubles
+        && state
+            .get_side_immutable(&defender)
+            .get_active_immutable()
+            .item
+            == Items::NONE
+    {
         item_consumed(
             state,
             &BattlePosition {
@@ -1519,164 +1394,71 @@ pub(crate) fn item_before_move_user(
     }
     #[cfg(feature = "doubles")]
     let item_start = instructions.instruction_list.len();
-    let attacking_side = state.get_side(side_ref);
-    let active_pkmn = attacking_side.get_active();
+    let active_pkmn = state.get_side_immutable(side_ref).get_active_immutable();
     match active_pkmn.item {
-        Items::NORMALGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::NORMAL,
-            instructions,
-        ),
-        Items::BUGGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::BUG,
-            instructions,
-        ),
-        Items::ELECTRICGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::ELECTRIC,
-            instructions,
-        ),
-        Items::FIGHTINGGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::FIGHTING,
-            instructions,
-        ),
-        Items::GHOSTGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::GHOST,
-            instructions,
-        ),
-        Items::PSYCHICGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::PSYCHIC,
-            instructions,
-        ),
-        Items::FLYINGGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::FLYING,
-            instructions,
-        ),
-        Items::STEELGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::STEEL,
-            instructions,
-        ),
-        Items::ICEGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::ICE,
-            instructions,
-        ),
-        Items::POISONGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::POISON,
-            instructions,
-        ),
-        Items::FIREGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::FIRE,
-            instructions,
-        ),
-        Items::DRAGONGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::DRAGON,
-            instructions,
-        ),
-        Items::GROUNDGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::GROUND,
-            instructions,
-        ),
-        Items::WATERGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::WATER,
-            instructions,
-        ),
-        Items::DARKGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::DARK,
-            instructions,
-        ),
-        Items::ROCKGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::ROCK,
-            instructions,
-        ),
-        Items::GRASSGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::GRASS,
-            instructions,
-        ),
-        Items::FAIRYGEM => power_up_gem(
-            side_ref,
-            active_pkmn,
-            choice,
-            PokemonType::FAIRY,
-            instructions,
-        ),
+        Items::NORMALGEM => {
+            power_up_gem(side_ref, state, choice, PokemonType::NORMAL, instructions)
+        }
+        Items::BUGGEM => power_up_gem(side_ref, state, choice, PokemonType::BUG, instructions),
+        Items::ELECTRICGEM => {
+            power_up_gem(side_ref, state, choice, PokemonType::ELECTRIC, instructions)
+        }
+        Items::FIGHTINGGEM => {
+            power_up_gem(side_ref, state, choice, PokemonType::FIGHTING, instructions)
+        }
+        Items::GHOSTGEM => power_up_gem(side_ref, state, choice, PokemonType::GHOST, instructions),
+        Items::PSYCHICGEM => {
+            power_up_gem(side_ref, state, choice, PokemonType::PSYCHIC, instructions)
+        }
+        Items::FLYINGGEM => {
+            power_up_gem(side_ref, state, choice, PokemonType::FLYING, instructions)
+        }
+        Items::STEELGEM => power_up_gem(side_ref, state, choice, PokemonType::STEEL, instructions),
+        Items::ICEGEM => power_up_gem(side_ref, state, choice, PokemonType::ICE, instructions),
+        Items::POISONGEM => {
+            power_up_gem(side_ref, state, choice, PokemonType::POISON, instructions)
+        }
+        Items::FIREGEM => power_up_gem(side_ref, state, choice, PokemonType::FIRE, instructions),
+        Items::DRAGONGEM => {
+            power_up_gem(side_ref, state, choice, PokemonType::DRAGON, instructions)
+        }
+        Items::GROUNDGEM => {
+            power_up_gem(side_ref, state, choice, PokemonType::GROUND, instructions)
+        }
+        Items::WATERGEM => power_up_gem(side_ref, state, choice, PokemonType::WATER, instructions),
+        Items::DARKGEM => power_up_gem(side_ref, state, choice, PokemonType::DARK, instructions),
+        Items::ROCKGEM => power_up_gem(side_ref, state, choice, PokemonType::ROCK, instructions),
+        Items::GRASSGEM => power_up_gem(side_ref, state, choice, PokemonType::GRASS, instructions),
+        Items::FAIRYGEM => power_up_gem(side_ref, state, choice, PokemonType::FAIRY, instructions),
         Items::LUMBERRY if active_pkmn.status != PokemonStatus::NONE => {
-            lum_berry(side_ref, attacking_side, instructions)
+            lum_berry(side_ref, state, instructions);
         }
         Items::SITRUSBERRY
             if active_pkmn.ability == Abilities::GLUTTONY
                 && active_pkmn.hp <= active_pkmn.maxhp / 2 =>
         {
-            sitrus_berry(side_ref, attacking_side, instructions)
+            sitrus_berry(side_ref, state, instructions)
         }
         Items::SITRUSBERRY if active_pkmn.hp <= active_pkmn.maxhp / 4 => {
-            sitrus_berry(side_ref, attacking_side, instructions)
+            sitrus_berry(side_ref, state, instructions)
         }
         Items::ASPEARBERRY if active_pkmn.status == PokemonStatus::FREEZE => {
-            status_cure_berry(Items::ASPEARBERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::CHERIBERRY if active_pkmn.status == PokemonStatus::PARALYZE => {
-            status_cure_berry(Items::CHERIBERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::CHESTOBERRY if active_pkmn.status == PokemonStatus::SLEEP => {
-            status_cure_berry(Items::CHESTOBERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::PECHABERRY
             if active_pkmn.status == PokemonStatus::POISON
                 || active_pkmn.status == PokemonStatus::TOXIC =>
         {
-            status_cure_berry(Items::PECHABERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::RAWSTBERRY if active_pkmn.status == PokemonStatus::BURN => {
-            status_cure_berry(Items::RAWSTBERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::PETAYABERRY if active_pkmn.hp <= active_pkmn.maxhp / 4 => boost_berry(
             side_ref,
@@ -1739,115 +1521,13 @@ pub fn item_on_switch_in(
             return;
         }
     }
-    let active_terrain = state.get_terrain();
-    let switching_in_side = state.get_side(side_ref);
-    let switching_in_pkmn = switching_in_side.get_active_immutable();
-    let item = switching_in_pkmn.item;
-    match item {
-        Items::ELECTRICSEED => {
-            if active_terrain == Terrain::ELECTRICTERRAIN {
-                if apply_boost_instruction(
-                    switching_in_side,
-                    &PokemonBoostableStat::Defense,
-                    &1,
-                    side_ref,
-                    side_ref,
-                    instructions,
-                ) {
-                    state.get_side(side_ref).get_active().item = Items::NONE;
-                    instructions.instruction_list.push(Instruction::ChangeItem(
-                        ChangeItemInstruction {
-                            side_ref: side_ref.clone(),
-                            current_item: Items::ELECTRICSEED,
-                            new_item: Items::NONE,
-                        },
-                    ));
-                }
-            }
-        }
-        Items::GRASSYSEED => {
-            if active_terrain == Terrain::GRASSYTERRAIN {
-                if apply_boost_instruction(
-                    switching_in_side,
-                    &PokemonBoostableStat::Defense,
-                    &1,
-                    side_ref,
-                    side_ref,
-                    instructions,
-                ) {
-                    state.get_side(side_ref).get_active().item = Items::NONE;
-                    instructions.instruction_list.push(Instruction::ChangeItem(
-                        ChangeItemInstruction {
-                            side_ref: side_ref.clone(),
-                            current_item: Items::GRASSYSEED,
-                            new_item: Items::NONE,
-                        },
-                    ));
-                }
-            }
-        }
-        Items::MISTYSEED => {
-            if active_terrain == Terrain::MISTYTERRAIN {
-                if apply_boost_instruction(
-                    switching_in_side,
-                    &PokemonBoostableStat::SpecialDefense,
-                    &1,
-                    side_ref,
-                    side_ref,
-                    instructions,
-                ) {
-                    state.get_side(side_ref).get_active().item = Items::NONE;
-                    instructions.instruction_list.push(Instruction::ChangeItem(
-                        ChangeItemInstruction {
-                            side_ref: side_ref.clone(),
-                            current_item: Items::MISTYSEED,
-                            new_item: Items::NONE,
-                        },
-                    ));
-                }
-            }
-        }
-        Items::PSYCHICSEED => {
-            if active_terrain == Terrain::PSYCHICTERRAIN {
-                if apply_boost_instruction(
-                    switching_in_side,
-                    &PokemonBoostableStat::SpecialDefense,
-                    &1,
-                    side_ref,
-                    side_ref,
-                    instructions,
-                ) {
-                    state.get_side(side_ref).get_active().item = Items::NONE;
-                    instructions.instruction_list.push(Instruction::ChangeItem(
-                        ChangeItemInstruction {
-                            side_ref: side_ref.clone(),
-                            current_item: Items::PSYCHICSEED,
-                            new_item: Items::NONE,
-                        },
-                    ));
-                }
-            }
-        }
-        _ => {}
-    }
+    activate_focused_terrain_seed(state, *side_ref, instructions);
     #[cfg(feature = "doubles")]
     if doubles {
         let position = BattlePosition {
             side: *side_ref,
             slot: 0,
         };
-        let new_item = state
-            .get_side_immutable(side_ref)
-            .get_active_immutable()
-            .item;
-        if new_item == Items::NONE
-            && matches!(
-                item,
-                Items::ELECTRICSEED | Items::GRASSYSEED | Items::MISTYSEED | Items::PSYCHICSEED
-            )
-        {
-            item_consumed(state, &position, instructions);
-        }
         activate_room_service(state, &position, instructions);
         update_doubles_item(state, &position, instructions);
     }
@@ -1876,32 +1556,31 @@ pub fn item_end_of_turn(
             return;
         }
     }
-    let attacking_side = state.get_side(side_ref);
-    let active_pkmn = attacking_side.get_active();
+    let active_pkmn = state.get_side(side_ref).get_active();
     match active_pkmn.item {
         Items::LUMBERRY if active_pkmn.status != PokemonStatus::NONE => {
-            lum_berry(side_ref, attacking_side, instructions)
+            lum_berry(side_ref, state, instructions)
         }
         Items::SITRUSBERRY if active_pkmn.hp <= active_pkmn.maxhp / 2 => {
-            sitrus_berry(side_ref, attacking_side, instructions)
+            sitrus_berry(side_ref, state, instructions)
         }
         Items::ASPEARBERRY if active_pkmn.status == PokemonStatus::FREEZE => {
-            status_cure_berry(Items::ASPEARBERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::CHERIBERRY if active_pkmn.status == PokemonStatus::PARALYZE => {
-            status_cure_berry(Items::CHERIBERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::CHESTOBERRY if active_pkmn.status == PokemonStatus::SLEEP => {
-            status_cure_berry(Items::CHESTOBERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::PECHABERRY
             if active_pkmn.status == PokemonStatus::POISON
                 || active_pkmn.status == PokemonStatus::TOXIC =>
         {
-            status_cure_berry(Items::PECHABERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::RAWSTBERRY if active_pkmn.status == PokemonStatus::BURN => {
-            status_cure_berry(Items::RAWSTBERRY, side_ref, attacking_side, instructions)
+            status_cure_berry(side_ref, state, instructions)
         }
         Items::BLACKSLUDGE => {
             if active_pkmn.has_type(&PokemonType::POISON) {
@@ -1978,6 +1657,9 @@ pub fn item_modify_attack_against(
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
     match defending_side.get_active_immutable().item {
+        Items::ABSORBBULB | Items::CELLBATTERY
+            if attacking_choice.category == MoveCategory::Status
+                && attacking_choice.base_power == 0.0 => {}
         Items::ABSORBBULB => {
             if attacking_choice.move_type == PokemonType::WATER {
                 attacking_choice.add_or_create_secondaries(Secondary {
@@ -2088,7 +1770,7 @@ pub fn item_modify_attack_against(
                 || defending_side.get_active_immutable().id == PokemonName::LATIAS
             {
                 #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]
-                if attacking_choice.category == MoveCategory::Special {
+                if attacking_choice.targets_special_defense() {
                     attacking_choice.base_power /= 1.5;
                 }
             }
@@ -2270,7 +1952,7 @@ pub fn item_modify_attack_being_used(
                 attacking_choice.flags.contact = false
             }
         }
-        Items::SHELLBELL => {
+        Items::SHELLBELL if !(is_doubles && attacking_choice.move_id == Choices::FLING) => {
             attacking_choice.drain = Some(0.125);
         }
         #[cfg(any(feature = "gen4", feature = "gen5", feature = "gen6"))]

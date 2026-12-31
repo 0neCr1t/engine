@@ -1789,6 +1789,7 @@ pub(crate) fn beat_up_base_stats(species: PokemonName) -> Option<(u8, u8)> {
         PokemonName::TATSUGIRISTRETCHYMEGA => Some((65, 90)),
         PokemonName::ZERAORAMEGA => Some((157, 75)),
         PokemonName::ZYGARDEMEGA => Some((70, 91)),
+        PokemonName::ROCKRUFFDUSK => Some((65, 40)),
     }
 }
 
