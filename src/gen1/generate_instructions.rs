@@ -815,7 +815,7 @@ fn generate_instructions_from_existing_status_conditions(
     attacking_side_ref: &SideReference,
     incoming_instructions: &mut StateInstructions,
     final_instructions: &mut Vec<StateInstructions>,
-) {
+) -> Option<StateInstructions> {
     let (attacking_side, _defending_side) = state.get_both_sides(attacking_side_ref);
     let current_active_index = attacking_side.active_index;
     let attacker_active = attacking_side.get_active();
@@ -891,7 +891,7 @@ fn generate_instructions_from_existing_status_conditions(
                     final_instructions.push(incoming_instructions.clone());
                     incoming_instructions.update_percentage(0.0);
                 }
-                return;
+                return None;
             }
             1 => {
                 attacker_active.status = PokemonStatus::NONE;
@@ -929,9 +929,20 @@ fn generate_instructions_from_existing_status_conditions(
         _ => {}
     }
 
-    if attacking_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::CONFUSION)
+    let confused = incoming_instructions.percentage > 0.0
+        && attacking_side.get_active_immutable().status != PokemonStatus::SLEEP
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::CONFUSION);
+    let mut confusion_ended = None;
+    if confused {
+        confusion_ended = state.count_confused_attempt(*attacking_side_ref, incoming_instructions);
+    }
+    let attacking_side = state.get_side(attacking_side_ref);
+    if confused
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::CONFUSION)
     {
         let mut hit_yourself_instruction = incoming_instructions.clone();
         hit_yourself_instruction.update_percentage(0.50);
@@ -964,6 +975,7 @@ fn generate_instructions_from_existing_status_conditions(
 
         incoming_instructions.update_percentage(0.50);
     }
+    confusion_ended
 }
 
 pub fn generate_instructions_from_move(
@@ -1076,7 +1088,7 @@ pub fn generate_instructions_from_move(
         .get_active_immutable()
         .status
         == PokemonStatus::SLEEP;
-    generate_instructions_from_existing_status_conditions(
+    let confusion_ended = generate_instructions_from_existing_status_conditions(
         state,
         &attacking_side,
         &mut incoming_instructions,
@@ -1090,6 +1102,37 @@ pub fn generate_instructions_from_move(
         return;
     }
 
+    if let Some(ended) = confusion_ended {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        state.apply_instructions(&ended.instruction_list);
+        generate_instructions_after_status_checks(
+            state,
+            &mut choice.clone(),
+            defender_choice,
+            attacking_side,
+            ended,
+            final_instructions,
+        );
+        state.apply_instructions(&incoming_instructions.instruction_list);
+    }
+    generate_instructions_after_status_checks(
+        state,
+        choice,
+        defender_choice,
+        attacking_side,
+        incoming_instructions,
+        final_instructions,
+    );
+}
+
+fn generate_instructions_after_status_checks(
+    state: &mut State,
+    choice: &mut Choice,
+    defender_choice: &Choice,
+    attacking_side: SideReference,
+    mut incoming_instructions: StateInstructions,
+    mut final_instructions: &mut Vec<StateInstructions>,
+) {
     if move_has_no_effect(state, &choice, &attacking_side) {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);

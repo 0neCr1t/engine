@@ -1803,18 +1803,52 @@ fn execute_move(
     for stopped in &mut attempt.stopped {
         wrap_actor(actor, stopped);
     }
-    let Some(mut ready) = attempt.ready else {
-        return attempt.stopped.into_iter().map(MoveOutcome::from).collect();
-    };
-    wrap_actor(actor, &mut ready);
+    let mut outcomes = attempt
+        .stopped
+        .into_iter()
+        .map(MoveOutcome::from)
+        .collect::<Vec<_>>();
+    for mut ready in attempt.ready {
+        wrap_actor(actor, &mut ready);
+        outcomes.extend(execute_ready_move(
+            state,
+            actor,
+            choice.clone(),
+            selected,
+            original_target,
+            forced_target,
+            branch_on_damage,
+            external,
+            track_last_target,
+            first_action,
+            ready,
+            &queued,
+        ));
+    }
+    outcomes
+}
+
+fn execute_ready_move(
+    state: &mut State,
+    actor: BattlePosition,
+    choice: Choice,
+    selected: SlotTarget,
+    original_target: Option<(SideReference, PokemonIndex)>,
+    forced_target: Option<usize>,
+    branch_on_damage: bool,
+    external: bool,
+    track_last_target: bool,
+    first_action: bool,
+    mut ready: StateInstructions,
+    queued: &impl Fn(&State, BattlePosition) -> QueueTarget,
+) -> Vec<MoveOutcome> {
     state.apply_instructions(&ready.instruction_list);
     let locked = with_focus(state, &actor, |state| {
         doubles_move_is_locked(state, actor.side, &choice)
     });
     let Some(user) = state.active_at(&actor) else {
         state.reverse_instructions(&ready.instruction_list);
-        attempt.stopped.push(ready);
-        return attempt.stopped.into_iter().map(MoveOutcome::from).collect();
+        return vec![MoveOutcome::from(ready)];
     };
     let struggle = choice.move_id == Choices::STRUGGLE;
     let sleeping = user.status == PokemonStatus::SLEEP;
@@ -1870,6 +1904,7 @@ fn execute_move(
     }
     let move_chance = 1.0 / choices.len() as f32;
     let mut executions = Vec::new();
+    let mut outcomes = Vec::new();
     for mut choice in choices {
         choice.sleep_talk_move = sleeping && choice.move_id != Choices::SLEEPTALK;
         let selected = if bypasses_redirection(state, actor, &choice) {
@@ -1897,7 +1932,7 @@ fn execute_move(
         if targets.is_empty() {
             let mut stopped = ready.clone();
             stopped.update_percentage(move_chance);
-            attempt.stopped.push(stopped);
+            outcomes.push(MoveOutcome::from(stopped));
             continue;
         }
         let category = targets[0].category;
@@ -1932,11 +1967,6 @@ fn execute_move(
         }
     }
     state.reverse_instructions(&ready.instruction_list);
-    let mut outcomes = attempt
-        .stopped
-        .into_iter()
-        .map(MoveOutcome::from)
-        .collect::<Vec<_>>();
     for (choice, targets, chance) in executions {
         let mut start = ready.clone();
         start.update_percentage(chance);
@@ -1951,7 +1981,7 @@ fn execute_move(
             forced_target.is_some(),
             external,
             first_action,
-            &queued,
+            queued,
         ));
     }
     outcomes

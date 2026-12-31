@@ -1070,7 +1070,7 @@ fn generate_instructions_from_existing_status_conditions(
     attacker_choice: &Choice,
     incoming_instructions: &mut StateInstructions,
     final_instructions: &mut Vec<StateInstructions>,
-) {
+) -> Option<StateInstructions> {
     let (attacking_side, _defending_side) = state.get_both_sides(attacking_side_ref);
     let current_active_index = attacking_side.active_index;
     let attacker_active = attacking_side.get_active();
@@ -1243,9 +1243,21 @@ fn generate_instructions_from_existing_status_conditions(
         _ => {}
     }
 
-    if attacking_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::CONFUSION)
+    let confused = incoming_instructions.percentage > 0.0
+        && (attacking_side.get_active_immutable().status != PokemonStatus::SLEEP
+            || attacker_choice.move_id == Choices::SLEEPTALK)
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::CONFUSION);
+    let mut confusion_ended = None;
+    if confused {
+        confusion_ended = state.count_confused_attempt(*attacking_side_ref, incoming_instructions);
+    }
+    let attacking_side = state.get_side(attacking_side_ref);
+    if confused
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::CONFUSION)
     {
         let mut hit_yourself_instruction = incoming_instructions.clone();
         hit_yourself_instruction.update_percentage(0.50);
@@ -1278,6 +1290,7 @@ fn generate_instructions_from_existing_status_conditions(
 
         incoming_instructions.update_percentage(0.50);
     }
+    confusion_ended
 }
 
 pub fn generate_instructions_from_move(
@@ -1432,8 +1445,9 @@ pub fn generate_instructions_from_move(
         );
     }
 
+    let mut confusion_ended = None;
     if !choice.sleep_talk_move {
-        generate_instructions_from_existing_status_conditions(
+        confusion_ended = generate_instructions_from_existing_status_conditions(
             state,
             &attacking_side,
             &choice,
@@ -1441,6 +1455,40 @@ pub fn generate_instructions_from_move(
             &mut final_instructions,
         );
     }
+    if let Some(ended) = confusion_ended {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        state.apply_instructions(&ended.instruction_list);
+        generate_instructions_after_status_checks(
+            state,
+            &mut choice.clone(),
+            defender_choice,
+            attacking_side,
+            ended,
+            final_instructions,
+            branch_on_damage,
+        );
+        state.apply_instructions(&incoming_instructions.instruction_list);
+    }
+    generate_instructions_after_status_checks(
+        state,
+        choice,
+        defender_choice,
+        attacking_side,
+        incoming_instructions,
+        final_instructions,
+        branch_on_damage,
+    );
+}
+
+fn generate_instructions_after_status_checks(
+    state: &mut State,
+    choice: &mut Choice,
+    defender_choice: &Choice,
+    attacking_side: SideReference,
+    mut incoming_instructions: StateInstructions,
+    mut final_instructions: &mut Vec<StateInstructions>,
+    branch_on_damage: bool,
+) {
     let attacker = state
         .get_side_immutable(&attacking_side)
         .get_active_immutable();

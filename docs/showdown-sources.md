@@ -100,6 +100,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
 | `item_end_of_turn` | `data/items.ts:2163-2165,6377-6379`, `sim/pokemon.ts:1691-1692` |
 
+## src/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `count_confused_attempt` | `data/conditions.ts:162-196`, `data/mods/gen1/conditions.ts:130-165`, `data/mods/gen2/conditions.ts:116-156`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen6/conditions.ts:19-40` |
+
 ## tests/test_battle_mechanics.rs
 
 | Function | Sources |
@@ -108,6 +114,15 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_inactive_leafguard_and_shields_down_do_not_replace_a_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/moves.ts:21154-21158`, `sim/pokemon.ts:1691-1692` |
 | `test_inactive_leafguard_and_shields_down_keep_other_status_immunities` | `data/moves.ts:12180-12186,15598-15609,18348-18351`, `sim/pokemon.ts:2299-2319` |
 | `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
+
+## tests/test_confusion.rs
+
+| Function | Sources |
+| --- | --- |
+| `confusion_ends_on_the_second_to_fifth_attempt`, `fifth_attempt_always_acts_and_clears_the_counter`, `confusion_ends_on_the_second_to_fifth_attempt_in_either_slot` | `data/conditions.ts:173-189` |
+| `turns_without_an_attempt_do_not_count`, `turns_without_an_attempt_do_not_count_in_doubles` | `data/conditions.ts:66,96,179,367`, `data/mods/gen1/conditions.ts:70,93,144,278` |
+| `lum_berry_cures_confusion_before_the_attempt` | `data/items.ts:3562-3587` |
+| `consecutive_protect_can_fail_on_the_attempt_that_ends_confusion` | `data/conditions.ts:179-185`, `data/moves.ts:13966-13976` |
 
 ## tests/test_gen2_gen3_protect.rs
 
