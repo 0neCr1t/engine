@@ -173,7 +173,7 @@ state is one with a side of 55 fields:
 | Future Sight turns | 0–3 |
 | Durations | `confusion` 0–5, `encore`, `lockedmove` and `taunt` 0–2 (`taunt` 0–1 in gen3), `slowstart` 0–6, `yawn` 0–1 |
 | Weather turns | -1 to 16; `0` is rejected while weather is active |
-| Terrain and Trick Room turns | -1 to 16; 0–16 in a doubles state; `0` is rejected while active |
+| Terrain and Trick Room turns | -1 to 16; 0–16 in a doubles state; at least 1 while active |
 | Aurora Veil, Light Screen, Reflect, Tailwind | 0–8 |
 | Lucky Chant, Mist, Safeguard | 0–5 |
 | Spikes | 0–3 |

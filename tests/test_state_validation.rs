@@ -261,7 +261,7 @@ fn a_pending_move_the_active_lacks_still_leaves_an_option() {
 }
 
 #[test]
-fn active_field_effects_with_zero_turns_are_errors() {
+fn active_field_effects_that_never_end_are_errors() {
     let mut weather = State::default();
     weather.weather.weather_type = Weather::RAIN;
     weather.weather.turns_remaining = 0;
@@ -285,6 +285,8 @@ fn active_field_effects_with_zero_turns_are_errors() {
         trick_room.trick_room
     );
 
+    trick_room.trick_room.turns_remaining = -1;
+    assert_rejected(&trick_room, "trick_room turns_remaining");
     trick_room.trick_room.turns_remaining = 5;
     assert!(State::try_load(&trick_room.serialize()).is_ok());
 
@@ -299,6 +301,8 @@ fn active_field_effects_with_zero_turns_are_errors() {
             terrain.terrain
         );
 
+        terrain.terrain.turns_remaining = -1;
+        assert_rejected(&terrain, "terrain turns_remaining");
         terrain.terrain.turns_remaining = 5;
         assert!(State::try_load(&terrain.serialize()).is_ok());
     }

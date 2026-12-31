@@ -330,7 +330,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `rampage_move_index` | `sim/pokemon.ts:970-1009,1105-1108`, `data/conditions.ts:282-285` |
 | `count_confused_attempt` | `data/conditions.ts:162-196`, `data/mods/gen1/conditions.ts:130-165`, `data/mods/gen2/conditions.ts:116-156`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen6/conditions.ts:19-40` |
 | `Pokemon::validate` | `sim/team-validator.ts:1316`, `data/mods/gen1/pokedex.ts`, `data/mods/gen1/typechart.ts`, `data/mods/gen2/typechart.ts` |
-| `Move::validate` | `data/mods/gen1/typechart.ts`, `data/mods/gen2/typechart.ts` |
+| `Move::validate` | `data/mods/gen1/moves.ts`, `data/mods/gen2/moves.ts`, `data/moves.ts` |
 | `ActiveSlot::validate_common` | `data/mods/gen3/moves.ts:627` |
 | `State::validate_saved_moves` | `sim/side.ts:624` |
 | `State::validate_team_preview` | `sim/battle.ts:2012-2038` |

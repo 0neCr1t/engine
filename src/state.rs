@@ -4102,7 +4102,7 @@ mod slots {
         fn validate(&self) -> Result<(), String> {
             check(
                 (-1..=16).contains(&self.turns_remaining)
-                    && (self.terrain_type == Terrain::NONE || self.turns_remaining != 0),
+                    && (self.terrain_type == Terrain::NONE || self.turns_remaining > 0),
                 "terrain turns_remaining",
                 || self.turns_remaining,
             )
@@ -4123,7 +4123,7 @@ mod slots {
         fn validate(&self) -> Result<(), String> {
             check(
                 (-1..=16).contains(&self.turns_remaining)
-                    && (!self.active || self.turns_remaining != 0),
+                    && (!self.active || self.turns_remaining > 0),
                 "trick_room turns_remaining",
                 || self.turns_remaining,
             )
@@ -4329,20 +4329,13 @@ mod checked {
         fn validate(&self) -> Result<(), String> {
             check((MIN_PP..=MAX_PP).contains(&self.pp), "pp", || self.pp)?;
             #[cfg(any(feature = "gen1", feature = "gen2"))]
-            {
-                check(
-                    self.choice.move_type != PokemonType::STELLAR,
-                    "move",
-                    || self.id,
-                )?;
-                check(
-                    !self.choice.flags.charge
-                        || crate::engine::choice_effects::try_charge_choice_to_volatile(&self.id)
-                            .is_some(),
-                    "move",
-                    || self.id,
-                )?;
-            }
+            check(
+                !self.choice.flags.charge
+                    || crate::engine::choice_effects::try_charge_choice_to_volatile(&self.id)
+                        .is_some(),
+                "move",
+                || self.id,
+            )?;
             #[cfg(feature = "gen1")]
             {
                 let uses_spd_boost = self
