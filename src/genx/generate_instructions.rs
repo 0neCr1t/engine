@@ -1485,8 +1485,6 @@ pub fn immune_to_status(
                     ]
                     .contains(&target_ability)
                     || partner_ability == Abilities::SWEETVEIL
-                    || (status_target == &MoveTarget::Opponent
-                        && target_side.has_alive_non_rested_sleeping_pkmn())
             }
 
             #[cfg(any(
@@ -1516,6 +1514,17 @@ pub fn immune_to_status(
     }
 }
 
+fn sleep_clause_blocks(state: &State, target_side_ref: &SideReference) -> bool {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return false;
+    }
+    !cfg!(feature = "champions")
+        && state
+            .get_side_immutable(target_side_ref)
+            .has_alive_non_rested_sleeping_pkmn()
+}
+
 pub(crate) fn get_instructions_from_status_effects(
     state: &mut State,
     status: &Status,
@@ -1529,7 +1538,10 @@ pub(crate) fn get_instructions_from_status_effects(
         MoveTarget::User => target_side_ref = *attacking_side_reference,
     }
 
-    if hit_sub || immune_to_status(state, &status.target, &target_side_ref, &status.status) {
+    if hit_sub
+        || immune_to_status(state, &status.target, &target_side_ref, &status.status)
+        || (status.status == PokemonStatus::SLEEP && sleep_clause_blocks(state, &target_side_ref))
+    {
         return;
     }
 
@@ -2659,8 +2671,18 @@ pub(crate) fn prepare_doubles_move(
     }
 
     let applied = ins.instruction_list.len();
-    let confusion_ended =
-        existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped);
+    let actor = state.get_side_immutable(&side_ref).get_active_immutable();
+    let confusion_ended = if actor.status == PokemonStatus::SLEEP
+        && actor.rest_turns > 1
+        && !matches!(choice.move_id, Choices::SLEEPTALK | Choices::SNORE)
+    {
+        status_before_move(state, &side_ref, choice, &mut ins, &mut stopped);
+        stopped.push(ins.clone());
+        ins.percentage = 0.0;
+        None
+    } else {
+        existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped)
+    };
     for attempt in &mut stopped {
         if !external {
             mark_attempted_action(state, choice, side_ref, attempt);
@@ -6362,7 +6384,7 @@ fn singles_residual(
             }
         }
         Timers => tick_timed_volatiles(state.get_side(&side_ref), side_ref, ins),
-        Yawn => residual_yawn(state.get_side(&side_ref), &side_ref, ins),
+        Yawn => residual_yawn(state, &side_ref, ins),
         Perish => residual_perish(state.get_side(&side_ref), &side_ref, ins),
         Roost => remove_residual_volatile(state, side_ref, V::ROOST, ins),
         SpeedBoost if ability == Abilities::SPEEDBOOST => {
@@ -6701,10 +6723,11 @@ fn residual_locked_move(
 }
 
 fn residual_yawn(
-    side: &mut Side,
+    state: &mut State,
     side_ref: &SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    let side = state.get_side(side_ref);
     if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::YAWN)
@@ -6743,9 +6766,11 @@ fn residual_yawn(
                 );
                 side.volatile_status_durations.yawn -= 1;
 
-                let active = side.get_active();
-                if active.status == PokemonStatus::NONE {
-                    active.status = PokemonStatus::SLEEP;
+                if side.get_active_immutable().status == PokemonStatus::NONE
+                    && !sleep_clause_blocks(state, side_ref)
+                {
+                    let side = state.get_side(side_ref);
+                    side.get_active().status = PokemonStatus::SLEEP;
                     incoming_instructions
                         .instruction_list
                         .push(Instruction::ChangeStatus(ChangeStatusInstruction {
@@ -8388,7 +8413,7 @@ fn residual_on_focused_slot(
             let allow_sleep =
                 !immune_to_status(state, &MoveTarget::User, &side_ref, &PokemonStatus::SLEEP);
             let start = ins.instruction_list.len();
-            residual_yawn(state.get_side(&side_ref), &side_ref, ins);
+            residual_yawn(state, &side_ref, ins);
             if !allow_sleep
                 && matches!(
                     ins.instruction_list.get(start + 2),
@@ -9128,13 +9153,15 @@ pub(crate) fn team_preview_faint_unselected(
     state_instructions: &mut StateInstructions,
 ) {
     let mut pkmn_iter = state.get_side_immutable(&side_ref).pokemon.into_iter();
-    while let Some(_) = pkmn_iter.next() {
+    while let Some(pkmn) = pkmn_iter.next() {
         if !selected.contains(&pkmn_iter.pokemon_index) {
             state_instructions
                 .instruction_list
                 .push(Instruction::TeamPreviewFaintIndex(
                     side_ref,
                     pkmn_iter.pokemon_index,
+                    pkmn.id,
+                    pkmn.hp,
                 ));
         }
     }

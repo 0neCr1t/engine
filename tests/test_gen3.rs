@@ -30,6 +30,11 @@ pub fn generate_instructions_with_state_assertion(
         generate_instructions_from_move_pair(state, side_one_move, side_two_move, false);
     let after_state_string = format!("{:?}", state);
     assert_eq!(before_state_string, after_state_string);
+    for branch in &instructions {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before_state_string, format!("{:?}", state));
+    }
     instructions
 }
 
@@ -123,6 +128,59 @@ fn test_regular_move_with_protect_side_condition() {
             }),
         ],
     }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_sleep_clause_prevents_sleep_from_effectspore() {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+    state.side_two.get_active().ability = Abilities::EFFECTSPORE;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::TACKLE,
+        Choices::SPLASH,
+    );
+
+    let damage = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: 48,
+    });
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 93.508896,
+            instruction_list: vec![damage.clone()],
+        },
+        StateInstructions {
+            percentage: 3.1911,
+            instruction_list: vec![
+                damage.clone(),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::PARALYZE,
+                }),
+            ],
+        },
+        StateInstructions {
+            percentage: 3.3,
+            instruction_list: vec![
+                damage.clone(),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::POISON,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 12,
+                }),
+            ],
+        },
+    ];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
