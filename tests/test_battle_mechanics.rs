@@ -26368,6 +26368,7 @@ fn test_truant_loafs_after_a_flinch() {
 }
 
 #[test]
+#[cfg(not(feature = "gen4"))]
 fn test_truant_does_not_loaf_after_sleeping_through_the_turn() {
     let mut state = truant_state(Choices::SPLASH, Choices::SPLASH);
     let holder = state.side_one.get_active();
@@ -26384,8 +26385,154 @@ fn test_truant_does_not_loaf_after_sleeping_through_the_turn() {
     );
 }
 
+#[cfg(feature = "gen4")]
+fn rest_turn_passes() -> Instruction {
+    Instruction::DecrementRestTurns(DecrementRestTurnsInstruction {
+        side_ref: SideReference::SideOne,
+    })
+}
+
+#[cfg(feature = "gen4")]
+fn status_ends(old_status: PokemonStatus) -> Instruction {
+    Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref: SideReference::SideOne,
+        pokemon_index: PokemonIndex::P0,
+        old_status,
+        new_status: PokemonStatus::NONE,
+    })
+}
+
 #[test]
-#[cfg(not(feature = "gen4"))]
+#[cfg(feature = "gen4")]
+fn test_truant_keeps_alternating_while_the_holder_sleeps() {
+    let mut state = truant_state(Choices::SPLASH, Choices::SPLASH);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::SLEEP;
+    holder.rest_turns = 3;
+
+    assert_eq!(
+        vec![
+            rest_turn_passes(),
+            apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, &FIRST_MOVE, &FIRST_MOVE)
+    );
+    assert_eq!(
+        vec![
+            rest_turn_passes(),
+            remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, &FIRST_MOVE, &FIRST_MOVE)
+    );
+}
+
+#[test]
+#[cfg(feature = "gen4")]
+fn test_truant_alternates_while_the_holder_keeps_using_sleep_talk() {
+    let mut state = truant_state(Choices::SLEEPTALK, Choices::SPLASH);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::SLEEP;
+    holder.replace_move(PokemonMoveIndex::M1, Choices::BULKUP);
+
+    let mut acted = vec![rest_turn_passes()];
+    acted.extend(bulk_up_then_loaf_next_turn());
+    let rested = vec![
+        rest_turn_passes(),
+        remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+    ];
+    for expected in [&acted, &rested, &acted] {
+        state.side_one.get_active().rest_turns = 3;
+        assert_eq!(*expected, play_turn(&mut state, &FIRST_MOVE, &FIRST_MOVE));
+    }
+}
+
+#[test]
+#[cfg(feature = "gen4")]
+fn test_truant_rest_turn_lets_a_sleeping_holder_wake_up() {
+    let mut state = truant_state(Choices::BULKUP, Choices::SPLASH);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::SLEEP;
+    holder.rest_turns = 1;
+
+    assert_eq!(
+        vec![
+            status_ends(PokemonStatus::SLEEP),
+            rest_turn_passes(),
+            remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, &FIRST_MOVE, &FIRST_MOVE)
+    );
+}
+
+#[test]
+#[cfg(feature = "gen4")]
+fn test_truant_rest_turn_still_rolls_to_thaw_a_frozen_holder() {
+    for move_one in [Choices::BULKUP, Choices::FLAMEWHEEL] {
+        let mut state = truant_state(move_one, Choices::SPLASH);
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::TRUANT);
+        state.side_one.get_active().status = PokemonStatus::FREEZE;
+        let rested = remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT);
+
+        assert_eq!(
+            vec![
+                StateInstructions {
+                    percentage: 80.0,
+                    instruction_list: vec![rested.clone()],
+                },
+                StateInstructions {
+                    percentage: 20.0,
+                    instruction_list: vec![status_ends(PokemonStatus::FREEZE), rested],
+                },
+            ],
+            generate_instructions_with_state_assertion(&mut state, &FIRST_MOVE, &FIRST_MOVE),
+            "{:?}",
+            move_one
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "gen4")]
+fn test_truant_copied_by_transform_acts_before_it_loafs() {
+    let bulk_up = MoveChoice::Move(PokemonMoveIndex::M1);
+    let boosted = Instruction::Boost(BoostInstruction {
+        side_ref: SideReference::SideOne,
+        stat: PokemonBoostableStat::Attack,
+        amount: 1,
+    });
+    for foe_move in [Choices::SPLASH, Choices::UTURN] {
+        let mut state = state_with_first_moves(Choices::TRANSFORM, foe_move);
+        let ditto = state.side_one.get_active();
+        ditto.speed = 200;
+        ditto.hp = 500;
+        ditto.maxhp = 500;
+        let foe = state.side_two.get_active();
+        foe.ability = Abilities::TRUANT;
+        foe.item = Items::IRONBALL;
+        foe.replace_move(PokemonMoveIndex::M1, Choices::BULKUP);
+        state.side_two.pokemon[PokemonIndex::P1]
+            .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+
+        play_turn(&mut state, &FIRST_MOVE, &FIRST_MOVE);
+        if state.side_two.force_switch {
+            play_turn(&mut state, &MoveChoice::None, &FIRST_RESERVE);
+        }
+
+        let acted = play_turn(&mut state, &bulk_up, &FIRST_MOVE);
+        assert!(acted.contains(&boosted), "{:?} {:?}", foe_move, acted);
+        let rested = play_turn(&mut state, &bulk_up, &FIRST_MOVE);
+        assert!(!rested.contains(&boosted), "{:?} {:?}", foe_move, rested);
+    }
+}
+
+#[test]
 fn test_truant_loafs_after_sleep_talk() {
     let mut state = truant_state(Choices::SLEEPTALK, Choices::SPLASH);
     let holder = state.side_one.get_active();

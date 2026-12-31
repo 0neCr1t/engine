@@ -2344,19 +2344,117 @@ fn test_truant_rest_turn_aborts_a_two_turn_move() {
     assert_eq!(charge, play_turn(&mut state, FIRST_MOVE, FIRST_MOVE));
 }
 
+fn rest_turn_passes() -> Instruction {
+    Instruction::DecrementRestTurns(DecrementRestTurnsInstruction {
+        side_ref: SideReference::SideOne,
+    })
+}
+
+fn status_ends(old_status: PokemonStatus) -> Instruction {
+    Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref: SideReference::SideOne,
+        pokemon_index: PokemonIndex::P0,
+        old_status,
+        new_status: PokemonStatus::NONE,
+    })
+}
+
 #[test]
-fn test_truant_is_not_started_on_a_sleeping_holder() {
-    let mut state = truant_state(Choices::SPLASH, Choices::SPLASH);
-    let holder = state.side_one.get_active();
+fn test_truant_keeps_alternating_while_the_holder_sleeps() {
+    let mut state = state_with_first_moves(Choices::SPLASH, Choices::SPLASH);
+    state.side_one.get_active().hp = 0;
+    let holder = &mut state.side_one.pokemon[PokemonIndex::P1];
+    holder.ability = Abilities::TRUANT;
     holder.status = PokemonStatus::SLEEP;
     holder.rest_turns = 3;
 
     assert_eq!(
-        vec![Instruction::DecrementRestTurns(
-            DecrementRestTurnsInstruction {
-                side_ref: SideReference::SideOne,
-            }
-        )],
+        vec![
+            switch_to_first_reserve(SideReference::SideOne),
+            apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_RESERVE, MoveChoice::None)
+    );
+    assert_eq!(
+        vec![
+            rest_turn_passes(),
+            remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
         play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
     );
+    assert_eq!(
+        vec![
+            rest_turn_passes(),
+            apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+}
+
+#[test]
+fn test_truant_alternates_while_the_holder_keeps_using_sleep_talk() {
+    let mut state = truant_state(Choices::SLEEPTALK, Choices::SPLASH);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::SLEEP;
+    holder.replace_move(PokemonMoveIndex::M1, Choices::BULKUP);
+
+    let mut acted = vec![rest_turn_passes()];
+    acted.extend(bulk_up_then_loaf_next_turn());
+    let rested = vec![
+        rest_turn_passes(),
+        remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+    ];
+    for expected in [&acted, &rested, &acted] {
+        state.side_one.get_active().rest_turns = 3;
+        assert_eq!(*expected, play_turn(&mut state, FIRST_MOVE, FIRST_MOVE));
+    }
+}
+
+#[test]
+fn test_truant_rest_turn_lets_a_sleeping_holder_wake_up() {
+    let mut state = truant_state(Choices::BULKUP, Choices::SPLASH);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::SLEEP;
+    holder.rest_turns = 1;
+
+    assert_eq!(
+        vec![
+            status_ends(PokemonStatus::SLEEP),
+            rest_turn_passes(),
+            remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+}
+
+#[test]
+fn test_truant_rest_turn_still_rolls_to_thaw_a_frozen_holder() {
+    for move_one in [Choices::BULKUP, Choices::FLAMEWHEEL] {
+        let mut state = truant_state(move_one, Choices::SPLASH);
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::TRUANT);
+        state.side_one.get_active().status = PokemonStatus::FREEZE;
+        let rested = remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT);
+
+        assert_eq!(
+            vec![
+                StateInstructions {
+                    percentage: 80.0,
+                    instruction_list: vec![rested.clone()],
+                },
+                StateInstructions {
+                    percentage: 20.0,
+                    instruction_list: vec![status_ends(PokemonStatus::FREEZE), rested],
+                },
+            ],
+            generate_reversible_instructions(&mut state, FIRST_MOVE, FIRST_MOVE),
+            "{move_one:?}"
+        );
+    }
 }

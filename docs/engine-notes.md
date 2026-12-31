@@ -351,16 +351,17 @@ These notes apply to gen4 and later unless they name another generation.
   Thief user that receives one into that move. During Embargo the flags stay and
   the options ignore them. The engine has no Fling in singles.
 - **Truant:** the `TRUANT` volatile means that the holder loafs on its next
-  attempt to move, and the engine checks it before sleep and freeze (#639). From
-  gen5 it starts with any move that the holder tries, also one that misses, hits
-  an immunity, or is stopped by full paralysis or a flinch, but not with a turn
-  lost to sleep or freeze; a recharge move that hits leaves only `MUSTRECHARGE`.
-  In gen3 and gen4 it switches at the end of each turn: gen3 also gives it to a
-  holder that comes in, and gen4 does not give it at the end of that turn.
-  Because of the check order, gen3 and gen4 never give it to a sleeping or frozen
-  Pokémon; a fix for #639 has to remove that condition. While Gastro Acid or
-  Neutralizing Gas suppresses the ability, it does not start, except from gen5
-  with a move that deals damage (#640).
+  attempt to move. From gen5 it starts with any move that the holder tries, also
+  one that misses, hits an immunity, or is stopped by full paralysis or a flinch,
+  but not with a turn lost to sleep or freeze; a recharge move that hits leaves
+  only `MUSTRECHARGE`. In gen3 and gen4 singles it switches at the end of each
+  turn, also while the holder sleeps or is frozen: gen3 also gives it to a holder
+  that comes in, and gen4 does not give it at the end of the turn in which the
+  holder comes in or transforms. A loaf in gen3 or gen4 singles still counts down
+  sleep and rolls to thaw, because the game checks sleep and freeze first. From
+  gen5, and in doubles, the engine checks Truant before them (#639). While Gastro
+  Acid or Neutralizing Gas suppresses the ability, it does not start, except from
+  gen5 with a move that deals damage (#640).
 
 ## Gen1 and gen2
 

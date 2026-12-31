@@ -5118,8 +5118,21 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
             &mut incoming_instructions,
         );
         loaf_from_truant(state, choice, attacking_side, &mut incoming_instructions);
+        if cfg!(feature = "gen4") {
+            if let Some(woken_up) = status_before_move(
+                state,
+                &attacking_side,
+                choice,
+                &mut incoming_instructions,
+                final_instructions,
+            ) {
+                final_instructions.push(woken_up);
+            }
+        }
         state.reverse_instructions(&incoming_instructions.instruction_list);
-        final_instructions.push(incoming_instructions);
+        if incoming_instructions.percentage > 0.0 {
+            final_instructions.push(incoming_instructions);
+        }
         return;
     }
 
@@ -6797,8 +6810,7 @@ fn residual_truant(state: &mut State, side_ref: SideReference, ins: &mut StateIn
     {
         remove_residual_volatile(state, side_ref, PokemonVolatileStatus::TRUANT, ins);
     } else if survival_ability(state, side_ref) == Abilities::TRUANT
-        && !matches!(active.status, PokemonStatus::SLEEP | PokemonStatus::FREEZE)
-        && !switched_in(ins, side_ref)
+        && !switched_or_transformed(ins, side_ref)
     {
         push_and_apply(
             state,
@@ -6819,7 +6831,7 @@ fn mark_arriving_truant(state: &mut State, side_ref: SideReference, ins: &mut St
         && !side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::TRUANT)
-        && switched_in(ins, side_ref)
+        && switched_or_transformed(ins, side_ref)
     {
         push_and_apply(
             state,
@@ -6832,10 +6844,14 @@ fn mark_arriving_truant(state: &mut State, side_ref: SideReference, ins: &mut St
     }
 }
 
-fn switched_in(ins: &StateInstructions, side_ref: SideReference) -> bool {
-    ins.instruction_list.iter().any(|instruction| {
-        matches!(instruction, Instruction::Switch(switch) if switch.side_ref == side_ref)
-    })
+fn switched_or_transformed(ins: &StateInstructions, side_ref: SideReference) -> bool {
+    ins.instruction_list
+        .iter()
+        .any(|instruction| match instruction {
+            Instruction::Switch(switch) => switch.side_ref == side_ref,
+            Instruction::Transform(transform) => transform.side_ref == side_ref,
+            _ => false,
+        })
 }
 
 fn singles_future_sight(state: &mut State, target: SideReference, ins: &mut StateInstructions) {

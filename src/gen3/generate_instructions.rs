@@ -270,10 +270,7 @@ fn generate_instructions_from_switch(
 
 fn start_truant(side: &mut Side, side_ref: SideReference, instructions: &mut StateInstructions) {
     let active = side.get_active_immutable();
-    if active.hp == 0
-        || active.ability != Abilities::TRUANT
-        || matches!(active.status, PokemonStatus::SLEEP | PokemonStatus::FREEZE)
-    {
+    if active.hp == 0 || active.ability != Abilities::TRUANT {
         return;
     }
     instructions
@@ -1354,7 +1351,7 @@ fn confusion_before_move(
     confusion_ended
 }
 
-fn generate_instructions_from_existing_status_conditions(
+fn status_before_move(
     state: &mut State,
     attacking_side_ref: &SideReference,
     attacker_choice: &Choice,
@@ -1530,7 +1527,23 @@ fn generate_instructions_from_existing_status_conditions(
         },
         _ => {}
     }
+    woken_up
+}
 
+fn generate_instructions_from_existing_status_conditions(
+    state: &mut State,
+    attacking_side_ref: &SideReference,
+    attacker_choice: &Choice,
+    incoming_instructions: &mut StateInstructions,
+    final_instructions: &mut Vec<StateInstructions>,
+) -> Option<StateInstructions> {
+    let woken_up = status_before_move(
+        state,
+        attacking_side_ref,
+        attacker_choice,
+        incoming_instructions,
+        final_instructions,
+    );
     if let Some(mut woken_up) = woken_up {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         state.apply_instructions(&woken_up.instruction_list);
@@ -1671,7 +1684,20 @@ pub fn generate_instructions_from_move(
                     ));
             }
         }
-        final_instructions.push(incoming_instructions);
+        state.apply_instructions(&incoming_instructions.instruction_list);
+        if let Some(woken_up) = status_before_move(
+            state,
+            &attacking_side,
+            choice,
+            &mut incoming_instructions,
+            final_instructions,
+        ) {
+            final_instructions.push(woken_up);
+        }
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        if incoming_instructions.percentage > 0.0 {
+            final_instructions.push(incoming_instructions);
+        }
         return;
     }
 
