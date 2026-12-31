@@ -849,7 +849,7 @@ fn test_cannot_use_move_after_waking_when_only_a_chance_to_wake_up() {
 
     let expected_instructions = vec![
         StateInstructions {
-            percentage: 66.666664,
+            percentage: 50.0,
             instruction_list: vec![Instruction::SetSleepTurns(SetSleepTurnsInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P0,
@@ -858,7 +858,7 @@ fn test_cannot_use_move_after_waking_when_only_a_chance_to_wake_up() {
             })],
         },
         StateInstructions {
-            percentage: 33.333336,
+            percentage: 50.0,
             instruction_list: vec![
                 Instruction::ChangeStatus(ChangeStatusInstruction {
                     side_ref: SideReference::SideOne,
@@ -876,6 +876,139 @@ fn test_cannot_use_move_after_waking_when_only_a_chance_to_wake_up() {
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_sleep_can_end_on_the_first_turn() {
+    let mut state = State::default();
+    state.side_one.get_active().status = PokemonStatus::SLEEP;
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::TACKLE, Choices::SPLASH);
+
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 85.71429,
+            instruction_list: vec![Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                side_ref: SideReference::SideOne,
+                pokemon_index: PokemonIndex::P0,
+                new_turns: 1,
+                previous_turns: 0,
+            })],
+        },
+        StateInstructions {
+            percentage: 14.285715,
+            instruction_list: vec![
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::SLEEP,
+                    new_status: PokemonStatus::NONE,
+                }),
+                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    new_turns: 0,
+                    previous_turns: 0,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_sleep_lasts_one_to_seven_turns_with_equal_chance() {
+    let mut state = State::default();
+    state.side_one.get_active().status = PokemonStatus::SLEEP;
+    let mut chance_still_asleep = 1.0;
+
+    for turns_lost in 0..7 {
+        state.side_one.get_active().sleep_turns = turns_lost;
+
+        let branches = generate_with_round_trip(&mut state, Choices::TACKLE, Choices::SPLASH);
+
+        let mut chance_to_wake = 0.0;
+        for branch in &branches {
+            for instruction in &branch.instruction_list {
+                assert!(!matches!(instruction, Instruction::Damage(_)));
+                if matches!(instruction, Instruction::ChangeStatus(_)) {
+                    chance_to_wake += branch.percentage / 100.0;
+                }
+            }
+        }
+        let chance_to_wake_now = chance_still_asleep * chance_to_wake;
+        assert!((chance_to_wake_now - 1.0 / 7.0_f32).abs() < 0.0001);
+        chance_still_asleep -= chance_to_wake_now;
+    }
+
+    assert!(chance_still_asleep.abs() < 0.0001);
+}
+
+#[test]
+fn test_foe_acts_once_when_a_sleeping_pokemon_selects_a_missable_move() {
+    let mut state = State::default();
+    state.side_one.get_active().speed = 200;
+    state.side_one.get_active().status = PokemonStatus::SLEEP;
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::HYDROPUMP, Choices::TACKLE);
+
+    let tackle = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideOne,
+        damage_amount: 48,
+    });
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 85.71429,
+            instruction_list: vec![
+                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    new_turns: 1,
+                    previous_turns: 0,
+                }),
+                tackle.clone(),
+            ],
+        },
+        StateInstructions {
+            percentage: 14.285715,
+            instruction_list: vec![
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::SLEEP,
+                    new_status: PokemonStatus::NONE,
+                }),
+                Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    new_turns: 0,
+                    previous_turns: 0,
+                }),
+                tackle,
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_confused_sleeping_pokemon_does_not_hit_itself() {
+    let mut state = State::default();
+    state.side_one.get_active().status = PokemonStatus::SLEEP;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::CONFUSION);
+
+    let branches = generate_with_round_trip(&mut state, Choices::TACKLE, Choices::SPLASH);
+
+    assert_eq!(2, branches.len());
+    assert!(!branches
+        .iter()
+        .flat_map(|branch| &branch.instruction_list)
+        .any(|instruction| matches!(instruction, Instruction::Damage(_))));
 }
 
 #[test]
@@ -940,6 +1073,28 @@ fn test_using_rest_sets_rest_turns_to_2() {
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_rest_loses_two_turns() {
+    let mut state = State::default();
+    state.side_one.get_active().hp = 1;
+    let rest = generate_with_round_trip(&mut state, Choices::REST, Choices::SPLASH);
+    state.apply_instructions(&rest[0].instruction_list);
+
+    for turn in 0..2 {
+        let branches = generate_with_round_trip(&mut state, Choices::TACKLE, Choices::SPLASH);
+
+        assert_eq!(1, branches.len());
+        assert_eq!(100.0, branches[0].percentage);
+        assert!(!branches[0]
+            .instruction_list
+            .iter()
+            .any(|instruction| matches!(instruction, Instruction::Damage(_))));
+        state.apply_instructions(&branches[0].instruction_list);
+        let expected_status = [PokemonStatus::SLEEP, PokemonStatus::NONE][turn];
+        assert_eq!(expected_status, state.side_one.get_active().status);
+    }
 }
 
 #[test]
