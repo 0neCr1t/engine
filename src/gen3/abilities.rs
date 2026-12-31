@@ -3,8 +3,7 @@ use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{add_remove_status_instructions, apply_boost_instruction};
 use super::state::{PokemonVolatileStatus, Weather};
 use crate::choices::{
-    Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
-    VolatileStatus,
+    Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, VolatileStatus,
 };
 use crate::define_enum_with_from_str;
 use crate::instruction::{
@@ -15,6 +14,7 @@ use crate::state::{PokemonBoostableStat, PokemonStatus, PokemonType, SideReferen
 use std::cmp;
 
 pub const WEATHER_ABILITY_TURNS: i8 = -1;
+const CONTACT_STATUS_CHANCE: f32 = 100.0 / 3.0;
 
 define_enum_with_from_str! {
     #[repr(i16)]
@@ -218,21 +218,6 @@ pub fn ability_end_of_turn(
                 }
             }
         }
-        Abilities::DRYSKIN => {
-            if state.weather_is_active(&Weather::RAIN) {
-                let active_pkmn = state.get_side(side_ref).get_active();
-                if active_pkmn.hp < active_pkmn.maxhp {
-                    let heal_amount =
-                        cmp::min(active_pkmn.maxhp / 8, active_pkmn.maxhp - active_pkmn.hp);
-                    let ins = Instruction::Heal(HealInstruction {
-                        side_ref: side_ref.clone(),
-                        heal_amount: heal_amount,
-                    });
-                    active_pkmn.hp += heal_amount;
-                    instructions.instruction_list.push(ins);
-                }
-            }
-        }
         _ => {}
     }
 }
@@ -361,23 +346,6 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Abilities::STENCH if attacker_choice.category != MoveCategory::Status => {
-            let mut already_flinches = false;
-            if let Some(secondaries) = &mut attacker_choice.secondaries {
-                for secondary in secondaries.iter() {
-                    if secondary.effect == Effect::VolatileStatus(PokemonVolatileStatus::FLINCH) {
-                        already_flinches = true;
-                    }
-                }
-            }
-            if !already_flinches {
-                attacker_choice.add_or_create_secondaries(Secondary {
-                    chance: 10.0,
-                    target: MoveTarget::Opponent,
-                    effect: Effect::VolatileStatus(PokemonVolatileStatus::FLINCH),
-                })
-            }
-        }
         Abilities::SWARM => {
             if attacker_choice.move_type == PokemonType::BUG
                 && attacking_pkmn.hp <= attacking_pkmn.maxhp / 3
@@ -405,12 +373,12 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::GUTS => {
-            if attacking_pkmn.status != PokemonStatus::NONE {
+            if attacking_pkmn.status != PokemonStatus::NONE
+                && attacker_choice.category == MoveCategory::Physical
+            {
                 attacker_choice.base_power *= 1.5;
 
-                if attacking_pkmn.status == PokemonStatus::BURN
-                    && attacker_choice.category == MoveCategory::Physical
-                {
+                if attacking_pkmn.status == PokemonStatus::BURN {
                     attacker_choice.base_power *= 2.0;
                 }
             }
@@ -440,30 +408,10 @@ pub fn ability_modify_attack_against(
         Abilities::POISONPOINT => {
             if attacker_choice.flags.contact {
                 attacker_choice.add_or_create_secondaries(Secondary {
-                    chance: 33.0,
+                    chance: CONTACT_STATUS_CHANCE,
                     target: MoveTarget::User,
                     effect: Effect::Status(PokemonStatus::POISON),
                 })
-            }
-        }
-        Abilities::LIGHTNINGROD => {
-            if attacker_choice.move_type == PokemonType::ELECTRIC {
-                attacker_choice.remove_all_effects();
-                attacker_choice.accuracy = accuracy;
-                attacker_choice.target = MoveTarget::Opponent;
-                attacker_choice.boost = Some(Boost {
-                    boosts: StatBoosts {
-                        attack: 0,
-                        defense: 0,
-                        special_attack: 1,
-                        special_defense: 0,
-                        speed: 0,
-                        accuracy: 0,
-                        evasion: 0,
-                    },
-                    target: MoveTarget::Opponent,
-                });
-                attacker_choice.category = MoveCategory::Status;
             }
         }
         Abilities::MARVELSCALE => {
@@ -495,7 +443,7 @@ pub fn ability_modify_attack_against(
         Abilities::FLAMEBODY => {
             if attacker_choice.flags.contact {
                 attacker_choice.add_or_create_secondaries(Secondary {
-                    chance: 30.0,
+                    chance: CONTACT_STATUS_CHANCE,
                     target: MoveTarget::User,
                     effect: Effect::Status(PokemonStatus::BURN),
                 });
@@ -523,7 +471,7 @@ pub fn ability_modify_attack_against(
         Abilities::STATIC => {
             if attacker_choice.flags.contact {
                 attacker_choice.add_or_create_secondaries(Secondary {
-                    chance: 30.0,
+                    chance: CONTACT_STATUS_CHANCE,
                     target: MoveTarget::User,
                     effect: Effect::Status(PokemonStatus::PARALYZE),
                 })
@@ -570,20 +518,6 @@ pub fn ability_modify_attack_against(
                     amount: 0.25,
                 });
                 attacker_choice.category = MoveCategory::Status;
-            }
-        }
-        Abilities::DRYSKIN => {
-            if attacker_choice.move_type == PokemonType::WATER {
-                attacker_choice.remove_all_effects();
-                attacker_choice.accuracy = accuracy;
-                attacker_choice.base_power = 0.0;
-                attacker_choice.heal = Some(Heal {
-                    target: MoveTarget::Opponent,
-                    amount: 0.25,
-                });
-                attacker_choice.category = MoveCategory::Status;
-            } else if attacker_choice.move_type == PokemonType::FIRE {
-                attacker_choice.base_power *= 1.25;
             }
         }
         Abilities::DAMP => {

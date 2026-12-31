@@ -4328,7 +4328,7 @@ mod checked {
 
         fn validate(&self) -> Result<(), String> {
             check((MIN_PP..=MAX_PP).contains(&self.pp), "pp", || self.pp)?;
-            #[cfg(any(feature = "gen1", feature = "gen2"))]
+            #[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
             check(
                 !self.choice.flags.charge
                     || crate::engine::choice_effects::try_charge_choice_to_volatile(&self.id)

@@ -1976,11 +1976,7 @@ fn generate_instructions_after_status_checks(
             hit_count = 3;
         }
         MultiHitMove::PopulationBomb => {
-            hit_count = if state.get_side(&attacking_side).get_active().item == Items::WIDELENS {
-                9
-            } else {
-                6
-            };
+            hit_count = 6;
         }
         MultiHitMove::TripleAxel => hit_count = 3,
     }

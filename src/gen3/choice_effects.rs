@@ -2,7 +2,7 @@ use super::abilities::Abilities;
 use super::generate_instructions::add_remove_status_instructions;
 use super::items::{lock_received_choice_item, release_choice_lock, Items};
 use super::state::{PokemonVolatileStatus, Weather};
-use crate::choices::{Boost, Choice, Choices, Heal, MoveCategory, MoveTarget, StatBoosts};
+use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget};
 use crate::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
     ChangeSideConditionInstruction, ChangeStatusInstruction, ChangeSubsituteHealthInstruction,
@@ -45,22 +45,6 @@ pub fn modify_choice(
             LastUsedMove::Move(_) => attacker_choice.remove_all_effects(),
             _ => {}
         },
-        Choices::GROWTH => {
-            if state.weather_is_active(&Weather::SUN) {
-                attacker_choice.boost = Some(Boost {
-                    target: MoveTarget::User,
-                    boosts: StatBoosts {
-                        attack: 2,
-                        defense: 0,
-                        special_attack: 2,
-                        special_defense: 0,
-                        speed: 0,
-                        accuracy: 0,
-                        evasion: 0,
-                    },
-                });
-            }
-        }
         Choices::EXPLOSION | Choices::SELFDESTRUCT => {
             attacker_choice.base_power *= 2.0;
         }
@@ -86,22 +70,16 @@ pub fn modify_choice(
                 attacker_choice.base_power *= 2.0;
             }
         }
-        Choices::TOXIC => {
-            if attacking_side
-                .get_active_immutable()
-                .has_type(&PokemonType::POISON)
-            {
-                attacker_choice.accuracy = 100.0;
-            }
-        }
         Choices::WEATHERBALL => match state.weather.weather_type {
             Weather::SUN => {
                 attacker_choice.base_power = 100.0;
                 attacker_choice.move_type = PokemonType::FIRE;
+                attacker_choice.category = MoveCategory::Special;
             }
             Weather::RAIN => {
                 attacker_choice.base_power = 100.0;
                 attacker_choice.move_type = PokemonType::WATER;
+                attacker_choice.category = MoveCategory::Special;
             }
             Weather::SAND => {
                 attacker_choice.base_power = 100.0;
@@ -110,6 +88,7 @@ pub fn modify_choice(
             Weather::HAIL => {
                 attacker_choice.base_power = 100.0;
                 attacker_choice.move_type = PokemonType::ICE;
+                attacker_choice.category = MoveCategory::Special;
             }
             Weather::NONE => {}
         },
@@ -120,11 +99,6 @@ pub fn modify_choice(
                 && state.weather.weather_type != Weather::NONE
             {
                 attacker_choice.base_power /= 2.0;
-            }
-        }
-        Choices::BLIZZARD => {
-            if state.weather_is_active(&Weather::HAIL) {
-                attacker_choice.accuracy = 100.0;
             }
         }
         Choices::THUNDER => {
@@ -736,8 +710,8 @@ pub fn starts_charging(choice: &Choice, attacking_side: &Side) -> bool {
             .contains(&charge_choice_to_volatile(&choice.move_id))
 }
 
-pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
-    match choice {
+pub fn try_charge_choice_to_volatile(choice: &Choices) -> Option<PokemonVolatileStatus> {
+    Some(match choice {
         Choices::BOUNCE => PokemonVolatileStatus::BOUNCE,
         Choices::DIG => PokemonVolatileStatus::DIG,
         Choices::DIVE => PokemonVolatileStatus::DIVE,
@@ -746,10 +720,13 @@ pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
         Choices::SKULLBASH => PokemonVolatileStatus::SKULLBASH,
         Choices::SKYATTACK => PokemonVolatileStatus::SKYATTACK,
         Choices::SOLARBEAM => PokemonVolatileStatus::SOLARBEAM,
-        _ => {
-            panic!("Invalid choice for charge: {:?}", choice)
-        }
-    }
+        _ => return None,
+    })
+}
+
+pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
+    try_charge_choice_to_volatile(choice)
+        .unwrap_or_else(|| panic!("Invalid choice for charge: {:?}", choice))
 }
 
 pub fn charge_volatile_to_choice(volatile: &PokemonVolatileStatus) -> Option<Choices> {

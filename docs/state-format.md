@@ -191,6 +191,7 @@ have the move. In gen1 builds, validation also rejects non-gen1 species (other
 than `NONE`), the `STELLAR` type, moves that boost or lower Special Defense, and
 charge moves that the gen1 engine does not implement. In gen2 builds, validation
 rejects the `STELLAR` type and charge moves that the gen2 engine does not
+implement. In gen3 builds, it rejects charge moves that the gen3 engine does not
 implement.
 
 ## Root-only flags
