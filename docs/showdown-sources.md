@@ -137,6 +137,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `protect_blocks_effects_that_depend_on_the_move_id` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458,4801,5321,12332,12649,12744,13141,13990,14707,15542,16004,18479,18659,19880` |
 | `contact_shields_block_the_move_and_only_punish_the_attacker` | `data/moves.ts:1009-1025,2047-2063,16433-16449,17563-17579` |
 | `status_moves_stop_at_spiky_shield_and_baneful_bunker_but_not_at_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,16433,17563` |
+| `growl_goes_through_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:2047,16433` |
+| `effects_that_depend_on_the_move_id_still_resolve_without_protect` | `data/moves.ts:3458,4801,5321,12332,12649,12744,13141,13990,14707,15542,16004,18479,18659,19880` |
+| `multi_hit_moves_still_hit_several_times_without_protect` | `sim/battle-actions.ts:920-1010` |
 | `spiky_shield_damages_the_attacker_once_per_move` | `sim/battle-actions.ts:618-651`, `data/moves.ts:17563-17579` |
 | `a_protected_high_jump_kick_still_crashes` | `data/moves.ts:8904-8919` |
 

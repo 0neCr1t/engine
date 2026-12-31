@@ -276,6 +276,32 @@ fn status_moves_stop_at_spiky_shield_and_baneful_bunker_but_not_at_attack_only_s
 }
 
 #[test]
+fn growl_goes_through_attack_only_shields() {
+    for (shield, volatile_status) in [
+        (Choices::SILKTRAP, PokemonVolatileStatus::SILKTRAP),
+        (
+            Choices::BURNINGBULWARK,
+            PokemonVolatileStatus::BURNINGBULWARK,
+        ),
+    ] {
+        let mut state = battle(Choices::GROWL, shield);
+        let attack_drop = Instruction::Boost(BoostInstruction {
+            side_ref: SideTwo,
+            stat: PokemonBoostableStat::Attack,
+            amount: -1,
+        });
+
+        let branches = run_turn(&mut state);
+
+        assert_eq!(
+            branches,
+            shielded(volatile_status, vec![attack_drop]),
+            "Growl into {shield:?}"
+        );
+    }
+}
+
+#[test]
 fn effects_that_depend_on_the_move_id_still_resolve_without_protect() {
     for attack in MOVES {
         let mut state = battle(attack, Choices::SPLASH);
