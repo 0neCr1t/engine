@@ -177,6 +177,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `activate_terrain_seed` | `data/items.ts:1811-1830`, `sim/pokemon.ts:1857-1866`, `data/abilities.ts:5247-5252` |
 | `item_end_of_turn` | `data/items.ts:552-558,2163-2165,6377-6379`, `data/abilities.ts:2467-2472`, `sim/pokemon.ts:1691-1692` |
 
+## src/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `count_confused_attempt` | `data/conditions.ts:162-196`, `data/mods/gen1/conditions.ts:130-165`, `data/mods/gen2/conditions.ts:116-156`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen6/conditions.ts:19-40` |
+
 ## tests/test_battle_mechanics.rs
 
 | Function | Sources |
@@ -209,6 +215,15 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_mega_speed_decides_the_move_order_after_gen6`, `test_mega_that_loses_speed_moves_by_its_new_speed_after_gen6`, `test_two_mega_evolutions_order_moves_by_both_new_speeds_after_gen6`, `test_mega_weather_speeds_up_the_other_side_from_gen8`, `test_first_mega_keeps_its_speed_when_the_second_changes_the_weather_before_gen8`, `test_mega_that_gains_prankster_has_no_priority_that_turn_in_gen6`, `test_mega_that_loses_prankster_keeps_priority_that_turn_in_gen6` | `sim/battle-queue.ts:258,275`, `sim/battle.ts:2929-2941,2996-3001` |
 | `leech_seed_ignores_overcoat_but_not_grass_immunity` | `data/moves.ts:10209-10243` |
 | `armor_cannon_lowers_the_users_defenses_only_on_a_hit` | `data/moves.ts:524-541` |
+
+## tests/test_confusion.rs
+
+| Function | Sources |
+| --- | --- |
+| `confusion_ends_on_the_second_to_fifth_attempt`, `fifth_attempt_always_acts_and_clears_the_counter`, `confusion_ends_on_the_second_to_fifth_attempt_in_either_slot` | `data/conditions.ts:173-189` |
+| `turns_without_an_attempt_do_not_count`, `turns_without_an_attempt_do_not_count_in_doubles` | `data/conditions.ts:66,96,179,367`, `data/mods/gen1/conditions.ts:70,93,144,278` |
+| `lum_berry_cures_confusion_before_the_attempt` | `data/items.ts:3562-3587` |
+| `consecutive_protect_can_fail_on_the_attempt_that_ends_confusion` | `data/conditions.ts:179-185`, `data/moves.ts:13966-13976` |
 
 ## tests/test_gen2_gen3_protect.rs
 

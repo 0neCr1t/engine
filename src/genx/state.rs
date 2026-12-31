@@ -1605,6 +1605,14 @@ impl State {
                     side.volatile_status_durations.lockedmove = 0;
                     false
                 }
+                PokemonVolatileStatus::CONFUSION => {
+                    crate::state::reset_confusion_duration(
+                        &mut side.volatile_status_durations.confusion,
+                        *side_ref,
+                        instructions,
+                    );
+                    false
+                }
                 PokemonVolatileStatus::YAWN => {
                     crate::state::reset_yawn_duration(
                         &mut side.volatile_status_durations.yawn,

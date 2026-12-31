@@ -180,6 +180,9 @@ types, would change the damage.
 
 ### Move approximations
 
+- Confusion from Axe Kick lasts two to five attempts to move, like any other. In
+  the game it lasts three to five. The state counts the attempts but not the
+  cause, so the second attempt can end it too early.
 - Outrage and similar moves always last three turns. The game picks two or three.
 - Raging Bull doubles its power against Reflect or Aurora Veil instead of
   ignoring them, and removes the screens after the hit. In singles the result is
