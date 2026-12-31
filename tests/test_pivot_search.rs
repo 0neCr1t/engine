@@ -235,6 +235,35 @@ fn a_pivot_user_that_faints_to_pursuit_does_not_stall_the_search() {
     }
 }
 
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn a_pivot_user_that_faints_to_rocky_helmet_finishes_the_turn_without_switching() {
+    use poke_engine::engine::items::Items;
+
+    let mut state = pivot_state(Choices::UTURN, &[Choices::TACKLE, Choices::SPLASH]);
+    state.side_one.get_active().hp = 1;
+    let foe = state.side_two.get_active();
+    foe.item = Items::ROCKYHELMET;
+    foe.status = PokemonStatus::POISON;
+    let (one, two) = root_get_all_side_options(&state);
+    let branches = generate_instructions_from_side_actions(&mut state, &one[0], &two[0], false);
+    assert_eq!(1, branches.len());
+    state.apply_instructions(&branches[0].instruction_list);
+    assert!(state.side_two.get_active_immutable().hp < 45);
+    let finished_turn = evaluate(&state);
+    state.reverse_instructions(&branches[0].instruction_list);
+
+    let (rows, _) = search(&mut state, 1);
+
+    assert_eq!(vec![finished_turn, finished_turn], rows[0]);
+
+    let before = state.serialize();
+    let result = perform_mcts(&mut state, one, two, Duration::ZERO, 2_000);
+
+    assert_eq!(2_000, result.iteration_count);
+    assert_eq!(before, state.serialize());
+}
+
 #[test]
 fn a_switch_request_without_reserves_does_not_stall_the_search() {
     let mut state = pivot_state(Choices::UTURN, &[Choices::SPLASH]);
