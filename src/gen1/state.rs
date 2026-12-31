@@ -1,13 +1,13 @@
 use crate::choices::Choices;
 use crate::define_enum_with_from_str;
 use crate::instruction::{
-    ChangeSideConditionInstruction, ChangeStatusInstruction, Instruction,
-    RemoveVolatileStatusInstruction,
+    ChangePartialTrapLockInstruction, ChangeSideConditionInstruction, ChangeStatusInstruction,
+    Instruction, RemoveVolatileStatusInstruction,
 };
 use crate::state::reset_confusion_duration;
 use crate::state::VolatileStatusBitset;
 use crate::state::{
-    LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
+    LastUsedMove, PartialTrapLock, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
     PokemonSideCondition, PokemonStatus, PokemonType, Side, SideReference, State,
 };
 use core::panic;
@@ -411,22 +411,49 @@ impl Side {
     }
 
     pub fn trapped(&self, _opponent_active: &Pokemon) -> bool {
-        if self
-            .volatile_statuses
+        self.volatile_statuses
             .contains(&PokemonVolatileStatus::LOCKEDMOVE)
-        {
-            return true;
-        } else if self
-            .volatile_statuses
+    }
+
+    pub fn immobilized_by_partial_trap(&self) -> bool {
+        self.volatile_statuses
             .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
-        {
-            return true;
-        }
-        false
+            && self.get_active_immutable().status != PokemonStatus::SLEEP
+    }
+
+    pub fn is_semi_invulnerable(&self) -> bool {
+        self.volatile_statuses.contains(&PokemonVolatileStatus::FLY)
+            || self.volatile_statuses.contains(&PokemonVolatileStatus::DIG)
+    }
+
+    pub fn partial_trap_lock_change(
+        &self,
+        side_ref: SideReference,
+        new_lock: Option<PartialTrapLock>,
+    ) -> Option<Instruction> {
+        let previous_lock = self.volatile_status_durations.partial_trap_lock;
+        (previous_lock != new_lock).then(|| {
+            Instruction::ChangePartialTrapLock(ChangePartialTrapLockInstruction::between(
+                side_ref,
+                previous_lock,
+                new_lock,
+            ))
+        })
     }
 }
 
 impl State {
+    pub fn partial_trap_lock(&self, side_ref: &SideReference) -> Option<PartialTrapLock> {
+        let (side, foe_side) = self.get_both_sides_immutable(side_ref);
+        side.volatile_status_durations
+            .partial_trap_lock
+            .filter(|_| {
+                foe_side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+            })
+    }
+
     pub fn root_get_all_options(&self) -> (Vec<MoveChoice>, Vec<MoveChoice>) {
         if self.team_preview {
             let mut s1_options = Vec::with_capacity(6);
@@ -560,11 +587,17 @@ impl State {
         } else if let Some(mv_index) = self.side_one.active_is_charging_move() {
             side_one_options.push(MoveChoice::Move(mv_index));
         } else {
-            self.side_one.get_active_immutable().add_available_moves(
-                &mut side_one_options,
-                &self.side_one.last_used_move,
-                false,
-            );
+            if let Some(lock) = self.partial_trap_lock(&SideReference::SideOne) {
+                side_one_options.push(MoveChoice::Move(lock.move_index));
+            } else if self.side_one.immobilized_by_partial_trap() {
+                side_one_options.push(MoveChoice::None);
+            } else {
+                self.side_one.get_active_immutable().add_available_moves(
+                    &mut side_one_options,
+                    &self.side_one.last_used_move,
+                    false,
+                );
+            }
             if !self.side_one.trapped(side_two_active) {
                 self.side_one.add_switches(&mut side_one_options);
             }
@@ -579,11 +612,17 @@ impl State {
         } else if let Some(mv_index) = self.side_two.active_is_charging_move() {
             side_two_options.push(MoveChoice::Move(mv_index));
         } else {
-            self.side_two.get_active_immutable().add_available_moves(
-                &mut side_two_options,
-                &self.side_two.last_used_move,
-                false,
-            );
+            if let Some(lock) = self.partial_trap_lock(&SideReference::SideTwo) {
+                side_two_options.push(MoveChoice::Move(lock.move_index));
+            } else if self.side_two.immobilized_by_partial_trap() {
+                side_two_options.push(MoveChoice::None);
+            } else {
+                self.side_two.get_active_immutable().add_available_moves(
+                    &mut side_two_options,
+                    &self.side_two.last_used_move,
+                    false,
+                );
+            }
             if !self.side_two.trapped(side_one_active) {
                 self.side_two.add_switches(&mut side_two_options);
             }

@@ -378,6 +378,19 @@ impl Side {
         !choice.sleep_talk_move && self.disabled_move() == Some(choice.move_id)
     }
 
+    pub(crate) fn has_rampage_or_gorilla_lock(&self) -> bool {
+        self.volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+            || self.get_active_immutable().ability == Abilities::GORILLATACTICS
+    }
+
+    pub(crate) fn choice_lock_suspended(&self) -> bool {
+        self.volatile_statuses
+            .contains(&PokemonVolatileStatus::EMBARGO)
+            && self.get_active_immutable().item.is_choice()
+            && !self.has_rampage_or_gorilla_lock()
+    }
+
     pub(crate) fn disabled_move(&self) -> Option<Choices> {
         let disable = self.volatile_status_durations.timed[DISABLE_TIMER];
         if disable == 0
@@ -759,10 +772,11 @@ impl Pokemon {
         taunted: bool,
         can_tera: bool,
         side_can_mega: bool,
+        choice_lock_suspended: bool,
     ) {
         let mut iter = self.moves.into_iter();
         while let Some(p) = iter.next() {
-            if !p.disabled && p.pp > 0 {
+            if (!p.disabled || choice_lock_suspended) && p.pp > 0 {
                 match last_used_move {
                     LastUsedMove::Move(last_used_move) => {
                         if encored && last_used_move != &iter.pokemon_move_index {
@@ -1377,6 +1391,7 @@ impl State {
                 taunted,
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
+                self.side_one.choice_lock_suspended(),
             );
             self.side_one.retain_unblocked_moves(&mut s1_options);
         }
@@ -1408,6 +1423,7 @@ impl State {
                 taunted,
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
+                self.side_two.choice_lock_suspended(),
             );
             self.side_two.retain_unblocked_moves(&mut s2_options);
         }
@@ -1498,6 +1514,7 @@ impl State {
                 taunted,
                 self.side_one.can_use_tera(),
                 self.side_one.can_use_mega(),
+                self.side_one.choice_lock_suspended(),
             );
             self.side_one.retain_unblocked_moves(&mut side_one_options);
             if !self.side_one.trapped(side_two_active) {
@@ -1529,6 +1546,7 @@ impl State {
                 taunted,
                 self.side_two.can_use_tera(),
                 self.side_two.can_use_mega(),
+                self.side_two.choice_lock_suspended(),
             );
             self.side_two.retain_unblocked_moves(&mut side_two_options);
             if !self.side_two.trapped(side_one_active) {
@@ -1670,6 +1688,13 @@ impl State {
         }
     }
 
+    fn singles_weather_is_suppressed(&self) -> bool {
+        [&self.side_one, &self.side_two].iter().any(|side| {
+            let active = side.get_active_immutable();
+            active.hp > 0 && matches!(active.ability, Abilities::AIRLOCK | Abilities::CLOUDNINE)
+        })
+    }
+
     pub fn get_weather(&self) -> Weather {
         if self.weather.turns_remaining == 0 {
             return Weather::NONE;
@@ -1682,13 +1707,7 @@ impl State {
                 self.weather.weather_type
             };
         }
-        let s1_active = self.side_one.get_active_immutable();
-        let s2_active = self.side_two.get_active_immutable();
-        if s1_active.ability == Abilities::AIRLOCK
-            || s1_active.ability == Abilities::CLOUDNINE
-            || s2_active.ability == Abilities::AIRLOCK
-            || s2_active.ability == Abilities::CLOUDNINE
-        {
+        if self.singles_weather_is_suppressed() {
             Weather::NONE
         } else {
             self.weather.weather_type
@@ -1700,13 +1719,7 @@ impl State {
         if is_doubles_state(self) {
             return &self.weather.weather_type == weather && !weather_suppressed(self);
         }
-        let s1_active = self.side_one.get_active_immutable();
-        let s2_active = self.side_two.get_active_immutable();
-        &self.weather.weather_type == weather
-            && s1_active.ability != Abilities::AIRLOCK
-            && s1_active.ability != Abilities::CLOUDNINE
-            && s2_active.ability != Abilities::AIRLOCK
-            && s2_active.ability != Abilities::CLOUDNINE
+        &self.weather.weather_type == weather && !self.singles_weather_is_suppressed()
     }
 
     pub(crate) fn hail_or_snow_is_active(&self) -> bool {

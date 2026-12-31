@@ -3,10 +3,18 @@ use super::state::{PokemonVolatileStatus, Weather};
 use crate::choices::{Choice, Choices, MoveTarget};
 use crate::instruction::{
     ApplyVolatileStatusInstruction, ChangeStatusInstruction, ChangeSubsituteHealthInstruction,
-    DamageInstruction, HealInstruction, Instruction, SetSleepTurnsInstruction, StateInstructions,
+    DamageInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    SetSleepTurnsInstruction, StateInstructions,
 };
 use crate::state::{PokemonStatus, PokemonType, SideReference, State};
 use std::cmp;
+
+pub fn is_partial_trapping_move(move_id: Choices) -> bool {
+    matches!(
+        move_id,
+        Choices::BIND | Choices::CLAMP | Choices::FIRESPIN | Choices::WRAP
+    )
+}
 
 pub fn modify_choice(
     state: &State,
@@ -172,6 +180,21 @@ pub fn choice_special_effect(
                     .push(set_sub_health_instruction);
                 instructions.instruction_list.push(apply_vs_instruction);
             }
+        }
+        move_id
+            if is_partial_trapping_move(move_id)
+                && defending_side
+                    .volatile_statuses
+                    .remove_with_check(&PokemonVolatileStatus::MUSTRECHARGE) =>
+        {
+            instructions
+                .instruction_list
+                .push(Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref: attacking_side_ref.get_other_side(),
+                        volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+                    },
+                ));
         }
         _ => {}
     }

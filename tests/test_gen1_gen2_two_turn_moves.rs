@@ -4,10 +4,10 @@ use poke_engine::choices::Choices;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus};
 use poke_engine::instruction::{
-    ApplyVolatileStatusInstruction, DamageInstruction, Instruction,
+    ApplyVolatileStatusInstruction, BoostInstruction, DamageInstruction, Instruction,
     RemoveVolatileStatusInstruction, StateInstructions,
 };
-use poke_engine::state::{PokemonMoveIndex, SideReference, State};
+use poke_engine::state::{PokemonBoostableStat, PokemonMoveIndex, SideReference, State};
 
 const TWO_TURN_MOVES: &[(Choices, PokemonVolatileStatus, i16)] = &[
     (Choices::FLY, PokemonVolatileStatus::FLY, 79),
@@ -81,16 +81,24 @@ fn two_turn_moves_lock_the_user_until_they_hit() {
 
             let first_turn = run_turn(&mut state, charging_side);
 
+            let mut charge_instructions = vec![Instruction::ApplyVolatileStatus(
+                ApplyVolatileStatusInstruction {
+                    side_ref: charging_side,
+                    volatile_status,
+                },
+            )];
+            if cfg!(feature = "gen2") && move_id == Choices::SKULLBASH {
+                charge_instructions.push(Instruction::Boost(BoostInstruction {
+                    side_ref: charging_side,
+                    stat: PokemonBoostableStat::Defense,
+                    amount: 1,
+                }));
+            }
             assert_eq!(
                 first_turn,
                 vec![StateInstructions {
                     percentage: 100.0,
-                    instruction_list: vec![Instruction::ApplyVolatileStatus(
-                        ApplyVolatileStatusInstruction {
-                            side_ref: charging_side,
-                            volatile_status,
-                        },
-                    )],
+                    instruction_list: charge_instructions,
                 }],
                 "{move_id:?}"
             );
