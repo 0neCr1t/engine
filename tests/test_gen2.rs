@@ -86,10 +86,13 @@ fn test_branch_when_a_roll_can_kill() {
         },
         StateInstructions {
             percentage: 29.980469,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 50,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 50,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -216,10 +219,13 @@ fn test_crit_does_not_overkill() {
         },
         StateInstructions {
             percentage: 6.640625,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 85,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 85,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -258,10 +264,13 @@ fn test_branch_when_a_roll_can_kill_on_the_low_side() {
         },
         StateInstructions {
             percentage: 88.33008,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 45,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 45,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -292,10 +301,13 @@ fn test_min_damage_killing_does_not_branch() {
 
     let expected_instructions = vec![StateInstructions {
         percentage: 100.00,
-        instruction_list: vec![Instruction::Damage(DamageInstruction {
-            side_ref: SideReference::SideTwo,
-            damage_amount: 44,
-        })],
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 44,
+            }),
+            Instruction::ToggleEndOfTurnPending,
+        ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
@@ -727,17 +739,23 @@ fn test_same_speed_branch() {
     let expected_instructions = vec![
         StateInstructions {
             percentage: 50.0,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 1,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 1,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
         StateInstructions {
             percentage: 50.0,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
-                damage_amount: 1,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 1,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -767,10 +785,7 @@ fn test_same_speed_branch_with_residuals() {
                     side_ref: SideReference::SideTwo,
                     damage_amount: 1,
                 }),
-                Instruction::Heal(HealInstruction {
-                    side_ref: SideReference::SideOne,
-                    heal_amount: 6,
-                }),
+                Instruction::ToggleEndOfTurnPending,
             ],
         },
         StateInstructions {
@@ -780,10 +795,7 @@ fn test_same_speed_branch_with_residuals() {
                     side_ref: SideReference::SideOne,
                     damage_amount: 1,
                 }),
-                Instruction::Heal(HealInstruction {
-                    side_ref: SideReference::SideTwo,
-                    heal_amount: 6,
-                }),
+                Instruction::ToggleEndOfTurnPending,
             ],
         },
     ];
@@ -1387,6 +1399,7 @@ fn test_counter_reflects_special_hiddenpower() {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 100,
             }),
+            Instruction::ToggleEndOfTurnPending,
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -1623,10 +1636,13 @@ fn test_superfang_at_1hp() {
         },
         StateInstructions {
             percentage: 90.0,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 1,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 1,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -2336,6 +2352,13 @@ fn test_fainting_from_residuals_cancels_the_slower_action() {
             } else {
                 10
             };
+            assert_eq!(50 + leeched, state.side_two.get_active().hp);
+            let replacement = generate_reversible_instructions(
+                &mut state,
+                MoveChoice::Switch(PokemonIndex::P1),
+                MoveChoice::None,
+            );
+            state.apply_instructions(&replacement[0].instruction_list);
             assert_eq!(56 + leeched, state.side_two.get_active().hp);
         }
     }
@@ -2352,7 +2375,10 @@ fn test_knocking_out_the_foe_avoids_the_residuals() {
         let branches = generate_with_first_moves(&mut state);
 
         assert_eq!(
-            single_branch(vec![damage_side(SideReference::SideTwo, 1)]),
+            single_branch(vec![
+                damage_side(SideReference::SideTwo, 1),
+                Instruction::ToggleEndOfTurnPending,
+            ]),
             branches
         );
     }
@@ -2458,6 +2484,7 @@ fn test_residuals_after_hurting_itself_cancel_the_slower_action() {
                     one_more_attempt.clone(),
                     damage_side(SideReference::SideOne, 35),
                     damage_side(SideReference::SideOne, 5),
+                    Instruction::ToggleEndOfTurnPending,
                 ],
             },
             StateInstructions {
@@ -2484,10 +2511,13 @@ fn test_explosion_cancels_the_slower_action_and_its_residuals() {
     let branches = generate_with_first_moves(&mut state);
 
     assert_eq!(1, branches.len());
-    assert_eq!(2, branches[0].instruction_list.len(), "{:?}", branches);
     assert_eq!(
-        damage_side(SideReference::SideOne, 100),
-        branches[0].instruction_list[0]
+        single_branch(vec![
+            damage_side(SideReference::SideOne, 100),
+            damage_side(SideReference::SideTwo, 292),
+            Instruction::ToggleEndOfTurnPending,
+        ]),
+        branches
     );
 }
 
@@ -2509,11 +2539,15 @@ fn test_explosion_cancels_the_slower_status_move() {
         let branches = generate_with_first_moves(&mut state);
 
         for branch in branches {
-            assert_eq!(2, branch.instruction_list.len(), "{:?}", slower_move);
-            assert!(branch
-                .instruction_list
-                .iter()
-                .all(|instruction| matches!(instruction, Instruction::Damage(_))));
+            assert_eq!(3, branch.instruction_list.len(), "{:?}", slower_move);
+            assert!(matches!(
+                branch.instruction_list.as_slice(),
+                [
+                    Instruction::Damage(_),
+                    Instruction::Damage(_),
+                    Instruction::ToggleEndOfTurnPending
+                ]
+            ));
         }
     }
 }
@@ -2624,12 +2658,15 @@ fn test_switching_in_takes_the_status_damage_before_the_foe_acts() {
     ];
     let branches = generate_reversible_instructions(&mut state, own_switch, foe_move);
 
-    assert_eq!(single_branch(entry_faint.clone()), branches);
+    let mut entry_faint_before_move = entry_faint.clone();
+    entry_faint_before_move.push(Instruction::ToggleEndOfTurnPending);
+    assert_eq!(single_branch(entry_faint_before_move), branches);
 
     let branches = generate_reversible_instructions(&mut state, own_switch, own_switch);
 
     let mut both_switch = entry_faint;
     both_switch.push(switch_to_first_reserve(SideReference::SideTwo));
+    both_switch.push(Instruction::ToggleEndOfTurnPending);
     assert_eq!(single_branch(both_switch), branches);
 }
 
@@ -2816,7 +2853,7 @@ fn test_fainting_after_sleep_talk_calls_baton_pass_asks_for_a_replacement() {
             heal_foe(10),
             Instruction::ToggleSideOneForceSwitch,
             toggle_baton_passing,
-            heal_foe(6),
+            Instruction::ToggleEndOfTurnPending,
         ]);
 
         let turn = generate_reversible_instructions(
@@ -2845,6 +2882,8 @@ fn test_fainting_after_sleep_talk_calls_baton_pass_asks_for_a_replacement() {
                     volatile_status: PokemonVolatileStatus::LEECHSEED,
                 }),
                 switch_to_first_reserve(SideReference::SideOne),
+                Instruction::ToggleEndOfTurnPending,
+                heal_foe(6),
             ]),
             replacement
         );

@@ -467,8 +467,6 @@ pub fn immune_to_status(
             }
             PokemonStatus::SLEEP => {
                 [Abilities::INSOMNIA, Abilities::VITALSPIRIT].contains(&target_pkmn.ability)
-                    || (status_target == &MoveTarget::Opponent
-                        && target_side.has_alive_non_rested_sleeping_pkmn())
             }
 
             PokemonStatus::PARALYZE => target_pkmn.ability == Abilities::LIMBER,
@@ -496,7 +494,13 @@ fn get_instructions_from_status_effects(
         MoveTarget::User => target_side_ref = *attacking_side_reference,
     }
 
-    if hit_sub || immune_to_status(state, &status.target, &target_side_ref, &status.status) {
+    if hit_sub
+        || immune_to_status(state, &status.target, &target_side_ref, &status.status)
+        || (status.status == PokemonStatus::SLEEP
+            && state
+                .get_side_immutable(&target_side_ref)
+                .has_alive_non_rested_sleeping_pkmn())
+    {
         return;
     }
 
@@ -2221,9 +2225,10 @@ fn advance_yawn(
                 );
                 side.volatile_status_durations.yawn -= 1;
 
-                let active = side.get_active();
-                if active.status == PokemonStatus::NONE {
-                    active.status = PokemonStatus::SLEEP;
+                if side.get_active_immutable().status == PokemonStatus::NONE
+                    && !side.has_alive_non_rested_sleeping_pkmn()
+                {
+                    side.get_active().status = PokemonStatus::SLEEP;
                     incoming_instructions
                         .instruction_list
                         .push(Instruction::ChangeStatus(ChangeStatusInstruction {
@@ -2260,7 +2265,10 @@ fn add_end_of_turn_instructions(
     first_move_side: &SideReference,
 ) {
     state.apply_instructions(&incoming_instructions.instruction_list);
-    if state.side_one.force_switch || state.side_two.force_switch {
+    if state.side_one.force_switch
+        || state.side_two.force_switch
+        || !state.prepare_end_of_turn(&mut incoming_instructions.instruction_list)
+    {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         return;
     }
@@ -2682,19 +2690,6 @@ fn add_end_of_turn_instructions(
     state.reverse_instructions(&incoming_instructions.instruction_list);
 }
 
-fn end_of_turn_triggered(
-    state: &State,
-    side_one_move: &MoveChoice,
-    side_two_move: &MoveChoice,
-) -> bool {
-    !(matches!(side_one_move, &MoveChoice::Switch(_))
-        && side_two_move == &MoveChoice::None
-        && state.side_one.get_active_immutable().hp == 0)
-        && !(side_one_move == &MoveChoice::None
-            && matches!(side_two_move, &MoveChoice::Switch(_))
-            && state.side_two.get_active_immutable().hp == 0)
-}
-
 fn run_move(
     state: &mut State,
     attacking_side: SideReference,
@@ -2726,7 +2721,11 @@ fn run_move(
             );
         }
         choice_hazard_clear(state, &choice, &attacking_side, &mut instructions);
-        if let Some(volatile_status) = &choice.volatile_status {
+        if let Some(volatile_status) = choice
+            .volatile_status
+            .as_ref()
+            .filter(|effect| !(hit_sub && effect.target == MoveTarget::Opponent))
+        {
             get_instructions_from_volatile_statuses(
                 state,
                 &choice,
@@ -2941,7 +2940,7 @@ pub fn generate_instructions_from_move_pair(
 
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
-    let runs_end_of_turn = end_of_turn_triggered(state, side_one_move, side_two_move);
+    let runs_end_of_turn = state.end_of_turn_pending || !state.has_fainted_active();
     match moves_first(&state, &side_one_choice, &side_two_choice) {
         SideMovesFirst::SideOne => {
             handle_both_moves(

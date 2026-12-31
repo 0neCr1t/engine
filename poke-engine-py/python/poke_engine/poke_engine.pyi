@@ -219,7 +219,8 @@ class State:
     trick_room: bool
     trick_room_turns_remaining: int
     team_preview: bool
-
+    @property
+    def end_of_turn_pending(self) -> bool: ...
     def __init__(
         self,
         side_one: Optional[Side] = None,
