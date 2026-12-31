@@ -158,7 +158,7 @@ In Champions, Unseen Fist and Piercing Drill let a contact move through Protect
 and the other shields, and that hit deals a quarter of its damage, applied to the
 finished damage as in Showdown. Without a shield the damage is unchanged.
 Because singles ignore the guards, a move that Showdown would cut to a quarter
-against Quick Guard or Mat Block deals full damage there.
+against Quick Guard, Wide Guard or Mat Block deals full damage there.
 
 ### Defense stat selection
 
