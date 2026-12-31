@@ -263,13 +263,14 @@ pub fn immune_to_status(
 ) -> bool {
     let target_side = state.get_side_immutable(target_side_ref);
     let target_pkmn = target_side.get_active_immutable();
+    let substitute_blocks = target_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::SUBSTITUTE)
+        && (from_secondary || matches!(status, PokemonStatus::POISON | PokemonStatus::TOXIC));
 
     if target_pkmn.status != PokemonStatus::NONE || target_pkmn.hp <= 0 {
         true
-    } else if (target_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        || target_side.side_conditions.safeguard > 0)
+    } else if (substitute_blocks || target_side.side_conditions.safeguard > 0)
         && status_target == &MoveTarget::Opponent
     {
         true
