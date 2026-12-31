@@ -1567,6 +1567,11 @@ fn protect_counts_a_recharging_ally_as_pending() {
         assert!(!branches.is_empty());
         for (_, after) in branches {
             assert_eq!(after.side_one.side_conditions.protect, i8::from(recharging));
+        }
+    }
+}
+
+#[test]
 fn legacy_cotton_spore_and_poison_gas_select_one_foe() {
     use poke_engine::decision::side_action_from_string;
     use poke_engine::state::PokemonStatus;
