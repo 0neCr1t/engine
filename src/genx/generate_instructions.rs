@@ -2191,6 +2191,7 @@ fn generate_instructions_from_damage(
         let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
         let attacking_pokemon = attacking_side.get_active_immutable();
         let damage_dealt;
+        let mut drain = choice.drain;
         if defending_side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
@@ -2278,6 +2279,7 @@ fn generate_instructions_from_damage(
                         damage_amount: attacking_pokemon.hp,
                     });
                     attacking_pokemon.hp = 0;
+                    drain = None;
                     incoming_instructions
                         .instruction_list
                         .push(damage_instruction);
@@ -2314,12 +2316,12 @@ fn generate_instructions_from_damage(
             return result;
         }
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
-        if let Some(drain_fraction) = choice.drain.filter(|_| attacking_pokemon.hp > 0) {
+        let cannot_heal = attacking_pokemon.hp == 0 && attacking_pokemon.item == Items::SHELLBELL;
+        if let Some(drain_fraction) = drain.filter(|_| !cannot_heal) {
             let drain_amount = (damage_dealt as f32 * drain_fraction) as i16;
-            let heal_amount = drain_amount.clamp(
-                -attacking_pokemon.hp,
-                attacking_pokemon.maxhp - attacking_pokemon.hp,
-            );
+            let heal_amount = drain_amount
+                .min(attacking_pokemon.maxhp - attacking_pokemon.hp)
+                .max(-attacking_pokemon.hp);
             if heal_amount != 0 {
                 let drain_instruction = Instruction::Heal(HealInstruction {
                     side_ref: *attacking_side_ref,
@@ -6152,8 +6154,17 @@ fn add_per_active_end_of_turn_instructions(
             continue;
         }
 
-        item_end_of_turn(state, side_ref, &mut incoming_instructions);
+        let has_weather_ability = matches!(
+            active_pkmn.ability,
+            Abilities::SOLARPOWER | Abilities::DRYSKIN | Abilities::RAINDISH | Abilities::ICEBODY
+        );
+        if has_weather_ability {
+            ability_end_of_turn(state, side_ref, &mut incoming_instructions);
+        }
         if state.get_side(side_ref).get_active().hp > 0 {
+            item_end_of_turn(state, side_ref, &mut incoming_instructions);
+        }
+        if !has_weather_ability && state.get_side(side_ref).get_active().hp > 0 {
             ability_end_of_turn(state, side_ref, &mut incoming_instructions);
         }
     }

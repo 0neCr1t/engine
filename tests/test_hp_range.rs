@@ -307,3 +307,130 @@ fn poison_heal_does_not_revive_a_holder_fainted_by_black_sludge() {
         assert_single_branch(branches, vec![damage(side_ref, 10)]);
     }
 }
+
+#[cfg(not(feature = "gen2"))]
+#[test]
+fn draining_move_keeps_a_user_alive_after_contact_damage() {
+    let moves: &[Choices] = if cfg!(feature = "gen3") {
+        &[Choices::LEECHLIFE]
+    } else {
+        &[Choices::LEECHLIFE, Choices::DRAINPUNCH]
+    };
+    for &draining_move in moves {
+        let mut state = state_with_hp((10, 300), (60, 300));
+        state.side_one.get_active().attack = 500;
+        state.side_one.get_active().special_attack = 500;
+        state.side_two.get_active().ability = Abilities::ROUGHSKIN;
+
+        let branches = play_turn(&mut state, draining_move, Choices::SPLASH);
+
+        assert_single_branch(
+            branches,
+            vec![
+                damage(SideReference::SideTwo, 60),
+                damage(SideReference::SideOne, 10),
+                heal(SideReference::SideOne, 30),
+            ],
+        );
+    }
+}
+
+#[cfg(not(feature = "gen2"))]
+#[test]
+fn draining_move_does_not_panic_with_an_invalid_maximum_hp() {
+    let mut state = state_with_hp((10, -1), (20, 100));
+    let index = PokemonMoveIndex::M0;
+    state
+        .side_one
+        .get_active()
+        .replace_move(index, Choices::GIGADRAIN);
+    state
+        .side_two
+        .get_active()
+        .replace_move(index, Choices::SPLASH);
+    let choice = MoveChoice::Move(index);
+
+    let branches = generate_instructions_from_move_pair(&mut state, &choice, &choice, false);
+
+    assert_single_branch(
+        branches,
+        vec![
+            damage(SideReference::SideTwo, 20),
+            heal(SideReference::SideOne, -10),
+        ],
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn draining_move_keeps_a_user_alive_after_innards_out() {
+    for draining_move in [Choices::GIGADRAIN, Choices::DRAINPUNCH] {
+        let mut state = state_with_hp((40, 300), (50, 300));
+        state.side_one.get_active().attack = 500;
+        state.side_one.get_active().special_attack = 500;
+        state.side_two.get_active().ability = Abilities::INNARDSOUT;
+
+        let branches = play_turn(&mut state, draining_move, Choices::SPLASH);
+
+        assert_single_branch(
+            branches,
+            vec![
+                damage(SideReference::SideTwo, 50),
+                damage(SideReference::SideOne, 40),
+                heal(SideReference::SideOne, 25),
+            ],
+        );
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn weather_ability_heals_before_black_sludge() {
+    for (ability, weather, hp, healed) in [
+        (Abilities::DRYSKIN, Weather::RAIN, 10, 50),
+        (Abilities::RAINDISH, Weather::RAIN, 30, 25),
+        (Abilities::ICEBODY, Weather::HAIL, 30, 25),
+    ] {
+        for side_ref in both_sides() {
+            let mut state = state_with_black_sludge(side_ref, hp);
+            state.get_side(&side_ref).get_active().ability = ability;
+            state
+                .get_side(&side_ref.get_other_side())
+                .get_active()
+                .types
+                .1 = PokemonType::ICE;
+            state.weather.weather_type = weather;
+            state.weather.turns_remaining = -1;
+
+            let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+            assert_single_branch(branches, vec![heal(side_ref, healed), damage(side_ref, 50)]);
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn solar_power_acts_before_leftovers() {
+    for (hp, instructions) in [
+        (
+            317,
+            vec![
+                damage(SideReference::SideOne, 39),
+                heal(SideReference::SideOne, 19),
+            ],
+        ),
+        (28, vec![damage(SideReference::SideOne, 28)]),
+    ] {
+        let mut state = state_with_hp((hp, 317), (100, 100));
+        let holder = state.side_one.get_active();
+        holder.ability = Abilities::SOLARPOWER;
+        holder.item = Items::LEFTOVERS;
+        state.weather.weather_type = Weather::SUN;
+        state.weather.turns_remaining = -1;
+
+        let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+        assert_single_branch(branches, instructions);
+    }
+}

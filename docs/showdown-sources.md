@@ -123,6 +123,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
+| `add_per_active_end_of_turn_instructions`, weather abilities before the item | `data/conditions.ts:509,541,587,623,688`, `data/mods/gen4/conditions.ts:146,150,158`, `data/items.ts:550-551,3358-3359`, `data/mods/gen4/items.ts:19-23,233-237` |
 | `damage_after_survival` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/abilities.ts:493-497`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
 | `Gen4FocusSash` | `data/mods/gen4/items.ts:147-166`, `sim/battle-actions.ts:1058-1071` |
 | `survival_effects_leave_nonlethal_damage_unchanged`, `sturdy_survives_lethal_damage_from_gen5_unless_suppressed`, `focus_sash_is_used_only_when_active_and_needed` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
@@ -556,6 +557,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `black_sludge_takes_an_eighth_of_the_maximum_hp_until_the_holder_faints`, `black_sludge_heals_a_poison_type_by_a_sixteenth_of_the_maximum_hp` | `data/items.ts:552-558` |
 | `black_sludge_does_not_damage_a_holder_with_magic_guard` | `data/abilities.ts:2467-2472` |
 | `poison_heal_does_not_revive_a_holder_fainted_by_black_sludge` | `data/mods/gen4/items.ts:19-23`, `data/items.ts:550-558`, `data/abilities.ts:3334-3339`, `sim/battle.ts:2139-2142` |
+| `draining_move_keeps_a_user_alive_after_contact_damage` | `sim/battle.ts:2197-2208`, `sim/battle-actions.ts:1180-1183`, `data/abilities.ts:3940-3945` |
+| `draining_move_keeps_a_user_alive_after_innards_out` | `sim/battle.ts:2197-2208`, `sim/battle-actions.ts:1180-1183`, `data/abilities.ts:2142-2148` |
+| `weather_ability_heals_before_black_sludge` | `data/conditions.ts:509,688`, `data/abilities.ts:1113-1120,1957-1961,3761-3766`, `data/items.ts:550-558`, `data/mods/gen4/conditions.ts:146-158` |
+| `solar_power_acts_before_leftovers` | `data/conditions.ts:587`, `data/abilities.ts:4404-4409`, `data/items.ts:3358-3362` |
 | `shell_bell_does_not_revive_the_user_of_explosion` | `sim/battle-actions.ts:568-571,583-585`, `sim/battle.ts:2306`, `data/items.ts:5683-5687` |
 
 ## tests/test_sleep_talk.rs
