@@ -49,6 +49,18 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
 
+## src/gen2/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_switch` | `sim/pokemon.ts:1267-1288,1548-1552,2070-2080`, `data/mods/gen4/conditions.ts:102-105` |
+
+## src/gen2/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `Side::trapped` | `data/moves.ts:11511-11513,17483-17485`, `data/conditions.ts:208-221` |
+
 ## src/gen1/state.rs and src/gen2/state.rs
 
 | Function | Sources |
@@ -60,6 +72,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `generate_instructions_from_switch` | `data/mods/gen4/moves.ts:1268-1274`, `sim/battle-actions.ts:195-197` |
+| `generate_instructions_from_damage` | `data/mods/gen4/moves.ts:430-441`, `data/mods/gen4/abilities.ts:493-497` |
 
 ## src/genx/abilities.rs
 
@@ -103,6 +116,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
+| `damage_after_survival` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/abilities.ts:493-497`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
+| `Gen4FocusSash` | `data/mods/gen4/items.ts:147-166`, `sim/battle-actions.ts:1058-1071` |
+| `survival_effects_leave_nonlethal_damage_unchanged`, `sturdy_survives_lethal_damage_from_gen5_unless_suppressed`, `focus_sash_is_used_only_when_active_and_needed` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
+| `double_kick_consumes_focus_sash_and_faints_on_second_hit_from_gen5` | `data/moves.ts:3936-3950`, `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166` |
+| `shedinja_spends_focus_sash_and_faints_on_the_next_attack` | `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166`, `data/moves.ts:9966-9995` |
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
 
 ## src/genx/items.rs
@@ -413,7 +431,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `gear_up_and_magnetic_flux_boost_only_plus_minus_actives_not_bench` | `data/moves.ts:6484,10833` |
 | `aromatherapy_and_heal_bell_team_cure_toxic_reset_and_gen_immunities` | `data/moves.ts:556,8246`, `data/mods/gen4/moves.ts:26,622`, `data/mods/gen5/moves.ts:18,349`, `data/mods/gen7/moves.ts:303` |
 | `beat_up_hits_per_healthy_teammate_including_ally_and_triggers_justified` | `data/moves.ts:1150`, `data/mods/gen4/moves.ts:72` |
-| `beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit` | `data/moves.ts:1150-1168` |
+| `beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit` | `data/moves.ts:1150-1168`, `data/items.ts:2281-2297`, `data/abilities.ts:4684-4700`, `data/mods/gen4/items.ts:147-166` |
+| `focus_sash_protects_shedinja_in_the_second_foe_or_ally_slot_once` | `data/moves.ts:9966-9995`, `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166` |
 | `fling_berry_ignores_unnerve_and_ability_changes_start_costar_hospitality_and_end_gas` | `data/moves.ts:5739`, `data/moves.ts:15328,4865`, `data/abilities.ts:698,1875,2934-2967` |
 | `skill_swap_role_play_entrainment_and_doodle_flags_and_on_start` | `data/moves.ts:3819,4865,15328,16594`, `sim/battle.ts:1335-1369` |
 | `tailwind_duration_by_gen_wind_rider_wind_power_and_same_turn_speed` | `data/moves.ts:18882`, `data/mods/gen4/moves.ts:1382`, `data/abilities.ts:5522-5565` |
@@ -499,6 +518,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_crit_keeps_stat_stages_only_when_attack_stage_is_higher` | `data/mods/gen2/scripts.ts:586-600` |
 | `test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages` | `data/mods/gen2/scripts.ts:35-40,46-54,586-600` |
+| `test_mean_look_and_spider_web_remove_the_switches_of_the_target` | `data/moves.ts:11511-11513,17483-17485`, `data/conditions.ts:208-217` |
+| `test_switching_out_the_trapper_frees_the_target` | `sim/battle-actions.ts:130-134`, `sim/pokemon.ts:1548-1552,2070-2080` |
+| `test_replacing_a_fainted_trapper_frees_the_target` | `sim/battle.ts:2629`, `sim/pokemon.ts:1548-1552` |
+| `test_roaring_out_the_trapper_frees_the_target` | `sim/battle-actions.ts:130-134`, `sim/pokemon.ts:1548-1552` |
+| `test_baton_pass_by_the_trapper_keeps_the_target_trapped` | `sim/pokemon.ts:1267-1288`, `data/mods/gen4/conditions.ts:102-105` |
+| `test_trapped_pokemon_can_still_baton_pass_out` | `data/conditions.ts:208-217` |
 
 ## tests/test_speed_tie.rs
 
@@ -529,6 +554,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_spikes_damage_by_layers` | `data/mods/gen4/moves.ts:1270-1274` |
 | `test_spikes_spare_flying_and_levitate_pokemon` | `data/mods/gen4/moves.ts:1271`, `sim/pokemon.ts:2170-2182` |
+| `test_gen3_endure_changes_only_lethal_damage_and_sturdy_does_not_save` | `data/mods/gen4/moves.ts:430-441`, `data/mods/gen4/abilities.ts:493-497` |
 
 ## tests/test_pivot_search.rs
 
