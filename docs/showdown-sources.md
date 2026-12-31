@@ -100,12 +100,15 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
+| `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
 
 ## src/genx/choice_effects.rs
 
 | Function | Sources |
 | --- | --- |
+| `choice_special_effect` | `data/moves.ts:13142-13149` |
+| `modify_choice` | `data/moves.ts:1500-1502` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
 
 ## src/genx/doubles/targets.rs
@@ -149,6 +152,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `double_kick_consumes_focus_sash_and_faints_on_second_hit_from_gen5` | `data/moves.ts:3936-3950`, `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166` |
 | `shedinja_spends_focus_sash_and_faints_on_the_next_attack` | `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166`, `data/moves.ts:9966-9995` |
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
+| `get_effective_speed` | `data/abilities.ts:4349-4353`, `sim/field.ts:101-124` |
 | `pursuit_intercepts` | `data/moves.ts:1108-1112,16192-16196`, `sim/battle-actions.ts:62-77` |
 | `get_instructions_from_pursuit_hitting_switching_target` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506`, `sim/battle.ts:1799` |
 | `cancel_pivot` | `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
@@ -170,6 +174,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_inactive_leafguard_and_shields_down_do_not_replace_a_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/moves.ts:21154-21158`, `sim/pokemon.ts:1691-1692` |
 | `test_inactive_leafguard_and_shields_down_keep_other_status_immunities` | `data/moves.ts:12180-12186,15598-15609,18348-18351`, `sim/pokemon.ts:2299-2319` |
 | `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
+| `test_blizzard_cannot_miss_in_snow` | `data/moves.ts:1500-1502` |
+| `test_slush_rush_moves_first_in_snow` | `data/abilities.ts:4349-4353` |
+| `test_icebody_heals_in_snow` | `data/abilities.ts:1957-1961` |
+| `test_cloud_nine_suppresses_slush_rush_blizzard_and_ice_body_in_snow` | `sim/field.ts:101-124` |
 | `test_pursuit_knocking_out_uturn_user_ends_the_turn_before_the_replacement` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `test_pursuit_knocking_out_side_two_uturn_user_ends_the_turn` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `test_uturn_user_surviving_pursuit_switches_before_the_end_of_the_turn` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
@@ -569,6 +577,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_end_of_turn_runs_once_per_slot` | `data/moves.ts:13978`, `sim/battle-queue.ts:315-322` |
 | `test_choice_without_move_ignores_ally_target` | `sim/battle.ts:2830`, `sim/battle-actions.ts:334-348` |
+| `test_slush_rush_acts_first_in_snow_unless_weather_is_suppressed` | `data/abilities.ts:4349-4353`, `sim/field.ts:101-124` |
+| `test_blizzard_cannot_miss_either_foe_in_snow` | `data/moves.ts:1500-1502` |
+| `test_ice_body_heals_the_second_slot_in_snow` | `data/abilities.ts:1957-1961` |
 | `test_replacement_of_a_fainted_protector_starts_without_a_protect_streak`, `test_double_replacement_clears_the_protect_streak_of_both_slots` | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 
 ## tests/test_gen1.rs

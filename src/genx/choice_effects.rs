@@ -526,7 +526,7 @@ pub fn modify_choice(
             }
         }
         Choices::BLIZZARD => {
-            if state.weather_is_active(&Weather::HAIL) {
+            if state.hail_or_snow_is_active() {
                 attacker_choice.accuracy = 100.0;
             }
         }
