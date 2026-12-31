@@ -794,11 +794,19 @@ fn eject_pack_after_the_turn_does_not_pass_the_protect_streak_on() {
 
 #[test]
 fn switches_during_the_turn_still_reset_the_protect_streak_at_its_end() {
-    let both_streaks_end = [
+    let marked_entry_and_both_streaks_end = [
+        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+        }),
         Instruction::SwapSlots(SideReference::SideOne),
         protect_streak_change(-1),
         Instruction::SwapSlots(SideReference::SideOne),
         protect_streak_change(-1),
+        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+        }),
     ];
     let mut state = protecting_battle();
     let mut protected = protect_both(&mut state);
@@ -807,7 +815,7 @@ fn switches_during_the_turn_still_reset_the_protect_streak_at_its_end() {
     let branches = turn(&mut protected, voluntary, PASS);
 
     let mut expected = vec![side_one_switch_to_reserve()];
-    expected.extend(both_streaks_end.clone());
+    expected.extend(marked_entry_and_both_streaks_end.clone());
     assert_eq!(branches[0].instruction_list, expected);
 
     protected.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::UTURN);
@@ -822,7 +830,7 @@ fn switches_during_the_turn_still_reset_the_protect_streak_at_its_end() {
         Instruction::ToggleSideOneForceSwitch,
         side_one_switch_to_reserve(),
     ];
-    expected.extend(both_streaks_end);
+    expected.extend(marked_entry_and_both_streaks_end);
     assert_eq!(branches[0].instruction_list, expected);
 }
 
