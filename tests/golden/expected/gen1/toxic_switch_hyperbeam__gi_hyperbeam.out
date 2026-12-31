@@ -19,6 +19,4 @@ StateInstruction:
 	Percentage: 5.2941175
 	Instructions:
 		Damage SideTwo: 200
-		Damage SideOne: 13
-		ChangeSideCondition SideOne ToxicCount: 1
 

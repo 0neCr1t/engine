@@ -58,6 +58,11 @@ PP" row in
   intercept Baton Pass or Shed Tail: it hits the replacement with its normal power.
   In singles, a move sees the action of its target as a switch only after the target
   has come in. This is why Stakeout does not act when Pursuit intercepts a switch.
+- A Mega Evolution can change the order of its own turn. Before gen7, the moves
+  keep the priority and Speed from before it. Gen7 takes both from the Pokémon
+  that evolved, with its Speed right after its own Mega Evolution, so the weather
+  it sets does not speed up the foe. Gen8, gen9 and Champions also read the foe's
+  Speed again.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
@@ -73,8 +78,10 @@ PP" row in
 - The end of turn runs once, when the engine finishes resolving a pair of
   actions. A switch request in the middle of the turn delays it until that switch.
   Replacing one fainted Pokémon does not run it again.
-- In gen1, gen2 and gen3 it does run again when both sides replace a fainted
-  Pokémon in the same step.
+- In gen2 and gen3 it does run again when both sides replace a fainted Pokémon in
+  the same step.
+- In gen1 and gen2, poison, burn and Leech Seed are not part of it: see
+  [Gen1 and gen2](#gen1-and-gen2).
 - In gen2 and gen3 the game brings in the replacement of a Pokémon that a move
   knocks out before the end of turn. The engine runs the end of turn first, so a
   single replacement takes none of its effects on that turn.
@@ -129,6 +136,23 @@ the reduced damage, including a hit that deals 0 HP to Shedinja. Gen4 prepares
 Focus Sash at full HP and consumes it after the move if any hit needed it.
 The gen3 damage path applies Endure to lethal hits. Sturdy's immunity to
 one-hit knockout moves depends on support for those moves.
+
+### Shields and type immunity
+
+From gen7 a shield stops a move before type immunity is checked, so a contact
+move that would have no effect still takes the effect of Spiky Shield and
+similar moves. In gen6 and earlier the immunity comes first and the attacker is
+not punished. A move with crash damage takes the effect of the shield, then the
+crash. Psychic Terrain stops a priority move before any shield does.
+
+In singles, a contact move that fails before it reaches the shield is not
+punished: Sucker Punch, Steel Roller, Counter and Comeuppance when their
+condition is not met, and Fire or Water moves that extreme weather cancels.
+Doubles still punish Sucker Punch, Steel Roller and the cancelled Fire and Water
+moves.
+
+Singles ignore Quick Guard, Wide Guard, Crafty Shield and Mat Block: the side
+condition is set, blocks nothing and is never removed. Doubles implement them.
 
 ### Defense stat selection
 
@@ -201,6 +225,17 @@ These notes apply to gen4 and later unless they name another generation.
 
 ## Gen1 and gen2
 
+Both:
+
+- A Pokémon takes poison, burn and Leech Seed damage right after its own action,
+  also when it could not move or had to recharge. It takes none if its action
+  knocks the foe out. If the damage knocks it out, the foe loses its pending move;
+  in gen1, also its pending switch.
+- A Pokémon that switches in takes only the poison or burn damage, before the foe
+  acts. A Pokémon that replaces a fainted one or is dragged in takes none.
+- `none` counts as an action, because it is the recharge turn, except while the
+  foe chooses a replacement or a Baton Pass recipient.
+
 Gen1:
 
 - `special_attack` holds the Special stat.
@@ -221,6 +256,13 @@ Gen1:
 
 Gen2:
 
+- The user of Baton Pass takes no poison, burn or Leech Seed damage that turn,
+  except when Sleep Talk calls the move. With no reserves left, the engine also
+  spares an awake user that flinches or cannot move.
+- If that damage knocks out a user that Sleep Talk made use Baton Pass, a normal
+  replacement comes in instead of the recipient.
+- If the foe recharges while the first Pokémon uses Baton Pass, the foe takes its
+  damage before the recipient comes in, so Leech Seed heals the user of the move.
 - A second Protect in a row always fails.
 - The state does not record who used Mean Look or Spider Web. The target stays
   trapped until the foe's active Pokémon leaves the field other than by Baton

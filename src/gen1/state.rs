@@ -131,6 +131,7 @@ define_enum_with_from_str! {
         MUSTRECHARGE,
         NIGHTMARE,
         NORETREAT,
+        OBSTRUCT,
         OCTOLOCK,
         PARTIALLYTRAPPED,
         PERISH4,

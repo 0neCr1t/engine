@@ -20,14 +20,13 @@ const VOLATILES = new Set([
   'endure', 'flashfire', 'flinch', 'fly', 'focusenergy', 'followme', 'foresight', 'freezeshock', 'gastroacid',
   'geomancy', 'glaiverush', 'grudge', 'healblock', 'helpinghand', 'iceburn', 'imprison', 'ingrain', 'kingsshield',
   'laserfocus', 'leechseed', 'lockedmove', 'magiccoat', 'magnetrise', 'maxguard', 'meteorbeam', 'minimize',
-  'miracleeye', 'mustrecharge', 'nightmare', 'noretreat', 'octolock', 'partiallytrapped', 'phantomforce', 'powder',
+  'miracleeye', 'mustrecharge', 'nightmare', 'noretreat', 'obstruct', 'octolock', 'partiallytrapped', 'phantomforce', 'powder',
   'powershift', 'powertrick', 'protect', 'rage', 'ragepowder', 'razorwind', 'roost', 'saltcure', 'shadowforce',
   'skullbash', 'skyattack', 'skydrop', 'silktrap', 'smackdown', 'snatch', 'solarbeam', 'solarblade',
   'sparklingaria', 'spikyshield', 'spotlight', 'stockpile', 'substitute', 'tarshot', 'taunt', 'telekinesis',
   'throatchop', 'truant', 'torment', 'unburden', 'uproar', 'yawn', 'commanding', 'commanded',
 ]);
 const RENAMED_VOLATILES: Record<string, string> = {
-  obstruct: 'PROTECT',
   detect: 'PROTECT',
   trapped: 'TRAPPED',
   meanlook: 'TRAPPED',
