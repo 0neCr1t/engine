@@ -1734,6 +1734,7 @@ pub fn item_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                     target: MoveTarget::Opponent,
                 });
@@ -1780,6 +1781,7 @@ pub fn item_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                     target: MoveTarget::Opponent,
                 });
@@ -1819,6 +1821,7 @@ pub fn item_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                     target: MoveTarget::Opponent,
                 });
@@ -2038,6 +2041,7 @@ pub fn item_modify_attack_being_used(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                     target: MoveTarget::User,
                 });
