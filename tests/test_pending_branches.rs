@@ -12,10 +12,10 @@ use poke_engine::engine::generate_instructions::FULLY_PARALYZED_CHANCE;
 use poke_engine::engine::generate_instructions::MAX_SLEEP_TURNS;
 #[cfg(feature = "gen1")]
 use poke_engine::engine::state::PokemonVolatileStatus;
-#[cfg(feature = "gen1")]
-use poke_engine::instruction::{ChangeVolatileStatusDurationInstruction, DamageInstruction};
 #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
 use poke_engine::instruction::ToggleTrickRoomInstruction;
+#[cfg(feature = "gen1")]
+use poke_engine::instruction::{ChangeVolatileStatusDurationInstruction, DamageInstruction};
 
 #[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
 const FULLY_PARALYZED_CHANCE: f32 = 0.25;
