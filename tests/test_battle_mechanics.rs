@@ -17819,6 +17819,7 @@ fn leech_seed_ignores_overcoat_but_not_grass_immunity() {
         ((PokemonType::GRASS, PokemonType::TYPELESS), 0.0),
     ] {
         let mut state = State::default();
+        state.side_one.get_active().item = Items::BLUNDERPOLICY;
         let target = state.side_two.get_active();
         target.ability = Abilities::OVERCOAT;
         target.types = types;
@@ -17833,12 +17834,18 @@ fn leech_seed_ignores_overcoat_but_not_grass_immunity() {
             side_ref: SideReference::SideTwo,
             volatile_status: PokemonVolatileStatus::LEECHSEED,
         });
+        let used_policy = Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: SideReference::SideOne,
+            current_item: Items::BLUNDERPOLICY,
+            new_item: Items::NONE,
+        });
         let mut hit = 0.0;
         for branch in branches {
             state.apply_instructions(&branch.instruction_list);
             if branch.instruction_list.contains(&seed) {
                 hit += branch.percentage;
             }
+            assert!(expected_hit > 0.0 || !branch.instruction_list.contains(&used_policy));
             state.reverse_instructions(&branch.instruction_list);
             assert_eq!(format!("{state:?}"), before);
         }

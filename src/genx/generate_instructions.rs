@@ -3748,8 +3748,9 @@ fn move_has_no_effect(
         }
     }
 
-    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
-    if choice.flags.powder
+    let grass_is_immune = choice.move_id == Choices::LEECHSEED
+        || (cfg!(not(any(feature = "gen4", feature = "gen5"))) && choice.flags.powder);
+    if grass_is_immune
         && choice.target == MoveTarget::Opponent
         && defender.has_type(&PokemonType::GRASS)
     {

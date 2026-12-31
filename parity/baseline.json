@@ -126,9 +126,6 @@
     "outcome: Aqua Jet: hp": {
       "issue": null
     },
-    "outcome: Armor Cannon: boosts": {
-      "issue": 54
-    },
     "outcome: Attract: +ATTRACT": {
       "issue": 354
     },
@@ -452,9 +449,6 @@
     },
     "outcome: Horn Drill: hp": {
       "issue": 164
-    },
-    "outcome: Horn Leech: boosts": {
-      "issue": 54
     },
     "outcome: Howl: boosts": {
       "issue": 147
@@ -2314,7 +2308,6 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0052#1": [
-      "outcome: Horn Leech: boosts",
       "outcome: Shadow Claw: hp",
       "outcome: drain: hp"
     ],
@@ -3623,9 +3616,6 @@
     "pr-0108#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0109#1": [
-      "outcome: Armor Cannon: boosts"
-    ],
     "pr-0109#11": [
       "engine-error: state: Wonder Room is not represented"
     ],
@@ -3634,12 +3624,6 @@
     ],
     "pr-0109#4": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0109#6": [
-      "outcome: Armor Cannon: boosts"
-    ],
-    "pr-0109#8": [
-      "outcome: Armor Cannon: boosts"
     ],
     "pr-0109#9": [
       "engine-error: state: Wonder Room is not represented"
@@ -5172,7 +5156,6 @@
       "outcome: Horn Drill: hp"
     ],
     "pr-0178#13": [
-      "outcome: Armor Cannon: boosts",
       "outcome: no visible cause: futureSight",
       "probability: critical hit of Fire Blast"
     ],
@@ -5184,7 +5167,6 @@
     ],
     "pr-0178#3": [
       "options: extra target of a charging move",
-      "outcome: Armor Cannon: boosts",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0178#4": [

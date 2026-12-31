@@ -398,8 +398,15 @@ mod doubles {
             target.item = item;
             target.types = types;
             set_move(&mut state, A, P0, Choices::LEECHSEED);
+            state.side_one.pokemon[P0].item = Items::BLUNDERPOLICY;
 
             let branches = simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]);
+            assert!(
+                hit > 0.0
+                    || branches
+                        .iter()
+                        .all(|(_, after)| after.side_one.pokemon[P0].item == Items::BLUNDERPOLICY)
+            );
             let mass: f32 = branches
                 .iter()
                 .filter(|(_, after)| {
@@ -438,6 +445,61 @@ mod doubles {
                 after.side_one.swap_slots();
                 assert_eq!(after.side_one.defense_boost, 0);
                 assert_eq!(after.side_one.special_defense_boost, 0);
+            }
+        }
+    }
+
+    #[cfg(any(feature = "gen9", feature = "champions"))]
+    #[test]
+    fn armor_cannon_keeps_the_users_defenses_when_it_is_blocked_or_misses() {
+        let shield = action(SlotTarget::None);
+        for (guard_side, guard_index, a, b) in [
+            (B, P0, [action(SlotTarget::Foe(0)), PASS], [shield, PASS]),
+            (A, P1, [action(SlotTarget::Own(1)), shield], [PASS, PASS]),
+        ] {
+            let mut state = battle();
+            set_move(&mut state, A, P0, Choices::ARMORCANNON);
+            set_move(&mut state, guard_side, guard_index, Choices::PROTECT);
+            for (_, after) in simulate(&state, a, b) {
+                assert_eq!(after.side_one.defense_boost, 0);
+                assert_eq!(after.side_one.special_defense_boost, 0);
+            }
+
+            state.side_one.accuracy_boost = -1;
+            let mut missed = 0.0;
+            for (ins, after) in simulate(&state, [a[0], PASS], [PASS, PASS]) {
+                let hit = !damage_to(&ins, guard_side).is_empty();
+                let drop = if hit { -1 } else { 0 };
+                assert_eq!(after.side_one.defense_boost, drop);
+                assert_eq!(after.side_one.special_defense_boost, drop);
+                if !hit {
+                    missed += ins.percentage;
+                }
+            }
+            assert!((missed - 25.0f32).abs() < 1e-3, "{}", missed);
+        }
+    }
+
+    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+    #[test]
+    fn spore_and_sleep_powder_stay_blocked_by_overcoat_and_safety_goggles() {
+        for attack in [Choices::SPORE, Choices::SLEEPPOWDER] {
+            for (ability, item) in [
+                (Abilities::OVERCOAT, Items::NONE),
+                (Abilities::NONE, Items::SAFETYGOGGLES),
+            ] {
+                let mut state = battle();
+                state.side_two.pokemon[P0].ability = ability;
+                state.side_two.pokemon[P0].item = item;
+                set_move(&mut state, A, P0, attack);
+
+                for (_, after) in simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS])
+                {
+                    assert_eq!(
+                        after.side_two.pokemon[P0].status,
+                        poke_engine::state::PokemonStatus::NONE
+                    );
+                }
             }
         }
     }
