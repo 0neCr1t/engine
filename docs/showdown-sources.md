@@ -23,7 +23,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `generate_instructions_from_damage`, drain | `sim/battle.ts:2197-2208,2306`, `data/moves.ts:3503-3513`, `data/abilities.ts:2404-2411` |
 | `generate_instructions_from_move`, Sleep Talk without a move to call | `data/moves.ts:16883-16900`, `data/mods/gen2/moves.ts:650-663`, `data/mods/gen3/moves.ts:559-578` |
+
+## src/gen2/choice_effects.rs, src/gen3/choice_effects.rs and src/genx/choice_effects.rs
+
+| Function | Sources |
+| --- | --- |
+| `choice_special_effect`, Pain Split | `data/moves.ts:13142-13149`, `sim/pokemon.ts:1677-1689` |
 
 ## src/gen1/generate_instructions.rs, src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
 
@@ -67,12 +74,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
+| `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
 
 ## src/genx/choice_effects.rs
 
 | Function | Sources |
 | --- | --- |
-| `choice_special_effect` | `data/moves.ts:13142-13149` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
 
 ## src/genx/doubles/targets.rs
@@ -110,7 +117,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
-| `item_end_of_turn` | `data/items.ts:2163-2165,6377-6379`, `sim/pokemon.ts:1691-1692` |
+| `item_end_of_turn` | `data/items.ts:552-558,2163-2165,6377-6379`, `data/abilities.ts:2467-2472`, `sim/pokemon.ts:1691-1692` |
 
 ## tests/test_battle_mechanics.rs
 
@@ -513,6 +520,16 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn` | `data/mods/gen1/conditions.ts:37-50,145-164`, `data/mods/gen1/moves.ts:716-720` |
 | `trick_room_from_both_sides_stays_active_when_the_first_is_fully_paralyzed` | `data/moves.ts:19956-19975`, `data/conditions.ts:40-45`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
 | `charge_beam_keeps_its_boost_chance_when_the_foe_triggers_the_ability_of_its_user` | `data/moves.ts:2321-2341`, `data/abilities.ts:2344-2352,4647-4655` |
+
+## tests/test_hp_range.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `data/moves.ts:3503-3513,13142-13149`, `data/abilities.ts:2404-2411,4404-4409`, `sim/battle.ts:2197-2208,2306`, `sim/pokemon.ts:1677-1689` |
+| `black_sludge_takes_an_eighth_of_the_maximum_hp_until_the_holder_faints`, `black_sludge_heals_a_poison_type_by_a_sixteenth_of_the_maximum_hp` | `data/items.ts:552-558` |
+| `black_sludge_does_not_damage_a_holder_with_magic_guard` | `data/abilities.ts:2467-2472` |
+| `poison_heal_does_not_revive_a_holder_fainted_by_black_sludge` | `data/mods/gen4/items.ts:19-23`, `data/items.ts:550-558`, `data/abilities.ts:3334-3339`, `sim/battle.ts:2139-2142` |
+| `shell_bell_does_not_revive_the_user_of_explosion` | `sim/battle-actions.ts:568-571,583-585`, `sim/battle.ts:2306`, `data/items.ts:5683-5687` |
 
 ## tests/test_sleep_talk.rs
 

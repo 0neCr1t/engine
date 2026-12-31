@@ -2172,10 +2172,12 @@ fn generate_instructions_from_damage(
             return result;
         }
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
-        if let Some(drain_fraction) = choice.drain {
+        if let Some(drain_fraction) = choice.drain.filter(|_| attacking_pokemon.hp > 0) {
             let drain_amount = (damage_dealt as f32 * drain_fraction) as i16;
-            let heal_amount =
-                cmp::min(drain_amount, attacking_pokemon.maxhp - attacking_pokemon.hp);
+            let heal_amount = drain_amount.clamp(
+                -attacking_pokemon.hp,
+                attacking_pokemon.maxhp - attacking_pokemon.hp,
+            );
             if heal_amount != 0 {
                 let drain_instruction = Instruction::Heal(HealInstruction {
                     side_ref: *attacking_side_ref,
@@ -5985,7 +5987,9 @@ fn add_per_active_end_of_turn_instructions(
         }
 
         item_end_of_turn(state, side_ref, &mut incoming_instructions);
-        ability_end_of_turn(state, side_ref, &mut incoming_instructions);
+        if state.get_side(side_ref).get_active().hp > 0 {
+            ability_end_of_turn(state, side_ref, &mut incoming_instructions);
+        }
     }
 
     for &side_ref in sides {
@@ -14929,7 +14933,7 @@ mod tests {
             percentage: 100.0,
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
-                damage_amount: 6,
+                damage_amount: 12,
             })],
         };
 

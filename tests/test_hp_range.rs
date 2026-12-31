@@ -1,0 +1,309 @@
+#![cfg(not(feature = "gen1"))]
+
+use poke_engine::choices::Choices;
+use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
+use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus};
+use poke_engine::instruction::{DamageInstruction, Instruction, StateInstructions};
+use poke_engine::state::{PokemonMoveIndex, SideReference, State};
+
+#[cfg(not(feature = "gen2"))]
+use poke_engine::engine::abilities::Abilities;
+#[cfg(not(feature = "gen2"))]
+use poke_engine::instruction::HealInstruction;
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+use poke_engine::engine::items::Items;
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+use poke_engine::engine::state::Weather;
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+use poke_engine::state::{PokemonStatus, PokemonType};
+
+fn state_with_hp(side_one: (i16, i16), side_two: (i16, i16)) -> State {
+    let mut state = State::default();
+    state.side_one.get_active().speed = 200;
+    for (side, (hp, maxhp)) in [
+        (&mut state.side_one, side_one),
+        (&mut state.side_two, side_two),
+    ] {
+        let active = side.get_active();
+        active.hp = hp;
+        active.maxhp = maxhp;
+    }
+    state
+}
+
+fn damage(side_ref: SideReference, damage_amount: i16) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref,
+        damage_amount,
+    })
+}
+
+#[cfg(not(feature = "gen2"))]
+fn heal(side_ref: SideReference, heal_amount: i16) -> Instruction {
+    Instruction::Heal(HealInstruction {
+        side_ref,
+        heal_amount,
+    })
+}
+
+fn play_turn(
+    state: &mut State,
+    side_one_move: Choices,
+    side_two_move: Choices,
+) -> Vec<StateInstructions> {
+    let index = PokemonMoveIndex::M0;
+    state
+        .side_one
+        .get_active()
+        .replace_move(index, side_one_move);
+    state
+        .side_two
+        .get_active()
+        .replace_move(index, side_two_move);
+
+    let before = format!("{:?}", state);
+    let choice = MoveChoice::Move(index);
+    let branches = generate_instructions_from_move_pair(state, &choice, &choice, false);
+    for branch in &branches {
+        state.apply_instructions(&branch.instruction_list);
+        for side in [&state.side_one, &state.side_two] {
+            let active = side.get_active_immutable();
+            assert!(
+                (0..=active.maxhp).contains(&active.hp),
+                "{}/{} after {:?}",
+                active.hp,
+                active.maxhp,
+                branch
+            );
+        }
+        #[cfg(feature = "doubles")]
+        assert_eq!(Ok(()), state.validate());
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before, format!("{:?}", state));
+    }
+    branches
+}
+
+fn assert_single_branch(branches: Vec<StateInstructions>, instruction_list: Vec<Instruction>) {
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list,
+        }],
+        branches
+    );
+}
+
+#[test]
+fn pain_split_caps_the_user_at_its_maximum_hp() {
+    let mut state = state_with_hp((181, 281), (581, 600));
+
+    let branches = play_turn(&mut state, Choices::PAINSPLIT, Choices::SPLASH);
+
+    assert_single_branch(
+        branches,
+        vec![
+            damage(SideReference::SideOne, -100),
+            damage(SideReference::SideTwo, 200),
+        ],
+    );
+}
+
+#[test]
+fn pain_split_caps_the_target_at_its_maximum_hp() {
+    let mut state = state_with_hp((581, 600), (181, 281));
+
+    let branches = play_turn(&mut state, Choices::PAINSPLIT, Choices::SPLASH);
+
+    assert_single_branch(
+        branches,
+        vec![
+            damage(SideReference::SideOne, 200),
+            damage(SideReference::SideTwo, -100),
+        ],
+    );
+}
+
+#[test]
+fn draining_move_does_not_revive_a_user_fainted_by_destiny_bond() {
+    let mut state = state_with_hp((46, 100), (5, 100));
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::DESTINYBOND);
+
+    let branches = play_turn(&mut state, Choices::GIGADRAIN, Choices::SPLASH);
+
+    assert_single_branch(
+        branches,
+        vec![
+            damage(SideReference::SideTwo, 5),
+            damage(SideReference::SideOne, 46),
+        ],
+    );
+}
+
+#[cfg(not(feature = "gen2"))]
+#[test]
+fn liquid_ooze_takes_only_the_remaining_hp() {
+    let mut state = state_with_hp((5, 100), (20, 100));
+    state.side_two.get_active().ability = Abilities::LIQUIDOOZE;
+
+    let branches = play_turn(&mut state, Choices::GIGADRAIN, Choices::SPLASH);
+
+    assert_single_branch(
+        branches,
+        vec![
+            damage(SideReference::SideTwo, 20),
+            heal(SideReference::SideOne, -5),
+        ],
+    );
+}
+
+#[cfg(not(feature = "gen2"))]
+#[test]
+fn foe_does_not_heal_a_user_fainted_by_liquid_ooze() {
+    let mut state = state_with_hp((5, 100), (100, 100));
+    state.side_two.get_active().ability = Abilities::LIQUIDOOZE;
+
+    let branches = play_turn(&mut state, Choices::GIGADRAIN, Choices::TACKLE);
+
+    for branch in branches {
+        let side_one_instructions: Vec<_> = branch
+            .instruction_list
+            .into_iter()
+            .filter(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: SideReference::SideOne,
+                        ..
+                    }) | Instruction::Heal(HealInstruction {
+                        side_ref: SideReference::SideOne,
+                        ..
+                    })
+                )
+            })
+            .collect();
+        assert_eq!(
+            vec![heal(SideReference::SideOne, -5)],
+            side_one_instructions
+        );
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn shell_bell_does_not_revive_the_user_of_explosion() {
+    let mut state = state_with_hp((60, 100), (40, 100));
+    state.side_one.get_active().item = Items::SHELLBELL;
+
+    let branches = play_turn(&mut state, Choices::EXPLOSION, Choices::SPLASH);
+
+    assert_single_branch(
+        branches,
+        vec![
+            damage(SideReference::SideOne, 60),
+            damage(SideReference::SideTwo, 40),
+        ],
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn solar_power_takes_an_eighth_of_the_maximum_hp_until_the_user_faints() {
+    for (hp, lost) in [(317, 39), (316, 39), (39, 39), (28, 28), (1, 1)] {
+        for weather in [Weather::SUN, Weather::HARSHSUN] {
+            let mut state = state_with_hp((hp, 317), (100, 100));
+            state.side_one.get_active().ability = Abilities::SOLARPOWER;
+            state.weather.weather_type = weather;
+            state.weather.turns_remaining = -1;
+
+            let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+            assert_single_branch(branches, vec![damage(SideReference::SideOne, lost)]);
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+fn both_sides() -> [SideReference; 2] {
+    [SideReference::SideOne, SideReference::SideTwo]
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+fn state_with_black_sludge(side_ref: SideReference, hp: i16) -> State {
+    let mut state = state_with_hp((400, 400), (400, 400));
+    let holder = state.get_side(&side_ref).get_active();
+    holder.item = Items::BLACKSLUDGE;
+    holder.hp = hp;
+    state
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn black_sludge_takes_an_eighth_of_the_maximum_hp_until_the_holder_faints() {
+    for side_ref in both_sides() {
+        for (hp, lost) in [(400, 50), (200, 50), (50, 50), (10, 10), (1, 1)] {
+            let mut state = state_with_black_sludge(side_ref, hp);
+
+            let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+            assert_single_branch(branches, vec![damage(side_ref, lost)]);
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn black_sludge_does_not_damage_a_holder_with_magic_guard() {
+    for side_ref in both_sides() {
+        for hp in [400, 200, 10] {
+            let mut state = state_with_black_sludge(side_ref, hp);
+            state.get_side(&side_ref).get_active().ability = Abilities::MAGICGUARD;
+
+            let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+            assert_single_branch(branches, vec![]);
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn black_sludge_heals_a_poison_type_by_a_sixteenth_of_the_maximum_hp() {
+    for side_ref in both_sides() {
+        for ability in [Abilities::NONE, Abilities::MAGICGUARD] {
+            for (hp, instructions) in [
+                (200, vec![heal(side_ref, 25)]),
+                (390, vec![heal(side_ref, 10)]),
+                (400, vec![]),
+            ] {
+                let mut state = state_with_black_sludge(side_ref, hp);
+                let holder = state.get_side(&side_ref).get_active();
+                holder.types.1 = PokemonType::POISON;
+                holder.ability = ability;
+
+                let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+                assert_single_branch(branches, instructions);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn poison_heal_does_not_revive_a_holder_fainted_by_black_sludge() {
+    for side_ref in both_sides() {
+        let mut state = state_with_black_sludge(side_ref, 10);
+        let holder = state.get_side(&side_ref).get_active();
+        holder.ability = Abilities::POISONHEAL;
+        holder.status = PokemonStatus::POISON;
+
+        let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+        assert_single_branch(branches, vec![damage(side_ref, 10)]);
+    }
+}

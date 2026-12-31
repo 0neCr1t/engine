@@ -1526,18 +1526,8 @@ pub fn choice_special_effect(
                 let target_hp = (attacking_side.get_active_immutable().hp
                     + defending_side.get_active_immutable().hp)
                     / 2;
-                #[cfg(feature = "doubles")]
-                let doubles = attacking_side.slot_b.is_some() || defending_side.slot_b.is_some();
-                #[cfg(not(feature = "doubles"))]
-                let doubles = false;
-                let new_hp = |side: &Side| {
-                    if doubles {
-                        target_hp.min(side.get_active_immutable().maxhp)
-                    } else {
-                        target_hp
-                    }
-                };
-                let (attacker_hp, defender_hp) = (new_hp(attacking_side), new_hp(defending_side));
+                let attacker_hp = cmp::min(target_hp, attacking_side.get_active_immutable().maxhp);
+                let defender_hp = cmp::min(target_hp, defending_side.get_active_immutable().maxhp);
                 instructions
                     .instruction_list
                     .push(Instruction::Damage(DamageInstruction {
