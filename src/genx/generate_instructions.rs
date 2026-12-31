@@ -4961,6 +4961,7 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
             defender_choice,
             attacking_side,
             ended,
+            protected,
             final_instructions,
             branch_on_damage,
         );
@@ -4972,6 +4973,7 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         defender_choice,
         attacking_side,
         incoming_instructions,
+        protected,
         final_instructions,
         branch_on_damage,
     );
@@ -4983,6 +4985,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
     defender_choice: &Choice,
     attacking_side: SideReference,
     mut incoming_instructions: StateInstructions,
+    protected: bool,
     mut final_instructions: &mut Vec<StateInstructions>,
     branch_on_damage: bool,
 ) {

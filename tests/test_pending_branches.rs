@@ -13,7 +13,7 @@ use poke_engine::engine::generate_instructions::MAX_SLEEP_TURNS;
 #[cfg(feature = "gen1")]
 use poke_engine::engine::state::PokemonVolatileStatus;
 #[cfg(feature = "gen1")]
-use poke_engine::instruction::DamageInstruction;
+use poke_engine::instruction::{ChangeVolatileStatusDurationInstruction, DamageInstruction};
 #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
 use poke_engine::instruction::ToggleTrickRoomInstruction;
 
@@ -138,16 +138,26 @@ fn seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn() {
         side_ref: SideReference::SideOne,
         damage_amount: 35,
     });
+    let attempt =
+        Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status: PokemonVolatileStatus::CONFUSION,
+            amount: 1,
+        });
     assert_eq!(
         branches,
         vec![
             StateInstructions {
-                percentage: 62.5,
+                percentage: 25.0,
                 instruction_list: vec![damage.clone()],
             },
             StateInstructions {
                 percentage: 37.5,
-                instruction_list: vec![damage.clone(), damage],
+                instruction_list: vec![attempt.clone(), damage.clone(), damage.clone()],
+            },
+            StateInstructions {
+                percentage: 37.5,
+                instruction_list: vec![attempt, damage],
             },
         ]
     );
