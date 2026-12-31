@@ -1,0 +1,26 @@
+Index: 0
+StateInstruction: 
+	Percentage: 95.83333
+	Instructions:
+		Switch SideTwo: P0 -> P1
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 44
+		Heal SideOne: -54
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo Tailwind: -1
+
+Index: 1
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		Switch SideTwo: P0 -> P1
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 66
+		Heal SideOne: -54
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo Tailwind: -1
+

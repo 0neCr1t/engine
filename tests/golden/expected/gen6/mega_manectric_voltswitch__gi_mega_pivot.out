@@ -1,0 +1,36 @@
+Index: 0
+StateInstruction: 
+	Percentage: 93.75
+	Instructions:
+		FormeChange SideOne 1
+		ChangeDefense SideOne: 40
+		ChangeSpecialAttack SideOne: 60
+		ChangeSpecialDefense SideOne: 40
+		ChangeSpeed SideOne: 60
+		ChangeAbility SideOne: 102
+		ChangeBaseAbility SideOne: 102
+		ToggleMegaEvolved SideOne
+		Boost SideTwo Attack: -1
+		Boost SideTwo Attack: 2
+		Damage SideTwo: 142
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> KNOCKOFF
+
+Index: 1
+StateInstruction: 
+	Percentage: 6.25
+	Instructions:
+		FormeChange SideOne 1
+		ChangeDefense SideOne: 40
+		ChangeSpecialAttack SideOne: 60
+		ChangeSpecialDefense SideOne: 40
+		ChangeSpeed SideOne: 60
+		ChangeAbility SideOne: 102
+		ChangeBaseAbility SideOne: 102
+		ToggleMegaEvolved SideOne
+		Boost SideTwo Attack: -1
+		Boost SideTwo Attack: 2
+		Damage SideTwo: 213
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> KNOCKOFF
+
