@@ -183,7 +183,7 @@ const MEGA_EVOLUTION_CHANGES_MOVE_ORDER: bool = cfg!(any(
     feature = "champions"
 ));
 
-const MEGA_EVOLUTION_UPDATES_EVERY_SPEED: bool = cfg!(any(
+pub(crate) const DYNAMIC_ORDER: bool = cfg!(any(
     feature = "gen8",
     feature = "gen9",
     feature = "champions"
@@ -8871,7 +8871,7 @@ fn run_mega_evolutions(
 
     if !MEGA_EVOLUTION_CHANGES_MOVE_ORDER {
         (None, None)
-    } else if MEGA_EVOLUTION_UPDATES_EVERY_SPEED && (s1_mega || s2_mega) {
+    } else if DYNAMIC_ORDER && (s1_mega || s2_mega) {
         (
             Some(get_effective_speed(state, &SideReference::SideOne)),
             Some(get_effective_speed(state, &SideReference::SideTwo)),
