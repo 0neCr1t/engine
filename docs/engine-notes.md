@@ -53,6 +53,10 @@ PP" row in
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
+- The second move is resolved once for each branch of the first one. Its results
+  go to a separate list and only branches that are already there are merged. A
+  branch that still waits for the second move can have the same instructions as a
+  finished one, and merging them would run the second move twice.
 - When both sides Mega Evolve with the same Speed, side two goes first. The
   engine does not branch on this tie.
 

@@ -484,6 +484,17 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | File level | `sim/battle.ts:443-472`, `data/moves.ts:1351-1367,9727-9743,13977-13979,20275-20288`, `data/mods/gen1/moves.ts:82-90` |
 
+## tests/test_pending_branches.rs
+
+| Function | Sources |
+| --- | --- |
+| `full_paralysis_keeps_its_chance_after_a_paralyzed_foe_without_effect` | `data/conditions.ts:40-45`, `data/mods/gen1/conditions.ts:37-50`, `data/mods/gen2/conditions.ts:20-25`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
+| `full_paralysis_keeps_its_chance_after_a_sleeping_foe` | `data/mods/gen1/conditions.ts:37-50,71-78`, `data/mods/gen2/conditions.ts:20-25`, `data/mods/gen4/conditions.ts:15-20` |
+| `full_paralysis_keeps_its_chance_after_a_frozen_foe` | `data/mods/gen1/conditions.ts:37-50,94-98` |
+| `seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn` | `data/mods/gen1/conditions.ts:37-50,145-164`, `data/mods/gen1/moves.ts:716-720` |
+| `trick_room_from_both_sides_stays_active_when_the_first_is_fully_paralyzed` | `data/moves.ts:19956-19975`, `data/conditions.ts:40-45`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
+| `charge_beam_keeps_its_boost_chance_when_the_foe_triggers_the_ability_of_its_user` | `data/moves.ts:2321-2341`, `data/abilities.ts:2344-2352,4647-4655` |
+
 ## tests/test_gen3.rs
 
 | Function | Sources |
