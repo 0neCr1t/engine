@@ -76,8 +76,8 @@ PP" row in
   Many tests depend on this to have a fixed turn order.
 - The Protect streak belongs to the Pokémon, but the state keeps it in the side
   conditions (per slot in doubles). It is reset at the end of a turn without a
-  stalling move and, because a fainted Pokémon skips the end of the turn, when
-  its replacement comes in. Until then the state still carries the old count.
+  stalling move. From gen4, it is also reset when the replacement of a fainted
+  Pokémon comes in; until then the state can still carry the old count.
 
 ## Damage and hits
 
