@@ -4,6 +4,10 @@ use crate::state::State;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const BATTLE_OVER: f32 = 10_000.0;
+const BATTLE_OVER_PER_REMAINING_DEPTH: f32 = 100.0;
+const BATTLE_OVER_EVALUATION_WEIGHT: f32 = 0.01;
+
 #[derive(Clone, Copy)]
 struct SearchBudget {
     start: Instant,
@@ -14,6 +18,15 @@ impl SearchBudget {
     fn expired(self) -> bool {
         self.start.elapsed() >= self.duration
     }
+}
+
+fn score_state(state: &State, remaining_depth: i8) -> f32 {
+    let battle_is_over = state.battle_is_over();
+    if battle_is_over == 0.0 {
+        return evaluate(state);
+    }
+    battle_is_over * (BATTLE_OVER + BATTLE_OVER_PER_REMAINING_DEPTH * remaining_depth as f32)
+        + BATTLE_OVER_EVALUATION_WEIGHT * evaluate(state)
 }
 
 pub fn expectiminimax_search(
@@ -48,7 +61,6 @@ fn search(
     if budget.is_some_and(SearchBudget::expired) {
         return None;
     }
-    depth -= 1;
     let num_s1_moves = side_one_options.len();
     let num_s2_moves = side_two_options.len();
     let mut score_lookup: Vec<f32> = Vec::with_capacity(num_s1_moves * num_s2_moves);
@@ -60,13 +72,10 @@ fn search(
         return Some(score_lookup);
     }
 
-    let battle_is_over = state.battle_is_over();
-    if battle_is_over != 0.0 {
-        for _ in 0..(num_s1_moves * num_s2_moves) {
-            score_lookup.push(((100.0 * depth as f32) * battle_is_over) + evaluate(state));
-        }
-        return Some(score_lookup);
+    if state.battle_is_over() != 0.0 {
+        return Some(vec![score_state(state, depth); num_s1_moves * num_s2_moves]);
     }
+    depth -= 1;
 
     let mut skip;
     let mut alpha = f32::MIN;
@@ -94,7 +103,7 @@ fn search(
                         return None;
                     }
                     state.apply_instructions(&instruction.instruction_list);
-                    score += instruction.percentage * evaluate(state) / 100.0;
+                    score += instruction.percentage * score_state(state, depth) / 100.0;
                     state.reverse_instructions(&instruction.instruction_list);
                 }
             } else {
@@ -194,7 +203,7 @@ pub fn iterative_deepen_expectiminimax(
         duration: max_time,
     };
     if state.battle_is_over() != 0.0 {
-        let scores = vec![evaluate(state); side_one_options.len() * side_two_options.len()];
+        let scores = vec![score_state(state, 1); side_one_options.len() * side_two_options.len()];
         return (side_one_options, side_two_options, scores, 1);
     }
     let running = Arc::new(Mutex::new(true));
@@ -271,7 +280,7 @@ mod budget_tests {
         let size = one.len() * two.len();
         let (_, _, scores, depth) =
             iterative_deepen_expectiminimax(&mut state, one, two, Duration::ZERO);
-        assert_eq!(scores, vec![evaluate(&state); size]);
+        assert_eq!(scores, vec![score_state(&state, 1); size]);
         assert_eq!(depth, 1);
         assert_eq!(state.serialize(), before);
     }

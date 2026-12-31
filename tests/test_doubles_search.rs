@@ -504,6 +504,42 @@ fn test_mcts_indexes_more_than_255_side_actions() {
 }
 
 #[test]
+fn test_expectiminimax_prefers_the_winning_knockout_in_doubles() {
+    let mut state = doubles_state();
+    for side in [&mut state.side_one, &mut state.side_two] {
+        for index in [PokemonIndex::P1, PokemonIndex::P2] {
+            side.pokemon[index].hp = 0;
+        }
+    }
+    let foe = &mut state.side_two.pokemon[PokemonIndex::P0];
+    foe.hp = 1;
+    foe.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    foe.replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+    state.validate().unwrap();
+    let before = state.serialize();
+    let (s1, s2) = root_options(&state);
+
+    for depth in 1..=3 {
+        let result = expectiminimax_search(
+            &mut state,
+            depth,
+            s1.clone(),
+            s2.clone(),
+            false,
+            &Arc::new(Mutex::new(true)),
+        );
+
+        let (index, _) = pick_safest(&result, s1.len(), s2.len());
+        assert_eq!(
+            MoveChoice::Move(PokemonMoveIndex::M0),
+            s1[index][0].choice,
+            "depth {depth}: {result:?}"
+        );
+        assert_eq!(before, state.serialize());
+    }
+}
+
+#[test]
 fn test_expectiminimax_depth_two_on_doubles_state() {
     let mut state = doubles_state();
     for side in [&mut state.side_one, &mut state.side_two] {
