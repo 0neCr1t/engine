@@ -3,9 +3,6 @@
   "showdownCommit": "7aa073fb2e466ad984fa24619312f87e42543a46",
   "suiteHash": "8ede6fb210705197be1d56bfa400c2827b80a7043ca00605a3e52e218b275a3c",
   "signatures": {
-    "engine-error: action: slot N cannot mega evolve": {
-      "issue": 62
-    },
     "engine-error: state: Fairy Lock is not represented": {
       "issue": 167
     },
@@ -104,9 +101,6 @@
     },
     "options: extra target of a charging move": {
       "issue": 229
-    },
-    "options: missing Mega Evolution": {
-      "issue": 62
     },
     "options: missing target of a charging move": {
       "issue": 229
@@ -525,24 +519,6 @@
     "outcome: Magnet Rise: stealthrock": {
       "issue": 122
     },
-    "outcome: Mega Evolution of Absol: ability": {
-      "issue": 62
-    },
-    "outcome: Mega Evolution of Drampa: stats": {
-      "issue": 62
-    },
-    "outcome: Mega Evolution of Garchomp: ability": {
-      "issue": 62
-    },
-    "outcome: Mega Evolution of Golisopod: ability": {
-      "issue": 62
-    },
-    "outcome: Mega Evolution of Heatran: ability": {
-      "issue": 62
-    },
-    "outcome: Mega Evolution of Starmie: stats": {
-      "issue": 62
-    },
     "outcome: Mega Evolution: weight": {
       "issue": 208
     },
@@ -879,9 +855,6 @@
     "outcome: Venoshock: hp": {
       "issue": 161
     },
-    "outcome: Water Compaction: boosts": {
-      "issue": 62
-    },
     "outcome: Water Pulse: +CONFUSION": {
       "issue": 89
     },
@@ -926,9 +899,6 @@
     },
     "outcome: cannot move: Focus Punch: action": {
       "issue": 89
-    },
-    "outcome: cannot move: flinch: action": {
-      "issue": null
     },
     "outcome: cannot move: recharge: action": {
       "issue": 347
@@ -1103,9 +1073,6 @@
     },
     "probability: Poison Touch": {
       "issue": 159
-    },
-    "probability: Razor Shell: unboost": {
-      "issue": null
     },
     "probability: Scald: status": {
       "issue": 500
@@ -1512,9 +1479,7 @@
       "engine-error: state: Gravity is not represented"
     ],
     "pr-0019#2": [
-      "engine-error: state: invalid poke_engine::engine::abilities::Abilities: SPECIALORDER"
-    ],
-    "pr-0019#3": [
+      "engine-error: state: Gravity is not represented",
       "engine-error: state: invalid poke_engine::engine::abilities::Abilities: SPECIALORDER"
     ],
     "pr-0020#1": [
@@ -1693,10 +1658,8 @@
     ],
     "pr-0027#7": [
       "options: extra switch blocked by ingrain",
-      "outcome: Mega Evolution of Heatran: ability",
+      "outcome: Grassy Terrain: hp",
       "outcome: Mega Evolution: weight",
-      "outcome: cannot move: flinch: action",
-      "outcome: flashfire: +FLASHFIRE",
       "probability: critical hit of Magma Storm"
     ],
     "pr-0028#1": [
@@ -1716,7 +1679,7 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0029#1": [
-      "engine-error: action: slot N cannot mega evolve"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0029#6": [
       "probability: accuracy of Hurricane"
@@ -1822,7 +1785,6 @@
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0035#9": [
-      "outcome: Mega Evolution of Absol: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0036#1": [
@@ -1904,7 +1866,6 @@
       "outcome: Pickpocket: item"
     ],
     "pr-0039#1": [
-      "outcome: Mega Evolution of Golisopod: ability",
       "outcome: Mega Evolution: weight",
       "outcome: Rapid Spin: hp"
     ],
@@ -2131,9 +2092,7 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0050#1": [
-      "outcome: Mega Evolution of Heatran: ability",
-      "outcome: Mega Evolution: weight",
-      "outcome: Water Compaction: boosts"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0050#3": [
       "outcome: Hydro Cannon: hp"
@@ -2454,7 +2413,6 @@
       "outcome: Shell Side Arm: hp"
     ],
     "pr-0067#3": [
-      "outcome: Mega Evolution of Drampa: stats",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0068#1": [
@@ -2773,7 +2731,6 @@
       "outcome: Clanging Scales: hp"
     ],
     "pr-0085#1": [
-      "options: missing Mega Evolution",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0085#10": [
@@ -2937,7 +2894,6 @@
       "probability: critical hit of Megahorn"
     ],
     "pr-0091#9": [
-      "outcome: Mega Evolution of Absol: ability",
       "outcome: Mega Evolution: weight",
       "outcome: trapped: +TRAPPED"
     ],
@@ -3055,9 +3011,7 @@
       "probability: Effect Spore"
     ],
     "pr-0097#1": [
-      "outcome: Mega Evolution of Absol: ability",
-      "outcome: Mega Evolution: weight",
-      "outcome: Mummy: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0097#12": [
       "outcome: Mummy: ability",
@@ -3108,7 +3062,6 @@
       "probability: only in the engine: unseen effect on STICKYHOLD: boosts"
     ],
     "pr-0100#1": [
-      "outcome: Mega Evolution of Heatran: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0100#11": [
@@ -3349,7 +3302,6 @@
       "outcome: Mystical Fire: boosts"
     ],
     "pr-0113#1": [
-      "outcome: Mega Evolution of Garchomp: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0113#16": [
@@ -3425,7 +3377,6 @@
       "outcome: trapped: -TRAPPED"
     ],
     "pr-0116#1": [
-      "outcome: Mega Evolution of Heatran: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0116#10": [
@@ -3536,9 +3487,6 @@
     ],
     "pr-0122#3": [
       "outcome: trapped: -TRAPPED"
-    ],
-    "pr-0122#4": [
-      "outcome: Mega Evolution of Starmie: stats"
     ],
     "pr-0122#6": [
       "options: extra target of a charging move"
@@ -3767,7 +3715,6 @@
       "options: extra move blocked by Torment"
     ],
     "pr-0136#1": [
-      "outcome: Mega Evolution of Absol: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0136#2": [
@@ -3841,7 +3788,6 @@
       "probability: faint by the damage roll"
     ],
     "pr-0140#3": [
-      "outcome: Mega Evolution of Heatran: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0140#5": [
@@ -3991,9 +3937,7 @@
       "outcome: Shell Bell: hp"
     ],
     "pr-0148#4": [
-      "outcome: Mega Evolution of Golisopod: ability",
-      "outcome: Mega Evolution: weight",
-      "outcome: cannot move: flinch: action"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0148#5": [
       "options: extra target of a charging move"
@@ -4250,9 +4194,7 @@
     ],
     "pr-0158#5": [
       "options: extra target of a charging move",
-      "outcome: Mega Evolution of Heatran: ability",
-      "outcome: Mega Evolution: weight",
-      "outcome: Water Compaction: boosts"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0158#7": [
       "outcome: Forecast: species"
@@ -4384,7 +4326,6 @@
       "probability: critical hits of a multi-hit move"
     ],
     "pr-0166#6": [
-      "outcome: Mega Evolution of Drampa: stats",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0166#8": [
@@ -4604,7 +4545,7 @@
       "outcome: NORMALGEM: item"
     ],
     "pr-0176#4": [
-      "engine-error: action: slot N cannot mega evolve"
+      "outcome: Protean: -TYPECHANGE"
     ],
     "pr-0176#5": [
       "outcome: Horn Drill: hp",
@@ -4672,7 +4613,6 @@
       "outcome: semi-invulnerable target: boosts"
     ],
     "pr-0179#8": [
-      "outcome: Mega Evolution of Heatran: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0179#9": [
@@ -4736,8 +4676,10 @@
       "outcome: Fire Spin: hp"
     ],
     "pr-0184#1": [
-      "outcome: Mega Evolution of Golisopod: ability",
+      "outcome: MIRRORHERB: item",
       "outcome: Mega Evolution: weight",
+      "outcome: Mirror Herb: boosts",
+      "outcome: Sheer Cold: hp",
       "outcome: no visible cause: hp",
       "probability: accuracy of Sheer Cold"
     ],
@@ -4853,7 +4795,6 @@
     "pr-0189#2": [
       "options: extra move blocked by Last Resort",
       "options: extra target of a charging move",
-      "outcome: Mega Evolution of Starmie: stats",
       "outcome: Minimize: boosts"
     ],
     "pr-0189#3": [
@@ -4961,7 +4902,6 @@
       "probability: faint by the damage roll"
     ],
     "pr-0194#4": [
-      "outcome: Mega Evolution of Golisopod: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0194#6": [
@@ -5093,7 +5033,6 @@
       "engine-error: state: Wonder Room is not represented"
     ],
     "pr-0202#1": [
-      "outcome: Mega Evolution of Drampa: stats",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0202#13": [
@@ -5120,7 +5059,6 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0203#5": [
-      "outcome: Mega Evolution of Heatran: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0203#7": [
@@ -5128,7 +5066,8 @@
       "probability: only in the engine: Rapid Spin: +PARTIALLYTRAPPED"
     ],
     "pr-0204#1": [
-      "engine-error: action: slot N cannot mega evolve"
+      "outcome: MIRRORHERB: item",
+      "outcome: Mirror Herb: boosts"
     ],
     "pr-0204#14": [
       "outcome: Protean: -TYPECHANGE",
@@ -5136,7 +5075,6 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0204#4": [
-      "outcome: Mega Evolution of Garchomp: ability",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0204#6": [
@@ -5258,10 +5196,7 @@
       "probability: faint by the damage roll"
     ],
     "pr-0211#8": [
-      "outcome: Mega Evolution of Golisopod: ability",
-      "outcome: Mega Evolution: weight",
-      "outcome: no visible cause: hp",
-      "probability: Razor Shell: unboost"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0212#1": [
       "outcome: Mega Evolution: weight",
@@ -5305,7 +5240,6 @@
       "options: extra target of a charging move"
     ],
     "pr-0213#6": [
-      "outcome: Mega Evolution of Absol: ability",
       "outcome: critical hits of a multi-hit move: hp",
       "probability: accuracy modified by Wide Lens"
     ],

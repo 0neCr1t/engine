@@ -116,10 +116,8 @@ fn merge_boost(side_boost: i8, pokemon_boost: i8) -> i8 {
     }
 }
 
-#[cfg(feature = "doubles")]
 const DEFAULT_FIELD_TURNS: i8 = 5;
 
-#[cfg(feature = "doubles")]
 fn normalize_field_turns(active: bool, turns_remaining: i8) -> i8 {
     if turns_remaining == -1 {
         if active {
@@ -196,45 +194,6 @@ impl PyState {
 
 #[pymethods]
 impl PyState {
-    #[cfg(not(feature = "doubles"))]
-    #[new]
-    #[pyo3(signature = (
-        side_one=PySide::from(Side::default()),
-        side_two=PySide::from(Side::default()),
-        weather="none".to_string(),
-        weather_turns_remaining=0,
-        terrain="none".to_string(),
-        terrain_turns_remaining=0,
-        trick_room=false,
-        trick_room_turns_remaining=0,
-        team_preview=false,
-    ))]
-    fn new(
-        side_one: PySide,
-        side_two: PySide,
-        weather: String,
-        weather_turns_remaining: i8,
-        terrain: String,
-        terrain_turns_remaining: i8,
-        trick_room: bool,
-        trick_room_turns_remaining: i8,
-        team_preview: bool,
-    ) -> Self {
-        PyState {
-            side_one,
-            side_two,
-            weather,
-            weather_turns_remaining,
-            terrain,
-            terrain_turns_remaining,
-            trick_room,
-            trick_room_turns_remaining,
-            team_preview,
-            end_of_turn_pending: false,
-        }
-    }
-
-    #[cfg(feature = "doubles")]
     #[new]
     #[pyo3(signature = (
         side_one=PySide::from(Side::default()),
@@ -281,12 +240,14 @@ impl PyState {
         let mut state: State = self.try_into_state()?;
         let instructions: StateInstructions = instructions.into();
         state.apply_instructions(&instructions.instruction_list);
+        state.validate().map_err(PyValueError::new_err)?;
         Ok(state.into())
     }
     fn reverse_instructions(&self, instructions: PyStateInstructions) -> PyResult<PyState> {
         let mut state: State = self.try_into_state()?;
         let instructions: StateInstructions = instructions.into();
         state.reverse_instructions(&instructions.instruction_list);
+        state.validate().map_err(PyValueError::new_err)?;
         Ok(state.into())
     }
     #[classmethod]

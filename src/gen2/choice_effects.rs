@@ -567,16 +567,19 @@ pub fn choice_special_effect(
     }
 }
 
-pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
-    match choice {
+pub fn try_charge_choice_to_volatile(choice: &Choices) -> Option<PokemonVolatileStatus> {
+    Some(match choice {
         Choices::DIG => PokemonVolatileStatus::DIG,
         Choices::FLY => PokemonVolatileStatus::FLY,
         Choices::RAZORWIND => PokemonVolatileStatus::RAZORWIND,
         Choices::SKULLBASH => PokemonVolatileStatus::SKULLBASH,
         Choices::SKYATTACK => PokemonVolatileStatus::SKYATTACK,
         Choices::SOLARBEAM => PokemonVolatileStatus::SOLARBEAM,
-        _ => {
-            panic!("Invalid choice for charge: {:?}", choice)
-        }
-    }
+        _ => return None,
+    })
+}
+
+pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
+    try_charge_choice_to_volatile(choice)
+        .unwrap_or_else(|| panic!("Invalid choice for charge: {:?}", choice))
 }
