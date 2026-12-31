@@ -146,7 +146,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `smart_targets` | `sim/pokemon.ts:778` |
-| `finalize_move_branch` | `sim/battle-actions.ts:1066`, `data/items.ts:1692,5172` |
+| `finalize_move_branch` | `sim/battle-actions.ts:1039,1066`, `data/items.ts:1692,5172`, `data/moves.ts:3503-3513`, `data/mods/champions/scripts.ts:689,718` |
 | `apply_field_move` | `data/moves.ts:13247-13262`, `data/abilities.ts:4437-4443` |
 | `run_target_set` | `sim/battle-actions.ts:673`, `sim/battle-actions.ts:959` |
 | `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791` |
@@ -647,6 +647,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `take_down_recoil_is_a_quarter_of_the_damage_in_doubles` | `data/moves.ts:18922-18935`, `sim/battle-actions.ts:1443-1444`, `data/mods/gen4/scripts.ts:184` |
 | `blizzard_and_air_cutter_are_wind_moves_in_doubles` | `data/moves.ts:236-249,1491-1510`, `data/abilities.ts:5522-5565` |
 | `destiny_bond_only_faints_an_opposing_attacker` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
+| `destiny_bond_faints_the_attacker_after_a_spread_move_damages_every_foe` | `data/moves.ts:3503-3513`, `sim/battle-actions.ts:1010,1039`, `sim/battle.ts:2677-2681` |
+| `destiny_bond_faints_the_attacker_whichever_beat_up_hit_knocks_out` | `data/moves.ts:1150-1168,3503-3513`, `sim/battle-actions.ts:956,1039`, `data/items.ts:3433-3437` |
+| `destiny_bond_stops_the_attackers_knockout_boost_and_item_theft` | `data/abilities.ts:2478-2496,2750-2755`, `sim/pokemon.ts:1890-1891`, `sim/battle.ts:2671-2673` |
 | `sheer_force_leaves_status_moves_unchanged_in_doubles` | `data/abilities.ts:4203-4217` |
 | `sheer_force_attacks_with_secondaries_pay_no_life_orb_recoil_in_doubles` | `data/abilities.ts:4203-4217`, `sim/battle-actions.ts:604-611`, `data/moves.ts:3632-3650,19396-19444` |
 

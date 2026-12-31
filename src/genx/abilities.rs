@@ -3475,6 +3475,12 @@ pub fn ability_after_damage_hit(
     let Some((atk_ability, def_ability)) = hook_abilities(state, side_ref, true) else {
         return;
     };
+    #[cfg(feature = "doubles")]
+    let atk_ability = if choice.user_destiny_bonded {
+        Abilities::NONE
+    } else {
+        atk_ability
+    };
 
     let (attacking_side, defending_side) = state.get_both_sides(side_ref);
     let active_pkmn = attacking_side.get_active();
