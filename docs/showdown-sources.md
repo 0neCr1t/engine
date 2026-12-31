@@ -354,6 +354,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `make_it_rain_drops_spa_once_across_two_targets` | `data/moves.ts:10941`, `data/mods/champions/moves.ts:599` |
 | `round_and_echoed_voice_sound_mechanics_in_doubles` | `data/moves.ts:4409,15502` |
 | `fling_bestow_and_trick_on_ally_and_foe` | `data/moves.ts:1237,5739,19872` |
+| `fling_uses_the_items_available_in_each_generation` | `data/moves.ts:5739-5789`, `sim/dex-items.ts:146-150`, `data/items.ts:5061-5072,5834-5845,7867-7878` |
+| `klutz_blocks_fling_from_gen5_and_embargo_in_every_generation` | `sim/pokemon.ts:900-907`, `data/mods/gen4/moves.ts:491-519` |
+| `flung_mental_herb_cures_the_target` | `data/items.ts:3909-3946` |
 | `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
 | `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
 | `champions_move_data_overrides_bp_accuracy_flags_and_secondaries` | `data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035` |

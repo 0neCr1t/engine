@@ -1912,6 +1912,15 @@ fn fling_uses_the_items_available_in_each_generation() {
         (Items::MIRRORHERB, PokemonName::SNORLAX, gen9_or_champions),
         (Items::CHARIZARDITEX, PokemonName::SNORLAX, stones),
         (Items::CHARIZARDITEX, PokemonName::CHARIZARD, false),
+        (Items::CHARIZARDITEX, PokemonName::CHARIZARDMEGAX, false),
+        (Items::RAICHUNITEX, PokemonName::RAICHUALOLA, false),
+        (Items::SLOWBRONITE, PokemonName::SLOWBROGALAR, false),
+        (Items::GRENINJITE, PokemonName::GRENINJABOND, false),
+        (Items::ZYGARDITE, PokemonName::SNORLAX, stones),
+        (Items::ZYGARDITE, PokemonName::ZYGARDE, false),
+        (Items::ZYGARDITE, PokemonName::ZYGARDE10, false),
+        (Items::ZYGARDITE, PokemonName::ZYGARDECOMPLETE, false),
+        (Items::ZYGARDITE, PokemonName::ZYGARDEMEGA, false),
     ] {
         let mut state = battle();
         state.side_one.pokemon[P0].item = item;
@@ -1933,6 +1942,78 @@ fn fling_uses_the_items_available_in_each_generation() {
                 item
             );
             assert_eq!(after.side_two.pokemon[P0].hp < 200, succeeds, "{:?}", item);
+        }
+    }
+}
+
+#[test]
+fn klutz_blocks_fling_from_gen5_and_embargo_in_every_generation() {
+    let klutz_succeeds = cfg!(feature = "gen4");
+    for (ability, volatile, succeeds) in [
+        (Abilities::NONE, None, true),
+        (Abilities::KLUTZ, None, klutz_succeeds),
+        (Abilities::NONE, Some(PokemonVolatileStatus::EMBARGO), false),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].ability = ability;
+        state.side_one.pokemon[P0].item = Items::IRONBALL;
+        if let Some(volatile) = volatile {
+            state.side_one.volatile_statuses.insert(volatile);
+        }
+        set_move(&mut state, A, P0, Choices::FLING);
+
+        let branches = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+
+        for branch in &branches {
+            let after = apply(&state, branch);
+            assert_eq!(after.side_two.pokemon[P0].hp < 200, succeeds);
+            assert_eq!(
+                after.side_one.pokemon[P0].item,
+                if succeeds {
+                    Items::NONE
+                } else {
+                    Items::IRONBALL
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn flung_mental_herb_cures_the_target() {
+    for target in [SlotTarget::Own(1), SlotTarget::Foe(1)] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].item = Items::MENTALHERB;
+        for side in [&mut state.side_one, &mut state.side_two] {
+            side.slot_b
+                .as_mut()
+                .unwrap()
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::ATTRACT);
+        }
+        set_move(&mut state, A, P0, Choices::FLING);
+
+        let branches = simulate(&mut state, [action(target), PASS], [PASS, PASS], false);
+
+        for branch in &branches {
+            let after = apply(&state, branch);
+            let attracted = [&after.side_one, &after.side_two].map(|side| {
+                side.slot_b
+                    .as_ref()
+                    .unwrap()
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::ATTRACT)
+            });
+            assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+            assert_eq!(
+                attracted,
+                [target == SlotTarget::Foe(1), target == SlotTarget::Own(1)]
+            );
         }
     }
 }
@@ -1994,20 +2075,6 @@ fn fling_bestow_and_trick_on_ally_and_foe() {
     let lum_after = apply(&fl_lum, &lum_out[0]);
     assert_eq!(lum_after.side_one.pokemon[P0].item, Items::NONE);
     assert_eq!(lum_after.side_one.pokemon[P1].status, PokemonStatus::NONE);
-
-    let mut fl_klutz = battle();
-    fl_klutz.side_one.pokemon[P0].ability = Abilities::KLUTZ;
-    fl_klutz.side_one.pokemon[P0].item = Items::IRONBALL;
-    set_move(&mut fl_klutz, A, P0, Choices::FLING);
-    let k_out = simulate(
-        &mut fl_klutz,
-        [action(SlotTarget::Foe(0)), PASS],
-        [PASS, PASS],
-        false,
-    );
-    let k_after = apply(&fl_klutz, &k_out[0]);
-    assert_eq!(k_after.side_one.pokemon[P0].item, Items::IRONBALL);
-    assert_eq!(k_after.side_two.pokemon[P0].hp, 200);
 
     let mut bes = battle();
     bes.side_one.pokemon[P0].item = Items::LEFTOVERS;

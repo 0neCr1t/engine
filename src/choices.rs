@@ -20524,6 +20524,7 @@ pub enum FlingEffect {
     SitrusBerry,
     CureAnyStatus,
     CureStatus(PokemonStatus),
+    MentalHerb,
     WhiteHerb,
 }
 

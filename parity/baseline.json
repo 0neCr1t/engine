@@ -366,9 +366,6 @@
     "outcome: Fling: hp": {
       "issue": 268
     },
-    "outcome: Fling: item": {
-      "issue": 416
-    },
     "outcome: Flip Turn: hp": {
       "issue": null
     },
@@ -2687,7 +2684,6 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0068#10": [
-      "outcome: Fling: item",
       "outcome: Sparkling Aria: +SPARKLINGARIA"
     ],
     "pr-0068#12": [
@@ -5047,7 +5043,6 @@
       "probability: only in the engine: cannot move: paralysis: action"
     ],
     "pr-0172#1": [
-      "outcome: Fling: item",
       "outcome: Mega Evolution: weight",
       "outcome: Soak: -TYPECHANGE"
     ],
@@ -5651,9 +5646,6 @@
     "pr-0199#5": [
       "outcome: Covet: hp",
       "probability: target of Drill Peck"
-    ],
-    "pr-0199#9": [
-      "outcome: Fling: item"
     ],
     "pr-0200#1": [
       "outcome: Mega Evolution: weight",

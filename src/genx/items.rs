@@ -597,7 +597,9 @@ mod doubles {
         let target = state.get_side_immutable(&side);
         let pokemon = target.get_active_immutable();
         if pokemon.item == Items::MENTALHERB {
-            cure_mental_volatiles(state, side, ins);
+            if remove_mental_volatiles(state, side, ins) {
+                consume_focused(state, side, ins);
+            }
             return;
         }
         if foe_has_unnerve(state, &side) {
@@ -657,7 +659,11 @@ mod doubles {
         }
     }
 
-    fn cure_mental_volatiles(state: &mut State, side: SideReference, ins: &mut StateInstructions) {
+    pub(crate) fn remove_mental_volatiles(
+        state: &mut State,
+        side: SideReference,
+        ins: &mut StateInstructions,
+    ) -> bool {
         use PokemonVolatileStatus::*;
         let conditions: &[PokemonVolatileStatus] = if cfg!(feature = "gen4") {
             &[ATTRACT]
@@ -668,9 +674,7 @@ mod doubles {
         for &volatile_status in conditions {
             remove_item_volatile(state, side, volatile_status, ins);
         }
-        if ins.instruction_list.len() != start {
-            consume_focused(state, side, ins);
-        }
+        ins.instruction_list.len() != start
     }
 
     fn remove_item_volatile(

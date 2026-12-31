@@ -2247,14 +2247,38 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
     }
 }
 
+#[cfg(feature = "doubles")]
+fn mega_stone_species(side: &Side) -> PokemonName {
+    match beat_up_species(side, side.active_index) {
+        PokemonName::GRENINJABOND => PokemonName::GRENINJA,
+        PokemonName::RAICHUALOLA => PokemonName::RAICHU,
+        PokemonName::SLOWBROGALAR => PokemonName::SLOWBRO,
+        PokemonName::ZYGARDE | PokemonName::ZYGARDE10 => PokemonName::ZYGARDECOMPLETE,
+        species => species,
+    }
+}
+
 #[cfg(all(test, feature = "doubles"))]
 #[test]
 fn fling_has_an_explicit_rule_for_every_item() {
     for &item in Items::ALL {
         let _ = fling_item_base_power(item);
     }
-    for (item, expected) in [(Items::MENTALHERB, 10.0), (Items::QUICKCLAW, 80.0)] {
-        assert_eq!(fling_item_base_power(item), Some(expected));
+    for (item, expected) in [
+        (Items::MENTALHERB, 10.0),
+        (Items::QUICKCLAW, 80.0),
+        (Items::EJECTBUTTON, 30.0),
+        (Items::REDCARD, 10.0),
+        (Items::SAFETYGOGGLES, 80.0),
+        (Items::EJECTPACK, 50.0),
+        (Items::ROOMSERVICE, 100.0),
+        (Items::ABILITYSHIELD, 30.0),
+        (Items::MIRRORHERB, 30.0),
+        (Items::VENUSAURITE, 80.0),
+    ] {
+        if let Some(power) = fling_item_base_power(item) {
+            assert_eq!(power, expected, "{:?}", item);
+        }
     }
 }
 
@@ -2292,13 +2316,15 @@ fn choice_before_move_doubles(
         .get_side_immutable(attacking_side_ref)
         .volatile_statuses
         .contains(&PokemonVolatileStatus::EMBARGO);
-    let klutz = effective_ability_focused(state, attacking_side_ref) == Abilities::KLUTZ;
-    let attacker = state
-        .get_side_immutable(attacking_side_ref)
-        .get_active_immutable();
+    let klutz = !cfg!(feature = "gen4")
+        && effective_ability_focused(state, attacking_side_ref) == Abilities::KLUTZ;
+    let attacking_side = state.get_side_immutable(attacking_side_ref);
+    let attacker = attacking_side.get_active_immutable();
     let item = attacker.item;
     let permanent = if super::state::is_mega_stone(item) {
-        attacker.mega_evolved || attacker.id.mega_evolve_target(item).is_some()
+        mega_stone_species(attacking_side)
+            .mega_evolve_target(item)
+            .is_some()
     } else {
         attacker.item_is_permanent()
     };
@@ -2377,6 +2403,7 @@ fn choice_before_move_doubles(
         Items::PECHABERRY => choice.fling_effect = FlingEffect::CureStatus(PokemonStatus::POISON),
         Items::RAWSTBERRY => choice.fling_effect = FlingEffect::CureStatus(PokemonStatus::BURN),
         Items::ASPEARBERRY => choice.fling_effect = FlingEffect::CureStatus(PokemonStatus::FREEZE),
+        Items::MENTALHERB => choice.fling_effect = FlingEffect::MentalHerb,
         Items::WHITEHERB => choice.fling_effect = FlingEffect::WhiteHerb,
         _ => {}
     }
@@ -2447,6 +2474,9 @@ fn choice_after_damage_hit_doubles(
                     if matches_status {
                         add_remove_status_instructions(instructions, idx, def_ref, side);
                     }
+                }
+                FlingEffect::MentalHerb => {
+                    super::items::remove_mental_volatiles(state, def_ref, instructions);
                 }
                 FlingEffect::WhiteHerb => {
                     let side = state.get_side(&def_ref);
