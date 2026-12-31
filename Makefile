@@ -1,17 +1,6 @@
-.PHONY: release
-
 dev:
 	virtualenv -p python3 venv
 	. venv/bin/activate && pip install -r poke-engine-py/requirements.txt && pip install -r poke-engine-py/requirements-dev.txt && cd poke-engine-py && maturin develop --features="poke-engine/gen4"
-
-upload_python_bindings:
-	cd poke-engine-py && ./build_and_publish
-
-upload_rust_lib:
-	cargo publish --features "gen4"
-
-release:
-	./release
 
 fmt:
 	cargo fmt
@@ -88,6 +77,18 @@ test: pytest pytest_doubles doubles_compile_error
 	cargo test --no-default-features --features "gen6,doubles"
 	cargo test --no-default-features --features "gen5,doubles"
 	cargo test --no-default-features --features "gen4,doubles"
+
+golden: golden_singles golden_doubles
+
+golden_singles:
+	rm -rf target/golden-singles
+	tests/golden/run_golden.sh . target/golden target/golden-singles
+	tests/golden/compare.sh target/golden-singles
+
+golden_doubles:
+	rm -rf target/golden-doubles
+	tests/golden/run_golden.sh . target/golden target/golden-doubles doubles
+	tests/golden/compare.sh target/golden-doubles
 
 install_ci:
 	pip install -r poke-engine-py/requirements.txt
