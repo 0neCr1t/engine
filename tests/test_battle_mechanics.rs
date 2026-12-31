@@ -15702,6 +15702,24 @@ fn test_mimikyu_busting_does_not_overkill() {
 }
 
 #[test]
+fn test_disguise_keeps_the_totem_forme_when_it_breaks() {
+    let mut state = intact_forme_state(PokemonName::MIMIKYUTOTEM, Abilities::DISGUISE);
+    let branches = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::TACKLE,
+    );
+    assert_eq!(branches.len(), 1);
+    assert_eq!(
+        branches[0].instruction_list[0],
+        Instruction::FormeChange(FormeChangeInstruction {
+            side_ref: SideReference::SideOne,
+            name_change: PokemonName::MIMIKYUBUSTEDTOTEM as i16 - PokemonName::MIMIKYUTOTEM as i16,
+        })
+    );
+}
+
+#[test]
 fn test_already_busted_mimikyu_taking_damage_properly() {
     let mut state = State::default();
     state.side_one.get_active().id = PokemonName::MIMIKYUBUSTED;

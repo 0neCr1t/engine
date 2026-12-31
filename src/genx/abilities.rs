@@ -3363,10 +3363,10 @@ pub(crate) fn break_blocking_forme(
     let target_ref = attacking_side_ref.get_other_side();
     let target = state.get_side(&target_ref).get_active();
     let eiscue = target.id == PokemonName::EISCUE;
-    let broken = if eiscue {
-        PokemonName::EISCUENOICE
-    } else {
-        PokemonName::MIMIKYUBUSTED
+    let broken = match target.id {
+        PokemonName::EISCUE => PokemonName::EISCUENOICE,
+        PokemonName::MIMIKYUTOTEM => PokemonName::MIMIKYUBUSTEDTOTEM,
+        _ => PokemonName::MIMIKYUBUSTED,
     };
     instructions
         .instruction_list
