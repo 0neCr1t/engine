@@ -929,16 +929,6 @@ fn generate_instructions_from_existing_status_conditions(
     let current_active_index = attacking_side.active_index;
     let attacker_active = attacking_side.get_active();
     match attacker_active.status {
-        PokemonStatus::PARALYZE => {
-            let mut fully_paralyzed_instruction = incoming_instructions.clone();
-            fully_paralyzed_instruction.update_percentage(0.25);
-            fully_paralyzed_instruction
-                .instruction_list
-                .extend(attacking_side.partial_trap_lock_change(*attacking_side_ref, None));
-            final_instructions.push(fully_paralyzed_instruction);
-
-            incoming_instructions.update_percentage(0.75);
-        }
         PokemonStatus::FREEZE => {
             final_instructions.push(incoming_instructions.clone());
             incoming_instructions.update_percentage(0.0);
@@ -1089,6 +1079,18 @@ fn generate_instructions_from_existing_status_conditions(
         final_instructions.push(hit_yourself_instruction);
 
         incoming_instructions.update_percentage(0.50);
+    }
+
+    if attacking_side.get_active_immutable().status == PokemonStatus::PARALYZE {
+        for attempt in std::iter::once(&mut *incoming_instructions).chain(&mut confusion_ended) {
+            let mut fully_paralyzed_instruction = attempt.clone();
+            fully_paralyzed_instruction.update_percentage(0.25);
+            fully_paralyzed_instruction
+                .instruction_list
+                .extend(attacking_side.partial_trap_lock_change(*attacking_side_ref, None));
+            final_instructions.push(fully_paralyzed_instruction);
+            attempt.update_percentage(0.75);
+        }
     }
     confusion_ended
 }
