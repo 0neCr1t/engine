@@ -42,6 +42,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
+| `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
+
+## src/gen1/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `Pokemon::volatile_status_can_be_applied` | `data/mods/gen1/moves.ts:835-847`, `data/moves.ts:10218` |
 
 ## src/gen2/damage_calc.rs
 
@@ -115,6 +122,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
 | `install_switch`, Protect streak of a fainted Pokémon | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
+| `apply_protect` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,13990,16433,17563` |
+| `finish_protected_move` | `sim/battle-actions.ts:618-651,709-719` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `damage_after_survival` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/abilities.ts:493-497`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
@@ -161,6 +170,19 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `protect_blocks_move_specific_effects` | `data/mods/gen4/moves.ts:1040-1056`, `data/moves.ts:4801,12744,13141,14707,16004,18479,19880` |
 | `move_specific_effects_still_resolve_without_protect` | `data/mods/gen4/moves.ts:1103-1120`, `data/moves.ts:4790-4804,12735-12746,13133-13149,15995-16006,18468-18481,19872-19904` |
+
+## tests/test_protected_moves.rs
+
+| Function | Sources |
+| --- | --- |
+| `protect_blocks_effects_that_depend_on_the_move_id` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458,4801,5321,12332,12649,12744,13141,13990,14707,15542,16004,18479,18659,19880` |
+| `contact_shields_block_the_move_and_only_punish_the_attacker` | `data/moves.ts:1009-1025,2047-2063,16433-16449,17563-17579` |
+| `status_moves_stop_at_spiky_shield_and_baneful_bunker_but_not_at_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,16433,17563` |
+| `growl_goes_through_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:2047,16433` |
+| `effects_that_depend_on_the_move_id_still_resolve_without_protect` | `data/moves.ts:3458,4801,5321,12332,12649,12744,13141,13990,14707,15542,16004,18479,18659,19880` |
+| `multi_hit_moves_still_hit_several_times_without_protect` | `sim/battle-actions.ts:920-1010` |
+| `spiky_shield_damages_the_attacker_once_per_move` | `sim/battle-actions.ts:618-651`, `data/moves.ts:17563-17579` |
+| `a_protected_high_jump_kick_still_crashes` | `data/moves.ts:8904-8919` |
 
 ## tests/test_gen1_gen2_two_turn_moves.rs
 
@@ -346,6 +368,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_disables_fake_out_after_the_first_action` | `data/mods/champions/moves.ts:329-336,361-368` |
 | `emergency_exit_only_triggers_if_the_holder_stays_below_half` | `data/abilities.ts:1252`, `sim/battle-actions.ts:1066-1077` |
 | `champions_stalwart_hits_through_substitute` | `data/mods/champions/abilities.ts:110-117` |
+| `drain_punch_heals_from_damage_to_substitute` | `data/moves.ts:18372`, `data/abilities.ts:2403`, `data/mods/gen4/moves.ts:1335`, `data/mods/gen5/moves.ts:878` |
+| `scrappy_and_minds_eye_hit_ghosts_in_doubles` | `data/abilities.ts:2620,4080`, `sim/pokemon.ts:2258-2266` |
 
 ## tests/test_doubles_items.rs
 
@@ -382,6 +406,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `protect_family_shares_per_slot_stall_and_a_failed_roll_spends_pp` | `data/conditions.ts:443`, `data/mods/gen4/conditions.ts:138`, `data/mods/gen5/conditions.ts:24` |
 | `protect_counts_a_recharging_ally_as_pending` | `sim/battle-queue.ts:315`, `sim/pokemon.ts:988`, `data/moves.ts:4823,13978,14505,20826` |
 | `slot_shields_use_the_correct_status_filter_and_contact_effect` | `data/moves.ts:985,2023,9912,12878,16409,17539`, `data/mods/gen7/moves.ts:496` |
+| `a_protected_target_keeps_the_field_effects` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458-3485,12332,13990,14707-14722` |
+| `crafty_shield_stops_defog` | `data/moves.ts:3146,3458` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |
 | `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:468` |
 | `ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target` | `sim/battle.ts:2489-2496`, `data/moves.ts:137,302,591,2593` |
@@ -398,6 +424,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `feint_clears_an_ally_shield_in_gen5_and_its_side_guard_from_gen6` | `sim/battle-actions.ts:821-845` |
 | `quick_guard_does_not_block_quick_draw_or_custap_on_a_zero_priority_move` | `data/moves.ts:14494`, `data/abilities.ts:3736` |
 | `snipe_shot_tracks_its_original_occupant_through_ally_switch` | `sim/battle.ts:2470-2487`, `data/moves.ts:17142` |
+| `tidy_up_clears_substitutes_in_all_four_positions` | `data/moves.ts:19632-19643` |
 | `legacy_cotton_spore_and_poison_gas_select_one_foe` | `data/mods/gen4/moves.ts:248,1031-1035`, `data/mods/gen5/moves.ts:153-157,625`, `data/moves.ts:2973-2985,13485-13495` |
 
 ## tests/test_doubles_kernel.rs
@@ -528,6 +555,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_foe_acts_once_when_a_sleeping_pokemon_selects_a_missable_move` | `data/mods/gen1/conditions.ts:70-78` |
 | `test_confused_sleeping_pokemon_does_not_hit_itself` | `data/mods/gen1/conditions.ts:70-78,144-145` |
 | `test_rest_loses_two_turns` | `data/mods/gen1/moves.ts:690-692`, `data/mods/gen1/conditions.ts:71-82` |
+| `test_thunderwave_into_substitute`, `test_sleep_powder_into_substitute`, `test_leech_seed_into_substitute_drains_the_pokemon_behind_it`, `test_substitute_blocks_poison_and_stat_drop_moves` | `data/mods/gen1/moves.ts:835-847` |
+| `test_substitute_blocks_secondary_burn_freeze_and_paralysis` | `data/mods/gen1/moves.ts:848-895`, `data/mods/gen1/scripts.ts:574-576,719` |
 
 ## tests/test_gen2.rs
 

@@ -190,6 +190,9 @@ Gen1:
 - A Pokémon loses the turn on which it wakes up. Rest therefore sets two turns of
   sleep, and any other sleep lasts one to seven turns, each equally likely.
 - A frozen Pokémon never thaws by itself.
+- A Substitute stops only the status moves that poison, confuse or lower stats.
+  Paralysis, sleep and Leech Seed reach the Pokémon behind it. The engine follows
+  the code of Showdown, whose comment also lists Leech Seed as blocked.
 - The recharge turn is skipped when the move knocks the target out.
 - A secondary paralysis does not affect a target that shares the move's type.
 - Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.

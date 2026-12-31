@@ -454,6 +454,42 @@ fn slot_shields_use_the_correct_status_filter_and_contact_effect() {
     }
 }
 
+fn assert_field_clear_is_blocked(attack: Choices, guard: Choices, target: SlotChoice) {
+    let mut state = battle();
+    moves(&mut state, [attack, Choices::NONE], [guard, Choices::NONE]);
+    state.side_two.pokemon[P1].hp = 0;
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.side_conditions.stealth_rock = 1;
+        side.side_conditions.spikes = 2;
+    }
+
+    let branches = simulate(&state, [target, PASS], [SELF, PASS]);
+
+    for (_, after) in branches {
+        for side in [&after.side_one, &after.side_two] {
+            assert_eq!(side.side_conditions.stealth_rock, 1, "{attack:?} {guard:?}");
+            assert_eq!(side.side_conditions.spikes, 2, "{attack:?} {guard:?}");
+        }
+    }
+}
+
+#[test]
+fn a_protected_target_keeps_the_field_effects() {
+    for (attack, target) in [
+        (Choices::RAPIDSPIN, action(Foe(0))),
+        (Choices::MORTALSPIN, SELF),
+        (Choices::DEFOG, action(Foe(0))),
+    ] {
+        assert_field_clear_is_blocked(attack, Choices::PROTECT, target);
+    }
+}
+
+#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8"))]
+#[test]
+fn crafty_shield_stops_defog() {
+    assert_field_clear_is_blocked(Choices::DEFOG, Choices::CRAFTYSHIELD, action(Foe(0)));
+}
+
 #[test]
 fn feint_breaks_a_slot_shield_and_the_enemy_side_guard() {
     let mut state = battle();
@@ -1500,6 +1536,151 @@ fn an_aborted_move_that_cannot_repeat_stays_available() {
                         assert_eq!(next.side_two.pokemon[P0].hp, hp);
                     }
                 }
+            }
+        }
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn tidy_up_clears_substitutes_in_all_four_positions() {
+    use poke_engine::engine::state::PokemonVolatileStatus;
+    use poke_engine::instruction::Instruction;
+
+    let mut state = battle();
+    moves(
+        &mut state,
+        [Choices::TIDYUP, Choices::NONE],
+        [Choices::NONE; 2],
+    );
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        side.substitute_health = 11;
+        side.swap_slots();
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        side.substitute_health = 50;
+        side.swap_slots();
+    }
+    let branches = simulate(&state, [SELF, PASS], [PASS; 2]);
+    assert!(!branches.is_empty());
+    for (ins, mut after) in branches {
+        let removals = ins
+            .instruction_list
+            .iter()
+            .filter(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::RemoveVolatileStatus(remove)
+                        if remove.volatile_status == PokemonVolatileStatus::SUBSTITUTE
+                )
+            })
+            .count();
+        assert_eq!(removals, 4);
+        assert_eq!(after.side_one.attack_boost, 1);
+        assert_eq!(after.side_one.speed_boost, 1);
+        for side in [&mut after.side_one, &mut after.side_two] {
+            for _ in 0..2 {
+                assert_eq!(side.substitute_health, 0);
+                assert!(!side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::SUBSTITUTE));
+                side.swap_slots();
+            }
+        }
+    }
+
+    for only_side_one in [true, false] {
+        let mut second_slot_only = battle();
+        moves(
+            &mut second_slot_only,
+            [Choices::TIDYUP, Choices::NONE],
+            [Choices::NONE; 2],
+        );
+        let side = if only_side_one {
+            &mut second_slot_only.side_one
+        } else {
+            &mut second_slot_only.side_two
+        };
+        side.swap_slots();
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        side.substitute_health = 37;
+        side.swap_slots();
+
+        let branches = simulate(&second_slot_only, [SELF, PASS], [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (ins, mut after) in branches {
+            let removals = ins
+                .instruction_list
+                .iter()
+                .filter(|instruction| {
+                    matches!(
+                        instruction,
+                        Instruction::RemoveVolatileStatus(remove)
+                            if remove.volatile_status == PokemonVolatileStatus::SUBSTITUTE
+                    )
+                })
+                .count();
+            assert_eq!(removals, 1);
+            assert_eq!(after.side_one.attack_boost, 1);
+            assert_eq!(after.side_one.speed_boost, 1);
+            let side = if only_side_one {
+                &mut after.side_one
+            } else {
+                &mut after.side_two
+            };
+            side.swap_slots();
+            assert_eq!(side.substitute_health, 0);
+            assert!(!side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SUBSTITUTE));
+        }
+    }
+
+    let mut slot_one_user = battle();
+    moves(
+        &mut slot_one_user,
+        [Choices::NONE, Choices::TIDYUP],
+        [Choices::NONE; 2],
+    );
+    for side in [&mut slot_one_user.side_one, &mut slot_one_user.side_two] {
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        side.substitute_health = 44;
+        side.swap_slots();
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        side.substitute_health = 20;
+        side.swap_slots();
+    }
+    let branches = simulate(&slot_one_user, [PASS, SELF], [PASS; 2]);
+    assert!(!branches.is_empty());
+    for (ins, mut after) in branches {
+        let removals = ins
+            .instruction_list
+            .iter()
+            .filter(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::RemoveVolatileStatus(remove)
+                        if remove.volatile_status == PokemonVolatileStatus::SUBSTITUTE
+                )
+            })
+            .count();
+        assert_eq!(removals, 4);
+        after.side_one.swap_slots();
+        assert_eq!(after.side_one.attack_boost, 1);
+        assert_eq!(after.side_one.speed_boost, 1);
+        after.side_one.swap_slots();
+        for side in [&mut after.side_one, &mut after.side_two] {
+            for _ in 0..2 {
+                assert_eq!(side.substitute_health, 0);
+                assert!(!side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::SUBSTITUTE));
+                side.swap_slots();
             }
         }
     }
