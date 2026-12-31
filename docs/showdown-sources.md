@@ -105,6 +105,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
+| `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
 
@@ -145,6 +146,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
 | `install_switch`, Protect streak of a fainted Pokémon | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
+| `generate_instructions_from_damage` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
 | `apply_protect`, `shield_blocks` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,13990,16433,17563` |
 | `stop_at_shield` | `data/moves.ts:1008,2046,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496-523` |
 | `target_is_immune_to_attack_type` | `sim/battle-actions.ts:618-662`, `sim/pokemon.ts:2258` |
@@ -189,6 +191,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_inactive_leafguard_and_shields_down_do_not_replace_a_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/moves.ts:21154-21158`, `sim/pokemon.ts:1691-1692` |
 | `test_inactive_leafguard_and_shields_down_keep_other_status_immunities` | `data/moves.ts:12180-12186,15598-15609,18348-18351`, `sim/pokemon.ts:2299-2319` |
 | `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
+| `test_sheer_force_leaves_moves_without_secondary_effects_unchanged` | `data/abilities.ts:4203-4217` |
+| `test_sheer_force_boosts_attacks_and_removes_their_secondary_effects` | `data/abilities.ts:4203-4217`, `data/moves.ts:14084-14099,15636-15664,19396-19444` |
 | `test_blizzard_cannot_miss_in_snow` | `data/moves.ts:1500-1502` |
 | `test_slush_rush_moves_first_in_snow` | `data/abilities.ts:4349-4353` |
 | `test_icebody_heals_in_snow` | `data/abilities.ts:1957-1961` |
@@ -566,6 +570,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
 | `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
 | `champions_move_data_overrides_bp_accuracy_flags_and_secondaries` | `data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035` |
+| `destiny_bond_only_faints_an_opposing_attacker` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
+| `sheer_force_leaves_status_moves_unchanged_in_doubles` | `data/abilities.ts:4203-4217` |
+| `sheer_force_attacks_with_secondaries_pay_no_life_orb_recoil_in_doubles` | `data/abilities.ts:4203-4217`, `sim/battle-actions.ts:604-611`, `data/moves.ts:3632-3650,19396-19444` |
 
 ## tests/test_doubles_perf.rs
 
