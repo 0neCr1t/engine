@@ -2920,10 +2920,7 @@ fn ability_on_switch_in_common(
     let active_pkmn = attacking_side.get_active();
     match active_ability {
         Abilities::ICEFACE => {
-            if active_pkmn.id == PokemonName::EISCUENOICE
-                && (state.weather_is_active(&Weather::HAIL)
-                    || state.weather_is_active(&Weather::SNOW))
-            {
+            if active_pkmn.id == PokemonName::EISCUENOICE && state.hail_or_snow_is_active() {
                 let active_pkmn = state.get_side(side_ref).get_active();
                 instructions.instruction_list.push(Instruction::FormeChange(
                     FormeChangeInstruction {
@@ -4155,8 +4152,7 @@ pub fn ability_end_of_turn(
             if state.weather_is_active(&Weather::HARSHSUN) || state.weather_is_active(&Weather::SUN)
             {
                 let active_pkmn = state.get_side(side_ref).get_active();
-                let damage_dealt =
-                    cmp::min(active_pkmn.maxhp / 8, active_pkmn.maxhp - active_pkmn.hp);
+                let damage_dealt = cmp::min(active_pkmn.maxhp / 8, active_pkmn.hp);
                 if damage_dealt > 0 {
                     instructions
                         .instruction_list
@@ -4169,7 +4165,7 @@ pub fn ability_end_of_turn(
             }
         }
         Abilities::ICEBODY => {
-            if state.weather_is_active(&Weather::HAIL) {
+            if state.hail_or_snow_is_active() {
                 let active_pkmn = state.get_side(side_ref).get_active();
                 let health_recovered =
                     cmp::min(active_pkmn.maxhp / 16, active_pkmn.maxhp - active_pkmn.hp);
@@ -4464,15 +4460,17 @@ pub fn ability_on_switch_in(
 }
 
 pub(crate) fn sheer_force_eligible(choice: &Choice) -> bool {
-    choice.secondaries.is_some()
-        || choice.volatile_status.as_ref().is_some_and(|vs| {
-            !matches!(
-                vs.volatile_status,
-                PokemonVolatileStatus::PARTIALLYTRAPPED
-                    | PokemonVolatileStatus::LOCKEDMOVE
-                    | PokemonVolatileStatus::SMACKDOWN
-            )
-        })
+    choice.category != MoveCategory::Status
+        && (choice.move_id == Choices::DIRECLAW
+            || choice.secondaries.is_some()
+            || choice.volatile_status.as_ref().is_some_and(|vs| {
+                matches!(
+                    vs.volatile_status,
+                    PokemonVolatileStatus::HEALBLOCK
+                        | PokemonVolatileStatus::SALTCURE
+                        | PokemonVolatileStatus::THROATCHOP
+                )
+            }))
 }
 
 #[cfg(feature = "doubles")]
@@ -4999,9 +4997,6 @@ pub fn ability_modify_attack_being_used(
         Abilities::UNSEENFIST | Abilities::PIERCINGDRILL => {
             if attacker_choice.flags.contact {
                 attacker_choice.flags.protect = false;
-                if !is_doubles {
-                    attacker_choice.base_power *= 0.25;
-                }
             }
         }
         #[cfg(not(feature = "champions"))]

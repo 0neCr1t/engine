@@ -33,6 +33,7 @@ REPO_POSIX="$(to_posix_path "$REPO_DIR")"
 TARGET_POSIX="$(to_posix_path "$TARGET_ROOT")"
 OUT_POSIX="$(to_posix_path "$OUT_DIR")"
 MANIFEST_WIN="$(to_native_path "${REPO_POSIX}/Cargo.toml")"
+TARGET_NATIVE="$(to_native_path "$TARGET_POSIX")"
 
 build_feature_list() {
     local base="$1"
@@ -50,21 +51,19 @@ mapfile -t FEATURES < <(awk -F'\t' 'NR > 1 && $1 !~ /^#/ && NF > 0 { sub(/\r$/, 
 
 for feat in "${FEATURES[@]}"; do
     feat_flags="$(build_feature_list "$feat")"
-    feat_target_posix="${TARGET_POSIX}/${feat}"
-    feat_target_native="$(to_native_path "$feat_target_posix")"
-    mkdir -p "$feat_target_posix" "${OUT_POSIX}/${feat}"
+    mkdir -p "$TARGET_POSIX" "${OUT_POSIX}/${feat}"
 
     echo "[golden] Building feature=${feat} (--features ${feat_flags})..." >&2
-    CARGO_TARGET_DIR="$feat_target_native" cargo build \
+    CARGO_TARGET_DIR="$TARGET_NATIVE" cargo build \
         --release \
         --manifest-path "$MANIFEST_WIN" \
         --no-default-features \
         --features "$feat_flags" \
         --bin poke-engine
 
-    bin_path="${feat_target_posix}/release/poke-engine.exe"
+    bin_path="${TARGET_POSIX}/release/poke-engine.exe"
     if [ ! -x "$bin_path" ]; then
-        bin_path="${feat_target_posix}/release/poke-engine"
+        bin_path="${TARGET_POSIX}/release/poke-engine"
     fi
 
     while IFS=$'\t' read -r row_feat case_id state_name subcmd arg1 arg2 arg3; do

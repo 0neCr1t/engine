@@ -29,6 +29,7 @@ use poke_engine::state::{
     LastUsedMove, Move, Pokemon, PokemonIndex, PokemonMoves, PokemonNature, PokemonStatus,
     PokemonType, Side, SideConditions, SidePokemon, SideReference, State, StateTerrain,
     StateTrickRoom, StateWeather, TransformData, VolatileStatusBitset, VolatileStatusDurations,
+    DEFAULT_EVS,
 };
 
 #[cfg(feature = "doubles")]
@@ -1332,7 +1333,7 @@ impl PyPokemon {
         base_ability="".to_string(),
         item="none".to_string(),
         nature="serious".to_string(),
-        evs=(85, 85, 85, 85, 85, 85),
+        evs=DEFAULT_EVS,
         attack=100,
         defense=100,
         special_attack=100,
@@ -1423,7 +1424,7 @@ impl PyPokemon {
         base_ability="".to_string(),
         item="none".to_string(),
         nature="serious".to_string(),
-        evs=(85, 85, 85, 85, 85, 85),
+        evs=DEFAULT_EVS,
         attack=100,
         defense=100,
         special_attack=100,
@@ -1732,7 +1733,7 @@ fn run_mcts(
         duration
     };
     if iterations > 0 && s1_options.len() <= 1 {
-        iterations = 100;
+        iterations = iterations.min(100);
     }
     let (mcts_result, state) = py.detach(move || {
         let result = if threads > 1 {

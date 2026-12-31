@@ -130,6 +130,7 @@ define_enum_with_from_str! {
         MUSTRECHARGE,
         NIGHTMARE,
         NORETREAT,
+        OBSTRUCT,
         OCTOLOCK,
         PARTIALLYTRAPPED,
         PERISH4,
@@ -711,6 +712,14 @@ impl State {
                         },
                     ));
                     side.volatile_status_durations.lockedmove = 0;
+                    false
+                }
+                PokemonVolatileStatus::CONFUSION => {
+                    crate::state::reset_confusion_duration(
+                        &mut side.volatile_status_durations.confusion,
+                        *side_ref,
+                        instructions,
+                    );
                     false
                 }
                 PokemonVolatileStatus::YAWN => {
