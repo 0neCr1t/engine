@@ -256,6 +256,7 @@ fn absorbing_abilities_raise_their_holder_behind_a_substitute() {
     }
 }
 
+#[cfg(not(feature = "gen4"))]
 #[test]
 fn absorbing_abilities_raise_a_holder_of_clear_amulet() {
     let mut state = battle(Choices::WATERGUN);
