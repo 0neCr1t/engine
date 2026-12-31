@@ -10,8 +10,9 @@ use super::abilities::{
 use super::abilities::{
     ability_before_doubles_move, ability_before_doubles_recipient, ability_end_of_turn_branches,
     ability_on_faint, ability_on_switch_in_at_branches, ability_opportunist_on_boosts,
-    effective_ability_at, effective_ability_focused, effective_move_user_ability, foe_has_unnerve,
-    sheer_force_eligible, slot_volatiles, trace_candidates,
+    any_active_has_ability, effective_ability_at, effective_ability_focused,
+    effective_move_user_ability, foe_has_unnerve, sheer_force_eligible, slot_volatiles,
+    trace_candidates,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -21,6 +22,8 @@ use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
     choice_special_effect, modify_choice, starts_charging, CHOICE_THAWS_USER,
 };
+#[cfg(feature = "doubles")]
+use super::damage_calc::poke_round;
 #[cfg(feature = "doubles")]
 use super::doubles::ally::with_ally_pair;
 #[cfg(feature = "doubles")]
@@ -6795,9 +6798,10 @@ fn revert_fainted_user(user: &mut Pokemon) {
     if !(cfg!(feature = "champions") && user.mega_evolved) {
         user.types = user.base_types;
     }
-    if let Some(original) = &user.transform_original {
+    if let Some(original) = user.transform_original.take() {
         user.types = original.types;
         user.special_attack = original.special_attack;
+        return;
     }
     #[cfg(any(feature = "gen6", feature = "gen7"))]
     if let Some(special_attack) = user.special_attack_before_mega() {
@@ -6847,29 +6851,52 @@ fn focus_future_striker(view: &mut State, strike: &FutureStrike) {
             user.ability,
             Abilities::MOLDBREAKER | Abilities::TERAVOLT | Abilities::TURBOBLAZE
         )
-        || (cfg!(feature = "gen5") && user.ability == Abilities::NORMALIZE)
+        || (cfg!(feature = "gen5")
+            && matches!(user.ability, Abilities::INFILTRATOR | Abilities::NORMALIZE))
     {
         user.ability = Abilities::NONE;
     }
 }
 
-fn replacement_power_multiplier(
+fn apply_replacement_ability(
     state: &State,
+    view: &mut State,
     strike: &FutureStrike,
-    move_type: PokemonType,
-) -> f32 {
+    choice: &mut Choice,
+) {
     let replacement = state
         .get_side_immutable(&strike.side_ref)
         .get_active_immutable();
     if replacement.hp <= 0 {
-        return 1.0;
+        return;
     }
-    match move_modifier_abilities(state, &strike.side_ref) {
-        Some((Abilities::BEADSOFRUIN, target)) if target != Abilities::BEADSOFRUIN => 1.33,
-        Some((Abilities::VESSELOFRUIN, target)) if target != Abilities::VESSELOFRUIN => 0.75,
-        Some((Abilities::BATTERY | Abilities::POWERSPOT, _)) => 1.3,
-        Some((Abilities::STEELYSPIRIT, _)) if move_type == PokemonType::STEEL => 1.5,
-        _ => 1.0,
+    let Some((ability, target_ability)) = move_modifier_abilities(state, &strike.side_ref) else {
+        return;
+    };
+    match ability {
+        Abilities::BATTERY | Abilities::POWERSPOT => choice.base_power *= 1.3,
+        Abilities::STEELYSPIRIT if choice.move_type == PokemonType::STEEL => {
+            choice.base_power *= 1.5
+        }
+        Abilities::NEUTRALIZINGGAS
+        | Abilities::AIRLOCK
+        | Abilities::CLOUDNINE
+        | Abilities::BEADSOFRUIN => {
+            let user = view.get_side(&strike.side_ref).get_active();
+            user.ability = ability;
+            user.hp = user.hp.max(1);
+        }
+        #[cfg(feature = "doubles")]
+        Abilities::VESSELOFRUIN if is_doubles_state(state) => {
+            if !any_active_has_ability(view, Abilities::VESSELOFRUIN) {
+                let user = view.get_side(&strike.side_ref).get_active();
+                user.special_attack = poke_round(user.special_attack as i32, 3072) as i16;
+            }
+        }
+        Abilities::VESSELOFRUIN if target_ability != Abilities::VESSELOFRUIN => {
+            choice.base_power *= 0.75
+        }
+        _ => {}
     }
 }
 
@@ -6904,6 +6931,9 @@ fn resolve_future_strike(
     focus_future_striker(view, strike);
     let mut choice = MOVES[&strike.move_id].clone();
     choice.first_move = false;
+    if !cfg!(feature = "gen4") && strike.side_ref != target && strike.active_slot(state).is_none() {
+        apply_replacement_ability(state, view, strike, &mut choice);
+    }
     modify_hit_choice::<false>(
         view,
         &mut choice,
@@ -6913,31 +6943,42 @@ fn resolve_future_strike(
         true,
         !cfg!(feature = "gen4"),
     );
-    if strike.side_ref != target && strike.active_slot(state).is_none() {
-        choice.base_power *= replacement_power_multiplier(state, strike, choice.move_type);
-    }
     let user_item = view
         .get_side_immutable(&strike.side_ref)
         .get_active_immutable()
         .item;
-    if !cfg!(feature = "gen4") {
+    let max_damage = |choice: &Choice| {
+        calculate_damage(view, &strike.side_ref, choice, DamageRolls::Max)
+            .map_or(0, |(damage, _)| damage)
+    };
+    #[cfg(feature = "doubles")]
+    let commanding = state
+        .get_side_immutable(&target)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::COMMANDING);
+    #[cfg(not(feature = "doubles"))]
+    let commanding = false;
+    let mut damage = if commanding { 0 } else { max_damage(&choice) };
+    if damage > 0 && !cfg!(feature = "gen4") {
         item_before_move_against(state, &mut choice, &target.get_other_side(), ins);
-        let defender = state.get_side_immutable(&target).get_active_immutable();
-        if matches!(user_item, Items::PSYCHICGEM | Items::STEELGEM)
-            && type_effectiveness_modifier(&choice.move_type, defender) > 0.0
-        {
+        if matches!(
+            user_item,
+            Items::PSYCHICGEM | Items::STEELGEM | Items::NORMALGEM
+        ) {
             on_future_striker(state, strike, ins, |state, ins| {
                 item_before_move_user(state, &mut choice, &strike.side_ref, ins)
             });
         }
+        damage = max_damage(&choice);
     }
-    let damage = calculate_damage(view, &strike.side_ref, &choice, DamageRolls::Max)
-        .map_or(0, |(damage, _)| (damage as f32 * 0.925) as i16);
     let magic_guard = matches!(
         move_modifier_abilities(view, &strike.side_ref),
         Some((Abilities::MAGICGUARD, _))
     );
-    (damage, user_item == Items::LIFEORB && !magic_guard)
+    (
+        (damage as f32 * 0.925) as i16,
+        user_item == Items::LIFEORB && !magic_guard,
+    )
 }
 
 fn land_future_strike(
@@ -6948,6 +6989,7 @@ fn land_future_strike(
 ) {
     let (damage, life_orb) = if strike.reaches(state, target) {
         let mut view = state.clone();
+        view.get_side(&target).get_active().ability = survival_ability(state, target);
         #[cfg(feature = "doubles")]
         if strike.side_ref == target {
             let attacker = BattlePosition {
@@ -6962,10 +7004,6 @@ fn land_future_strike(
                 resolve_future_strike(state, view, target, strike, ins)
             })
         } else {
-            if is_doubles_state(state) {
-                view.get_side(&target).get_active().ability =
-                    effective_ability_focused(state, &target);
-            }
             resolve_future_strike(state, &mut view, target, strike, ins)
         }
         #[cfg(not(feature = "doubles"))]
