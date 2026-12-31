@@ -53,6 +53,45 @@ fn set_moves_on_pkmn_and_call_generate_instructions(
 }
 
 #[test]
+fn test_gen3_endure_changes_only_lethal_damage_and_sturdy_does_not_save() {
+    for (endure, level, expected_damage) in [(true, 32, 32), (true, 100, 99), (false, 100, 100)] {
+        let mut state = State::default();
+        state.side_one.get_active().level = level;
+        state.side_two.get_active().ability = Abilities::STURDY;
+        if endure {
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::ENDURE);
+        }
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::SEISMICTOSS,
+            Choices::SPLASH,
+        );
+        assert_eq!(branches.len(), 1);
+        let damage = Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideTwo,
+            damage_amount: expected_damage,
+        });
+        let hits: Vec<_> = branches[0]
+            .instruction_list
+            .iter()
+            .filter(|i| matches!(i, Instruction::Damage(_)))
+            .collect();
+        assert_eq!(hits, [&damage]);
+        let before = format!("{state:?}");
+        state.apply_instructions(&branches[0].instruction_list);
+        assert_eq!(
+            state.side_two.get_active_immutable().hp,
+            100 - expected_damage
+        );
+        state.reverse_instructions(&branches[0].instruction_list);
+        assert_eq!(format!("{state:?}"), before);
+    }
+}
+
+#[test]
 fn test_regular_move_with_protect_side_condition() {
     let mut state = State::default();
     state.side_one.side_conditions.protect = 1;
