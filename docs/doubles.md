@@ -248,7 +248,7 @@ The path must be the root of a Git checkout at that commit with an empty `git st
 
 ## Move target categories
 
-`src/genx/targets.rs` assigns each move its target category per generation. It was generated from Pokémon Showdown commit `7aa073f`, files `data/moves.ts` and `data/mods/{champions,championsregmb}/moves.ts`. The generator is not in this repository, so edit the file by hand and check each change against those files. The data is distributed under the MIT license in `data/showdown-license.txt`.
+`src/genx/doubles/targets.rs` assigns each move its target category per generation. It was generated from Pokémon Showdown commit `7aa073f`, files `data/moves.ts` and `data/mods/{champions,championsregmb}/moves.ts`. The generator is not in this repository, so edit the file by hand and check each change against those files. The data is distributed under the MIT license in `data/showdown-license.txt`.
 
 ## Security bounds and known limits
 
