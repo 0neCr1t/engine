@@ -632,6 +632,61 @@ fn residual_order_leech_seed_uses_speed_after_priority_actions() {
     );
 }
 
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_sitrus_berry_follows_weather_from_gen7() {
+    let mut state = state_with_hp((201, 400), (400, 400));
+    let holder = state.side_one.get_active();
+    holder.item = Items::SITRUSBERRY;
+    holder.status = PokemonStatus::POISON;
+    state.side_two.get_active().types.1 = PokemonType::GROUND;
+    state.weather.weather_type = Weather::SAND;
+    state.weather.turns_remaining = -1;
+    let sand = damage(SideReference::SideOne, 25);
+    let poison = damage(SideReference::SideOne, 50);
+    let eat = Instruction::ChangeItem(ChangeItemInstruction {
+        side_ref: SideReference::SideOne,
+        current_item: Items::SITRUSBERRY,
+        new_item: Items::NONE,
+    });
+    let restore = heal(SideReference::SideOne, 100);
+    let expected = if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6")) {
+        vec![sand, poison, restore, eat]
+    } else {
+        vec![sand, restore, eat, poison]
+    };
+
+    assert_single_branch(
+        play_turn(&mut state, Choices::SPLASH, Choices::SPLASH),
+        expected,
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_trick_room_starts_with_the_slower_side() {
+    for (trick_room, sides) in [
+        (false, [SideReference::SideOne, SideReference::SideTwo]),
+        (true, [SideReference::SideTwo, SideReference::SideOne]),
+    ] {
+        let mut state = state_with_hp((400, 400), (400, 400));
+        state.side_two.get_active().speed = 50;
+        state.trick_room.active = trick_room;
+        state.trick_room.turns_remaining = if trick_room { 3 } else { 0 };
+        for side in [&mut state.side_one, &mut state.side_two] {
+            side.get_active().status = PokemonStatus::POISON;
+        }
+
+        let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+        assert_eq!(branches.len(), 1);
+        assert_eq!(
+            branches[0].instruction_list[..2],
+            sides.map(|side_ref| damage(side_ref, 50))
+        );
+    }
+}
+
 #[cfg(not(any(feature = "gen2", feature = "gen3", feature = "gen4")))]
 #[test]
 fn residual_order_sand_creates_room_for_grassy_terrain_healing() {

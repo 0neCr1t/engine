@@ -6044,6 +6044,9 @@ pub(crate) fn add_end_of_turn_instructions(
     if state.side_one.force_switch || state.side_two.force_switch {
         return;
     }
+    use PokemonSideCondition as C;
+    use Residual::*;
+
     let mut sides = [*first_move_side, first_move_side.get_other_side()];
     let first_speed = get_effective_speed(state, &sides[0]);
     let second_speed = get_effective_speed(state, &sides[1]);
@@ -6052,18 +6055,94 @@ pub(crate) fn add_end_of_turn_instructions(
     {
         sides.swap(0, 1);
     }
-    for event in residual_events::<true>() {
-        match event {
-            ResidualEvent::Field(step) => {
-                step(state, incoming_instructions, [&sides[0], &sides[1]])
-            }
-            ResidualEvent::Slot(steps) => {
-                for side_ref in sides {
-                    for &step in steps {
-                        singles_residual(state, side_ref, step, incoming_instructions);
-                    }
-                }
-            }
+    let refs = [&sides[0], &sides[1]];
+    let ins = incoming_instructions;
+
+    singles_slot(state, sides, &[Sitrus], ins);
+    if cfg!(feature = "gen4") {
+        expire_side_condition(state, ins, C::Reflect);
+        expire_side_condition(state, ins, C::LightScreen);
+        singles_slot(state, sides, &[GrassyTerrain], ins);
+        expire_side_condition(state, ins, C::Tailwind);
+        singles_slot(state, sides, &[Wish], ins);
+        decrement_weather(state, ins, refs);
+        singles_slot(state, sides, &[WeatherChip], ins);
+        singles_slot(
+            state,
+            sides,
+            &[
+                SpeedBoost,
+                RecoveryItem,
+                LeechSeed,
+                Burn,
+                Poison,
+                ShedSkin,
+                Bind,
+                BadDreams,
+                Timers,
+                Yawn,
+                Orb,
+            ],
+            ins,
+        );
+        singles_slot(state, sides, &[FutureSight], ins);
+        singles_slot(state, sides, &[Perish], ins);
+        decrement_trick_room(state, ins);
+        singles_slot(state, sides, &[Roost], ins);
+        expire_side_condition(state, ins, C::AuroraVeil);
+        decrement_terrain(state, ins, refs);
+        singles_slot(state, sides, &[SlowStart], ins);
+    } else {
+        decrement_weather(state, ins, refs);
+        singles_slot(state, sides, &[WeatherChip], ins);
+        if !cfg!(any(feature = "gen5", feature = "gen6")) {
+            singles_slot(state, sides, &[Sitrus], ins);
+        }
+        singles_slot(state, sides, &[FutureSight], ins);
+        singles_slot(state, sides, &[Wish], ins);
+        singles_slot(
+            state,
+            sides,
+            &[GrassyTerrain, StatusCure, RecoveryItem],
+            ins,
+        );
+        singles_slot(state, sides, &[LeechSeed], ins);
+        singles_slot(state, sides, &[Poison], ins);
+        singles_slot(state, sides, &[Burn], ins);
+        singles_slot(state, sides, &[ShedSkin], ins);
+        if [&state.side_one, &state.side_two]
+            .iter()
+            .any(|side| !side.volatile_statuses.is_empty())
+        {
+            singles_slot(state, sides, &[Bind], ins);
+            singles_slot(state, sides, &[Timers], ins);
+            singles_slot(state, sides, &[Yawn], ins);
+            singles_slot(state, sides, &[Perish], ins);
+            singles_slot(state, sides, &[Roost], ins);
+        }
+        expire_side_condition(state, ins, C::Reflect);
+        expire_side_condition(state, ins, C::LightScreen);
+        expire_side_condition(state, ins, C::Tailwind);
+        expire_side_condition(state, ins, C::AuroraVeil);
+        decrement_trick_room(state, ins);
+        decrement_terrain(state, ins, refs);
+        singles_slot(state, sides, &[BadDreams, SlowStart, SpeedBoost, Orb], ins);
+    }
+    singles_slot(state, sides, &[Form], ins);
+    singles_slot(state, sides, &[Cleanup], ins);
+    singles_slot(state, sides, &[Berry], ins);
+}
+
+#[inline(always)]
+fn singles_slot(
+    state: &mut State,
+    sides: [SideReference; 2],
+    steps: &[Residual],
+    ins: &mut StateInstructions,
+) {
+    for side_ref in sides {
+        for &step in steps {
+            singles_residual(state, side_ref, step, ins);
         }
     }
 }
@@ -6141,6 +6220,7 @@ fn decrement_terrain(
     }
 }
 
+#[inline(always)]
 fn singles_residual(
     state: &mut State,
     side_ref: SideReference,
@@ -6281,7 +6361,7 @@ fn singles_residual(
                 active.hp -= damage_amount;
             }
         }
-        Timer(status) => tick_timed_volatile(state.get_side(&side_ref), side_ref, status, ins),
+        Timers => tick_timed_volatiles(state.get_side(&side_ref), side_ref, ins),
         Yawn => residual_yawn(state.get_side(&side_ref), &side_ref, ins),
         Perish => residual_perish(state.get_side(&side_ref), &side_ref, ins),
         Roost => remove_residual_volatile(state, side_ref, V::ROOST, ins),
@@ -6518,7 +6598,6 @@ fn tick_timed_volatile(
     }
 }
 
-#[cfg(any(feature = "doubles", test))]
 fn tick_timed_volatiles(side: &mut Side, side_ref: SideReference, ins: &mut StateInstructions) {
     for status in PokemonVolatileStatus::TIMED {
         if status != PokemonVolatileStatus::PARTIALLYTRAPPED {
@@ -7377,22 +7456,29 @@ enum Residual {
     RecoveryItem,
     Sitrus,
     Berry,
+    #[cfg(feature = "doubles")]
     AquaRing,
+    #[cfg(feature = "doubles")]
     Ingrain,
     LeechSeed,
     Poison,
     Burn,
+    #[cfg(feature = "doubles")]
     Nightmare,
+    #[cfg(feature = "doubles")]
     Curse,
     Bind,
-    Timer(PokemonVolatileStatus),
+    Timers,
+    #[cfg(feature = "doubles")]
     Octolock,
     Yawn,
     Perish,
     Roost,
     SpeedBoost,
     SlowStart,
+    #[cfg(feature = "doubles")]
     Moody,
+    #[cfg(feature = "doubles")]
     Harvest,
     BadDreams,
     Orb,
@@ -7400,12 +7486,24 @@ enum Residual {
     Cleanup,
 }
 
+#[cfg(feature = "doubles")]
 #[derive(Clone, Copy)]
 enum ResidualEvent {
-    Field(fn(&mut State, &mut StateInstructions, [&SideReference; 2])),
+    Field(fn(&mut State, &mut StateInstructions)),
     Slot(&'static [Residual]),
 }
 
+#[cfg(feature = "doubles")]
+fn expire_weather(state: &mut State, ins: &mut StateInstructions) {
+    decrement_weather(state, ins, RESIDUAL_SIDES);
+}
+
+#[cfg(feature = "doubles")]
+fn expire_terrain(state: &mut State, ins: &mut StateInstructions) {
+    decrement_terrain(state, ins, RESIDUAL_SIDES);
+}
+
+#[inline(always)]
 fn expire_side_condition(
     state: &mut State,
     ins: &mut StateInstructions,
@@ -7430,180 +7528,89 @@ fn expire_side_condition(
     }
 }
 
-fn residual_events<const SINGLES: bool>() -> impl Iterator<Item = ResidualEvent> {
+#[cfg(feature = "doubles")]
+fn residual_events() -> &'static [ResidualEvent] {
     use PokemonSideCondition as C;
-    use PokemonVolatileStatus as V;
     use Residual::*;
     use ResidualEvent::{Field, Slot};
 
-    const REFLECT: ResidualEvent = Field(|s, i, _| expire_side_condition(s, i, C::Reflect));
-    const LIGHT_SCREEN: ResidualEvent =
-        Field(|s, i, _| expire_side_condition(s, i, C::LightScreen));
-    const SAFEGUARD: ResidualEvent = Field(|s, i, _| expire_side_condition(s, i, C::Safeguard));
-    const MIST: ResidualEvent = Field(|s, i, _| expire_side_condition(s, i, C::Mist));
-    const TAILWIND: ResidualEvent = Field(|s, i, _| expire_side_condition(s, i, C::Tailwind));
-    const LUCKY_CHANT: ResidualEvent = Field(|s, i, _| expire_side_condition(s, i, C::LuckyChant));
-    const AURORA_VEIL: ResidualEvent = Field(|s, i, _| expire_side_condition(s, i, C::AuroraVeil));
-    const SINGLES_SCREENS: &[ResidualEvent] = &[REFLECT, LIGHT_SCREEN, TAILWIND, AURORA_VEIL];
-    const GEN4_SINGLES_SCREENS: &[ResidualEvent] =
-        &[REFLECT, LIGHT_SCREEN, Slot(&[GrassyTerrain]), TAILWIND];
-    const GEN4_DOUBLES_SCREENS: &[ResidualEvent] = &[
+    const REFLECT: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::Reflect));
+    const LIGHT_SCREEN: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::LightScreen));
+    const SAFEGUARD: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::Safeguard));
+    const MIST: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::Mist));
+    const TAILWIND: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::Tailwind));
+    const LUCKY_CHANT: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::LuckyChant));
+    const AURORA_VEIL: ResidualEvent = Field(|s, i| expire_side_condition(s, i, C::AuroraVeil));
+    if cfg!(feature = "gen4") {
+        return &[
+            REFLECT,
+            LIGHT_SCREEN,
+            MIST,
+            SAFEGUARD,
+            TAILWIND,
+            LUCKY_CHANT,
+            AURORA_VEIL,
+            Slot(&[Wish]),
+            Field(expire_weather),
+            Slot(&[WeatherChip]),
+            Slot(&[
+                Ingrain,
+                AquaRing,
+                SpeedBoost,
+                StatusCure,
+                RecoveryItem,
+                LeechSeed,
+                Burn,
+                Poison,
+                Nightmare,
+                Curse,
+                Bind,
+                BadDreams,
+                Yawn,
+                Orb,
+            ]),
+            Slot(&[FutureSight]),
+            Slot(&[Perish]),
+            Field(decrement_trick_room),
+            Field(expire_terrain),
+            Slot(&[Roost]),
+            Slot(&[Cleanup]),
+        ];
+    }
+    &[
+        Field(expire_weather),
+        Slot(&[WeatherChip]),
+        Slot(&[FutureSight]),
+        Slot(&[Wish]),
+        Slot(&[GrassyTerrain]),
+        Slot(&[StatusCure]),
+        Slot(&[RecoveryItem]),
+        Slot(&[AquaRing]),
+        Slot(&[Ingrain]),
+        Slot(&[LeechSeed]),
+        Slot(&[Poison]),
+        Slot(&[Burn]),
+        Slot(&[Nightmare]),
+        Slot(&[Curse]),
+        Slot(&[Bind]),
+        Slot(&[Octolock]),
+        Slot(&[Yawn]),
+        Slot(&[Perish]),
+        Slot(&[Roost]),
         REFLECT,
         LIGHT_SCREEN,
-        MIST,
         SAFEGUARD,
+        MIST,
         TAILWIND,
         LUCKY_CHANT,
         AURORA_VEIL,
-    ];
-    const DOUBLES_SCREENS: &[ResidualEvent] = &[
-        REFLECT,
-        LIGHT_SCREEN,
-        SAFEGUARD,
-        MIST,
-        TAILWIND,
-        LUCKY_CHANT,
-        AURORA_VEIL,
-    ];
-    const TRICK_ROOM: ResidualEvent = Field(|s, i, _| decrement_trick_room(s, i));
-    const WEATHER: &[ResidualEvent] = &[Field(decrement_weather), Slot(&[WeatherChip])];
-
-    let agenda: [&'static [ResidualEvent]; 10] = if cfg!(feature = "gen4") {
-        [
-            if SINGLES { &[Slot(&[Sitrus])] } else { &[] },
-            if SINGLES {
-                GEN4_SINGLES_SCREENS
-            } else {
-                GEN4_DOUBLES_SCREENS
-            },
-            &[Slot(&[Wish])],
-            WEATHER,
-            if SINGLES {
-                &[Slot(&[
-                    Ingrain,
-                    AquaRing,
-                    SpeedBoost,
-                    RecoveryItem,
-                    LeechSeed,
-                    Burn,
-                    Poison,
-                    ShedSkin,
-                    Nightmare,
-                    Curse,
-                    Bind,
-                    BadDreams,
-                    Timer(V::DISABLE),
-                    Timer(V::MAGNETRISE),
-                    Timer(V::HEALBLOCK),
-                    Timer(V::EMBARGO),
-                    Timer(V::THROATCHOP),
-                    Yawn,
-                    Orb,
-                ])]
-            } else {
-                &[Slot(&[
-                    Ingrain,
-                    AquaRing,
-                    SpeedBoost,
-                    StatusCure,
-                    RecoveryItem,
-                    LeechSeed,
-                    Burn,
-                    Poison,
-                    Nightmare,
-                    Curse,
-                    Bind,
-                    BadDreams,
-                    Yawn,
-                    Orb,
-                ])]
-            },
-            &[Slot(&[FutureSight]), Slot(&[Perish]), TRICK_ROOM],
-            if SINGLES {
-                &[Slot(&[Roost]), AURORA_VEIL, Field(decrement_terrain)]
-            } else {
-                &[Field(decrement_terrain), Slot(&[Roost])]
-            },
-            if SINGLES {
-                &[Slot(&[SlowStart]), Slot(&[Form])]
-            } else {
-                &[]
-            },
-            &[Slot(&[Cleanup])],
-            if SINGLES { &[Slot(&[Berry])] } else { &[] },
-        ]
-    } else {
-        [
-            if SINGLES { &[Slot(&[Sitrus])] } else { &[] },
-            WEATHER,
-            &[Slot(&[FutureSight]), Slot(&[Wish])],
-            if SINGLES {
-                &[Slot(&[GrassyTerrain, StatusCure, RecoveryItem])]
-            } else {
-                &[
-                    Slot(&[GrassyTerrain]),
-                    Slot(&[StatusCure]),
-                    Slot(&[RecoveryItem]),
-                ]
-            },
-            &[
-                Slot(&[AquaRing]),
-                Slot(&[Ingrain]),
-                Slot(&[LeechSeed]),
-                Slot(&[Poison]),
-                Slot(&[Burn]),
-            ],
-            if SINGLES { &[Slot(&[ShedSkin])] } else { &[] },
-            &[
-                Slot(&[Nightmare]),
-                Slot(&[Curse]),
-                Slot(&[Bind]),
-                Slot(&[Octolock]),
-            ],
-            if SINGLES {
-                &[
-                    Slot(&[Timer(V::DISABLE)]),
-                    Slot(&[Timer(V::MAGNETRISE)]),
-                    Slot(&[Timer(V::HEALBLOCK)]),
-                    Slot(&[Timer(V::EMBARGO)]),
-                    Slot(&[Timer(V::THROATCHOP)]),
-                ]
-            } else {
-                &[]
-            },
-            &[Slot(&[Yawn]), Slot(&[Perish]), Slot(&[Roost])],
-            if SINGLES {
-                SINGLES_SCREENS
-            } else {
-                DOUBLES_SCREENS
-            },
-        ]
-    };
-    let tail: &[ResidualEvent] = if cfg!(feature = "gen4") {
-        &[]
-    } else if SINGLES {
-        &[
-            TRICK_ROOM,
-            Field(decrement_terrain),
-            Slot(&[BadDreams, Harvest, SlowStart, SpeedBoost, Moody, Orb]),
-            Slot(&[Form]),
-            Slot(&[Cleanup]),
-            Slot(&[Berry]),
-        ]
-    } else {
-        &[
-            TRICK_ROOM,
-            Field(decrement_terrain),
-            Slot(&[BadDreams, Harvest, SlowStart, SpeedBoost, Moody]),
-            Slot(&[Orb]),
-            Slot(&[Form]),
-            Slot(&[Cleanup]),
-        ]
-    };
-    IntoIterator::into_iter(agenda)
-        .flatten()
-        .chain(tail)
-        .copied()
+        Field(decrement_trick_room),
+        Field(expire_terrain),
+        Slot(&[BadDreams, Harvest, SlowStart, SpeedBoost, Moody]),
+        Slot(&[Orb]),
+        Slot(&[Form]),
+        Slot(&[Cleanup]),
+    ]
 }
 
 #[cfg(feature = "doubles")]
@@ -7643,7 +7650,7 @@ fn residual_pending(state: &mut State, pos: &BattlePosition, event: Residual) ->
                 ])
                 || (cfg!(feature = "gen4") && has_ability(&[Abilities::HYDRATION]))
         }
-        FutureSight | Wish | ShedSkin | Sitrus | Berry | Timer(_) => unreachable!(),
+        FutureSight | Wish | ShedSkin | Sitrus | Berry | Timers => unreachable!(),
         GrassyTerrain => {
             state.terrain_is_active(&Terrain::GRASSYTERRAIN)
                 && active.hp < active.maxhp
@@ -7752,7 +7759,7 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
     speeds.sort_by_key(|(_, speed)| std::cmp::Reverse(*speed));
     let mut branches = vec![StateInstructions::default()];
     let mut next = Vec::new();
-    for event in residual_events::<false>() {
+    for &event in residual_events() {
         for mut branch in branches.drain(..) {
             state.apply_instructions(&branch.instruction_list);
             if state.battle_has_ended() {
@@ -7762,7 +7769,7 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
             }
             match event {
                 ResidualEvent::Field(step) => {
-                    step(state, &mut branch, RESIDUAL_SIDES);
+                    step(state, &mut branch);
                     state.reverse_instructions(&branch.instruction_list);
                     next.push(branch);
                 }
@@ -8412,7 +8419,7 @@ fn residual_on_focused_slot(
             residual_protect(state.get_side(&side_ref), &side_ref, ins);
             release_disabled_rampage(state, &side_ref, ins);
         }
-        FutureSight | LeechSeed | Moody | Harvest | ShedSkin | Sitrus | Berry | Timer(_) => {
+        FutureSight | LeechSeed | Moody | Harvest | ShedSkin | Sitrus | Berry | Timers => {
             unreachable!()
         }
     }

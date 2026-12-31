@@ -99,6 +99,8 @@ PP" row in
   In gen4 Wish precedes weather and most Pokémon effects share order 10.
   From gen5, weather precedes Future Sight and Wish. Recovery effects such as
   Leftovers precede Leech Seed and status damage, and status orbs follow them.
+  Sitrus Berry is checked before and after the phase, and from gen7 also after
+  the weather.
 - In gen2 and gen3 the game brings in the replacement of a Pokémon that a move
   knocks out before the end of turn. The engine runs the end of turn first, so a
   single replacement takes none of its effects on that turn.
