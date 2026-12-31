@@ -7646,8 +7646,8 @@ fn residual_events() -> &'static [ResidualEvent] {
         Field(decrement_trick_room),
         Field(expire_terrain),
         Slot(&[BadDreams, Harvest, SlowStart, SpeedBoost, Moody, Orb]),
-        Slot(&[Berry]),
         Slot(&[Form]),
+        Slot(&[Berry]),
         Slot(&[Cleanup]),
     ]
 }
@@ -7905,7 +7905,10 @@ fn residual_order_observable(
     let interacting = pending.iter().any(|(pos, _)| {
         steps.iter().any(|&step| match step {
             Residual::LeechSeed => residual_pending(state, pos, step),
-            Residual::StatusCure => effective_ability_at(state, pos) == Abilities::HEALER,
+            Residual::StatusCure => {
+                effective_ability_at(state, pos) == Abilities::HEALER
+                    && residual_pending(state, pos, step)
+            }
             _ => false,
         })
     });

@@ -26051,6 +26051,38 @@ fn test_primal_weather_stays_while_another_holder_is_active() {
 }
 
 #[test]
+fn test_primal_weather_stays_when_a_holder_leaves_and_the_foe_keeps_it() {
+    for hp in [0, 100] {
+        let mut state = State::default();
+        for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+            state.get_side(&side_ref).get_active().ability = Abilities::PRIMORDIALSEA;
+        }
+        state.side_two.get_active().hp = hp;
+        state.weather.weather_type = Weather::HEAVYRAIN;
+        state.weather.turns_remaining = -1;
+        let foe_move = if hp == 0 {
+            MoveChoice::None
+        } else {
+            MoveChoice::Move(PokemonMoveIndex::M0)
+        };
+
+        let branches = generate_instructions_from_move_pair(
+            &mut state,
+            &foe_move,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            false,
+        );
+
+        assert!(!branches.is_empty());
+        for branch in branches {
+            state.apply_instructions(&branch.instruction_list);
+            assert_eq!(state.weather.weather_type, Weather::HEAVYRAIN);
+            state.reverse_instructions(&branch.instruction_list);
+        }
+    }
+}
+
+#[test]
 fn test_primal_weather_ends_before_the_next_move() {
     let mut state = State::default();
     state.side_one.get_active().ability = Abilities::PRIMORDIALSEA;

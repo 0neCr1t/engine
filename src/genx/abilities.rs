@@ -1840,6 +1840,12 @@ fn end_strong_weather(
     {
         return;
     }
+    let rival = state
+        .get_side_immutable(&side_ref.get_other_side())
+        .get_active_immutable();
+    if rival.hp > 0 && rival.ability == ability {
+        return;
+    }
     set_weather(state, Weather::NONE, -1, instructions);
 }
 
@@ -1856,11 +1862,9 @@ pub(crate) fn end_fainted_strong_weather(state: &mut State, instructions: &mut S
         return;
     }
     for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
-        let (side, other) = state.get_both_sides_immutable(&side_ref);
-        let holder = side.get_active_immutable();
-        let rival = other.get_active_immutable();
+        let holder = state.get_side_immutable(&side_ref).get_active_immutable();
         let ability = holder.ability;
-        if holder.hp == 0 && (rival.hp == 0 || rival.ability != ability) {
+        if holder.hp == 0 {
             end_strong_weather(state, &side_ref, 0, ability, instructions);
         }
     }

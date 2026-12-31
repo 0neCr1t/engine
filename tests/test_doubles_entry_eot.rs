@@ -1133,6 +1133,21 @@ fn residual_speed_ties_branch_only_when_observable() {
         assert_eq!(side.pokemon[PokemonIndex::P1].hp, 90);
     }
 
+    #[cfg(not(feature = "gen4"))]
+    {
+        let mut state = battle();
+        for side in [&mut state.side_one, &mut state.side_two] {
+            for index in [PokemonIndex::P0, PokemonIndex::P1] {
+                let pokemon = &mut side.pokemon[index];
+                pokemon.speed = 100;
+                pokemon.ability = Abilities::HEALER;
+                pokemon.item = Items::LEFTOVERS;
+                pokemon.hp = 100;
+            }
+        }
+        assert_eq!(turn(&mut state, PASS, PASS).len(), 1);
+    }
+
     state.side_one.pokemon[PokemonIndex::P0].hp = 1;
     state.side_one.pokemon[PokemonIndex::P0].item = Items::NONE;
     let branches = turn(&mut state, PASS, PASS);
@@ -2131,7 +2146,7 @@ fn faster_orb_acts_before_the_slower_speed_boost_and_bad_dreams() {
     let branches = turn(&mut state, PASS, PASS);
     let list = &branches[0].instruction_list;
     let position = |wanted: &Instruction| list.iter().position(|i| i == wanted).unwrap();
-    assert!(position(&burned) < position(&dreams), "{list:?}");
+    assert!(position(&burned) < position(&dreams), "{:?}", list);
 }
 
 #[cfg(not(feature = "gen4"))]
@@ -2147,4 +2162,21 @@ fn a_berry_is_eaten_after_the_bad_dreams_of_a_slower_position() {
     let after = apply(&state, &branches[0]);
     assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 110);
     assert_eq!(after.side_two.pokemon[PokemonIndex::P0].item, Items::NONE);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+#[test]
+fn a_form_change_comes_before_the_berry() {
+    let mut state = battle();
+    let minior = &mut state.side_one.pokemon[PokemonIndex::P0];
+    minior.id = PokemonName::MINIORMETEOR;
+    minior.ability = Abilities::SHIELDSDOWN;
+    minior.item = Items::SITRUSBERRY;
+    minior.status = PokemonStatus::BURN;
+    minior.hp = minior.maxhp / 2 + 1;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    let minior = &after.side_one.pokemon[PokemonIndex::P0];
+    assert_eq!(minior.item, Items::NONE);
+    assert_eq!(minior.id, PokemonName::MINIOR);
 }
