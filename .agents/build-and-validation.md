@@ -28,21 +28,19 @@ cargo fmt -- --check
 
 ### Golden corpus (Git Bash from PowerShell)
 
-The corpus in `../.docs/doubles/golden` is local to the maintainer: it is not part
-of this repository or published. Without it, report this gate as not run. In a
-checkout whose parent folder does not hold the corpus, such as a separate Git
-worktree, use its absolute path instead.
+Run it when a change can reach singles. The same scripts run on Linux:
+[tests/golden/README.md](../tests/golden/README.md) explains them and how to
+update the expected output.
 
 ```powershell
 $pokeBash = 'C:\Program Files\Git\bin\bash.exe'
-$pokeRepo = (Get-Location).Path
-& $pokeBash ../.docs/doubles/golden/run_golden.sh $pokeRepo "$pokeScratch/golden-target" "$pokeScratch/golden-actual"
+& $pokeBash tests/golden/run_golden.sh . "$pokeScratch/golden-target" "$pokeScratch/golden-actual"
 if ($LASTEXITCODE -ne 0) { throw 'Singles golden run failed' }
-& $pokeBash ../.docs/doubles/golden/compare.sh "$pokeScratch/golden-actual"
+& $pokeBash tests/golden/compare.sh "$pokeScratch/golden-actual"
 if ($LASTEXITCODE -ne 0) { throw 'Singles golden differs' }
-& $pokeBash ../.docs/doubles/golden/run_golden.sh $pokeRepo "$pokeScratch/golden-target" "$pokeScratch/golden-doubles" doubles
+& $pokeBash tests/golden/run_golden.sh . "$pokeScratch/golden-target" "$pokeScratch/golden-doubles" doubles
 if ($LASTEXITCODE -ne 0) { throw 'Doubles-enabled golden run failed' }
-& $pokeBash ../.docs/doubles/golden/compare.sh "$pokeScratch/golden-doubles"
+& $pokeBash tests/golden/compare.sh "$pokeScratch/golden-doubles"
 if ($LASTEXITCODE -ne 0) { throw 'Doubles-enabled golden differs' }
 ```
 
