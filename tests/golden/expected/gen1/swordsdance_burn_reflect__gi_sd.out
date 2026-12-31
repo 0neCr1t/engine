@@ -1,0 +1,15 @@
+Index: 0
+StateInstruction: 
+	Percentage: 94.117645
+	Instructions:
+		Damage SideOne: 100
+		Boost SideOne Attack: 2
+		ApplyVolatileStatus SideOne: GEN1BURNNULLIFY
+		Damage SideOne: 12
+
+Index: 1
+StateInstruction: 
+	Percentage: 5.882353
+	Instructions:
+		Damage SideOne: 160
+
