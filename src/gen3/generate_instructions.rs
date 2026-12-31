@@ -255,7 +255,9 @@ fn generate_instructions_from_switch(
             .push(spikes_dmg_instruction);
     }
 
-    ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
+    if state.get_side(&switching_side_ref).get_active().hp > 0 {
+        ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
+    }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
 }
