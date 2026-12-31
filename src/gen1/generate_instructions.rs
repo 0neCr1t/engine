@@ -2,7 +2,7 @@ use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_special_effect,
     modify_choice,
 };
-use super::damage_calc::{calculate_damage, DamageRolls};
+use super::damage_calc::{calculate_damage, has_fixed_damage, DamageRolls};
 use super::state::{MoveChoice, PokemonVolatileStatus};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, MultiHitMove, Secondary,
@@ -1166,7 +1166,7 @@ pub fn generate_instructions_from_move(
     let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
     let crit_instructions: Option<StateInstructions>;
 
-    if average_damage < defender_side.get_active().hp {
+    if average_damage < defender_side.get_active().hp && !has_fixed_damage(choice.move_id) {
         let crit_rate = attacker_side.get_active().crit_rate(&choice.move_id);
         let mut crit = incoming_instructions.clone();
         crit.update_percentage(crit_rate);
@@ -1698,21 +1698,9 @@ pub fn calculate_damage_rolls(
         choice.flags.charge = false;
     }
 
-    let attacker_active = state
-        .get_side_immutable(attacking_side_ref)
-        .get_active_immutable();
-    let defender_active = state
-        .get_side_immutable(&attacking_side_ref.get_other_side())
-        .get_active_immutable();
-    match choice.move_id {
-        Choices::SEISMICTOSS | Choices::NIGHTSHADE => {
-            return Some(vec![attacker_active.level as i16]);
-        }
-        Choices::SUPERFANG => {
-            return Some(vec![defender_active.hp / 2]);
-        }
-
-        _ => {}
+    if has_fixed_damage(choice.move_id) {
+        return calculate_damage(&state, attacking_side_ref, &choice, DamageRolls::Max)
+            .map(|(damage, _)| vec![damage]);
     }
 
     before_move(

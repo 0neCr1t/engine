@@ -1,5 +1,5 @@
 use super::state::PokemonVolatileStatus;
-use crate::choices::{Choice, MoveCategory};
+use crate::choices::{Choice, Choices, MoveCategory};
 use crate::state::{
     Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType, Side, SideReference, State,
 };
@@ -142,6 +142,13 @@ fn common_pkmn_damage_calc(
     damage * damage_modifier
 }
 
+pub fn has_fixed_damage(move_id: Choices) -> bool {
+    matches!(
+        move_id,
+        Choices::SEISMICTOSS | Choices::NIGHTSHADE | Choices::SUPERFANG
+    )
+}
+
 pub fn calculate_damage(
     state: &State,
     attacking_side: &SideReference,
@@ -151,10 +158,9 @@ pub fn calculate_damage(
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
     if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
         return None;
-    } else if choice.base_power == 0.0
-        || defending_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::FLY)
+    } else if defending_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::FLY)
         || defending_side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::DIG)
@@ -164,6 +170,15 @@ pub fn calculate_damage(
 
     let attacker = attacking_side.get_active_immutable();
     let defender = defending_side.get_active_immutable();
+
+    if has_fixed_damage(choice.move_id) {
+        return choice
+            .move_id
+            .fixed_damage(attacker, defender)
+            .map(|damage| (damage, damage));
+    } else if choice.base_power == 0.0 {
+        return Some((0, 0));
+    }
 
     let (attacking_stat, defending_stat, boosted_attacking_stat, boosted_defending_stat);
     if choice.category == MoveCategory::Physical {

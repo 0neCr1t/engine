@@ -2,7 +2,7 @@
 
 use poke_engine::choices::{Choices, MOVES};
 use poke_engine::engine::generate_instructions::{
-    generate_instructions_from_move_pair, moves_first, MAX_SLEEP_TURNS,
+    calculate_damage_rolls, generate_instructions_from_move_pair, moves_first, MAX_SLEEP_TURNS,
 };
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus};
 use poke_engine::instruction::{
@@ -1316,4 +1316,258 @@ fn test_mustrecharge_move_only_allows_none() {
         ],
     );
     assert_eq!(expected_options, options);
+}
+
+fn generate_with_round_trip(
+    state: &mut State,
+    move_one: Choices,
+    move_two: Choices,
+) -> Vec<StateInstructions> {
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(state, move_one, move_two);
+    let before_state_string = format!("{:?}", state);
+    for branch in &instructions {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before_state_string, format!("{:?}", state));
+    }
+    instructions
+}
+
+fn state_with_bulky_target() -> State {
+    let mut state = State::default();
+    state.side_two.get_active().hp = 400;
+    state.side_two.get_active().maxhp = 400;
+    state
+}
+
+fn state_with_substituted_target(substitute_health: i16) -> State {
+    let mut state = state_with_bulky_target();
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    state.side_two.substitute_health = substitute_health;
+    state
+}
+
+fn damage_side_two(damage_amount: i16) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount,
+    })
+}
+
+fn damage_side_two_substitute(damage_amount: i16) -> Instruction {
+    Instruction::DamageSubstitute(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount,
+    })
+}
+
+fn remove_side_two_substitute() -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideTwo,
+        volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+    })
+}
+
+fn single_branch(instruction_list: Vec<Instruction>) -> Vec<StateInstructions> {
+    vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list,
+    }]
+}
+
+fn super_fang_branches(instruction_list: Vec<Instruction>) -> Vec<StateInstructions> {
+    vec![
+        StateInstructions {
+            percentage: 10.000002,
+            instruction_list: vec![],
+        },
+        StateInstructions {
+            percentage: 90.0,
+            instruction_list,
+        },
+    ]
+}
+
+#[test]
+fn test_night_shade_deals_user_level_to_a_normal_type() {
+    let mut state = state_with_bulky_target();
+    state.side_one.get_active().level = 68;
+    state.side_two.get_active().types.0 = PokemonType::NORMAL;
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::NIGHTSHADE, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![damage_side_two(68)]),
+        vec_of_instructions
+    );
+}
+
+#[test]
+fn test_super_fang_halves_the_current_hp_of_a_ghost_type() {
+    let mut state = state_with_bulky_target();
+    state.side_two.get_active().hp = 303;
+    state.side_two.get_active().types.0 = PokemonType::GHOST;
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::SUPERFANG, Choices::SPLASH);
+
+    assert_eq!(
+        super_fang_branches(vec![damage_side_two(151)]),
+        vec_of_instructions
+    );
+}
+
+#[test]
+fn test_fixed_damage_is_capped_at_the_target_hp() {
+    let mut state = state_with_bulky_target();
+    state.side_two.get_active().hp = 50;
+
+    let seismic_toss = generate_with_round_trip(&mut state, Choices::SEISMICTOSS, Choices::SPLASH);
+    let night_shade = generate_with_round_trip(&mut state, Choices::NIGHTSHADE, Choices::SPLASH);
+
+    assert_eq!(single_branch(vec![damage_side_two(50)]), seismic_toss);
+    assert_eq!(single_branch(vec![damage_side_two(50)]), night_shade);
+}
+
+#[test]
+fn test_seismic_toss_breaks_a_weak_substitute_without_hurting_its_owner() {
+    let mut state = state_with_substituted_target(60);
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::SEISMICTOSS, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            damage_side_two_substitute(60),
+            remove_side_two_substitute(),
+        ]),
+        vec_of_instructions
+    );
+}
+
+#[test]
+fn test_seismic_toss_takes_the_user_level_from_a_strong_substitute() {
+    let mut state = state_with_substituted_target(150);
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::SEISMICTOSS, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![damage_side_two_substitute(100)]),
+        vec_of_instructions
+    );
+}
+
+#[test]
+fn test_seismic_toss_without_substitute_deals_the_user_level() {
+    let mut state = state_with_bulky_target();
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::SEISMICTOSS, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![damage_side_two(100)]),
+        vec_of_instructions
+    );
+}
+
+#[test]
+fn test_night_shade_goes_to_the_substitute() {
+    let mut state = state_with_substituted_target(60);
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::NIGHTSHADE, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            damage_side_two_substitute(60),
+            remove_side_two_substitute(),
+        ]),
+        vec_of_instructions
+    );
+}
+
+#[test]
+fn test_super_fang_damages_the_substitute_by_half_the_hp_behind_it() {
+    let mut state = state_with_substituted_target(150);
+    state.side_two.get_active().hp = 101;
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::SUPERFANG, Choices::SPLASH);
+
+    assert_eq!(
+        super_fang_branches(vec![damage_side_two_substitute(50)]),
+        vec_of_instructions
+    );
+}
+
+#[test]
+fn test_fixed_damage_misses_a_digging_target() {
+    let mut state = state_with_bulky_target();
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::DIG);
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::NIGHTSHADE, Choices::SPLASH);
+
+    assert_eq!(single_branch(vec![]), vec_of_instructions);
+}
+
+#[test]
+fn test_calculate_damage_matches_the_fixed_damage_instructions() {
+    for (move_id, target_hp, expected_damage) in [
+        (Choices::SEISMICTOSS, 400, 100),
+        (Choices::NIGHTSHADE, 400, 100),
+        (Choices::SUPERFANG, 303, 151),
+        (Choices::SUPERFANG, 1, 1),
+    ] {
+        let mut state = state_with_bulky_target();
+        state.side_two.get_active().hp = target_hp;
+
+        let damage_rolls = calculate_damage_rolls(
+            state.clone(),
+            &SideReference::SideOne,
+            MOVES.get(&move_id).unwrap().clone(),
+            MOVES.get(&Choices::SPLASH).unwrap(),
+        );
+        let vec_of_instructions = generate_with_round_trip(&mut state, move_id, Choices::SPLASH);
+
+        assert_eq!(Some(vec![expected_damage]), damage_rolls);
+        assert_eq!(
+            vec![damage_side_two(expected_damage)],
+            vec_of_instructions.last().unwrap().instruction_list
+        );
+    }
+}
+
+#[test]
+fn test_counter_returns_twice_the_seismic_toss_damage() {
+    let mut state = state_with_bulky_target();
+    state.use_damage_dealt = true;
+    state.side_one.get_active().hp = 400;
+    state.side_one.get_active().maxhp = 400;
+
+    let vec_of_instructions =
+        generate_with_round_trip(&mut state, Choices::SEISMICTOSS, Choices::COUNTER);
+
+    assert_eq!(
+        single_branch(vec![
+            damage_side_two(100),
+            Instruction::ChangeDamageDealtDamage(ChangeDamageDealtDamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_change: 100,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 200,
+            }),
+        ]),
+        vec_of_instructions
+    );
 }
