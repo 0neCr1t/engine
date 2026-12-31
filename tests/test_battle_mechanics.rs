@@ -51,6 +51,11 @@ pub fn generate_instructions_with_state_assertion(
         generate_instructions_from_move_pair(state, side_one_move, side_two_move, false);
     let after_state_string = format!("{:?}", state);
     assert_eq!(before_state_string, after_state_string);
+    for branch in &instructions {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before_state_string, format!("{:?}", state));
+    }
     instructions
 }
 

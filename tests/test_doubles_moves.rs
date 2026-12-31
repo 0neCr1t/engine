@@ -14,7 +14,8 @@ use poke_engine::engine::state::{
 };
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeStatusInstruction,
-    DamageInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+    ChangeVolatileStatusDurationInstruction, DamageInstruction, DecrementPPInstruction,
+    Instruction, RemoveVolatileStatusInstruction, StateInstructions,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -1750,7 +1751,7 @@ fn sleep_clause_is_off_in_doubles() {
             spend_pp.clone(),
             sleep(P0),
             Instruction::SwapSlots(A),
-            spend_pp,
+            spend_pp.clone(),
             Instruction::SwapSlots(B),
             sleep(P1),
             Instruction::SwapSlots(B),
@@ -1768,16 +1769,40 @@ fn sleep_clause_is_off_in_doubles() {
         [PASS, PASS],
         false,
     );
-    assert_eq!(applied.len(), 1);
+    let yawn_timer = |amount| {
+        Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+            side_ref: B,
+            volatile_status: PokemonVolatileStatus::YAWN,
+            amount,
+        })
+    };
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            spend_pp,
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::YAWN,
+            }),
+            yawn_timer(1),
+        ],
+    }];
+    assert_eq!(expected_instructions, applied);
+
     let mut drowsy = apply(&yawn, &applied[0]);
-    assert!(drowsy
-        .side_two
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::YAWN));
     let ended = simulate(&mut drowsy, [PASS, PASS], [PASS, PASS], false);
-    assert_eq!(ended.len(), 1);
-    let after = apply(&drowsy, &ended[0]);
-    assert_eq!(after.side_two.pokemon[P0].status, PokemonStatus::SLEEP);
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::YAWN,
+            }),
+            yawn_timer(-1),
+            sleep(P0),
+        ],
+    }];
+    assert_eq!(expected_instructions, ended);
 }
 
 #[test]
