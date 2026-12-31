@@ -391,10 +391,11 @@ mod budget_tests {
 mod iterative_tests {
     use super::*;
     use crate::choices::Choices;
+    use crate::mcts::perform_mcts;
     use crate::state::PokemonMoveIndex;
+    use std::thread;
 
-    #[test]
-    fn deepening_reaches_the_representable_limit_before_the_budget() {
+    fn single_option_state() -> State {
         let mut state = State::default();
         for side in [&mut state.side_one, &mut state.side_two] {
             for pokemon in side.pokemon.pkmn.iter_mut().skip(1) {
@@ -411,6 +412,12 @@ mod iterative_tests {
                 active.moves[&index].disabled = true;
             }
         }
+        state
+    }
+
+    #[test]
+    fn deepening_reaches_the_representable_limit_before_the_budget() {
+        let mut state = single_option_state();
         let before = state.serialize();
         let (one, two) = get_all_side_options(&state);
         assert_eq!((one.len(), two.len()), (1, 1));
@@ -424,6 +431,25 @@ mod iterative_tests {
         assert_eq!(scores, vec![evaluate(&state)]);
         assert_eq!(depth, i8::MAX);
         assert_eq!(state.serialize(), before);
+    }
+
+    #[test]
+    fn mcts_depth_does_not_consume_the_stack() {
+        let search = || {
+            let mut state = single_option_state();
+            let before = state.serialize();
+            let (one, two) = get_all_side_options(&state);
+            let result = perform_mcts(&mut state, one, two, Duration::ZERO, 1500);
+            assert_eq!(result.iteration_count, 1500);
+            assert_eq!(state.serialize(), before);
+        };
+
+        thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(search)
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]
