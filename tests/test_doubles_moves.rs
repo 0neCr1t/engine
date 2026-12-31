@@ -4128,6 +4128,160 @@ fn beat_up_only_loses_its_first_hit_on_the_disguise() {
     );
 }
 
+fn final_gambit_state(user: SideReference, target_hp: i16) -> State {
+    let mut state = battle();
+    for side in [A, B] {
+        state.get_side(&side).pokemon[P1].hp = 0;
+    }
+    set_move(&mut state, user, P0, Choices::FINALGAMBIT);
+    state.get_side(&user.get_other_side()).pokemon[P0].hp = target_hp;
+    state
+}
+
+fn final_gambit_turn(
+    state: &mut State,
+    user: SideReference,
+    user_action: SlotChoice,
+    reply: SlotChoice,
+) -> Vec<StateInstructions> {
+    let attack = [user_action, PASS];
+    let answer = [reply, PASS];
+    if user == A {
+        simulate(state, attack, answer, false)
+    } else {
+        simulate(state, answer, attack, false)
+    }
+}
+
+fn target_side_wins(user: SideReference) -> f32 {
+    if user == A || cfg!(feature = "gen4") {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+#[test]
+fn final_gambit_lets_the_target_side_win_a_double_knockout() {
+    let attack = action(SlotTarget::Foe(0));
+    for user in [A, B] {
+        let target = user.get_other_side();
+        let mut state = final_gambit_state(user, 1);
+        let out = final_gambit_turn(&mut state, user, attack, PASS);
+        assert_eq!(out.len(), 1);
+        let damaged_side = |side_ref, damage_amount| {
+            Instruction::Damage(DamageInstruction {
+                side_ref,
+                damage_amount,
+            })
+        };
+        let last_faint = |side_ref, amount| {
+            Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                side_ref,
+                side_condition: PokemonSideCondition::LastFaint,
+                amount,
+            })
+        };
+        let mut expected = vec![
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: user,
+                move_index: M0,
+                amount: 1,
+            }),
+            damaged_side(target, 1),
+            damaged_side(user, 200),
+        ];
+        if !cfg!(feature = "gen4") {
+            expected.extend([
+                last_faint(user, 1),
+                last_faint(user, -1),
+                last_faint(target, 1),
+            ]);
+        }
+        assert_eq!(out[0].instruction_list, expected);
+        assert_eq!(
+            apply(&state, &out[0]).battle_is_over(),
+            target_side_wins(user)
+        );
+
+        state.get_side(&user).pokemon[P0].speed = 1;
+        state.get_side(&user).pokemon[P0].status = PokemonStatus::SLEEP;
+        state.get_side(&user).pokemon[P0].rest_turns = 3;
+        state.get_side(&user).pokemon[P0].replace_move(M0, Choices::SLEEPTALK);
+        state.get_side(&user).pokemon[P0].replace_move(PokemonMoveIndex::M1, Choices::FINALGAMBIT);
+        let out = final_gambit_turn(&mut state, user, action(SlotTarget::None), PASS);
+        assert!(!out.is_empty());
+        for branch in out {
+            let after = apply(&state, &branch);
+            assert_eq!(after.get_side_immutable(&user).pokemon[P0].hp, 0);
+            assert_eq!(after.battle_is_over(), target_side_wins(user), "Sleep Talk");
+        }
+
+        let mut state = final_gambit_state(user, 1);
+        set_move(&mut state, target, P0, Choices::INSTRUCT);
+        state.get_side(&user).last_used_move = LastUsedMove::Move(M0);
+        let out = final_gambit_turn(&mut state, user, PASS, action(SlotTarget::Foe(0)));
+        assert!(!out.is_empty());
+        for branch in out {
+            let after = apply(&state, &branch);
+            assert_eq!(after.get_side_immutable(&user).pokemon[P0].hp, 0);
+            assert_eq!(after.battle_is_over(), target_side_wins(user), "Instruct");
+        }
+    }
+}
+
+#[test]
+fn final_gambit_keeps_other_results_and_needs_to_connect() {
+    let attack = action(SlotTarget::Foe(0));
+    for user in [A, B] {
+        let target = user.get_other_side();
+        let user_side_wins = if user == A { 1.0 } else { -1.0 };
+
+        let mut state = final_gambit_state(user, 200);
+        state.get_side(&user).pokemon[P0].hp = 100;
+        let out = final_gambit_turn(&mut state, user, attack, PASS);
+        let after = apply(&state, &out[0]);
+        assert_eq!(after.get_side_immutable(&target).pokemon[P0].hp, 100);
+        assert_eq!(after.battle_is_over(), -user_side_wins);
+
+        let mut state = final_gambit_state(user, 1);
+        state.get_side(&user).pokemon[P1].hp = 100;
+        let out = final_gambit_turn(&mut state, user, attack, PASS);
+        assert_eq!(apply(&state, &out[0]).battle_is_over(), user_side_wins);
+
+        let mut state = final_gambit_state(user, 1);
+        state.get_side(&target).pokemon[P1].hp = 100;
+        let out = final_gambit_turn(&mut state, user, attack, PASS);
+        assert_eq!(apply(&state, &out[0]).battle_is_over(), -user_side_wins);
+
+        let mut state = final_gambit_state(user, 1);
+        set_move(&mut state, target, P0, Choices::PROTECT);
+        let out = final_gambit_turn(&mut state, user, attack, action(SlotTarget::None));
+        for branch in out {
+            let after = apply(&state, &branch);
+            assert_eq!(after.get_side_immutable(&user).pokemon[P0].hp, 200);
+            assert_eq!(after.battle_is_over(), 0.0);
+        }
+
+        let mut state = final_gambit_state(user, 1);
+        state.get_side(&user).accuracy_boost = -1;
+        let out = final_gambit_turn(&mut state, user, attack, PASS);
+        assert_eq!(out.len(), 2);
+        let mut misses = 0;
+        for branch in out {
+            let after = apply(&state, &branch);
+            if after.get_side_immutable(&user).pokemon[P0].hp == 0 {
+                assert_eq!(after.battle_is_over(), target_side_wins(user));
+            } else {
+                misses += 1;
+                assert_eq!(after.get_side_immutable(&user).pokemon[P0].hp, 200);
+                assert_eq!(after.battle_is_over(), 0.0);
+            }
+        }
+        assert_eq!(misses, 1);
+    }
+}
+
 fn behind_substitute(attack: Choices) -> State {
     let mut state = battle();
     set_move(&mut state, A, P0, attack);

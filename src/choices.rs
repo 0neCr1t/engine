@@ -20837,6 +20837,8 @@ pub struct Choice {
     #[cfg(feature = "doubles")]
     pub user_destiny_bonded: bool,
     #[cfg(feature = "doubles")]
+    pub earlier_hits_damage: i16,
+    #[cfg(feature = "doubles")]
     pub fling_effect: FlingEffect,
 }
 
@@ -21027,6 +21029,8 @@ impl Default for Choice {
             ally_target: false,
             #[cfg(feature = "doubles")]
             user_destiny_bonded: false,
+            #[cfg(feature = "doubles")]
+            earlier_hits_damage: 0,
             #[cfg(feature = "doubles")]
             fling_effect: FlingEffect::None,
         }

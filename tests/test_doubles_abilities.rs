@@ -10,19 +10,21 @@ use poke_engine::engine::abilities::{
     absorbs_type_with_spa_boost, collect_dancer_activations, extra_pressure_pp, foe_has_unnerve,
     is_commanded, is_commanding, lightning_rod_or_storm_drain_absorbs, neutralizing_gas_active,
     order_up_boost_stat, side_has_aroma_veil, veil_blocks_volatile, Abilities, DancerActivation,
-    HEALER_CHANCE,
+    HEALER_CHANCE, WEATHER_ABILITY_TURNS,
 };
 use poke_engine::engine::damage_calc::{calculate_damage, DamageRolls};
 use poke_engine::engine::generate_instructions::{apply_boost_focused, immune_to_status};
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
-    MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
+    MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain, Weather,
 };
 #[cfg(any(feature = "gen9", feature = "champions"))]
 use poke_engine::instruction::ChangeItemInstruction;
 use poke_engine::instruction::{
-    ApplyVolatileStatusInstruction, BoostInstruction, DamageInstruction, DecrementPPInstruction,
-    Instruction, RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
+    ApplyVolatileStatusInstruction, BoostInstruction, ChangeAbilityInstruction,
+    ChangeSideConditionInstruction, ChangeTerrain, ChangeWeather, DamageInstruction,
+    DecrementPPInstruction, FormeChangeInstruction, Instruction, RemoveVolatileStatusInstruction,
+    StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -1220,27 +1222,29 @@ fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down(
         ));
     }
 
-    let mut st_damp = make_state(
-        make_side(
-            make_pkmn(PokemonName::ELECTRODE, Abilities::NONE, 200),
-            make_pkmn(PokemonName::GOLDUCK, Abilities::DAMP, 200),
-        ),
-        make_side(
-            make_pkmn(PokemonName::DRIFBLIM, Abilities::AFTERMATH, 0),
-            make_pkmn(PokemonName::SALAMENCE, Abilities::NONE, 200),
-        ),
-    );
-    let mut i_damp = StateInstructions::default();
-    let mut contact = MOVES[&Choices::TACKLE].clone();
-    contact.flags.contact = true;
-    ability_after_damage_hit(
-        &mut st_damp,
-        &mut contact,
-        &SideReference::SideOne,
-        50,
-        &mut i_damp,
-    );
-    assert_eq!(st_damp.side_one.pokemon[PokemonIndex::P0].hp, 200);
+    for (partner, hp_left) in [(Abilities::NONE, 150), (Abilities::DAMP, 200)] {
+        let mut st_damp = make_state(
+            make_side(
+                make_pkmn(PokemonName::ELECTRODE, Abilities::NONE, 200),
+                make_pkmn(PokemonName::GOLDUCK, partner, 200),
+            ),
+            make_side(
+                make_pkmn(PokemonName::DRIFBLIM, Abilities::AFTERMATH, 0),
+                make_pkmn(PokemonName::SALAMENCE, Abilities::NONE, 200),
+            ),
+        );
+        let mut i_damp = StateInstructions::default();
+        let mut contact = MOVES[&Choices::TACKLE].clone();
+        contact.flags.contact = true;
+        ability_after_damage_hit(
+            &mut st_damp,
+            &mut contact,
+            &SideReference::SideOne,
+            50,
+            &mut i_damp,
+        );
+        assert_eq!(st_damp.side_one.pokemon[PokemonIndex::P0].hp, hp_left);
+    }
 
     let mut st_sw = make_state(
         make_side(
@@ -2101,6 +2105,432 @@ fn test_supreme_overlord_keeps_its_count_until_neutralizing_gas_leaves() {
             no_longer_newly_switched(two),
         ]
     );
+}
+
+fn knockout_state(ability: Abilities, target_hp: i16) -> State {
+    let mut attacker = make_pkmn(PokemonName::GARCHOMP, Abilities::NONE, 200);
+    attacker.speed = 200;
+    attacker.replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    make_state(
+        make_side(
+            attacker,
+            make_pkmn(PokemonName::PIKACHU, Abilities::NONE, 200),
+        ),
+        make_side(
+            make_pkmn(PokemonName::SNORLAX, ability, target_hp),
+            make_pkmn(PokemonName::SALAMENCE, Abilities::NONE, 200),
+        ),
+    )
+}
+
+fn attack(state: &mut State, target: SlotTarget) -> Vec<Instruction> {
+    turn(state, [use_move(target), use_move(SlotTarget::None)]).instruction_list
+}
+
+fn replaced_with_mummy(previous: Abilities) -> Instruction {
+    Instruction::ChangeAbility(ChangeAbilityInstruction {
+        side_ref: SideReference::SideOne,
+        ability_change: Abilities::MUMMY as i16 - previous as i16,
+    })
+}
+
+fn boosted(side_ref: SideReference, stat: PokemonBoostableStat, amount: i8) -> Instruction {
+    Instruction::Boost(BoostInstruction {
+        side_ref,
+        stat,
+        amount,
+    })
+}
+
+#[test]
+fn reactions_to_a_hit_act_on_the_knockout_hit() {
+    let (one, two) = (SideReference::SideOne, SideReference::SideTwo);
+    let slowed = |side_ref| boosted(side_ref, PokemonBoostableStat::Speed, -1);
+    let mut sandstorm = vec![Instruction::ChangeWeather(ChangeWeather {
+        new_weather: Weather::SAND,
+        new_weather_turns_remaining: WEATHER_ABILITY_TURNS,
+        previous_weather: Weather::NONE,
+        previous_weather_turns_remaining: -1,
+    })];
+    if WEATHER_ABILITY_TURNS > 0 {
+        sandstorm.push(Instruction::DecrementWeatherTurnsRemaining);
+    }
+    for (ability, reaction) in [
+        (Abilities::ROUGHSKIN, vec![damage(one, 25)]),
+        (Abilities::IRONBARBS, vec![damage(one, 25)]),
+        (Abilities::AFTERMATH, vec![damage(one, 50)]),
+        (Abilities::INNARDSOUT, vec![damage(one, 1)]),
+        (Abilities::MUMMY, vec![replaced_with_mummy(Abilities::NONE)]),
+        (
+            Abilities::LINGERINGAROMA,
+            vec![replaced_with_mummy(Abilities::NONE)],
+        ),
+        (
+            Abilities::PERISHBODY,
+            vec![
+                recorded(PokemonVolatileStatus::PERISH4),
+                Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                    side_ref: one,
+                    volatile_status: PokemonVolatileStatus::PERISH4,
+                }),
+                recorded(PokemonVolatileStatus::PERISH3),
+            ],
+        ),
+        (Abilities::SANDSPIT, sandstorm),
+        (
+            Abilities::SEEDSOWER,
+            vec![
+                Instruction::ChangeTerrain(ChangeTerrain {
+                    new_terrain: Terrain::GRASSYTERRAIN,
+                    new_terrain_turns_remaining: 5,
+                    previous_terrain: Terrain::NONE,
+                    previous_terrain_turns_remaining: 0,
+                }),
+                Instruction::DecrementTerrainTurnsRemaining,
+            ],
+        ),
+        (
+            Abilities::TOXICDEBRIS,
+            vec![Instruction::ChangeSideCondition(
+                ChangeSideConditionInstruction {
+                    side_ref: one,
+                    side_condition: PokemonSideCondition::ToxicSpikes,
+                    amount: 1,
+                },
+            )],
+        ),
+        (
+            Abilities::COTTONDOWN,
+            vec![
+                slowed(one),
+                Instruction::SwapSlots(one),
+                slowed(one),
+                Instruction::SwapSlots(one),
+                Instruction::SwapSlots(two),
+                slowed(two),
+                Instruction::SwapSlots(two),
+            ],
+        ),
+    ] {
+        let mut state = knockout_state(ability, 1);
+        for side in [&mut state.side_one, &mut state.side_two] {
+            for index in [PokemonIndex::P0, PokemonIndex::P1] {
+                side.pokemon[index].types = (PokemonType::ROCK, PokemonType::TYPELESS);
+            }
+        }
+        let mut expected = vec![spend_pp(one), damage(two, 1)];
+        expected.extend(reaction);
+        assert_eq!(
+            attack(&mut state, SlotTarget::Foe(0)),
+            expected,
+            "{ability:?}"
+        );
+    }
+
+    let mut state = knockout_state(Abilities::GULPMISSILE, 1);
+    state.side_two.pokemon[PokemonIndex::P0].id = PokemonName::CRAMORANTGULPING;
+    assert_eq!(
+        attack(&mut state, SlotTarget::Foe(0)),
+        vec![
+            spend_pp(one),
+            damage(two, 1),
+            Instruction::FormeChange(FormeChangeInstruction {
+                side_ref: two,
+                name_change: PokemonName::CRAMORANT as i16 - PokemonName::CRAMORANTGULPING as i16,
+            }),
+            damage(one, 50),
+            boosted(one, PokemonBoostableStat::Defense, -1),
+        ]
+    );
+}
+
+#[test]
+fn knockout_reactions_respect_suppression_and_blockers() {
+    let (one, two) = (SideReference::SideOne, SideReference::SideTwo);
+    let only_the_hit = vec![spend_pp(one), damage(two, 1)];
+    for ability in [
+        Abilities::ROUGHSKIN,
+        Abilities::AFTERMATH,
+        Abilities::INNARDSOUT,
+        Abilities::MUMMY,
+        Abilities::SANDSPIT,
+        Abilities::COTTONDOWN,
+    ] {
+        let mut state = knockout_state(ability, 1);
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::GASTROACID);
+        assert_eq!(
+            attack(&mut state, SlotTarget::Foe(0)),
+            only_the_hit,
+            "{ability:?} under Gastro Acid"
+        );
+
+        let mut state = knockout_state(ability, 1);
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        assert_eq!(
+            attack(&mut state, SlotTarget::Foe(0)),
+            only_the_hit,
+            "{ability:?} under Neutralizing Gas"
+        );
+    }
+
+    if !cfg!(any(
+        feature = "gen4",
+        feature = "gen5",
+        feature = "gen6",
+        feature = "gen7",
+        feature = "gen8"
+    )) {
+        let mut state = knockout_state(Abilities::ROUGHSKIN, 1);
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        state.side_two.pokemon[PokemonIndex::P0].item = Items::ABILITYSHIELD;
+        assert_eq!(
+            attack(&mut state, SlotTarget::Foe(0)),
+            vec![spend_pp(one), damage(two, 1), damage(one, 25)]
+        );
+
+        let mut state = knockout_state(Abilities::MUMMY, 1);
+        state.side_one.pokemon[PokemonIndex::P0].item = Items::ABILITYSHIELD;
+        assert_eq!(attack(&mut state, SlotTarget::Foe(0)), only_the_hit);
+    }
+
+    for ability in [
+        Abilities::ROUGHSKIN,
+        Abilities::IRONBARBS,
+        Abilities::AFTERMATH,
+        Abilities::INNARDSOUT,
+    ] {
+        let mut state = knockout_state(ability, 1);
+        state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::MAGICGUARD;
+        assert_eq!(
+            attack(&mut state, SlotTarget::Foe(0)),
+            only_the_hit,
+            "{ability:?} against Magic Guard"
+        );
+    }
+
+    let mut state = knockout_state(Abilities::GULPMISSILE, 1);
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::MAGICGUARD;
+    state.side_two.pokemon[PokemonIndex::P0].id = PokemonName::CRAMORANTGULPING;
+    assert_eq!(
+        attack(&mut state, SlotTarget::Foe(0)),
+        vec![
+            spend_pp(one),
+            damage(two, 1),
+            Instruction::FormeChange(FormeChangeInstruction {
+                side_ref: two,
+                name_change: PokemonName::CRAMORANT as i16 - PokemonName::CRAMORANTGULPING as i16,
+            }),
+            boosted(one, PokemonBoostableStat::Defense, -1),
+        ]
+    );
+
+    let mut state = knockout_state(Abilities::AFTERMATH, 1);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::DAMP;
+    assert_eq!(attack(&mut state, SlotTarget::Foe(0)), only_the_hit);
+
+    let mut state = knockout_state(Abilities::AFTERMATH, 1);
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::MOLDBREAKER;
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::DAMP;
+    assert_eq!(
+        attack(&mut state, SlotTarget::Foe(0)),
+        vec![spend_pp(one), damage(two, 1), damage(one, 50)]
+    );
+}
+
+#[test]
+fn mummy_on_the_knockout_hit_replaces_the_ability_before_it_triggers() {
+    let (one, two) = (SideReference::SideOne, SideReference::SideTwo);
+    for (attacker, reaction) in [
+        (Abilities::MOXIE, replaced_with_mummy(Abilities::MOXIE)),
+        (
+            Abilities::ASONEGLASTRIER,
+            boosted(one, PokemonBoostableStat::Attack, 1),
+        ),
+    ] {
+        let mut state = knockout_state(Abilities::MUMMY, 1);
+        state.side_one.pokemon[PokemonIndex::P0].ability = attacker;
+        assert_eq!(
+            attack(&mut state, SlotTarget::Foe(0)),
+            vec![spend_pp(one), damage(two, 1), reaction],
+            "{attacker:?}"
+        );
+    }
+}
+
+#[test]
+fn knockout_reactions_reach_the_second_slot_and_allies() {
+    let (one, two) = (SideReference::SideOne, SideReference::SideTwo);
+    let mut state = knockout_state(Abilities::NONE, 200);
+    state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::NONE);
+    state.side_one.pokemon[PokemonIndex::P1].replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::ROUGHSKIN;
+    state.side_two.pokemon[PokemonIndex::P1].hp = 1;
+    assert_eq!(
+        turn(
+            &mut state,
+            [use_move(SlotTarget::None), use_move(SlotTarget::Foe(1))]
+        )
+        .instruction_list,
+        vec![
+            Instruction::SwapSlots(one),
+            spend_pp(one),
+            Instruction::SwapSlots(two),
+            damage(two, 1),
+            damage(one, 25),
+            Instruction::SwapSlots(two),
+            Instruction::SwapSlots(one),
+        ]
+    );
+
+    let mut state = knockout_state(Abilities::NONE, 200);
+    state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::ROUGHSKIN;
+    state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+    let hit = attack(&mut state, SlotTarget::Own(1));
+    assert_eq!(state.side_one.pokemon[PokemonIndex::P1].hp, 0, "{hit:?}");
+    assert_eq!(state.side_one.pokemon[PokemonIndex::P0].hp, 175, "{hit:?}");
+
+    let mut state = knockout_state(Abilities::NONE, 200);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::COTTONDOWN;
+    state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+    let hit = attack(&mut state, SlotTarget::Own(1));
+    assert_eq!(state.side_one.speed_boost, -1, "{hit:?}");
+    assert_eq!(state.side_two.speed_boost, -1, "{hit:?}");
+    assert_eq!(
+        state.side_two.slot_b.as_ref().unwrap().speed_boost,
+        -1,
+        "{hit:?}"
+    );
+}
+
+#[test]
+fn knockout_reactions_follow_every_hit_of_a_multi_hit_move() {
+    let (one, two) = (SideReference::SideOne, SideReference::SideTwo);
+    let first_hit = |instructions: &[Instruction]| match instructions[1] {
+        Instruction::Damage(ref hit) => hit.damage_amount,
+        ref other => panic!("expected damage, got {:?}", other),
+    };
+    let mut state = knockout_state(Abilities::INNARDSOUT, 90);
+    state.side_one.pokemon[PokemonIndex::P0]
+        .replace_move(PokemonMoveIndex::M0, Choices::DOUBLEKICK);
+    let hits = attack(&mut state, SlotTarget::Foe(0));
+    let first = first_hit(&hits);
+    assert_eq!(
+        hits,
+        vec![
+            spend_pp(one),
+            damage(two, first),
+            damage(two, 90 - first),
+            damage(one, 90),
+        ]
+    );
+
+    let mut state = knockout_state(Abilities::ROUGHSKIN, 90);
+    state.side_one.pokemon[PokemonIndex::P0]
+        .replace_move(PokemonMoveIndex::M0, Choices::DOUBLEKICK);
+    assert_eq!(
+        attack(&mut state, SlotTarget::Foe(0)),
+        vec![
+            spend_pp(one),
+            damage(two, first),
+            damage(one, 25),
+            damage(two, 90 - first),
+            damage(one, 25),
+        ]
+    );
+
+    let mut state = knockout_state(Abilities::INNARDSOUT, 25);
+    state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::BEATUP);
+    let hits = attack(&mut state, SlotTarget::Foe(0));
+    let lost: Vec<i16> = hits
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instruction::Damage(hit) if hit.side_ref == two => Some(hit.damage_amount),
+            _ => None,
+        })
+        .collect();
+    assert!(lost.len() > 1, "{:?}", hits);
+    assert_eq!(lost.iter().sum::<i16>(), 25, "{hits:?}");
+    assert_eq!(hits.last(), Some(&damage(one, 25)), "{hits:?}");
+
+    let mut state = knockout_state(Abilities::COTTONDOWN, 1);
+    state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::BEATUP);
+    let hits = attack(&mut state, SlotTarget::Foe(0));
+    assert_eq!(state.side_one.speed_boost, -1, "{hits:?}");
+    assert_eq!(
+        state.side_two.slot_b.as_ref().unwrap().speed_boost,
+        -1,
+        "{hits:?}"
+    );
+}
+
+#[test]
+fn double_knockout_by_a_reaction_awards_the_winner_of_each_generation() {
+    for ability in [
+        Abilities::ROUGHSKIN,
+        Abilities::IRONBARBS,
+        Abilities::AFTERMATH,
+        Abilities::INNARDSOUT,
+    ] {
+        let attacker_faints_first =
+            cfg!(any(feature = "gen5", feature = "gen6")) && ability != Abilities::INNARDSOUT;
+        for (move_id, holder_hp, attacker_hp) in
+            [(Choices::TACKLE, 30, 20), (Choices::DOUBLEKICK, 90, 30)]
+        {
+            for mirrored in [false, true] {
+                let mut state = knockout_state(ability, holder_hp);
+                state.side_one.pokemon[PokemonIndex::P0].hp = attacker_hp;
+                state.side_one.pokemon[PokemonIndex::P0]
+                    .replace_move(PokemonMoveIndex::M0, move_id);
+                for side in [&mut state.side_one, &mut state.side_two] {
+                    for index in [
+                        PokemonIndex::P1,
+                        PokemonIndex::P2,
+                        PokemonIndex::P3,
+                        PokemonIndex::P4,
+                        PokemonIndex::P5,
+                    ] {
+                        side.pokemon[index].hp = 0;
+                    }
+                }
+                let idle = [use_move(SlotTarget::None), use_move(SlotTarget::None)];
+                let attacking = [use_move(SlotTarget::Foe(0)), use_move(SlotTarget::None)];
+                let attacking_side_wins = if mirrored {
+                    std::mem::swap(&mut state.side_one, &mut state.side_two);
+                    play_turn(&mut state, idle, attacking);
+                    -1.0
+                } else {
+                    play_turn(&mut state, attacking, idle);
+                    1.0
+                };
+                let winner = if cfg!(feature = "gen4") {
+                    -1.0
+                } else if attacker_faints_first {
+                    -attacking_side_wins
+                } else {
+                    attacking_side_wins
+                };
+                assert_eq!(
+                    state.side_one.pokemon[PokemonIndex::P0].hp,
+                    0,
+                    "{ability:?}"
+                );
+                assert_eq!(
+                    state.side_two.pokemon[PokemonIndex::P0].hp,
+                    0,
+                    "{ability:?}"
+                );
+                assert_eq!(
+                    state.battle_is_over(),
+                    winner,
+                    "{ability:?} {move_id:?} {mirrored}"
+                );
+            }
+        }
+    }
 }
 
 fn boosts(branch: &StateInstructions) -> Vec<&Instruction> {

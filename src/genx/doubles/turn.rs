@@ -119,6 +119,7 @@ struct Branch {
     gen4_custap: u8,
     fractional_advanced: u8,
     prankster_boosted: u8,
+    faints_first: Option<BattlePosition>,
 }
 
 impl Branch {
@@ -141,6 +142,7 @@ enum MoveEffect {
     Dance(Choices, BattlePosition),
     Round,
     Stall,
+    FaintsFirst(BattlePosition),
 }
 
 struct MoveOutcome {
@@ -1816,6 +1818,7 @@ fn run_target_set(
                     Choices::AFTERYOU => MoveEffect::AfterYou(*target),
                     Choices::QUASH => MoveEffect::Quash(*target),
                     Choices::INSTRUCT => MoveEffect::Instruct(*target),
+                    Choices::FINALGAMBIT => MoveEffect::FaintsFirst(actor),
                     _ if !external
                         && is_dance_move(choice.move_id)
                         && (choice.category != MoveCategory::Status
@@ -2377,6 +2380,7 @@ fn apply_move_effect(
     state.apply_instructions(&branch.ins.instruction_list);
     match effect {
         MoveEffect::Stall => branch.refreshed_stall |= bit(branch.actor_at(actor)),
+        MoveEffect::FaintsFirst(position) => branch.faints_first = Some(position),
         MoveEffect::AllySwitch => swap_occupants(state, &mut branch, actor.side),
         MoveEffect::AfterYou(target) | MoveEffect::Quash(target) => {
             let index = branch.actor_at(target);
@@ -2494,6 +2498,7 @@ fn move_step(
     branch.pending &= !bit(index);
     branch.immediate &= !bit(index);
     branch.first.get_or_insert(position.side);
+    branch.faints_first = None;
 
     state.apply_instructions(&branch.ins.instruction_list);
     let active = acts(state, &position, actor);
@@ -2555,7 +2560,14 @@ fn move_step(
         extend_move_outcomes(turn, state, branch, position, results)
     };
     for mut next in branches {
-        doubles_after_action(state, &mut next.ins, action_start, position, &actor.choice);
+        doubles_after_action(
+            state,
+            &mut next.ins,
+            action_start,
+            position,
+            &actor.choice,
+            next.faints_first,
+        );
         state.apply_instructions(&next.ins.instruction_list);
         if next.ins.instruction_list[action_start..]
             .iter()
@@ -3267,6 +3279,7 @@ fn resolve_side_actions(
         gen4_custap: 0,
         fractional_advanced: 0,
         prankster_boosted: 0,
+        faints_first: None,
     };
     compute_keys(&turn, state, &mut branch);
     let mut out = Vec::with_capacity(4);
