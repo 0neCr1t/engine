@@ -243,6 +243,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `move_step` | `data/items.ts:5348-5353`, `data/items.ts:4941-4945`, `data/items.ts:1744-1748` |
 | `transform` | `sim/battle-actions.ts:1956-1973`, `data/pokedex.ts:837-850`, `data/abilities.ts:1179-1186`, `sim/field.ts:130-156` |
 | `finish_switch_phase` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
+| `switch_step`, Protect streak of a Pokémon that comes in after the turn | `data/conditions.ts:443-466`, `sim/battle-actions.ts:134` |
 | `fractional_priorities` | `data/items.ts:1247-1262` |
 | `record_missing_fallen_counts` | `data/abilities.ts:4743-4750`, `sim/battle.ts:2618` |
 | `clear_damage_dealt` | `sim/battle.ts:1737-1744` |
@@ -266,7 +267,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `apply_protect`, `shield_blocks` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,13990,16433,17563` |
 | `stop_at_shield` | `data/moves.ts:1008,2046,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496-523` |
 | `target_is_immune_to_attack_type` | `sim/battle-actions.ts:618-662`, `sim/pokemon.ts:2258` |
-| `psychic_terrain_blocks` | `data/moves.ts:14100-14134` |
+| `psychic_terrain_blocks` | `data/moves.ts:14100-14134`, `sim/battle-actions.ts:897-910` |
+| `apply_doubles_protection`, `field_fails_move` | `sim/battle-actions.ts:554-556,618-662`, `data/moves.ts:17909-17911`, `data/conditions.ts:523-530,601-608` |
+| `generate_instructions_from_move_impl`, PP that Pressure takes for Sticky Web | `data/abilities.ts:3438-3450`, `data/moves.ts:17942-17963`, `sim/pokemon.ts:866-874` |
 | `finish_protected_move` | `sim/battle-actions.ts:618-651,709-719`, `data/moves.ts:8904-8919` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
@@ -306,6 +309,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `item_modify_attack_against`, Absorb Bulb and Cell Battery | `data/items.ts:58-74,756-772`, `data/abilities.ts:1979-1986`, `sim/battle-actions.ts:1171-1191` |
 | `item_end_of_turn` | `data/items.ts:552-558,2163-2165,6377-6379`, `data/abilities.ts:2467-2472`, `sim/pokemon.ts:1691-1692` |
 | `apply_choice_lock` | `sim/pokemon.ts:900-907`, `sim/battle.ts:624-628` |
+| `item_before_move_user`, Punching Glove | `data/items.ts:4964-4982` |
 
 ## src/genx/state.rs
 
@@ -383,6 +387,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_disguise_block_keeps_the_effects_of_the_hit`, `test_disguise_block_lets_the_attacker_pivot`, `test_knock_off_removes_the_item_through_disguise_and_ice_face`, `test_fixed_damage_is_blocked_by_disguise_and_ice_face`, `test_counter_moves_are_blocked_by_disguise`, `test_blocked_hit_still_forces_recharge` | `data/abilities.ts:970-1016,1970-2026`, `sim/battle-actions.ts:1084-1196` |
 | `test_multi_hit_move_only_loses_the_hit_on_the_disguise`, `test_multi_hit_move_after_ice_face_uses_the_noice_defense`, `test_substitute_takes_the_hit_without_breaking_disguise_or_ice_face`, `test_disguise_breaks_on_the_hit_following_a_broken_substitute` | `data/abilities.ts:970-1016,1970-2026`, `sim/battle-actions.ts:1030,1084-1196` |
 | `test_immune_moves_leave_disguise_intact`, `test_protect_leaves_disguise_and_ice_face_intact`, `test_damage_rolls_against_disguise_and_ice_face`, `test_physical_tera_blast_is_blocked_by_ice_face` | `data/abilities.ts:970-1016,1970-2026`, `sim/battle-actions.ts:720-727` |
+| `test_prankster_hazards_ignore_psychicterrain`, `test_prankster_weather_move_ignores_psychicterrain` | `data/moves.ts:14100-14134`, `sim/battle-actions.ts:897-910` |
+| `test_pressure_charges_extra_pp_for_hazards_and_field_moves_but_sticky_web` | `data/abilities.ts:3438-3450`, `data/moves.ts:17942-17963`, `sim/pokemon.ts:866-874` |
 | `test_air_balloon_pops_on_the_blocked_hit`, `test_life_orb_and_rocky_helmet_apply_to_the_blocked_hit` | `data/items.ts:185-210,3424-3442,5321-5335` |
 | `test_weakness_policy_stays_on_the_blocked_hit` | `data/abilities.ts:970-1016`, `data/items.ts:7622-7640` |
 
@@ -454,6 +460,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `contact_shields_punish_an_ineffective_attack_since_gen7`, `an_ineffective_crash_move_still_crashes_against_a_shield`, `scrappy_and_grounding_let_a_shield_punish_in_every_generation`, `an_ineffective_attack_without_contact_or_without_a_shield_has_no_effect` | `sim/battle-actions.ts:618-662`, `sim/pokemon.ts:2258`, `data/moves.ts:1008,2046,9936,12902,16432,17562` |
 | `psychic_terrain_stops_a_priority_move_before_the_shield` | `data/moves.ts:14100-14134,17562` |
 | `protect_stops_forced_switches_before_gen6` | `data/mods/gen5/moves.ts:722-726,985-989`, `data/moves.ts:15162-15176,20767-20781` |
+| `punching_glove_stops_unseen_fist_from_piercing_protect`, `punching_glove_removes_contact_before_any_ability_reads_it` | `data/items.ts:4964-4982`, `data/abilities.ts:5288-5296`, `data/mods/champions/abilities.ts:126-133` |
 
 ## tests/test_gen1_gen2_two_turn_moves.rs
 
@@ -599,6 +606,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `ability_switch_after_the_turn_does_not_pass_the_protect_streak_on`, `eject_pack_after_the_turn_does_not_pass_the_protect_streak_on`, `switches_during_the_turn_still_reset_the_protect_streak_at_its_end` | `data/conditions.ts:443-466`, `sim/battle-actions.ts:134`, `data/abilities.ts:1250-1266`, `data/items.ts:1717-1760` |
 | `preview_trace_branches_over_both_leads` | `sim/battle-actions.ts:230-244`, `sim/battle.ts:2758-2771` |
 | `waiting_trace_copies_an_eligible_switch_in_ability` | `data/abilities.ts:5130-5163`, `data/mods/gen4/abilities.ts:555-567`, `sim/battle.ts:2943-2944` |
 | `entering_trace_copies_an_ability_that_a_foe_copies_on_the_same_entry` | `data/abilities.ts:5144-5156`, `sim/battle.ts:2943-2944` |
@@ -726,6 +734,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `protect_family_shares_per_slot_stall_and_a_failed_roll_spends_pp` | `data/conditions.ts:443`, `data/mods/gen4/conditions.ts:138`, `data/mods/gen5/conditions.ts:24` |
 | `protect_counts_a_recharging_ally_as_pending` | `sim/battle-queue.ts:315`, `sim/pokemon.ts:988`, `data/moves.ts:4823,13978,14505,20826` |
 | `slot_shields_use_the_correct_status_filter_and_contact_effect` | `data/moves.ts:985,2023,9912,12878,16409,17539`, `data/mods/gen7/moves.ts:496` |
+| `slot_shields_only_punish_contact_moves_that_reach_them` | `sim/battle-actions.ts:554-556,618-662`, `data/moves.ts:17909-17911`, `data/conditions.ts:523-530,601-608` |
 | `an_older_text_that_holds_protect_for_obstruct_still_lowers_defense` | `data/moves.ts:12902-12920` |
 | `a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles` | `data/moves.ts:1008,2046,8904-8919,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496` |
 | `a_protected_target_keeps_the_field_effects` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458-3485,12332,13990,14707-14722` |

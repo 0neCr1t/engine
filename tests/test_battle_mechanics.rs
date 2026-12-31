@@ -9781,6 +9781,41 @@ fn test_pressure_does_not_cause_pp_decrement_if_move_targets_self() {
 }
 
 #[test]
+fn test_pressure_charges_extra_pp_for_hazards_and_field_moves_but_sticky_web() {
+    for (move_one, amount) in [
+        (Choices::STICKYWEB, 1),
+        (Choices::SPIKES, 2),
+        (Choices::STEALTHROCK, 2),
+        (Choices::TOXICSPIKES, 2),
+        (Choices::RAINDANCE, 2),
+        (Choices::TRICKROOM, 2),
+        (Choices::HAZE, 2),
+        (Choices::COURTCHANGE, 2),
+    ] {
+        let mut state = State::default();
+        state.side_two.get_active().ability = Abilities::PRESSURE;
+        state.side_one.get_active().moves[&PokemonMoveIndex::M0].pp = 5;
+
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, move_one, Choices::SPLASH);
+
+        let decrement = Instruction::DecrementPP(DecrementPPInstruction {
+            side_ref: SideReference::SideOne,
+            move_index: PokemonMoveIndex::M0,
+            amount,
+        });
+        assert!(
+            vec_of_instructions
+                .iter()
+                .all(|branch| branch.instruction_list.contains(&decrement)),
+            "{:?}: {:?}",
+            move_one,
+            vec_of_instructions
+        );
+    }
+}
+
+#[test]
 fn test_pp_decremented() {
     let mut state = State::default();
     state
@@ -13505,6 +13540,66 @@ fn test_prankster_giving_higher_priority_in_psychicterrain() {
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![Instruction::DecrementTerrainTurnsRemaining],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_prankster_hazards_ignore_psychicterrain() {
+    for (hazard, side_condition) in [
+        (Choices::STEALTHROCK, PokemonSideCondition::Stealthrock),
+        (Choices::SPIKES, PokemonSideCondition::Spikes),
+        (Choices::TOXICSPIKES, PokemonSideCondition::ToxicSpikes),
+        (Choices::STICKYWEB, PokemonSideCondition::StickyWeb),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = Abilities::PRANKSTER;
+        state.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
+        state.terrain.turns_remaining = 5;
+
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, hazard, Choices::SPLASH);
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                    side_ref: SideReference::SideTwo,
+                    side_condition,
+                    amount: 1,
+                }),
+                Instruction::DecrementTerrainTurnsRemaining,
+            ],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions, "{hazard:?}");
+    }
+}
+
+#[test]
+fn test_prankster_weather_move_ignores_psychicterrain() {
+    let mut state = State::default();
+    state.side_one.get_active().ability = Abilities::PRANKSTER;
+    state.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
+    state.terrain.turns_remaining = 5;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::RAINDANCE,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::ChangeWeather(ChangeWeather {
+                new_weather: Weather::RAIN,
+                new_weather_turns_remaining: 5,
+                previous_weather: Weather::NONE,
+                previous_weather_turns_remaining: -1,
+            }),
+            Instruction::DecrementWeatherTurnsRemaining,
+            Instruction::DecrementTerrainTurnsRemaining,
+        ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }

@@ -3588,7 +3588,7 @@ fn apply_doubles_protection(
                 slot: 0,
             },
         );
-    let punishes = choice.flags.contact && !guard && !pads;
+    let punishes = choice.flags.contact && !guard && !pads && !field_fails_move(state, choice);
     stop_at_shield(choice, shield.filter(|_| punishes));
     true
 }
@@ -4246,7 +4246,7 @@ fn move_has_no_effect(
 fn psychic_terrain_blocks(state: &State, choice: &Choice, defender: &Pokemon) -> bool {
     state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
         && defender.is_grounded()
-        && choice.target == MoveTarget::Opponent
+        && choice.aims_at_opponent()
         && choice.priority > 0
 }
 
@@ -4584,8 +4584,15 @@ fn apply_protect(state: &State, choice: &mut Choice, attacking_side: &SideRefere
 
 fn fails_before_shield(state: &State, choice: &Choice, defender: &Side) -> bool {
     match choice.move_id {
-        Choices::SUCKERPUNCH | Choices::STEELROLLER => choice.base_power == 0.0,
+        Choices::SUCKERPUNCH => choice.base_power == 0.0,
         Choices::COUNTER | Choices::COMEUPPANCE => defender.damage_dealt.damage == 0,
+        _ => field_fails_move(state, choice),
+    }
+}
+
+fn field_fails_move(state: &State, choice: &Choice) -> bool {
+    match choice.move_id {
+        Choices::STEELROLLER => choice.base_power == 0.0,
         _ => weather_modifier(&choice.move_type, &state.get_weather()) == 0.0,
     }
 }
@@ -5428,6 +5435,7 @@ fn generate_instructions_for_attempted_move<const STRUGGLE: bool>(
     if !STRUGGLE {
         let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
         let pressure = choice.target == MoveTarget::Opponent
+            && choice.move_id != Choices::STICKYWEB
             && defender_side.get_active_immutable().ability == Abilities::PRESSURE;
         decrement_pp(
             attacker_side,
