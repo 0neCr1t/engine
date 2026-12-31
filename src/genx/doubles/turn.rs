@@ -2659,6 +2659,15 @@ fn switch_step(
                     SlotTarget::None,
                 );
                 focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
+                    if turn.kind == Kind::ResidualSwitch {
+                        set_doubles_side_condition(
+                            state,
+                            position.side,
+                            PokemonSideCondition::Protect,
+                            0,
+                            ins,
+                        );
+                    }
                     install_switch(state, actor.choice.switch_id, position.side, ins);
                     if matches!(turn.kind, Kind::Normal | Kind::Pivot) {
                         mark_newly_switched(state, position.side, ins);

@@ -374,6 +374,7 @@ define_enum_with_from_str! {
         EELEVATE,
         FIREMANE,
         AURAGUARD,
+        SPECIALORDER,
     },
     default = NONE
 }
@@ -2804,13 +2805,15 @@ fn ability_on_switch_in_doubles_dispatch(
         | Abilities::EMBODYASPECTCORNERSTONE
         | Abilities::EMBODYASPECTHEARTHFLAME
         | Abilities::INTREPIDSWORD
-        | Abilities::DAUNTLESSSHIELD => {
+        | Abilities::DAUNTLESSSHIELD
+        | Abilities::SPECIALORDER => {
             let stat = match active_ability {
                 Abilities::EMBODYASPECTTEAL => PokemonBoostableStat::Speed,
                 Abilities::EMBODYASPECTWELLSPRING => PokemonBoostableStat::SpecialDefense,
                 Abilities::EMBODYASPECTCORNERSTONE | Abilities::DAUNTLESSSHIELD => {
                     PokemonBoostableStat::Defense
                 }
+                Abilities::SPECIALORDER => PokemonBoostableStat::SpecialAttack,
                 _ => PokemonBoostableStat::Attack,
             };
             let pre = state
@@ -4418,6 +4421,16 @@ pub fn ability_on_switch_in(
             apply_boost_instruction(
                 attacking_side,
                 &PokemonBoostableStat::Attack,
+                &1,
+                side_ref,
+                side_ref,
+                instructions,
+            );
+        }
+        Abilities::SPECIALORDER => {
+            apply_boost_instruction(
+                attacking_side,
+                &PokemonBoostableStat::SpecialAttack,
                 &1,
                 side_ref,
                 side_ref,

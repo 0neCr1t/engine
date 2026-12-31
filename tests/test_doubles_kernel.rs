@@ -14,8 +14,8 @@ use poke_engine::instruction::{
     DecrementRestTurnsInstruction, Instruction, StateInstructions,
 };
 use poke_engine::state::{
-    pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
-    SideReference, State,
+    pokemon_index_iter, ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
+    PokemonStatus, PokemonType, SideReference, State,
 };
 
 use PokemonIndex::{P0, P1, P2};
@@ -952,6 +952,52 @@ fn acupressure_boosts_the_selected_living_ally() {
     let next = apply(&state, &branches[0]);
     assert_eq!(next.side_one.speed_boost, 2);
     assert_eq!(next.side_one.slot_b.as_ref().unwrap().speed_boost, 0);
+}
+
+#[test]
+fn acupressure_on_its_substituted_user_only_fails_in_gen4() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::ACUPRESSURE);
+    state.side_one.substitute_health = 50;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Own(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    let raised: Vec<_> = branches
+        .iter()
+        .flat_map(|branch| &branch.instruction_list)
+        .filter_map(|instruction| match instruction {
+            Instruction::Boost(boost) => Some((boost.side_ref, boost.stat, boost.amount)),
+            _ => None,
+        })
+        .collect();
+
+    assert!(branches.iter().all(|branch| spend(branch, A) == [1]));
+    if cfg!(feature = "gen4") {
+        assert_eq!(branches.len(), 1);
+        assert!(raised.is_empty());
+    } else {
+        assert_eq!(branches.len(), 7);
+        assert_eq!(
+            raised,
+            [
+                PokemonBoostableStat::Attack,
+                PokemonBoostableStat::Defense,
+                PokemonBoostableStat::SpecialAttack,
+                PokemonBoostableStat::SpecialDefense,
+                PokemonBoostableStat::Speed,
+                PokemonBoostableStat::Accuracy,
+                PokemonBoostableStat::Evasion,
+            ]
+            .map(|stat| (A, stat, 2))
+        );
+    }
 }
 
 #[cfg(feature = "champions")]

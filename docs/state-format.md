@@ -172,8 +172,8 @@ state is one with a side of 55 fields:
 | Wish turns | 0–2 |
 | Future Sight turns | 0–3 |
 | Durations | `confusion` 0–5, `encore`, `lockedmove` and `taunt` 0–2 (`taunt` 0–1 in gen3), `slowstart` 0–6, `yawn` 0–1 |
-| Weather turns | -1 to 16 |
-| Terrain and Trick Room turns | -1 to 16; 0–16 in a doubles state |
+| Weather turns | -1 to 16; `0` is rejected while weather is active |
+| Terrain and Trick Room turns | -1 to 16; 0–16 in a doubles state; at least 1 while active |
 | Aurora Veil, Light Screen, Reflect, Tailwind | 0–8 |
 | Lucky Chant, Mist, Safeguard | 0–5 |
 | Spikes | 0–3 |
@@ -182,11 +182,16 @@ state is one with a side of 55 fields:
 | `toxic_count` | 0–100; 0–64 in a doubles state |
 | Other side conditions | 0–1 |
 
-They also require a move as `last_used_move` while Encore is active, and
-`slowstart` of at least 1 while Slow Start is active. In a singles state where
-one side has `force_switch` and the other has a
+They also require a move as `last_used_move` while Encore is active,
+`slowstart` of at least 1 while Slow Start is active, and at least one Pokémon
+with positive HP on each side while `team_preview` is `true`. In a singles state
+where one side has `force_switch` and the other has a
 `switch_out_move_second_saved_move`, the active Pokémon of that other side must
-have the move.
+have the move. In gen1 builds, validation also rejects non-gen1 species (other
+than `NONE`), the `STELLAR` type, moves that boost or lower Special Defense, and
+charge moves that the gen1 engine does not implement. In gen2 builds, validation
+rejects the `STELLAR` type and charge moves that the gen2 engine does not
+implement.
 
 ## Root-only flags
 

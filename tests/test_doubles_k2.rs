@@ -559,6 +559,77 @@ fn a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles() {
 
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]
 #[test]
+fn slot_shields_only_punish_contact_moves_that_reach_them() {
+    use poke_engine::engine::state::{Terrain, Weather};
+
+    for (attack, terrain, weather, reaches) in [
+        (Choices::STEELROLLER, Terrain::NONE, Weather::NONE, false),
+        (Choices::FIREPUNCH, Terrain::NONE, Weather::HEAVYRAIN, false),
+        (Choices::AQUAJET, Terrain::NONE, Weather::HARSHSUN, false),
+        (
+            Choices::STEELROLLER,
+            Terrain::ELECTRICTERRAIN,
+            Weather::NONE,
+            true,
+        ),
+        (Choices::FIREPUNCH, Terrain::NONE, Weather::HARSHSUN, true),
+        (Choices::AQUAJET, Terrain::NONE, Weather::HEAVYRAIN, true),
+    ] {
+        for shield in [
+            Choices::KINGSSHIELD,
+            Choices::OBSTRUCT,
+            Choices::SPIKYSHIELD,
+            Choices::BANEFULBUNKER,
+            Choices::BURNINGBULWARK,
+            Choices::SILKTRAP,
+        ] {
+            let mut state = battle();
+            moves(&mut state, [attack, Choices::NONE], [shield, Choices::NONE]);
+            state.terrain.terrain_type = terrain;
+            state.terrain.turns_remaining = if terrain == Terrain::NONE { 0 } else { 5 };
+            state.weather.weather_type = weather;
+
+            let attacked = simulate(&state, [action(Foe(0)), PASS], [SELF, PASS]);
+
+            for (_, after) in &attacked {
+                let side = &after.side_one;
+                let attacker = &side.pokemon[P0];
+                let untouched = (0, 0, 0, 200, PokemonStatus::NONE)
+                    == (
+                        side.attack_boost,
+                        side.defense_boost,
+                        side.speed_boost,
+                        attacker.hp,
+                        attacker.status,
+                    );
+                assert_eq!(untouched, !reaches, "{attack:?} into {shield:?}");
+            }
+            if !reaches {
+                let mut splashing = state.clone();
+                splashing.side_one.pokemon[P0].replace_move(M0, Choices::SPLASH);
+                let idle = simulate(&splashing, [SELF, PASS], [SELF, PASS]);
+                let without_pp = |branches: &[(StateInstructions, State)]| {
+                    branches
+                        .iter()
+                        .map(|(branch, _)| {
+                            let mut effects = branch.instruction_list.clone();
+                            effects.retain(|ins| !matches!(ins, Instruction::DecrementPP(_)));
+                            (branch.percentage, effects)
+                        })
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(
+                    without_pp(&attacked),
+                    without_pp(&idle),
+                    "{attack:?} into {shield:?}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
 fn an_older_text_that_holds_protect_for_obstruct_still_lowers_defense() {
     let mut state = battle();
     moves(

@@ -154,7 +154,9 @@ PP" row in
 - The Protect streak belongs to the Pokémon, but the state keeps it in the side
   conditions (per slot in doubles). It is reset at the end of a turn without a
   stalling move. From gen4, it is also reset when the replacement of a fainted
-  Pokémon comes in; until then the state can still carry the old count.
+  Pokémon comes in, and in doubles when a Pokémon comes in after the turn for one
+  that left with Emergency Exit, Wimp Out or Eject Pack; until then the state can
+  still carry the old count.
 - A `none` sent while the foe chooses a replacement, or the Pokémon that comes
   in after Baton Pass or a pivot move, does not spend a recharge.
 
@@ -239,11 +241,10 @@ similar moves. In gen6 and earlier the immunity comes first and the attacker is
 not punished. A move with crash damage takes the effect of the shield, then the
 crash. Psychic Terrain stops a priority move before any shield does.
 
-In singles, a contact move that fails before it reaches the shield is not
-punished: Sucker Punch, Steel Roller, Counter and Comeuppance when their
-condition is not met, and Fire or Water moves that extreme weather cancels.
-Doubles still punish Sucker Punch, Steel Roller and the cancelled Fire and Water
-moves.
+A contact move that fails before it reaches the shield is not punished: Sucker
+Punch, Steel Roller, Counter and Comeuppance when their condition is not met,
+and Fire or Water moves that extreme weather cancels. Doubles still punish a
+Sucker Punch that fails.
 
 Singles ignore Quick Guard, Wide Guard, Crafty Shield and Mat Block: the side
 condition is set, blocks nothing and is never removed. Doubles implement them.

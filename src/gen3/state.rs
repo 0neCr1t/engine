@@ -472,6 +472,12 @@ impl State {
                     s2_options.push(MoveChoice::Switch(pkmn_iter.pokemon_index));
                 }
             }
+            if s1_options.is_empty() {
+                s1_options.push(MoveChoice::None);
+            }
+            if s2_options.is_empty() {
+                s2_options.push(MoveChoice::None);
+            }
             return (s1_options, s2_options);
         }
 

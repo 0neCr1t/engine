@@ -9781,6 +9781,41 @@ fn test_pressure_does_not_cause_pp_decrement_if_move_targets_self() {
 }
 
 #[test]
+fn test_pressure_charges_extra_pp_for_hazards_and_field_moves_but_sticky_web() {
+    for (move_one, amount) in [
+        (Choices::STICKYWEB, 1),
+        (Choices::SPIKES, 2),
+        (Choices::STEALTHROCK, 2),
+        (Choices::TOXICSPIKES, 2),
+        (Choices::RAINDANCE, 2),
+        (Choices::TRICKROOM, 2),
+        (Choices::HAZE, 2),
+        (Choices::COURTCHANGE, 2),
+    ] {
+        let mut state = State::default();
+        state.side_two.get_active().ability = Abilities::PRESSURE;
+        state.side_one.get_active().moves[&PokemonMoveIndex::M0].pp = 5;
+
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, move_one, Choices::SPLASH);
+
+        let decrement = Instruction::DecrementPP(DecrementPPInstruction {
+            side_ref: SideReference::SideOne,
+            move_index: PokemonMoveIndex::M0,
+            amount,
+        });
+        assert!(
+            vec_of_instructions
+                .iter()
+                .all(|branch| branch.instruction_list.contains(&decrement)),
+            "{:?}: {:?}",
+            move_one,
+            vec_of_instructions
+        );
+    }
+}
+
+#[test]
 fn test_pp_decremented() {
     let mut state = State::default();
     state
@@ -13505,6 +13540,66 @@ fn test_prankster_giving_higher_priority_in_psychicterrain() {
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
         instruction_list: vec![Instruction::DecrementTerrainTurnsRemaining],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_prankster_hazards_ignore_psychicterrain() {
+    for (hazard, side_condition) in [
+        (Choices::STEALTHROCK, PokemonSideCondition::Stealthrock),
+        (Choices::SPIKES, PokemonSideCondition::Spikes),
+        (Choices::TOXICSPIKES, PokemonSideCondition::ToxicSpikes),
+        (Choices::STICKYWEB, PokemonSideCondition::StickyWeb),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = Abilities::PRANKSTER;
+        state.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
+        state.terrain.turns_remaining = 5;
+
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, hazard, Choices::SPLASH);
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                    side_ref: SideReference::SideTwo,
+                    side_condition,
+                    amount: 1,
+                }),
+                Instruction::DecrementTerrainTurnsRemaining,
+            ],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions, "{hazard:?}");
+    }
+}
+
+#[test]
+fn test_prankster_weather_move_ignores_psychicterrain() {
+    let mut state = State::default();
+    state.side_one.get_active().ability = Abilities::PRANKSTER;
+    state.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
+    state.terrain.turns_remaining = 5;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::RAINDANCE,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::ChangeWeather(ChangeWeather {
+                new_weather: Weather::RAIN,
+                new_weather_turns_remaining: 5,
+                previous_weather: Weather::NONE,
+                previous_weather_turns_remaining: -1,
+            }),
+            Instruction::DecrementWeatherTurnsRemaining,
+            Instruction::DecrementTerrainTurnsRemaining,
+        ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
@@ -21729,11 +21824,11 @@ fn test_mega_evolving_into_alternate_forme_changes_types() {
             }),
             Instruction::ChangeAbility(ChangeAbilityInstruction {
                 side_ref: SideReference::SideOne,
-                ability_change: Abilities::MAGICBOUNCE as i16 - Abilities::PRESSURE as i16,
+                ability_change: Abilities::SHARPNESS as i16 - Abilities::PRESSURE as i16,
             }),
             Instruction::ChangeBaseAbility(ChangeAbilityInstruction {
                 side_ref: SideReference::SideOne,
-                ability_change: Abilities::MAGICBOUNCE as i16 - Abilities::PRESSURE as i16,
+                ability_change: Abilities::SHARPNESS as i16 - Abilities::PRESSURE as i16,
             }),
             Instruction::ChangeType(ChangeType {
                 side_ref: SideReference::SideOne,
@@ -21885,6 +21980,237 @@ fn test_mega_evolving_with_ability_activate() {
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_starmie_mega_has_showdown_attack() {
+    let mut state = State::default();
+    state.side_one.get_active().id = PokemonName::STARMIE;
+    state.side_one.get_active().item = Items::STARMINITE;
+    state.side_one.get_active().level = 50;
+    state.side_one.get_active().evs = (0, 0, 0, 0, 0, 0);
+    state.side_one.get_active().attack = 95;
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::None,
+    );
+
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+    assert_eq!(120, state.side_one.get_active().attack);
+}
+
+#[test]
+fn test_garchomp_mega_z_levitates_over_earthquake() {
+    let mut state = State::default();
+    state.side_one.get_active().id = PokemonName::GARCHOMP;
+    state.side_one.get_active().item = Items::GARCHOMPITEZ;
+    state.side_one.get_active().types = (PokemonType::DRAGON, PokemonType::GROUND);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::EARTHQUAKE);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+
+    let against_earthquake = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+    let against_splash = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M1),
+    );
+
+    assert_eq!(against_splash, against_earthquake);
+}
+
+#[test]
+fn test_tatsugiri_mega_evolution_starts_special_order() {
+    let mut state = State::default();
+    state.side_one.get_active().id = PokemonName::TATSUGIRI;
+    state.side_one.get_active().item = Items::TATSUGIRINITE;
+    state.side_one.get_active().ability = Abilities::COMMANDER;
+    state.side_one.get_active().base_ability = Abilities::COMMANDER;
+    state.side_one.get_active().types = (PokemonType::DRAGON, PokemonType::WATER);
+    state.side_one.get_active().evs = (0, 0, 0, 0, 0, 0);
+    state.side_one.get_active().attack = 136;
+    state.side_one.get_active().defense = 156;
+    state.side_one.get_active().special_attack = 276;
+    state.side_one.get_active().special_defense = 226;
+    state.side_one.get_active().speed = 200;
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::None,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::FormeChange(FormeChangeInstruction {
+                side_ref: SideReference::SideOne,
+                name_change: PokemonName::TATSUGIRICURLYMEGA as i16 - PokemonName::TATSUGIRI as i16,
+            }),
+            Instruction::ChangeAttack(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 30,
+            }),
+            Instruction::ChangeDefense(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 60,
+            }),
+            Instruction::ChangeSpecialAttack(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 30,
+            }),
+            Instruction::ChangeSpecialDefense(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 60,
+            }),
+            Instruction::ChangeSpeed(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 20,
+            }),
+            Instruction::ChangeAbility(ChangeAbilityInstruction {
+                side_ref: SideReference::SideOne,
+                ability_change: Abilities::SPECIALORDER as i16 - Abilities::COMMANDER as i16,
+            }),
+            Instruction::ChangeBaseAbility(ChangeAbilityInstruction {
+                side_ref: SideReference::SideOne,
+                ability_change: Abilities::SPECIALORDER as i16 - Abilities::COMMANDER as i16,
+            }),
+            Instruction::ToggleMegaEvolved(ToggleMegaEvolvedInstruction {
+                side_ref: SideReference::SideOne,
+            }),
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideOne,
+                stat: PokemonBoostableStat::SpecialAttack,
+                amount: 1,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_special_order_raises_special_attack_on_switch_in() {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].id = PokemonName::TATSUGIRIDROOPYMEGA;
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SPECIALORDER;
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideOne,
+                stat: PokemonBoostableStat::SpecialAttack,
+                amount: 1,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_greninja_bond_mega_evolves_into_greninja_mega() {
+    let mut state = State::default();
+    state.side_one.get_active().id = PokemonName::GRENINJABOND;
+    state.side_one.get_active().item = Items::GRENINJITE;
+    state.side_one.get_active().ability = Abilities::BATTLEBOND;
+    state.side_one.get_active().base_ability = Abilities::BATTLEBOND;
+    state.side_one.get_active().types = (PokemonType::WATER, PokemonType::DARK);
+    state.side_one.get_active().evs = (0, 0, 0, 0, 0, 0);
+    state.side_one.get_active().attack = 226;
+    state.side_one.get_active().defense = 170;
+    state.side_one.get_active().special_attack = 242;
+    state.side_one.get_active().special_defense = 178;
+    state.side_one.get_active().speed = 280;
+    let (side_one_options, _) = state.get_all_options();
+    assert!(side_one_options.contains(&MoveChoice::MoveMega(PokemonMoveIndex::M0)));
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::None,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::FormeChange(FormeChangeInstruction {
+                side_ref: SideReference::SideOne,
+                name_change: PokemonName::GRENINJAMEGA as i16 - PokemonName::GRENINJABOND as i16,
+            }),
+            Instruction::ChangeAttack(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 60,
+            }),
+            Instruction::ChangeDefense(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 20,
+            }),
+            Instruction::ChangeSpecialAttack(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 60,
+            }),
+            Instruction::ChangeSpecialDefense(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 20,
+            }),
+            Instruction::ChangeSpeed(ChangeStatInstruction {
+                side_ref: SideReference::SideOne,
+                amount: 40,
+            }),
+            Instruction::ChangeAbility(ChangeAbilityInstruction {
+                side_ref: SideReference::SideOne,
+                ability_change: Abilities::PROTEAN as i16 - Abilities::BATTLEBOND as i16,
+            }),
+            Instruction::ChangeBaseAbility(ChangeAbilityInstruction {
+                side_ref: SideReference::SideOne,
+                ability_change: Abilities::PROTEAN as i16 - Abilities::BATTLEBOND as i16,
+            }),
+            Instruction::ToggleMegaEvolved(ToggleMegaEvolvedInstruction {
+                side_ref: SideReference::SideOne,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_alakazam_mega_special_defense_follows_the_generation() {
+    let mut state = State::default();
+    state.side_one.get_active().id = PokemonName::ALAKAZAM;
+    state.side_one.get_active().item = Items::ALAKAZITE;
+    state.side_one.get_active().evs = (0, 0, 0, 0, 0, 0);
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        &MoveChoice::None,
+    );
+
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+    let special_defense = if cfg!(feature = "gen6") { 226 } else { 246 };
+    assert_eq!(special_defense, state.side_one.get_active().special_defense);
 }
 
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]

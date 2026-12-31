@@ -1550,6 +1550,7 @@ pub(crate) fn item_before_move_user(
             }
             choice.flags.contact = false;
         }
+        Items::PUNCHINGGLOVE if choice.flags.punch => choice.flags.contact = false,
         _ => {}
     }
     #[cfg(feature = "doubles")]
