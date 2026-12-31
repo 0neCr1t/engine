@@ -1,0 +1,45 @@
+Index: 0
+StateInstruction: 
+	Percentage: 14.062498
+	Instructions:
+		Damage SideOne: 158
+
+Index: 1
+StateInstruction: 
+	Percentage: 0.9374999
+	Instructions:
+		Damage SideOne: 316
+
+Index: 2
+StateInstruction: 
+	Percentage: 79.6875
+	Instructions:
+		DamageSubstitute SideTwo: 25
+		RemoveVolatileStatus SideTwo: SUBSTITUTE
+		Damage SideTwo: 38
+		Damage SideOne: 43
+		Damage SideTwo: 38
+		Damage SideOne: 43
+		Damage SideTwo: 38
+		Damage SideOne: 43
+		Damage SideTwo: 38
+		Damage SideOne: 43
+		Heal SideOne: -58
+		Damage SideOne: 100
+
+Index: 3
+StateInstruction: 
+	Percentage: 5.3125
+	Instructions:
+		DamageSubstitute SideTwo: 25
+		RemoveVolatileStatus SideTwo: SUBSTITUTE
+		Damage SideTwo: 77
+		Damage SideOne: 43
+		Damage SideTwo: 77
+		Damage SideOne: 43
+		Damage SideTwo: 77
+		Damage SideOne: 43
+		Damage SideTwo: 69
+		Damage SideOne: 43
+		Heal SideOne: -58
+

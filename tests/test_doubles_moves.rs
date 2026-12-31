@@ -15,6 +15,9 @@ use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, DamageInstruction, DecrementPPInstruction, Instruction,
     StateInstructions,
 };
+use poke_engine::instruction::{
+    ChangeItemInstruction, DamageInstruction, Instruction, StateInstructions,
+};
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonIndex, PokemonMoveIndex,
@@ -647,6 +650,47 @@ fn life_dew_jungle_healing_and_howl_group_scopes_and_generations() {
         assert_eq!(ally_boost, 0);
     } else {
         assert_eq!(ally_boost, 1);
+        let mut with_substitute = howl.clone();
+        with_substitute
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        with_substitute.side_one.substitute_health = 20;
+        with_substitute.side_one.swap_slots();
+        with_substitute
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        with_substitute.side_one.substitute_health = 20;
+        with_substitute.side_one.swap_slots();
+        let branches = simulate(&mut with_substitute, [SPREAD, PASS], [PASS, PASS], false);
+        assert!(!branches.is_empty());
+        for branch in branches {
+            let after = apply(&with_substitute, &branch);
+            assert_eq!(after.side_one.attack_boost, 1);
+            assert_eq!(
+                after.side_one.slot_b.as_ref().unwrap().attack_boost,
+                i8::from(cfg!(feature = "champions")),
+            );
+        }
+
+        let mut from_slot_one = battle();
+        set_move(&mut from_slot_one, A, P1, Choices::HOWL);
+        from_slot_one
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        from_slot_one.side_one.substitute_health = 20;
+        let branches = simulate(&mut from_slot_one, [PASS, SPREAD], [PASS, PASS], false);
+        assert!(!branches.is_empty());
+        for branch in branches {
+            let after = apply(&from_slot_one, &branch);
+            assert_eq!(
+                after.side_one.attack_boost,
+                i8::from(cfg!(feature = "champions")),
+            );
+            assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 1);
+        }
         howl.side_one.pokemon[P1].ability = Abilities::SOUNDPROOF;
         let sp_out = simulate(&mut howl, [SPREAD, PASS], [PASS, PASS], false);
         let sp_after = apply(&howl, &sp_out[0]);
@@ -1191,6 +1235,85 @@ fn beat_up_gen4_typeless_bypasses_wonder_guard() {
 }
 
 #[test]
+fn focus_sash_protects_shedinja_in_the_second_foe_or_ally_slot_once() {
+    for (side, target) in [(B, SlotTarget::Foe(1)), (A, SlotTarget::Own(1))] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, Choices::KNOCKOFF);
+        let shedinja = &mut state.get_side(&side).pokemon[P1];
+        shedinja.id = PokemonName::SHEDINJA;
+        shedinja.ability = Abilities::WONDERGUARD;
+        shedinja.types = (PokemonType::BUG, PokemonType::GHOST);
+        shedinja.hp = 1;
+        shedinja.maxhp = 1;
+        shedinja.item = Items::FOCUSSASH;
+
+        let used_sash = Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: side,
+            current_item: Items::FOCUSSASH,
+            new_item: Items::NONE,
+        });
+        let damage = |damage_amount| {
+            Instruction::Damage(DamageInstruction {
+                side_ref: side,
+                damage_amount,
+            })
+        };
+        let hit_effects = |branch: &StateInstructions| {
+            branch
+                .instruction_list
+                .iter()
+                .filter(|i| matches!(i, Instruction::Damage(_) | Instruction::ChangeItem(_)))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let out = simulate(&mut state, [action(target), PASS], [PASS, PASS], false);
+        assert_eq!(out.len(), 1);
+        let expected = if cfg!(feature = "gen4") {
+            [damage(0), used_sash]
+        } else {
+            [used_sash, damage(0)]
+        };
+        assert_eq!(hit_effects(&out[0]), expected);
+        let mut after = apply(&state, &out[0]);
+        let shedinja = &after.get_side_immutable(&side).pokemon[P1];
+        assert_eq!(shedinja.hp, 1);
+        assert_eq!(shedinja.item, Items::NONE);
+
+        let out = simulate(&mut after, [action(target), PASS], [PASS, PASS], false);
+        assert_eq!(out.len(), 1);
+        assert_eq!(hit_effects(&out[0]), [damage(1)]);
+        assert_eq!(
+            apply(&after, &out[0]).get_side_immutable(&side).pokemon[P1].hp,
+            0
+        );
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "terastallization", feature = "champions"))]
+#[test]
+fn ability_shield_keeps_sturdy_against_mold_breaker() {
+    for (item, damage) in [(Items::NONE, 100), (Items::ABILITYSHIELD, 99)] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, Choices::SEISMICTOSS);
+        state.side_one.pokemon[P0].ability = Abilities::MOLDBREAKER;
+        state.side_one.pokemon[P0].level = 100;
+        let target = &mut state.side_two.pokemon[P0];
+        target.ability = Abilities::STURDY;
+        target.item = item;
+        target.hp = 100;
+        target.maxhp = 100;
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(apply(&state, &out[0]).side_two.pokemon[P0].hp, 100 - damage);
+    }
+}
+
+#[test]
 fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
     let mut state = battle();
     let incineroar = &mut state.side_one.pokemon[P0];
@@ -1228,7 +1351,10 @@ fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
     );
     let after = apply(&sash, &out[0]);
     assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
-    assert_eq!(after.side_two.pokemon[P0].hp, 0);
+    assert_eq!(
+        after.side_two.pokemon[P0].hp,
+        i16::from(cfg!(feature = "gen4"))
+    );
     assert_eq!(foe_damage(&out[0]), 2);
 
     let mut sturdy = sash.clone();
@@ -1241,7 +1367,10 @@ fn beat_up_hit_power_from_base_attack_and_focus_sash_and_sturdy_per_hit() {
         false,
     );
     assert_eq!(apply(&sturdy, &out[0]).side_two.pokemon[P0].hp, 0);
-    assert_eq!(foe_damage(&out[0]), 2);
+    assert_eq!(
+        foe_damage(&out[0]),
+        if cfg!(feature = "gen4") { 1 } else { 2 }
+    );
     sturdy.side_one.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
     let out = simulate(
         &mut sturdy,

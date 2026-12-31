@@ -129,6 +129,7 @@ define_enum_with_from_str! {
         MUSTRECHARGE,
         NIGHTMARE,
         NORETREAT,
+        OBSTRUCT,
         OCTOLOCK,
         PARTIALLYTRAPPED,
         PERISH4,
@@ -309,6 +310,31 @@ impl Pokemon {
 }
 
 impl Side {
+    pub fn active_is_charging_move(&self) -> Option<PokemonMoveIndex> {
+        const CHARGE_VOLATILES: &[(PokemonVolatileStatus, Choices)] = &[
+            (PokemonVolatileStatus::DIG, Choices::DIG),
+            (PokemonVolatileStatus::FLY, Choices::FLY),
+            (PokemonVolatileStatus::RAZORWIND, Choices::RAZORWIND),
+            (PokemonVolatileStatus::SKULLBASH, Choices::SKULLBASH),
+            (PokemonVolatileStatus::SKYATTACK, Choices::SKYATTACK),
+            (PokemonVolatileStatus::SOLARBEAM, Choices::SOLARBEAM),
+        ];
+
+        let vs = &self.volatile_statuses;
+
+        for (volatile, choice_id) in CHARGE_VOLATILES {
+            if vs.contains(volatile) {
+                let mut iter = self.get_active_immutable().moves.into_iter();
+                while let Some(mv) = iter.next() {
+                    if mv.id == *choice_id {
+                        return Some(iter.pokemon_move_index);
+                    }
+                }
+            }
+        }
+        None
+    }
+
     pub fn get_boost_from_boost_enum(&self, boost_enum: &PokemonBoostableStat) -> i8 {
         match boost_enum {
             PokemonBoostableStat::Attack => self.attack_boost,
@@ -389,6 +415,9 @@ impl Side {
         } else if self
             .volatile_statuses
             .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+            || self
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::TRAPPED)
         {
             return true;
         }
@@ -527,6 +556,8 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_one_options.push(MoveChoice::None);
+        } else if let Some(mv_index) = self.side_one.active_is_charging_move() {
+            side_one_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
                 .side_one
@@ -548,6 +579,8 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_two_options.push(MoveChoice::None);
+        } else if let Some(mv_index) = self.side_two.active_is_charging_move() {
+            side_two_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
                 .side_two
