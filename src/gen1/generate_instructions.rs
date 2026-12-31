@@ -2,7 +2,7 @@ use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_special_effect,
     modify_choice,
 };
-use super::damage_calc::{calculate_damage, DamageRolls};
+use super::damage_calc::{calculate_damage, has_fixed_damage, DamageRolls};
 use super::state::{MoveChoice, PokemonVolatileStatus};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, MultiHitMove, Secondary,
@@ -25,11 +25,7 @@ use std::cmp;
 pub const MAX_SLEEP_TURNS: i8 = 7;
 
 fn chance_to_wake_up(turns_asleep: i8) -> f32 {
-    if turns_asleep == 0 {
-        0.0
-    } else {
-        1.0 / (1 + MAX_SLEEP_TURNS - turns_asleep) as f32
-    }
+    1.0 / cmp::max(MAX_SLEEP_TURNS - turns_asleep, 1) as f32
 }
 
 fn reset_damage_dealt(
@@ -267,13 +263,14 @@ pub fn immune_to_status(
 ) -> bool {
     let target_side = state.get_side_immutable(target_side_ref);
     let target_pkmn = target_side.get_active_immutable();
+    let substitute_blocks = target_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::SUBSTITUTE)
+        && (from_secondary || matches!(status, PokemonStatus::POISON | PokemonStatus::TOXIC));
 
     if target_pkmn.status != PokemonStatus::NONE || target_pkmn.hp <= 0 {
         true
-    } else if (target_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        || target_side.side_conditions.safeguard > 0)
+    } else if (substitute_blocks || target_side.side_conditions.safeguard > 0)
         && status_target == &MoveTarget::Opponent
     {
         true
@@ -860,19 +857,6 @@ fn generate_instructions_from_existing_status_conditions(
                         }));
                     final_instructions.push(incoming_instructions.clone());
                     incoming_instructions.update_percentage(0.0);
-                } else if chance_to_wake == 0.0 {
-                    let mut still_asleep_instruction = incoming_instructions.clone();
-                    still_asleep_instruction.update_percentage(1.0);
-                    still_asleep_instruction
-                        .instruction_list
-                        .push(Instruction::SetSleepTurns(SetSleepTurnsInstruction {
-                            side_ref: *attacking_side_ref,
-                            pokemon_index: current_active_index,
-                            new_turns: current_sleep_turns + 1,
-                            previous_turns: current_sleep_turns,
-                        }));
-                    final_instructions.push(still_asleep_instruction);
-                    incoming_instructions.update_percentage(0.0);
                 } else {
                     let mut still_asleep_instruction = incoming_instructions.clone();
                     still_asleep_instruction.update_percentage(1.0 - chance_to_wake);
@@ -908,6 +892,7 @@ fn generate_instructions_from_existing_status_conditions(
                     final_instructions.push(incoming_instructions.clone());
                     incoming_instructions.update_percentage(0.0);
                 }
+                return;
             }
             1 => {
                 attacker_active.status = PokemonStatus::NONE;
@@ -1087,16 +1072,18 @@ pub fn generate_instructions_from_move(
         active.moves[&choice.move_index].pp -= pp_decrement_amount;
     }
 
+    let attacker_started_asleep = state
+        .get_side_immutable(&attacking_side)
+        .get_active_immutable()
+        .status
+        == PokemonStatus::SLEEP;
     generate_instructions_from_existing_status_conditions(
         state,
         &attacking_side,
         &mut incoming_instructions,
         &mut final_instructions,
     );
-    let attacker = state
-        .get_side_immutable(&attacking_side)
-        .get_active_immutable();
-    if attacker.status == PokemonStatus::SLEEP {
+    if attacker_started_asleep {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         if incoming_instructions.percentage > 0.0 {
             final_instructions.push(incoming_instructions);
@@ -1166,7 +1153,7 @@ pub fn generate_instructions_from_move(
     let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
     let crit_instructions: Option<StateInstructions>;
 
-    if average_damage < defender_side.get_active().hp {
+    if average_damage < defender_side.get_active().hp && !has_fixed_damage(choice.move_id) {
         let crit_rate = attacker_side.get_active().crit_rate(&choice.move_id);
         let mut crit = incoming_instructions.clone();
         crit.update_percentage(crit_rate);
@@ -1552,11 +1539,8 @@ fn handle_both_moves(
         branch_on_damage,
     );
 
-    let mut i = 0;
-    let vec_len = state_instructions_vec.len();
     second_move_side_choice.first_move = false;
-    while i < vec_len {
-        let state_instruction = state_instructions_vec.remove(0);
+    for state_instruction in std::mem::take(state_instructions_vec) {
         generate_instructions_from_move(
             state,
             &mut second_move_side_choice.clone(),
@@ -1566,7 +1550,6 @@ fn handle_both_moves(
             state_instructions_vec,
             branch_on_damage,
         );
-        i += 1;
     }
 }
 
@@ -1651,8 +1634,8 @@ pub fn generate_instructions_from_move_pair(
 
             handle_both_moves(
                 state,
-                &mut side_one_choice,
-                &mut side_two_choice,
+                &mut side_one_choice.clone(),
+                &mut side_two_choice.clone(),
                 SideReference::SideOne,
                 side_one_moves_first_instruction,
                 &mut state_instructions_vec,
@@ -1698,21 +1681,9 @@ pub fn calculate_damage_rolls(
         choice.flags.charge = false;
     }
 
-    let attacker_active = state
-        .get_side_immutable(attacking_side_ref)
-        .get_active_immutable();
-    let defender_active = state
-        .get_side_immutable(&attacking_side_ref.get_other_side())
-        .get_active_immutable();
-    match choice.move_id {
-        Choices::SEISMICTOSS | Choices::NIGHTSHADE => {
-            return Some(vec![attacker_active.level as i16]);
-        }
-        Choices::SUPERFANG => {
-            return Some(vec![defender_active.hp / 2]);
-        }
-
-        _ => {}
+    if has_fixed_damage(choice.move_id) {
+        return calculate_damage(&state, attacking_side_ref, &choice, DamageRolls::Max)
+            .map(|(damage, _)| vec![damage]);
     }
 
     before_move(

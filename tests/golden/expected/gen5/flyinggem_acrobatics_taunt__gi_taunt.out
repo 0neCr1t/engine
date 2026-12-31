@@ -1,0 +1,8 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		ApplyVolatileStatus SideTwo: TAUNT
+		ChangeVolatileStatusDuration SideTwo TAUNT: 1
+		Heal SideTwo: 20
+

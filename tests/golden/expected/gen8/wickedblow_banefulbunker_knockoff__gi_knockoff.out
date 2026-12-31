@@ -1,0 +1,18 @@
+Index: 0
+StateInstruction: 
+	Percentage: 95.83333
+	Instructions:
+		Damage SideTwo: 24
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> KNOCKOFF
+		Heal SideOne: -39
+
+Index: 1
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		Damage SideTwo: 37
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> KNOCKOFF
+		Heal SideOne: -39
+

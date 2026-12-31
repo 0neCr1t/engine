@@ -1,0 +1,20 @@
+Index: 0
+StateInstruction: 
+	Percentage: 95.83333
+	Instructions:
+		RemoveVolatileStatus SideOne: DESTINYBOND
+		Damage SideOne: 43
+		ToggleSideTwoForceSwitch
+		SideOneMoveSecondSwitchOutMove: NONE -> NONE
+		Heal SideTwo: -22
+
+Index: 1
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		RemoveVolatileStatus SideOne: DESTINYBOND
+		Damage SideOne: 65
+		ToggleSideTwoForceSwitch
+		SideOneMoveSecondSwitchOutMove: NONE -> NONE
+		Heal SideTwo: -22
+

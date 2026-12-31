@@ -7,6 +7,7 @@ use crate::state::State;
 use rand::prelude::*;
 use rand::rng;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::time::Duration;
 
 #[cfg(target_arch = "wasm32")]
@@ -23,39 +24,34 @@ pub type ChoiceIndex = u16;
 
 pub(crate) const MCTS_MAX_ITERATIONS_PER_TREE: u32 = 10_000_000;
 const SINGLE_OPTION_MAX_ITERATIONS: u32 = 1000;
+const DAMAGE_BRANCH_DEPTH: usize = 2;
+const ROOT_INDEX: usize = 0;
+pub(crate) const NO_WEIGHT_ERROR: &str =
+    "the engine generated no outcome with a positive probability for a pair of actions";
+
+type ChildMap = HashMap<(usize, ChoiceIndex, ChoiceIndex), Range<usize>>;
 
 fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-0.0125 * x).exp())
 }
 
-#[derive(Debug)]
-pub struct Node {
-    pub root: bool,
-    pub parent: *mut Node,
-    pub times_visited: u32,
-
-    pub instructions: StateInstructions,
-    pub s1_choice: ChoiceIndex,
-    pub s2_choice: ChoiceIndex,
-
-    pub s1_options: Option<Vec<MoveNode>>,
-    pub s2_options: Option<Vec<MoveNode>>,
+struct Node {
+    times_visited: u32,
+    instructions: StateInstructions,
+    s1_options: Option<Vec<MoveNode>>,
+    s2_options: Option<Vec<MoveNode>>,
 }
 
 impl Node {
-    fn new() -> Node {
+    fn new(instructions: StateInstructions) -> Node {
         Node {
-            root: false,
-            parent: std::ptr::null_mut(),
-            instructions: StateInstructions::default(),
             times_visited: 0,
-            s1_choice: 0,
-            s2_choice: 0,
+            instructions,
             s1_options: None,
             s2_options: None,
         }
     }
-    unsafe fn populate(&mut self, s1_options: Vec<SideAction>, s2_options: Vec<SideAction>) {
+    fn populate(&mut self, s1_options: Vec<SideAction>, s2_options: Vec<SideAction>) {
         let s1_options_vec: Vec<MoveNode> = s1_options
             .iter()
             .map(|x| MoveNode {
@@ -77,7 +73,7 @@ impl Node {
         self.s2_options = Some(s2_options_vec);
     }
 
-    pub fn maximize_ucb_for_side(&self, side_map: &[MoveNode]) -> usize {
+    fn maximize_ucb_for_side(&self, side_map: &[MoveNode]) -> ChoiceIndex {
         let mut choice = 0;
         let mut best_ucb1 = f32::MIN;
         for (index, node) in side_map.iter().enumerate() {
@@ -87,165 +83,184 @@ impl Node {
                 choice = index;
             }
         }
-        choice
+        choice as ChoiceIndex
+    }
+}
+
+fn sample_node(nodes: &[Node], rng: &mut impl Rng) -> usize {
+    let total_weight: f32 = nodes
+        .iter()
+        .map(|n| n.instructions.percentage.max(0.0))
+        .sum();
+    assert!(total_weight > 0.0, "{}", NO_WEIGHT_ERROR);
+
+    let mut threshold = rng.random_range(0.0..total_weight);
+
+    for (index, node) in nodes.iter().enumerate() {
+        threshold -= node.instructions.percentage.max(0.0);
+        if threshold <= 0.0 {
+            return index;
+        }
     }
 
-    /// # Safety
-    ///
-    /// `self` and every node reachable from it through `children` must be live and
-    /// must not have moved since they were expanded. No other reference to any of
-    /// them may be used during the call.
-    pub unsafe fn selection(
+    nodes.len() - 1
+}
+
+fn rollout(state: &State, root_eval: f32) -> f32 {
+    let battle_is_over = state.battle_is_over();
+    if battle_is_over == 0.0 {
+        let eval = evaluate(state);
+        sigmoid(eval - root_eval)
+    } else if battle_is_over == -1.0 {
+        0.0
+    } else {
+        battle_is_over
+    }
+}
+
+struct PathStep {
+    parent: usize,
+    child: usize,
+    s1_choice: ChoiceIndex,
+    s2_choice: ChoiceIndex,
+}
+
+struct Tree {
+    nodes: Vec<Node>,
+    children: ChildMap,
+    path: Vec<PathStep>,
+}
+
+impl Tree {
+    fn new(s1_options: Vec<SideAction>, s2_options: Vec<SideAction>) -> Tree {
+        let mut root_node = Node::new(StateInstructions::default());
+        root_node.populate(s1_options, s2_options);
+        Tree {
+            nodes: vec![root_node],
+            children: HashMap::new(),
+            path: Vec::new(),
+        }
+    }
+
+    fn selection(
         &mut self,
         state: &mut State,
-        children: &mut HashMap<(usize, usize, usize), Box<[Node]>>,
         rng: &mut impl Rng,
-    ) -> (*mut Node, usize, usize) {
-        if self.s1_options.is_none() {
-            let (s1_options, s2_options) = get_all_side_options(state);
-            self.populate(s1_options, s2_options);
-        }
-
-        let s1_mc_index = self.maximize_ucb_for_side(self.s1_options.as_ref().unwrap());
-        let s2_mc_index = self.maximize_ucb_for_side(self.s2_options.as_ref().unwrap());
-        let key = (self as *mut Node as usize, s1_mc_index, s2_mc_index);
-        match children.get_mut(&key) {
-            Some(child_vector) => {
-                let child_vec_ptr = child_vector as *mut Box<[Node]>;
-                let chosen_child = self.sample_node(child_vec_ptr, rng);
-                state.apply_instructions(&(*chosen_child).instructions.instruction_list);
-                (*chosen_child).selection(state, children, rng)
+    ) -> (usize, ChoiceIndex, ChoiceIndex) {
+        self.path.clear();
+        let mut current = ROOT_INDEX;
+        loop {
+            let node = &mut self.nodes[current];
+            if node.s1_options.is_none() {
+                let (s1_options, s2_options) = get_all_side_options(state);
+                node.populate(s1_options, s2_options);
             }
-            None => (self as *mut Node, s1_mc_index, s2_mc_index),
+
+            let s1_choice = node.maximize_ucb_for_side(node.s1_options.as_ref().unwrap());
+            let s2_choice = node.maximize_ucb_for_side(node.s2_options.as_ref().unwrap());
+            match self.children.get(&(current, s1_choice, s2_choice)).cloned() {
+                Some(branch) => {
+                    current = self.descend(current, s1_choice, s2_choice, branch, state, rng);
+                }
+                None => return (current, s1_choice, s2_choice),
+            }
         }
     }
 
-    unsafe fn sample_node(&self, move_vector: *mut Box<[Node]>, rng: &mut impl Rng) -> *mut Node {
-        let nodes = &mut **move_vector;
-
-        let total_weight: f32 = nodes
-            .iter()
-            .map(|n| n.instructions.percentage.max(0.0))
-            .sum();
-
-        let mut threshold = rng.random_range(0.0..total_weight);
-
-        for node in nodes.iter_mut() {
-            threshold -= node.instructions.percentage.max(0.0);
-            if threshold <= 0.0 {
-                return node as *mut Node;
-            }
-        }
-
-        &mut nodes[nodes.len() - 1] as *mut Node
-    }
-
-    /// # Safety
-    ///
-    /// Unless `self.root` is true, `self.parent` must point to a live node that no
-    /// `&mut` reference is using. The caller must not move `self` while the nodes
-    /// added to `children` are in use, because they store a pointer to it.
-    /// `children` must not already hold a branch for this node and pair of moves:
-    /// the call would replace it and free its nodes.
-    pub unsafe fn expand(
+    fn descend(
         &mut self,
+        parent: usize,
+        s1_choice: ChoiceIndex,
+        s2_choice: ChoiceIndex,
+        branch: Range<usize>,
         state: &mut State,
-        s1_move_index: usize,
-        s2_move_index: usize,
-        children: &mut HashMap<(usize, usize, usize), Box<[Node]>>,
         rng: &mut impl Rng,
-    ) -> *mut Node {
-        let s1_move = &self.s1_options.as_ref().unwrap()[s1_move_index].move_choice;
-        let s2_move = &self.s2_options.as_ref().unwrap()[s2_move_index].move_choice;
-        if (state.battle_is_over() != 0.0 && !self.root)
+    ) -> usize {
+        let child = branch.start + sample_node(&self.nodes[branch], rng);
+        state.apply_instructions(&self.nodes[child].instructions.instruction_list);
+        self.path.push(PathStep {
+            parent,
+            child,
+            s1_choice,
+            s2_choice,
+        });
+        child
+    }
+
+    fn expand(
+        &mut self,
+        parent: usize,
+        s1_choice: ChoiceIndex,
+        s2_choice: ChoiceIndex,
+        state: &mut State,
+        rng: &mut impl Rng,
+    ) {
+        let node = &self.nodes[parent];
+        let s1_move = &node.s1_options.as_ref().unwrap()[s1_choice as usize].move_choice;
+        let s2_move = &node.s2_options.as_ref().unwrap()[s2_choice as usize].move_choice;
+        if (state.battle_is_over() != 0.0 && parent != ROOT_INDEX)
             || (is_none_action(s1_move) && is_none_action(s2_move))
         {
-            return self as *mut Node;
+            return;
         }
-        let should_branch_on_damage = self.root || (*self.parent).root;
-        let mut new_instructions = generate_instructions_from_side_actions(
+        let should_branch_on_damage = self.path.len() < DAMAGE_BRANCH_DEPTH;
+        let new_instructions = generate_instructions_from_side_actions(
             state,
             s1_move,
             s2_move,
             should_branch_on_damage,
         );
-        let mut this_pair_vec = Vec::with_capacity(new_instructions.len());
-        for state_instructions in new_instructions.drain(..) {
-            let mut new_node = Node::new();
-            new_node.parent = self;
-            new_node.instructions = state_instructions;
-            new_node.s1_choice = s1_move_index as ChoiceIndex;
-            new_node.s2_choice = s2_move_index as ChoiceIndex;
-            this_pair_vec.push(new_node);
-        }
 
-        let mut boxed = this_pair_vec.into_boxed_slice();
-        let new_node_ptr = self.sample_node(&mut boxed, rng);
-        state.apply_instructions(&(*new_node_ptr).instructions.instruction_list);
-
-        let key = (self as *mut Node as usize, s1_move_index, s2_move_index);
-        children.insert(key, boxed);
-        new_node_ptr
+        let branch_start = self.nodes.len();
+        self.nodes
+            .extend(new_instructions.into_iter().map(Node::new));
+        let branch = branch_start..self.nodes.len();
+        self.children
+            .insert((parent, s1_choice, s2_choice), branch.clone());
+        self.descend(parent, s1_choice, s2_choice, branch, state, rng);
     }
 
-    /// # Safety
-    ///
-    /// `self` and every ancestor up to the root must be live, and each `parent` must
-    /// point to the node that expanded it. No other reference to any ancestor may be
-    /// used during the call.
-    pub unsafe fn backpropagate(&mut self, score: f32, state: &mut State) {
-        self.times_visited += 1;
-        if self.root {
-            return;
+    fn backpropagate(&mut self, score: f32, state: &mut State) {
+        let leaf = self.path.last().map_or(ROOT_INDEX, |step| step.child);
+        self.nodes[leaf].times_visited += 1;
+
+        for step in self.path.iter().rev() {
+            state.reverse_instructions(&self.nodes[step.child].instructions.instruction_list);
+
+            let parent = &mut self.nodes[step.parent];
+            parent.times_visited += 1;
+
+            let s1_movenode = &mut parent.s1_options.as_mut().unwrap()[step.s1_choice as usize];
+            s1_movenode.total_score += score;
+            s1_movenode.visits += 1;
+
+            let s2_movenode = &mut parent.s2_options.as_mut().unwrap()[step.s2_choice as usize];
+            s2_movenode.total_score += 1.0 - score;
+            s2_movenode.visits += 1;
         }
-
-        let parent_s1_movenode =
-            &mut (*self.parent).s1_options.as_mut().unwrap()[self.s1_choice as usize];
-        parent_s1_movenode.total_score += score;
-        parent_s1_movenode.visits += 1;
-
-        let parent_s2_movenode =
-            &mut (*self.parent).s2_options.as_mut().unwrap()[self.s2_choice as usize];
-        parent_s2_movenode.total_score += 1.0 - score;
-        parent_s2_movenode.visits += 1;
-
-        state.reverse_instructions(&self.instructions.instruction_list);
-        (*self.parent).backpropagate(score, state);
     }
 
-    pub fn rollout(&mut self, state: &mut State, root_eval: &f32) -> f32 {
-        let battle_is_over = state.battle_is_over();
-        if battle_is_over == 0.0 {
-            let eval = evaluate(state);
-            sigmoid(eval - root_eval)
-        } else {
-            if battle_is_over == -1.0 {
-                0.0
-            } else {
-                battle_is_over
-            }
-        }
+    fn iterate(&mut self, state: &mut State, root_eval: f32, rng: &mut impl Rng) {
+        let (leaf, s1_choice, s2_choice) = self.selection(state, rng);
+        self.expand(leaf, s1_choice, s2_choice, state, rng);
+        let score = rollout(state, root_eval);
+        self.backpropagate(score, state);
     }
 }
 
-#[derive(Debug)]
-pub struct MoveNode {
-    pub move_choice: SideAction,
-    pub total_score: f32,
-    pub visits: u32,
+struct MoveNode {
+    move_choice: SideAction,
+    total_score: f32,
+    visits: u32,
 }
 
 impl MoveNode {
-    pub fn ucb1(&self, parent_visits: u32) -> f32 {
+    fn ucb1(&self, parent_visits: u32) -> f32 {
         if self.visits == 0 {
             return f32::INFINITY;
         }
         let score = (self.total_score / self.visits as f32)
             + (2.0 * (parent_visits as f32).ln() / self.visits as f32).sqrt();
-        score
-    }
-    pub fn average_score(&self) -> f32 {
-        let score = self.total_score / self.visits as f32;
         score
     }
 }
@@ -273,19 +288,6 @@ pub struct MctsResult {
     pub iteration_count: u32,
 }
 
-fn mcts_iteration(
-    root_node: &mut Node,
-    state: &mut State,
-    root_eval: &f32,
-    children: &mut HashMap<(usize, usize, usize), Box<[Node]>>,
-    rng: &mut impl Rng,
-) {
-    let (mut new_node, s1_move, s2_move) = unsafe { root_node.selection(state, children, rng) };
-    new_node = unsafe { (*new_node).expand(state, s1_move, s2_move, children, rng) };
-    let rollout_result = unsafe { (*new_node).rollout(state, root_eval) };
-    unsafe { (*new_node).backpropagate(rollout_result, state) }
-}
-
 pub(crate) fn timed_iteration_limit(side_one_options: usize) -> u32 {
     if side_one_options <= 1 {
         SINGLE_OPTION_MAX_ITERATIONS
@@ -300,30 +302,26 @@ enum SearchLimit {
 }
 
 fn run_mcts_loop(
-    root_node: &mut Node,
+    tree: &mut Tree,
     state: &mut State,
-    root_eval: &f32,
-    children: &mut HashMap<(usize, usize, usize), Box<[Node]>>,
+    root_eval: f32,
     limit: SearchLimit,
     start_time: Instant,
 ) {
     let mut rng = rng();
     match limit {
         SearchLimit::Time(max_time, max_iterations) => {
-            while start_time.elapsed() < max_time && root_node.times_visited < max_iterations {
-                mcts_iteration(root_node, state, root_eval, children, &mut rng);
+            while start_time.elapsed() < max_time
+                && tree.nodes[ROOT_INDEX].times_visited < max_iterations
+            {
+                tree.iterate(state, root_eval, &mut rng);
             }
         }
-        SearchLimit::Iterations(n) => loop {
-            for _ in 0..1000 {
-                mcts_iteration(root_node, state, root_eval, children, &mut rng);
+        SearchLimit::Iterations(n) => {
+            for _ in 0..n.min(MCTS_MAX_ITERATIONS_PER_TREE) {
+                tree.iterate(state, root_eval, &mut rng);
             }
-            if root_node.times_visited >= MCTS_MAX_ITERATIONS_PER_TREE
-                || root_node.times_visited >= n
-            {
-                break;
-            }
-        },
+        }
     }
 }
 
@@ -340,25 +338,12 @@ pub fn perform_mcts(
     } else {
         SearchLimit::Time(max_time, timed_iteration_limit(side_one_options.len()))
     };
-    let mut root_node = Node::new();
-    // SAFETY: `populate` performs no unsafe operation. It only writes to `root_node`
-    // through a valid exclusive reference.
-    unsafe {
-        root_node.populate(side_one_options, side_two_options);
-    }
-    root_node.root = true;
-    let mut children: HashMap<(usize, usize, usize), Box<[Node]>> = HashMap::new();
+    let mut tree = Tree::new(side_one_options, side_two_options);
 
     let root_eval = evaluate(state);
-    run_mcts_loop(
-        &mut root_node,
-        state,
-        &root_eval,
-        &mut children,
-        search_limit,
-        start_time,
-    );
+    run_mcts_loop(&mut tree, state, root_eval, search_limit, start_time);
 
+    let root_node = &tree.nodes[ROOT_INDEX];
     let result = MctsResult {
         s1: root_node
             .s1_options
@@ -386,4 +371,42 @@ pub fn perform_mcts(
     };
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "no outcome with a positive probability")]
+    fn sampling_without_branches_reports_the_missing_weight() {
+        sample_node(&[], &mut rng());
+    }
+
+    #[test]
+    #[should_panic(expected = "no outcome with a positive probability")]
+    fn sampling_branches_without_weight_reports_the_missing_weight() {
+        let mut instructions = StateInstructions::default();
+        instructions.percentage = 0.0;
+
+        sample_node(&[Node::new(instructions)], &mut rng());
+    }
+
+    #[test]
+    fn short_search_revisits_expanded_branches_and_restores_state() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (mut one, mut two) = get_all_side_options(&state);
+        one.truncate(2);
+        two.truncate(2);
+        let iterations = 24;
+
+        let result = perform_mcts(&mut state, one, two, Duration::ZERO, iterations);
+
+        assert_eq!(result.iteration_count, iterations);
+        for side in [&result.s1, &result.s2] {
+            assert_eq!(side.iter().map(|r| r.visits).sum::<u32>(), iterations);
+        }
+        assert_eq!(state.serialize(), before);
+    }
 }
