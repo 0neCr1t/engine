@@ -435,21 +435,22 @@ mod iterative_tests {
 
     #[test]
     fn mcts_depth_does_not_consume_the_stack() {
-        let search = || {
-            let mut state = single_option_state();
-            let before = state.serialize();
-            let (one, two) = get_all_side_options(&state);
-            let result = perform_mcts(&mut state, one, two, Duration::ZERO, 1500);
-            assert_eq!(result.iteration_count, 1500);
-            assert_eq!(state.serialize(), before);
-        };
+        let mut state = single_option_state();
+        let before = state.serialize();
+        let (one, two) = get_all_side_options(&state);
 
-        thread::Builder::new()
+        let state = thread::Builder::new()
             .stack_size(512 * 1024)
-            .spawn(search)
+            .spawn(move || {
+                let result = perform_mcts(&mut state, one, two, Duration::ZERO, 1500);
+                assert_eq!(result.iteration_count, 1500);
+                state
+            })
             .unwrap()
             .join()
             .unwrap();
+
+        assert_eq!(state.serialize(), before);
     }
 
     #[test]
