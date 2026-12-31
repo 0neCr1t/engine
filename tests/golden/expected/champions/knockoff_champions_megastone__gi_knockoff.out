@@ -1,0 +1,76 @@
+Index: 0
+StateInstruction: 
+	Percentage: 82.65624
+	Instructions:
+		Damage SideOne: 77
+		Damage SideTwo: 72
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 11
+
+Index: 1
+StateInstruction: 
+	Percentage: 9.184028
+	Instructions:
+		Damage SideOne: 77
+		Damage SideTwo: 72
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 11
+
+Index: 2
+StateInstruction: 
+	Percentage: 3.5937498
+	Instructions:
+		Damage SideOne: 77
+		Damage SideTwo: 108
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 11
+
+Index: 3
+StateInstruction: 
+	Percentage: 0.39930555
+	Instructions:
+		Damage SideOne: 77
+		Damage SideTwo: 108
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 11
+
+Index: 4
+StateInstruction: 
+	Percentage: 3.5937502
+	Instructions:
+		Damage SideOne: 116
+		Damage SideTwo: 72
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 11
+
+Index: 5
+StateInstruction: 
+	Percentage: 0.39930558
+	Instructions:
+		Damage SideOne: 116
+		Damage SideTwo: 72
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 11
+
+Index: 6
+StateInstruction: 
+	Percentage: 0.15625001
+	Instructions:
+		Damage SideOne: 116
+		Damage SideTwo: 108
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 11
+
+Index: 7
+StateInstruction: 
+	Percentage: 0.017361114
+	Instructions:
+		Damage SideOne: 116
+		Damage SideTwo: 108
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 11
+
