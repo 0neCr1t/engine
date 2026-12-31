@@ -21,8 +21,10 @@ const SELF_HIT_DAMAGE: i16 = 35;
 #[cfg(not(any(feature = "gen1", feature = "gen2")))]
 const SELF_HIT_DAMAGE: i16 = 32;
 
-#[cfg(any(feature = "gen1", feature = "gen2"))]
+#[cfg(feature = "gen1")]
 const BURNED_SELF_HIT_DAMAGE: i16 = 17;
+#[cfg(feature = "gen2")]
+const BURNED_SELF_HIT_DAMAGE: i16 = 18;
 #[cfg(any(feature = "gen3", feature = "gen4"))]
 const BURNED_SELF_HIT_DAMAGE: i16 = 16;
 #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3", feature = "gen4")))]

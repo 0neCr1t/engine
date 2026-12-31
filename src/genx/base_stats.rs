@@ -128,6 +128,50 @@ impl PokemonName {
         }
     }
 
+    #[cfg(any(feature = "gen6", feature = "gen7"))]
+    pub(super) fn base_special_attack_before_mega(&self) -> Option<i16> {
+        Some(match self {
+            PokemonName::KANGASKHANMEGA | PokemonName::HERACROSSMEGA => 40,
+            PokemonName::BEEDRILLMEGA => 45,
+            PokemonName::LOPUNNYMEGA => 54,
+            PokemonName::PINSIRMEGA
+            | PokemonName::STEELIXMEGA
+            | PokemonName::SCIZORMEGA
+            | PokemonName::MAWILEMEGA => 55,
+            PokemonName::GYARADOSMEGA
+            | PokemonName::AERODACTYLMEGA
+            | PokemonName::AGGRONMEGA
+            | PokemonName::MEDICHAMMEGA
+            | PokemonName::AUDINOMEGA => 60,
+            PokemonName::SABLEYEMEGA | PokemonName::GALLADEMEGA => 65,
+            PokemonName::PIDGEOTMEGA | PokemonName::ALTARIAMEGA => 70,
+            PokemonName::ABSOLMEGA => 75,
+            PokemonName::GLALIEMEGA | PokemonName::GARCHOMPMEGA => 80,
+            PokemonName::BANETTEMEGA => 83,
+            PokemonName::BLASTOISEMEGA | PokemonName::SWAMPERTMEGA => 85,
+            PokemonName::ABOMASNOWMEGA => 92,
+            PokemonName::TYRANITARMEGA | PokemonName::SHARPEDOMEGA | PokemonName::METAGROSSMEGA => {
+                95
+            }
+            PokemonName::VENUSAURMEGA | PokemonName::SLOWBROMEGA | PokemonName::DIANCIEMEGA => 100,
+            PokemonName::SCEPTILEMEGA | PokemonName::MANECTRICMEGA | PokemonName::CAMERUPTMEGA => {
+                105
+            }
+            PokemonName::CHARIZARDMEGAX | PokemonName::CHARIZARDMEGAY => 109,
+            PokemonName::HOUNDOOMMEGA
+            | PokemonName::BLAZIKENMEGA
+            | PokemonName::SALAMENCEMEGA
+            | PokemonName::LATIASMEGA => 110,
+            PokemonName::AMPHAROSMEGA | PokemonName::LUCARIOMEGA => 115,
+            PokemonName::GARDEVOIRMEGA => 125,
+            PokemonName::GENGARMEGA | PokemonName::LATIOSMEGA => 130,
+            PokemonName::ALAKAZAMMEGA => 135,
+            PokemonName::RAYQUAZAMEGA => 150,
+            PokemonName::MEWTWOMEGAX | PokemonName::MEWTWOMEGAY => 154,
+            _ => return None,
+        })
+    }
+
     pub fn mega_evolve_target(&self, item: Items) -> Option<MegaEvolveData> {
         match (self, item) {
             (PokemonName::VENUSAUR, Items::VENUSAURITE) => Some(MegaEvolveData {

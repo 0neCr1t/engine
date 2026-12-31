@@ -22,6 +22,7 @@ SEARCHES = [iterative_deepening_expectiminimax] + [
     partial(monte_carlo_tree_search, threads=threads) for threads in THREADS
 ]
 SEARCH_IDS = ["id"] + [f"mcts-{threads}" for threads in THREADS]
+ONE_CHOOSING_SIDE = [(("tackle",), ()), ((), ("tackle",))]
 
 
 def _splash_side(*extra_moves: str, speed: int = 100) -> Side:
@@ -33,6 +34,7 @@ def _splash_side(*extra_moves: str, speed: int = 100) -> Side:
                 hp=100,
                 maxhp=100,
                 speed=speed,
+                terastallized=True,
                 moves=[Move(id=move, pp=32) for move in ("splash", *extra_moves)],
             )
         ]
@@ -67,11 +69,13 @@ def test_timed_search_releases_gil(search):
 
 @pytest.mark.parametrize("threads", THREADS)
 def test_single_option_timed_search_stops_early(threads):
-    single_option = State(side_one=_splash_side(), side_two=_splash_side("tackle"))
+    single_options = State(side_one=_splash_side(), side_two=_splash_side())
     start = time.monotonic()
-    result = monte_carlo_tree_search(single_option, duration_ms=60_000, threads=threads)
+    result = monte_carlo_tree_search(
+        single_options, duration_ms=60_000, threads=threads
+    )
     assert time.monotonic() - start < 30
-    assert len(result.side_one) == 1
+    assert len(result.side_one) == len(result.side_two) == 1
     assert 1000 <= result.total_visits <= 1000 + threads - 1
 
 
@@ -90,10 +94,23 @@ def test_fixed_iteration_search_respects_the_shared_budget(iterations, threads):
 @pytest.mark.parametrize("threads", THREADS)
 @pytest.mark.parametrize(("iterations", "expected"), [(1, 1), (1_000_000, 100)])
 def test_fixed_iteration_search_with_one_option(iterations, expected, threads):
-    battle = State(side_one=_splash_side(), side_two=_splash_side("tackle"))
+    battle = State(side_one=_splash_side(), side_two=_splash_side())
     result = monte_carlo_tree_search(battle, iterations=iterations, threads=threads)
-    assert len(result.side_one) == 1
+    assert len(result.side_one) == len(result.side_two) == 1
     assert result.total_visits == expected
+
+
+@pytest.mark.parametrize("threads", THREADS)
+@pytest.mark.parametrize(("side_one_moves", "side_two_moves"), ONE_CHOOSING_SIDE)
+def test_fixed_iterations_are_kept_while_one_side_chooses(
+    side_one_moves, side_two_moves, threads
+):
+    battle = State(
+        side_one=_splash_side(*side_one_moves),
+        side_two=_splash_side(*side_two_moves),
+    )
+    result = monte_carlo_tree_search(battle, iterations=20_000, threads=threads)
+    assert result.total_visits == 20_000
 
 
 @pytest.mark.parametrize("threads", THREADS)
@@ -105,12 +122,19 @@ def test_single_option_search_respects_an_exhausted_budget(threads):
 
 
 @pytest.mark.parametrize("threads", THREADS)
-def test_single_opposing_option_keeps_the_time_budget(threads):
-    opposing_option = State(side_one=_splash_side("tackle"), side_two=_splash_side())
+@pytest.mark.parametrize(("side_one_moves", "side_two_moves"), ONE_CHOOSING_SIDE)
+def test_one_choosing_side_keeps_the_time_budget(
+    side_one_moves, side_two_moves, threads
+):
+    battle = State(
+        side_one=_splash_side(*side_one_moves),
+        side_two=_splash_side(*side_two_moves),
+    )
     start = time.monotonic()
-    result = monte_carlo_tree_search(opposing_option, duration_ms=200, threads=threads)
+    result = monte_carlo_tree_search(battle, duration_ms=200, threads=threads)
     assert time.monotonic() - start >= 0.19
-    assert len(result.side_two) == 1
+    assert len(result.side_one) == 1 + len(side_one_moves)
+    assert len(result.side_two) == 1 + len(side_two_moves)
 
 
 @pytest.mark.parametrize("search", SEARCHES, ids=SEARCH_IDS)

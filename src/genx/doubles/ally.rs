@@ -81,7 +81,7 @@ pub fn generate_instructions_against_ally(
     execute_ally_move(state, *attacker, ally, choice, branch_on_damage)
 }
 
-pub(super) fn with_ally_pair<T>(
+pub(crate) fn with_ally_pair<T>(
     state: &mut State,
     attacker: BattlePosition,
     defender: BattlePosition,

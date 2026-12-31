@@ -112,6 +112,12 @@ fn generate_instructions_from_switch(
     incoming_instructions: &mut StateInstructions,
 ) {
     let should_last_used_move = state.use_last_used_move;
+    let enters_before_end_of_turn = state.end_of_turn_pending
+        || state
+            .get_side_immutable(&switching_side_ref)
+            .get_active_immutable()
+            .hp
+            > 0;
     state.apply_instructions(&incoming_instructions.instruction_list);
 
     let (side, opposite_side) = state.get_both_sides(&switching_side_ref);
@@ -231,6 +237,21 @@ fn generate_instructions_from_switch(
             switching_side_ref,
             incoming_instructions,
         );
+    }
+
+    if enters_before_end_of_turn && state.tracks_switch_ins() {
+        state
+            .get_side(&switching_side_ref)
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::NEWLYSWITCHED);
+        incoming_instructions
+            .instruction_list
+            .push(Instruction::ApplyVolatileStatus(
+                ApplyVolatileStatusInstruction {
+                    side_ref: switching_side_ref,
+                    volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+                },
+            ));
     }
 
     let side = state.get_side(&switching_side_ref);
@@ -1976,11 +1997,7 @@ fn generate_instructions_after_status_checks(
             hit_count = 3;
         }
         MultiHitMove::PopulationBomb => {
-            hit_count = if state.get_side(&attacking_side).get_active().item == Items::WIDELENS {
-                9
-            } else {
-                6
-            };
+            hit_count = 6;
         }
         MultiHitMove::TripleAxel => hit_count = 3,
     }
@@ -2933,6 +2950,25 @@ fn add_end_of_turn_instructions(
                 .remove(&PokemonVolatileStatus::TRUANT);
         } else {
             start_truant(side, *side_ref, incoming_instructions);
+        }
+    }
+
+    for side_ref in sides {
+        let side = state.get_side(side_ref);
+        if side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::NEWLYSWITCHED)
+        {
+            side.volatile_statuses
+                .remove(&PokemonVolatileStatus::NEWLYSWITCHED);
+            incoming_instructions
+                .instruction_list
+                .push(Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref: *side_ref,
+                        volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+                    },
+                ));
         }
     }
 

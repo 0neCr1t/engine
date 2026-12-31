@@ -337,7 +337,8 @@ define_enum_with_from_str! {
         FALLEN2,
         FALLEN3,
         FALLEN4,
-        FALLEN5
+        FALLEN5,
+        NEWLYSWITCHED
         $(,$extra)*
     },
     default = NONE
@@ -653,9 +654,20 @@ impl Pokemon {
             instructions.instruction_list.push(ins);
         }
     }
-    pub fn calculate_stats_from_base_stats(&self) -> (i16, i16, i16, i16, i16, i16) {
-        let base_stats = self.id.base_stats();
+    #[cfg(any(feature = "gen6", feature = "gen7"))]
+    pub(super) fn special_attack_before_mega(&self) -> Option<i16> {
+        let special_attack = self.id.base_special_attack_before_mega()?;
+        Some(self.calculate_stats((0, 0, 0, special_attack, 0, 0)).3)
+    }
 
+    pub fn calculate_stats_from_base_stats(&self) -> (i16, i16, i16, i16, i16, i16) {
+        self.calculate_stats(self.id.base_stats())
+    }
+
+    fn calculate_stats(
+        &self,
+        base_stats: (i16, i16, i16, i16, i16, i16),
+    ) -> (i16, i16, i16, i16, i16, i16) {
         #[cfg(feature = "champions")]
         let evs = (
             stat_points_to_effective_ev(self.evs.0 as u16),
@@ -1831,5 +1843,19 @@ impl State {
     pub fn set_conditional_mechanics(&mut self) {
         self.set_damage_dealt_flag();
         self.set_last_used_move_flag();
+    }
+
+    pub(crate) fn tracks_switch_ins(&self) -> bool {
+        #[cfg(feature = "doubles")]
+        if is_doubles_state(self) {
+            return true;
+        }
+        [&self.side_one, &self.side_two].iter().any(|side| {
+            side.pokemon.into_iter().any(|pkmn| {
+                pkmn.ability == Abilities::SPEEDBOOST
+                    || pkmn.base_ability == Abilities::SPEEDBOOST
+                    || pkmn.item == Items::BLAZIKENITE
+            })
+        })
     }
 }

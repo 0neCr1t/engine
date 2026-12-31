@@ -1762,6 +1762,20 @@ fn recorded(volatile_status: PokemonVolatileStatus) -> Instruction {
     })
 }
 
+fn newly_switched(side_ref: SideReference) -> Instruction {
+    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref,
+        volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+    })
+}
+
+fn no_longer_newly_switched(side_ref: SideReference) -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref,
+        volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+    })
+}
+
 fn switched(previous_index: PokemonIndex, next_index: PokemonIndex) -> Instruction {
     Instruction::Switch(SwitchInstruction {
         side_ref: SideReference::SideOne,
@@ -1865,9 +1879,10 @@ fn test_supreme_overlord_counts_again_each_time_it_enters() {
 
     let entry = turn(&mut state, switch(PokemonIndex::P2));
     assert_eq!(
-        entry.instruction_list[..2],
+        entry.instruction_list[..3],
         [
             switched(PokemonIndex::P0, PokemonIndex::P2),
+            recorded(PokemonVolatileStatus::NEWLYSWITCHED),
             recorded(PokemonVolatileStatus::FALLEN1),
         ]
     );
@@ -1892,9 +1907,10 @@ fn test_supreme_overlord_counts_again_each_time_it_enters() {
     );
     let again = turn(&mut state, switch(PokemonIndex::P2));
     assert_eq!(
-        again.instruction_list[..2],
+        again.instruction_list[..3],
         [
             switched(PokemonIndex::P0, PokemonIndex::P2),
+            recorded(PokemonVolatileStatus::NEWLYSWITCHED),
             recorded(PokemonVolatileStatus::FALLEN2),
         ]
     );
@@ -1961,6 +1977,7 @@ fn test_supreme_overlord_tricked_ability_shield_does_not_restart_the_count() {
         entry.instruction_list,
         vec![
             switched(PokemonIndex::P0, PokemonIndex::P2),
+            recorded(PokemonVolatileStatus::NEWLYSWITCHED),
             recorded(PokemonVolatileStatus::FALLEN0),
             swap_two.clone(),
             spend_pp(two),
@@ -1968,6 +1985,7 @@ fn test_supreme_overlord_tricked_ability_shield_does_not_restart_the_count() {
             damage(one, 1),
             swap_one.clone(),
             swap_two.clone(),
+            no_longer_newly_switched(one),
         ]
     );
     let replacement = play_turn(
@@ -2063,10 +2081,12 @@ fn test_supreme_overlord_keeps_its_count_until_neutralizing_gas_leaves() {
         entry.instruction_list,
         vec![
             switch_foe(PokemonIndex::P0, PokemonIndex::P2),
+            newly_switched(two),
             swap_two.clone(),
             spend_pp(two),
             damage(one, 1),
             swap_two,
+            no_longer_newly_switched(two),
         ]
     );
     let exit = play_turn(&mut state, [idle, idle], [switch(PokemonIndex::P0), idle]);
@@ -2080,7 +2100,9 @@ fn test_supreme_overlord_keeps_its_count_until_neutralizing_gas_leaves() {
             }),
             recorded(PokemonVolatileStatus::FALLEN1),
             switch_foe(PokemonIndex::P2, PokemonIndex::P0),
+            newly_switched(two),
             swap_one,
+            no_longer_newly_switched(two),
         ]
     );
 }

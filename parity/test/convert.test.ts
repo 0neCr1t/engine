@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { legalActions } from '../src/choices.ts';
+import { choose, legalActions } from '../src/choices.ts';
 import { differences } from '../src/match.ts';
 import { stateFields } from '../src/state-text.ts';
 import type { DecisionPair, PokemonSet } from '../src/types.ts';
@@ -64,6 +64,30 @@ test('a two-turn move keeps the volatile with its own name and the last target',
   const text = textOf(start(pokemon('Charizard', ['dig']), ['move 1 2, move 1', quiet]));
   assert.equal(slotField(text, 0, 0, VOLATILES), 'DIG:');
   assert.equal(slotField(text, 0, 0, DURATIONS).split(';')[7], '2');
+});
+
+test('a Pokemon that came in during the turn is marked only while that turn is paused', () => {
+  const lead = pokemon('Charizard', ['uturn']);
+  const entry: DecisionPair = ['move 1 1, move 1', 'switch 3, move 1'];
+  const paused = textOf(start(lead, entry));
+  assert.equal(slotField(paused, 1, 0, VOLATILES), 'NEWLYSWITCHED:');
+  assert.equal(slotField(paused, 0, 0, VOLATILES), '');
+  const resumed = textOf(start(lead, entry, ['switch 3, pass', null]));
+  assert.equal(slotField(resumed, 1, 0, VOLATILES), '');
+  assert.equal(slotField(resumed, 0, 0, VOLATILES), '');
+  const fainting = pokemon('Snorlax', ['selfdestruct']);
+  const replacing = play(battleInput([pokemon('Charizard', ['protect']), fainting], [wall, partner]), [['move 1, move 1', 'switch 3, move 1']]);
+  assert.equal(replacing.battle.requestState, 'switch');
+  assert.equal(slotField(textOf(replacing), 1, 0, VOLATILES), '');
+  const over = start(pokemon('Charizard', ['swift']));
+  const foes = over.battle.sides[1];
+  for (const benched of foes.pokemon.slice(2)) Object.assign(benched, { hp: 0, fainted: true, status: 'fnt' });
+  foes.pokemonLeft = foes.active.length;
+  for (const foe of foes.active) foe.hp = 1;
+  assert.equal(choose(over.battle, ['move 1, switch 3', quiet]), null);
+  over.battle.commitChoices();
+  assert.equal(over.battle.ended, true);
+  assert.equal(slotField(textOf(over), 0, 1, VOLATILES), 'NEWLYSWITCHED:');
 });
 
 test('Supreme Overlord: the count comes from the ability state even under Neutralizing Gas', () => {

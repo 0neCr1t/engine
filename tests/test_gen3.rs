@@ -2081,6 +2081,174 @@ fn test_rain_dish_heals_once_air_lock_faints_to_poison() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
+fn speed_boost(side_ref: SideReference) -> Instruction {
+    Instruction::Boost(BoostInstruction {
+        side_ref,
+        stat: PokemonBoostableStat::Speed,
+        amount: 1,
+    })
+}
+
+fn state_with_speed_boost_in_reserve() -> State {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SPEEDBOOST;
+    for index in [
+        PokemonIndex::P2,
+        PokemonIndex::P3,
+        PokemonIndex::P4,
+        PokemonIndex::P5,
+    ] {
+        state.side_one.pokemon[index].hp = 0;
+    }
+    state
+}
+
+fn switch_in_the_holder(state: &mut State) -> Vec<StateInstructions> {
+    generate_instructions_with_state_assertion(
+        state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    )
+}
+
+#[test]
+fn test_gen3_speed_boost_skips_the_turn_the_holder_switches_or_is_dragged_in() {
+    let entry = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+        ],
+    }];
+    assert_eq!(
+        entry,
+        switch_in_the_holder(&mut state_with_speed_boost_in_reserve())
+    );
+    let mut state = state_with_speed_boost_in_reserve();
+    let dragged = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::ROAR,
+    );
+    assert_eq!(entry, dragged);
+
+    state.apply_instructions(&dragged[0].instruction_list);
+    let next_turn = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+    assert_eq!(
+        vec![speed_boost(SideReference::SideOne)],
+        next_turn[0].instruction_list
+    );
+}
+
+#[test]
+fn test_gen3_speed_boost_skips_the_turn_the_holder_replaces_a_pursued_pokemon() {
+    let mut state = state_with_speed_boost_in_reserve();
+    state.side_one.get_active().hp = 1;
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::PURSUIT);
+
+    let pursued = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 1,
+            }),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, pursued);
+}
+
+#[test]
+fn test_gen3_speed_boost_skips_a_replacement_that_enters_before_the_end_of_turn() {
+    let mut state = state_with_speed_boost_in_reserve();
+    state.side_one.get_active().hp = 1;
+    state.side_two.get_active().speed = 200;
+    let fainting = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::POUND,
+    );
+    state.apply_instructions(&fainting[0].instruction_list);
+    assert!(state.end_of_turn_pending);
+
+    let replacement = switch_in_the_holder(&mut state);
+
+    assert!(!replacement[0]
+        .instruction_list
+        .contains(&speed_boost(SideReference::SideOne)));
+    state.apply_instructions(&replacement[0].instruction_list);
+    assert!(!state.end_of_turn_pending);
+    assert_eq!(0, state.side_one.speed_boost);
+    assert!(!state
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::NEWLYSWITCHED));
+}
+
+#[test]
+fn test_gen3_speed_boost_acts_on_a_replacement_that_enters_after_the_end_of_turn() {
+    let mut state = state_with_speed_boost_in_reserve();
+    state.side_one.get_active().hp = 1;
+    state.side_one.get_active().status = PokemonStatus::POISON;
+    let fainting = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+    state.apply_instructions(&fainting[0].instruction_list);
+    assert!(!state.end_of_turn_pending);
+
+    let replacement = switch_in_the_holder(&mut state);
+    state.apply_instructions(&replacement[0].instruction_list);
+    let next_turn = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    assert_eq!(
+        vec![speed_boost(SideReference::SideOne)],
+        next_turn[0].instruction_list
+    );
+}
+
 const FIRST_MOVE: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M0);
 const FIRST_RESERVE: MoveChoice = MoveChoice::Switch(PokemonIndex::P1);
 
@@ -2507,4 +2675,344 @@ fn test_pokemon_dragged_in_before_a_truant_rest_does_not_roll_to_thaw() {
     assert!(!branches.iter().any(|branch| branch
         .instruction_list
         .contains(&status_ends(PokemonStatus::FREEZE))));
+}
+
+fn inflict_status(side_ref: SideReference, new_status: PokemonStatus) -> Instruction {
+    Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref,
+        pokemon_index: PokemonIndex::P0,
+        old_status: PokemonStatus::NONE,
+        new_status,
+    })
+}
+
+#[test]
+fn test_gen3_lightning_rod_has_no_effect_in_singles() {
+    let mut state = state_with_speeds(100, 50);
+    state.side_two.get_active().ability = Abilities::LIGHTNINGROD;
+    let damage = damage_side(SideReference::SideTwo, 74);
+    let paralysis = inflict_status(SideReference::SideTwo, PokemonStatus::PARALYZE);
+
+    assert_eq!(
+        generate_with_moves(&mut state, Choices::THUNDERBOLT, Choices::SPLASH),
+        [
+            StateInstructions {
+                percentage: 90.0,
+                instruction_list: vec![damage.clone()],
+            },
+            StateInstructions {
+                percentage: 10.0,
+                instruction_list: vec![damage, paralysis.clone()],
+            },
+        ]
+    );
+    assert_eq!(
+        generate_with_moves(&mut state, Choices::THUNDERWAVE, Choices::SPLASH),
+        single_branch(vec![paralysis])
+    );
+}
+
+#[test]
+fn test_gen3_stench_has_no_battle_effect() {
+    let mut state = state_with_speeds(100, 50);
+    state.side_one.get_active().ability = Abilities::STENCH;
+
+    assert_eq!(
+        generate_with_moves(&mut state, Choices::POUND, Choices::SPLASH),
+        single_branch(vec![damage_side(SideReference::SideTwo, 48)])
+    );
+}
+
+#[test]
+fn test_gen3_growth_raises_only_special_attack_with_and_without_sun() {
+    for weather in [Weather::NONE, Weather::SUN] {
+        let mut state = State::default();
+        state.weather.weather_type = weather;
+        state.weather.turns_remaining = -1;
+
+        assert_eq!(
+            generate_with_moves(&mut state, Choices::GROWTH, Choices::SPLASH),
+            single_branch(vec![boost(
+                SideReference::SideOne,
+                PokemonBoostableStat::SpecialAttack,
+                1,
+            )]),
+            "{weather:?}"
+        );
+    }
+}
+
+#[test]
+fn test_gen3_blizzard_can_miss_in_hail() {
+    let mut state = state_with_speeds(100, 50);
+    state.weather.weather_type = Weather::HAIL;
+    state.weather.turns_remaining = -1;
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.get_active().types = (PokemonType::ICE, PokemonType::TYPELESS);
+    }
+
+    assert_eq!(
+        generate_with_moves(&mut state, Choices::BLIZZARD, Choices::SPLASH),
+        [
+            StateInstructions {
+                percentage: 100.0 * (1.0 - 0.7),
+                instruction_list: vec![],
+            },
+            StateInstructions {
+                percentage: 70.0,
+                instruction_list: vec![damage_side(SideReference::SideTwo, 70)],
+            },
+        ]
+    );
+}
+
+#[test]
+fn test_gen3_toxic_can_miss_when_the_user_is_poison_type() {
+    let mut state = state_with_speeds(100, 50);
+    state.side_one.get_active().types = (PokemonType::POISON, PokemonType::TYPELESS);
+
+    assert_eq!(
+        generate_with_moves(&mut state, Choices::TOXIC, Choices::SPLASH),
+        [
+            StateInstructions {
+                percentage: 100.0 * (1.0 - 0.85),
+                instruction_list: vec![],
+            },
+            StateInstructions {
+                percentage: 85.0,
+                instruction_list: vec![
+                    inflict_status(SideReference::SideTwo, PokemonStatus::TOXIC),
+                    damage_side(SideReference::SideTwo, 6),
+                    Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                        side_ref: SideReference::SideTwo,
+                        side_condition: PokemonSideCondition::ToxicCount,
+                        amount: 1,
+                    }),
+                ],
+            },
+        ]
+    );
+}
+
+#[test]
+fn test_gen3_sitrus_berry_heals_30_hp() {
+    for (hp, maxhp, heal_amount) in [(100, 300, 30), (20, 40, 20)] {
+        let mut state = State::default();
+        set_hp(&mut state.side_one, hp, maxhp);
+        state.side_one.get_active().item = Items::SITRUSBERRY;
+
+        assert_eq!(
+            generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH),
+            single_branch(vec![
+                heal_side(SideReference::SideOne, heal_amount),
+                Instruction::ChangeItem(ChangeItemInstruction {
+                    side_ref: SideReference::SideOne,
+                    current_item: Items::SITRUSBERRY,
+                    new_item: Items::NONE,
+                }),
+            ]),
+            "{hp}/{maxhp}"
+        );
+    }
+}
+
+#[test]
+fn test_gen3_guts_boosts_only_physical_moves() {
+    for (move_id, damage_amount) in [(Choices::SURF, 74), (Choices::POUND, 70)] {
+        let mut state = state_with_speeds(100, 50);
+        let attacker = state.side_one.get_active();
+        attacker.ability = Abilities::GUTS;
+        attacker.status = PokemonStatus::BURN;
+
+        assert_eq!(
+            generate_with_moves(&mut state, move_id, Choices::SPLASH),
+            single_branch(vec![
+                damage_side(SideReference::SideTwo, damage_amount),
+                damage_side(SideReference::SideOne, 12),
+            ]),
+            "{move_id:?}"
+        );
+    }
+}
+
+#[test]
+fn test_gen3_choice_specs_has_no_effect() {
+    let mut state = state_with_speeds(100, 50);
+    state.side_one.get_active().item = Items::CHOICESPECS;
+
+    assert_eq!(
+        generate_with_moves(&mut state, Choices::SURF, Choices::SPLASH),
+        single_branch(vec![damage_side(SideReference::SideTwo, 74)])
+    );
+}
+
+#[test]
+fn test_gen3_focus_sash_has_no_effect() {
+    let mut state = state_with_speeds(100, 50);
+    state.side_one.get_active().attack = 400;
+    state.side_two.get_active().item = Items::FOCUSSASH;
+
+    assert_eq!(
+        generate_with_moves(&mut state, Choices::POUND, Choices::SPLASH),
+        single_branch(vec![
+            damage_side(SideReference::SideTwo, 100),
+            Instruction::ToggleEndOfTurnPending,
+        ])
+    );
+}
+
+#[test]
+fn test_gen3_dry_skin_has_no_effect() {
+    for (weather, move_id, damage_amount) in [
+        (Weather::RAIN, Choices::SPLASH, None),
+        (Weather::RAIN, Choices::SURF, Some(111)),
+        (Weather::NONE, Choices::ERUPTION, Some(118)),
+    ] {
+        let mut state = state_with_speeds(100, 50);
+        state.weather.weather_type = weather;
+        state.weather.turns_remaining = -1;
+        state.side_two.get_active().ability = Abilities::DRYSKIN;
+        set_hp(&mut state.side_two, 200, 300);
+
+        assert_eq!(
+            generate_with_moves(&mut state, move_id, Choices::SPLASH),
+            single_branch(
+                damage_amount
+                    .map(|amount| damage_side(SideReference::SideTwo, amount))
+                    .into_iter()
+                    .collect()
+            ),
+            "{move_id:?}"
+        );
+    }
+}
+
+#[test]
+fn test_gen3_wide_lens_has_no_effect() {
+    let mut state = state_with_speeds(100, 50);
+    state.side_one.get_active().item = Items::WIDELENS;
+    set_hp(&mut state.side_two, 500, 500);
+
+    assert_eq!(
+        generate_with_moves(&mut state, Choices::POPULATIONBOMB, Choices::SPLASH),
+        [
+            StateInstructions {
+                percentage: 100.0 * (1.0 - 0.9),
+                instruction_list: vec![],
+            },
+            StateInstructions {
+                percentage: 90.0,
+                instruction_list: vec![damage_side(SideReference::SideTwo, 24); 6],
+            },
+        ]
+    );
+}
+
+#[test]
+fn test_gen3_weather_ball_uses_the_category_of_its_type() {
+    for (weather, damages) in [
+        (Weather::SUN, [177, 177, 61]),
+        (Weather::RAIN, [177, 177, 61]),
+        (Weather::HAIL, [118, 118, 40]),
+        (Weather::SAND, [79, 234, 79]),
+        (Weather::NONE, [61, 177, 61]),
+    ] {
+        for ((attack, special_attack), damage_amount) in [(100, 300), (300, 300), (100, 100)]
+            .iter()
+            .copied()
+            .zip(damages)
+        {
+            let mut state = state_with_speeds(100, 50);
+            state.weather.weather_type = weather;
+            state.weather.turns_remaining = -1;
+            state.side_one.get_active().attack = attack;
+            state.side_one.get_active().special_attack = special_attack;
+            state.side_two.get_active().special_defense = 200;
+            set_hp(&mut state.side_two, 1000, 1000);
+
+            let branches = generate_with_moves(&mut state, Choices::WEATHERBALL, Choices::SPLASH);
+
+            assert_eq!(branches.len(), 1);
+            assert_eq!(
+                branches[0].instruction_list[0],
+                damage_side(SideReference::SideTwo, damage_amount),
+                "{weather:?} {attack}/{special_attack}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_gen3_weather_ball_in_sun_is_reduced_by_light_screen() {
+    for (reflect, light_screen, damage_amount) in [(5, 0, 177), (0, 5, 88)] {
+        let mut state = state_with_speeds(100, 50);
+        state.weather.weather_type = Weather::SUN;
+        state.weather.turns_remaining = -1;
+        state.side_one.get_active().special_attack = 300;
+        state.side_two.get_active().special_defense = 200;
+        state.side_two.side_conditions.reflect = reflect;
+        state.side_two.side_conditions.light_screen = light_screen;
+        set_hp(&mut state.side_two, 1000, 1000);
+
+        let branches = generate_with_moves(&mut state, Choices::WEATHERBALL, Choices::SPLASH);
+
+        assert_eq!(
+            branches[0].instruction_list[0],
+            damage_side(SideReference::SideTwo, damage_amount),
+            "reflect {reflect}, light screen {light_screen}"
+        );
+    }
+}
+
+#[test]
+fn test_gen3_contact_abilities_trigger_one_time_in_three() {
+    for (ability, status, residual) in [
+        (Abilities::STATIC, PokemonStatus::PARALYZE, None),
+        (Abilities::FLAMEBODY, PokemonStatus::BURN, Some(12)),
+        (Abilities::POISONPOINT, PokemonStatus::POISON, Some(12)),
+    ] {
+        let mut state = state_with_speeds(100, 50);
+        state.side_two.get_active().ability = ability;
+        let hit = damage_side(SideReference::SideTwo, 48);
+        let mut afflicted = vec![hit.clone(), inflict_status(SideReference::SideOne, status)];
+        afflicted.extend(residual.map(|amount| damage_side(SideReference::SideOne, amount)));
+
+        let branches = generate_with_moves(&mut state, Choices::POUND, Choices::SPLASH);
+
+        assert_eq!(branches.len(), 2, "{ability:?}");
+        assert_eq!(branches[0].instruction_list, [hit]);
+        assert_eq!(branches[1].instruction_list, afflicted);
+        assert!(
+            (branches[1].percentage - 100.0 / 3.0).abs() < 0.001,
+            "{ability:?}: {}",
+            branches[1].percentage
+        );
+    }
+}
+
+#[test]
+fn test_gen3_charge_moves_charge_on_their_first_turn() {
+    for (move_id, volatile_status) in [
+        (Choices::BOUNCE, PokemonVolatileStatus::BOUNCE),
+        (Choices::DIG, PokemonVolatileStatus::DIG),
+        (Choices::DIVE, PokemonVolatileStatus::DIVE),
+        (Choices::FLY, PokemonVolatileStatus::FLY),
+        (Choices::RAZORWIND, PokemonVolatileStatus::RAZORWIND),
+        (Choices::SKULLBASH, PokemonVolatileStatus::SKULLBASH),
+        (Choices::SKYATTACK, PokemonVolatileStatus::SKYATTACK),
+        (Choices::SOLARBEAM, PokemonVolatileStatus::SOLARBEAM),
+    ] {
+        let mut state = state_with_speeds(100, 50);
+
+        let branches = generate_with_moves(&mut state, move_id, Choices::SPLASH);
+
+        assert!(State::try_load(&state.serialize()).is_ok(), "{:?}", move_id);
+        assert!(
+            branches[0]
+                .instruction_list
+                .contains(&apply_volatile(SideReference::SideOne, volatile_status)),
+            "{:?}",
+            move_id
+        );
+    }
 }

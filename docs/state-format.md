@@ -51,12 +51,12 @@ in older states and states waiting to replace Pokémon that fainted to residuals
 | 0–5 | Pokémon | See [Pokémon](#pokémon). |
 | 6 | `active_index` | 0–5. |
 | 7 | side conditions | See below. |
-| 8 | volatile statuses | Names separated by `:`. Empty when there are none. `FALLEN0` to `FALLEN5` hold the Supreme Overlord count described in [State text](doubles.md#state-text). |
+| 8 | volatile statuses | Names separated by `:`. Empty when there are none. `FALLEN0` to `FALLEN5` hold the Supreme Overlord count and `NEWLYSWITCHED` marks a Pokémon that came in during the turn, both described in [State text](doubles.md#state-text). |
 | 9 | volatile durations | `confusion;encore;lockedmove;slowstart;taunt;yawn`, then optional parts described in [State text](doubles.md#state-text). `confusion` counts the attempts to move made while confused. Gen1 can add a [partial trap lock](#partial-trap-lock). |
 | 10 | `substitute_health` | |
 | 11–17 | boosts | Attack, Defense, Special Attack, Special Defense, Speed, accuracy, evasion. |
 | 18, 19 | Wish | Turns, then HP to heal. |
-| 20, 21 | Future Sight | Turns, then roster index of the user. |
+| 20, 21 | Future Sight or Doom Desire | Turns, then roster index of the user. The move is [inferred from the moves of the user](engine-notes.md#move-approximations). |
 | 22 | `force_switch` | Boolean. |
 | 23 | `switch_out_move_second_saved_move` | Move name or `NONE`. |
 | 24 | `baton_passing` | Boolean. |
@@ -191,6 +191,7 @@ have the move. In gen1 builds, validation also rejects non-gen1 species (other
 than `NONE`), the `STELLAR` type, moves that boost or lower Special Defense, and
 charge moves that the gen1 engine does not implement. In gen2 builds, validation
 rejects the `STELLAR` type and charge moves that the gen2 engine does not
+implement. In gen3 builds, it rejects charge moves that the gen3 engine does not
 implement.
 
 ## Root-only flags

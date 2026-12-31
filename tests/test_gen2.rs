@@ -11,8 +11,9 @@ use poke_engine::instruction::{
     ChangeVolatileStatusDurationInstruction, DamageInstruction, DecrementFutureSightInstruction,
     DecrementRestTurnsInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetSecondMoveSwitchOutMoveInstruction, SetSleepTurnsInstruction, StateInstructions,
-    SwitchInstruction, ToggleBatonPassingInstruction,
+    SwitchInstruction, ToggleBatonPassingInstruction, ToggleDamageDealtHitSubstituteInstruction,
 };
+use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition, PokemonStatus,
     PokemonType, Side, SideReference, State,
@@ -1399,6 +1400,7 @@ fn test_counter_reflects_special_hiddenpower() {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 100,
             }),
+            record_damage(SideReference::SideOne, 100),
             Instruction::ToggleEndOfTurnPending,
         ],
     }];
@@ -3187,4 +3189,397 @@ fn test_recharge_waits_for_the_recipient_of_a_slower_baton_pass() {
         single_branch(vec![recharge]),
         generate_reversible_instructions(&mut state, MoveChoice::None, MoveChoice::None)
     );
+}
+
+fn give_substitute(side: &mut Side, substitute_health: i16) {
+    side.volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    side.substitute_health = substitute_health;
+}
+
+fn damage_substitute(side_ref: SideReference, damage_amount: i16) -> Instruction {
+    Instruction::DamageSubstitute(DamageInstruction {
+        side_ref,
+        damage_amount,
+    })
+}
+
+fn remove_volatile(side_ref: SideReference, volatile_status: PokemonVolatileStatus) -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref,
+        volatile_status,
+    })
+}
+
+fn record_damage(side_ref: SideReference, damage_change: i16) -> Instruction {
+    Instruction::ChangeDamageDealtDamage(ChangeDamageDealtDamageInstruction {
+        side_ref,
+        damage_change,
+    })
+}
+
+fn record_special_move(side_ref: SideReference) -> Instruction {
+    Instruction::ChangeDamageDealtMoveCatagory(ChangeDamageDealtMoveCategoryInstruction {
+        side_ref,
+        move_category: MoveCategory::Special,
+        previous_move_category: MoveCategory::Physical,
+    })
+}
+
+fn record_substitute_hit(side_ref: SideReference) -> Instruction {
+    Instruction::ToggleDamageDealtHitSubstitute(ToggleDamageDealtHitSubstituteInstruction {
+        side_ref,
+    })
+}
+
+fn bulky_state_with_moves(move_one: Choices, move_two: Choices) -> State {
+    let mut state = state_with_moves(move_one, move_two);
+    state.use_damage_dealt = true;
+    state.side_two.get_active().hp = 400;
+    state.side_two.get_active().maxhp = 400;
+    state
+}
+
+fn category_record(side_ref: SideReference, category: MoveCategory) -> Vec<Instruction> {
+    match category {
+        MoveCategory::Special => vec![record_special_move(side_ref)],
+        _ => vec![],
+    }
+}
+
+const REFLECTING_MOVES: [(Choices, Choices, i16, MoveCategory); 2] = [
+    (Choices::POUND, Choices::COUNTER, 48, MoveCategory::Physical),
+    (
+        Choices::WATERGUN,
+        Choices::MIRRORCOAT,
+        32,
+        MoveCategory::Special,
+    ),
+];
+
+#[test]
+fn test_counter_and_mirror_coat_damage_the_substitute_of_the_foe() {
+    for (attack, reflection, damage, category) in REFLECTING_MOVES {
+        for substitute_health in [500, 20] {
+            let mut state = bulky_state_with_moves(attack, reflection);
+            give_substitute(&mut state.side_one, substitute_health);
+
+            let branches = generate_with_first_moves(&mut state);
+
+            let returned = substitute_health.min(2 * damage);
+            let mut expected = vec![
+                damage_side(SideReference::SideTwo, damage),
+                record_damage(SideReference::SideOne, damage),
+            ];
+            expected.extend(category_record(SideReference::SideOne, category));
+            expected.push(damage_substitute(SideReference::SideOne, returned));
+            expected.push(record_damage(SideReference::SideTwo, returned));
+            expected.extend(category_record(SideReference::SideTwo, category));
+            expected.push(record_substitute_hit(SideReference::SideTwo));
+            if substitute_health == returned {
+                expected.push(remove_volatile(
+                    SideReference::SideOne,
+                    PokemonVolatileStatus::SUBSTITUTE,
+                ));
+            }
+            assert_eq!(single_branch(expected), branches);
+        }
+    }
+}
+
+#[test]
+fn test_counter_and_mirror_coat_fail_when_the_own_substitute_took_the_hit() {
+    for (attack, reflection, damage, category) in REFLECTING_MOVES {
+        for substitute_health in [500, 10] {
+            let mut state = bulky_state_with_moves(attack, reflection);
+            give_substitute(&mut state.side_two, substitute_health);
+
+            let branches = generate_with_first_moves(&mut state);
+
+            let taken = substitute_health.min(damage);
+            let mut expected = vec![
+                damage_substitute(SideReference::SideTwo, taken),
+                record_damage(SideReference::SideOne, taken),
+            ];
+            expected.extend(category_record(SideReference::SideOne, category));
+            expected.push(record_substitute_hit(SideReference::SideOne));
+            if substitute_health == taken {
+                expected.push(remove_volatile(
+                    SideReference::SideTwo,
+                    PokemonVolatileStatus::SUBSTITUTE,
+                ));
+            }
+            assert_eq!(single_branch(expected), branches);
+        }
+    }
+}
+
+#[test]
+fn test_counter_fails_after_the_foe_hurts_itself_in_confusion() {
+    let mut state = bulky_state_with_moves(Choices::POUND, Choices::SPLASH);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M1, Choices::COUNTER);
+    let first_turn = generate_with_first_moves(&mut state);
+    state.apply_instructions(&first_turn[0].instruction_list);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::CONFUSION);
+
+    let branches = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Move(PokemonMoveIndex::M0),
+        MoveChoice::Move(PokemonMoveIndex::M1),
+    );
+
+    let self_hit = branches
+        .iter()
+        .find(|branch| {
+            branch
+                .instruction_list
+                .contains(&damage_side(SideReference::SideOne, 35))
+        })
+        .unwrap();
+    assert_eq!(50.0, self_hit.percentage);
+    assert_eq!(
+        vec![
+            record_damage(SideReference::SideOne, -48),
+            Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::CONFUSION,
+                amount: 1,
+            }),
+            damage_side(SideReference::SideOne, 35),
+        ],
+        self_hit.instruction_list
+    );
+}
+
+#[test]
+fn test_drain_moves_fail_against_a_substitute() {
+    for (substitute_health, expected) in [
+        (130, vec![]),
+        (
+            0,
+            vec![
+                damage_side(SideReference::SideTwo, 48),
+                heal_side(SideReference::SideOne, 24),
+            ],
+        ),
+    ] {
+        let mut state = bulky_state_with_moves(Choices::GIGADRAIN, Choices::SPLASH);
+        state.use_damage_dealt = false;
+        state.side_one.get_active().hp = 50;
+        if substitute_health > 0 {
+            give_substitute(&mut state.side_two, substitute_health);
+        }
+
+        let branches = generate_with_first_moves(&mut state);
+
+        assert_eq!(single_branch(expected), branches);
+    }
+}
+
+#[test]
+fn test_recoil_from_hitting_a_substitute_is_one_hp() {
+    for (substitute_health, expected) in [
+        (
+            20,
+            vec![
+                damage_substitute(SideReference::SideTwo, 20),
+                remove_volatile(SideReference::SideTwo, PokemonVolatileStatus::SUBSTITUTE),
+                damage_side(SideReference::SideOne, 1),
+            ],
+        ),
+        (
+            500,
+            vec![
+                damage_substitute(SideReference::SideTwo, 141),
+                damage_side(SideReference::SideOne, 1),
+            ],
+        ),
+        (
+            0,
+            vec![
+                damage_side(SideReference::SideTwo, 141),
+                damage_side(SideReference::SideOne, 35),
+            ],
+        ),
+    ] {
+        let mut state = bulky_state_with_moves(Choices::DOUBLEEDGE, Choices::SPLASH);
+        state.use_damage_dealt = false;
+        if substitute_health > 0 {
+            give_substitute(&mut state.side_two, substitute_health);
+        }
+
+        let branches = generate_with_first_moves(&mut state);
+
+        assert_eq!(single_branch(expected), branches);
+    }
+}
+
+#[test]
+fn test_trapping_moves_do_not_trap_through_a_substitute() {
+    for (substitute_health, hit) in [
+        (130, vec![damage_substitute(SideReference::SideTwo, 19)]),
+        (
+            0,
+            vec![
+                damage_side(SideReference::SideTwo, 19),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: SideReference::SideTwo,
+                    volatile_status: PokemonVolatileStatus::PARTIALLYTRAPPED,
+                }),
+                damage_side(SideReference::SideTwo, 25),
+            ],
+        ),
+    ] {
+        let mut state = bulky_state_with_moves(Choices::WRAP, Choices::SPLASH);
+        state.use_damage_dealt = false;
+        if substitute_health > 0 {
+            give_substitute(&mut state.side_two, substitute_health);
+        }
+
+        let branches = generate_with_first_moves(&mut state);
+
+        assert_eq!(
+            vec![
+                StateInstructions {
+                    percentage: 14.999998,
+                    instruction_list: vec![],
+                },
+                StateInstructions {
+                    percentage: 85.0,
+                    instruction_list: hit,
+                },
+            ],
+            branches
+        );
+    }
+}
+
+#[test]
+fn test_swagger_raises_attack_behind_a_substitute_without_confusing() {
+    let confusion = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref: SideReference::SideTwo,
+        volatile_status: PokemonVolatileStatus::CONFUSION,
+    });
+    let attempt =
+        Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::CONFUSION,
+            amount: 1,
+        });
+    for (substitute_health, hits) in [
+        (130, vec![(90.0, vec![boost_side_two_attack()])]),
+        (
+            0,
+            vec![
+                (
+                    45.0,
+                    vec![
+                        confusion.clone(),
+                        boost_side_two_attack(),
+                        attempt.clone(),
+                        damage_side(SideReference::SideTwo, 69),
+                    ],
+                ),
+                (
+                    45.0,
+                    vec![confusion.clone(), boost_side_two_attack(), attempt.clone()],
+                ),
+            ],
+        ),
+    ] {
+        let mut state = bulky_state_with_moves(Choices::SWAGGER, Choices::SPLASH);
+        state.use_damage_dealt = false;
+        if substitute_health > 0 {
+            give_substitute(&mut state.side_two, substitute_health);
+        }
+
+        let branches = generate_with_first_moves(&mut state);
+
+        let mut expected = vec![StateInstructions {
+            percentage: 10.000002,
+            instruction_list: vec![],
+        }];
+        expected.extend(
+            hits.into_iter()
+                .map(|(percentage, instruction_list)| StateInstructions {
+                    percentage,
+                    instruction_list,
+                }),
+        );
+        assert_eq!(expected, branches);
+    }
+}
+
+#[test]
+fn test_confusion_damage_uses_the_modified_stats() {
+    let mut reflect = State::default();
+    reflect.side_one.side_conditions.reflect = 1;
+
+    let mut thick_club = State::default();
+    let marowak = thick_club.side_one.get_active();
+    marowak.id = PokemonName::MAROWAK;
+    marowak.item = Items::THICKCLUB;
+    marowak.attack = 200;
+    marowak.defense = 198;
+
+    let mut overflow = thick_club.clone();
+    overflow.side_one.get_active().attack = 258;
+    overflow.side_one.attack_boost = 2;
+
+    let mut metal_powder = State::default();
+    let ditto = metal_powder.side_one.get_active();
+    ditto.id = PokemonName::DITTO;
+    ditto.item = Items::METALPOWDER;
+
+    for (mut state, damage) in [
+        (reflect, 18),
+        (thick_club, 70),
+        (overflow, 3),
+        (metal_powder, 24),
+    ] {
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::CONFUSION);
+        state.side_one.get_active().speed = 200;
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+        state
+            .side_two
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+
+        let branches = generate_with_first_moves(&mut state);
+
+        let attempt =
+            Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::CONFUSION,
+                amount: 1,
+            });
+        assert_eq!(
+            vec![
+                StateInstructions {
+                    percentage: 50.0,
+                    instruction_list: vec![
+                        attempt.clone(),
+                        damage_side(SideReference::SideOne, damage),
+                    ],
+                },
+                StateInstructions {
+                    percentage: 50.0,
+                    instruction_list: vec![attempt],
+                },
+            ],
+            branches
+        );
+    }
 }

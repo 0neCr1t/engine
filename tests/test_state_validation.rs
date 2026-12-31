@@ -11,9 +11,11 @@ use poke_engine::mcts::perform_mcts;
 use poke_engine::mcts_threaded::perform_mcts_shared_tree;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::search::{expectiminimax_search, iterative_deepen_expectiminimax};
-use poke_engine::state::{LastUsedMove, PokemonMoveIndex, State};
 #[cfg(any(feature = "gen1", feature = "gen2"))]
-use poke_engine::state::{PokemonType, SideReference};
+use poke_engine::state::PokemonType;
+#[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
+use poke_engine::state::SideReference;
+use poke_engine::state::{LastUsedMove, PokemonMoveIndex, State};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -522,6 +524,37 @@ fn gen2_rejects_types_and_charge_moves_the_engine_cannot_use() {
             assert_rejected(&bad_base_type, "types");
 
             for bad_move in [Choices::BOUNCE, Choices::DIVE, Choices::GEOMANCY] {
+                let mut state = valid.clone();
+                state.get_side(&side_ref).pokemon.pkmn[slot]
+                    .replace_move(PokemonMoveIndex::M0, bad_move);
+                assert_rejected(&state, "move");
+            }
+        }
+    }
+}
+
+#[cfg(feature = "gen3")]
+#[test]
+fn gen3_rejects_charge_moves_the_engine_cannot_use() {
+    let mut valid = State::default();
+    valid.side_one.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M0, Choices::FLY);
+    valid.side_two.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M0, Choices::SOLARBEAM);
+    assert!(valid.validate().is_ok());
+    assert!(State::try_load(&valid.serialize()).is_ok());
+
+    for slot in [0, 1] {
+        for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+            for bad_move in [
+                Choices::GEOMANCY,
+                Choices::METEORBEAM,
+                Choices::SOLARBLADE,
+                Choices::FREEZESHOCK,
+                Choices::ICEBURN,
+                Choices::ELECTROSHOT,
+                Choices::PHANTOMFORCE,
+                Choices::SHADOWFORCE,
+                Choices::SKYDROP,
+            ] {
                 let mut state = valid.clone();
                 state.get_side(&side_ref).pokemon.pkmn[slot]
                     .replace_move(PokemonMoveIndex::M0, bad_move);

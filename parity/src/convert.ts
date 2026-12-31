@@ -165,8 +165,10 @@ export function switchPhase(battle: any): 'pivot' | 'residual' | null {
 }
 
 function residualIsDone(battle: any): boolean {
-  return battle.requestState === 'switch' && !battle.queue.list.some((action: any) => action.choice === 'residual');
+  return battle.requestState === 'switch' && !residualIsQueued(battle);
 }
+
+const residualIsQueued = (battle: any): boolean => battle.queue.list.some((action: any) => action.choice === 'residual');
 
 export function unrepresented(battle: any): string[] {
   const found = new Set<string>();
@@ -193,7 +195,7 @@ function slowStartTurns(pokemon: any): number {
   return pokemon.hasAbility('slowstart') ? pokemon.abilityState.counter ?? 0 : 0;
 }
 
-function volatileNames(pokemon: any, pending: any): string[] {
+function volatileNames(pokemon: any, pending: any, newlySwitched: boolean): string[] {
   const names = new Set<string>();
   for (const [id, state] of Object.entries<any>(pokemon.volatiles)) {
     if (RENAMED_VOLATILES[id]) names.add(RENAMED_VOLATILES[id]);
@@ -212,6 +214,7 @@ function volatileNames(pokemon: any, pending: any): string[] {
   if (pokemon.transformed) names.add('TRANSFORMED');
   else if (pokemon.types.join() !== pokemon.species.types.join()) names.add('TYPECHANGE');
   if (pending?.order === QUASHED_ORDER) names.add('SAVEDQUASH');
+  if (newlySwitched) names.add('NEWLYSWITCHED');
   return [...names].sort();
 }
 
@@ -288,7 +291,8 @@ function slotText(battle: any, side: any, slot: number): SlotText {
   const wish = side.slotConditions[slot].wish;
   const boosts = fainted ? {} : pokemon.boosts;
   const boost = (name: string) => boosts[name] ?? 0;
-  const names = fainted ? [] : volatileNames(pokemon, pending);
+  const unfinishedTurn = phase === 'pivot' || (battle.ended && residualIsQueued(battle));
+  const names = fainted ? [] : volatileNames(pokemon, pending, unfinishedTurn && !pokemon.activeTurns);
   const fields = [
     pokemon.m.roster,
     names.length ? `${names.join(':')}:` : '',

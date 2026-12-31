@@ -28,9 +28,10 @@ use crate::engine::generate_instructions::{
     doubles_move_type, end_interrupted_rampage, finish_doubles_move, focused_action_speed,
     generate_doubles_hit, generate_doubles_switch_in, generate_instructions_from_move,
     generate_instructions_from_move_impl, generate_instructions_from_switch, has_stalling_shield,
-    install_switch, mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
-    place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, reset_damage_dealt, retry_trace, roster_source_code,
+    install_switch, mark_newly_switched, mark_post_turn_switch, mega_evolve,
+    modify_choice_priority, move_priority, place_position_effect, place_trap_source,
+    prepare_doubles_move, protection_volatile, push_and_apply, remove_doubles_guards,
+    remove_residual_volatile, reset_damage_dealt, retry_trace, roster_source_code,
     set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
     DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
@@ -2680,6 +2681,9 @@ fn switch_step(
                         );
                     }
                     install_switch(state, actor.choice.switch_id, position.side, ins);
+                    if matches!(turn.kind, Kind::Normal | Kind::Pivot) {
+                        mark_newly_switched(state, position.side, ins);
+                    }
                 });
                 if cfg!(feature = "gen4") {
                     doubles_entry_hazards(state, &position, &mut branch.ins);
@@ -2752,6 +2756,14 @@ fn clear_damage_dealt(state: &mut State, ins: &mut StateInstructions) {
             for instruction in &ins.instruction_list[start..] {
                 state.apply_one_instruction(instruction);
             }
+        });
+    }
+}
+
+fn clear_newly_switched(state: &mut State, ins: &mut StateInstructions) {
+    for pos in (0..4).map(position) {
+        focused(state, ins, &pos, |state, ins| {
+            remove_residual_volatile(state, pos.side, PokemonVolatileStatus::NEWLYSWITCHED, ins)
         });
     }
 }
@@ -2885,6 +2897,7 @@ fn finish_moves(
         state.apply_instructions(&ins.instruction_list);
         if runs_residual {
             clear_received_damage(state, &mut ins);
+            clear_newly_switched(state, &mut ins);
         }
         for (index, desired) in desired_stall.iter().copied().enumerate() {
             let position = branch.actor_position(index);

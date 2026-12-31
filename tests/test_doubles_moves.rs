@@ -4406,6 +4406,14 @@ fn whirlwind_drags_a_substituted_foe_out() {
                 previous_index: P0,
                 next_index: P2,
             }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
         ]
     );
 }

@@ -588,9 +588,6 @@
     "outcome: Population Bomb: action": {
       "issue": 167
     },
-    "outcome: Population Bomb: hp": {
-      "issue": null
-    },
     "outcome: Power Split: stats": {
       "issue": 166
     },
@@ -1013,9 +1010,6 @@
     },
     "outcome: unseen effect on FRISK: boosts": {
       "issue": 338
-    },
-    "outcome: unseen effect on SPEEDBOOST: boosts": {
-      "issue": 49
     },
     "outcome: uproar: +UPROAR": {
       "issue": 292
@@ -1470,8 +1464,7 @@
       "engine-error: state: Lock-On is not represented"
     ],
     "pr-0022#10": [
-      "outcome: Shell Bell: hp",
-      "outcome: unseen effect on SPEEDBOOST: boosts"
+      "outcome: Shell Bell: hp"
     ],
     "pr-0022#13": [
       "outcome: Shell Bell: hp",
@@ -3956,7 +3949,7 @@
       "probability: faint by the damage roll"
     ],
     "pr-0151#8": [
-      "outcome: Population Bomb: hp",
+      "outcome: critical hits of a multi-hit move: hp",
       "outcome: end of the turn: hp"
     ],
     "pr-0152#1": [
