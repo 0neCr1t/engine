@@ -30,8 +30,9 @@ use crate::engine::generate_instructions::{
     generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
     mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
     place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, roster_source_code, set_doubles_side_condition,
-    spend_doubles_pp, white_herb_after_move, DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
+    push_and_apply, remove_doubles_guards, retry_trace, roster_source_code,
+    set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
+    DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
@@ -1254,14 +1255,24 @@ fn finalize_move_branch(
                 for effect in &mut effects {
                     wrap_move_pair(dragger, dragged, effect);
                 }
-                results.extend(join(&base.instruction_list, base.percentage, effects, &[]));
+                results.push((
+                    Some(dragged),
+                    join(&base.instruction_list, base.percentage, effects, &[]),
+                ));
             }
-            None => results.push(base),
+            None => results.push((None, vec![base])),
         }
         state.reverse_instructions(&item.instructions.instruction_list);
     }
     state.reverse_instructions(&ins.instruction_list);
+    let positions = state.live_active_positions();
     results
+        .into_iter()
+        .flat_map(|(dragged, branches)| {
+            let branches = retry_trace(state, dragged.as_slice(), branches);
+            settle_trace(state, &positions, branches)
+        })
+        .collect()
 }
 
 fn apply_field_move(
