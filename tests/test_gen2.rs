@@ -7,9 +7,10 @@ use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Weather};
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeDamageDealtDamageInstruction,
     ChangeDamageDealtMoveCategoryInstruction, ChangeItemInstruction, ChangeStatusInstruction,
-    DamageInstruction, DecrementRestTurnsInstruction, HealInstruction, Instruction,
-    RemoveVolatileStatusInstruction, SetSecondMoveSwitchOutMoveInstruction,
-    SetSleepTurnsInstruction, StateInstructions, SwitchInstruction, ToggleBatonPassingInstruction,
+    ChangeVolatileStatusDurationInstruction, DamageInstruction, DecrementRestTurnsInstruction,
+    HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    SetSecondMoveSwitchOutMoveInstruction, SetSleepTurnsInstruction, StateInstructions,
+    SwitchInstruction, ToggleBatonPassingInstruction,
 };
 use poke_engine::state::{
     PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType, Side,
@@ -2441,12 +2442,19 @@ fn test_residuals_after_hurting_itself_cancel_the_slower_action() {
         .insert(PokemonVolatileStatus::CONFUSION);
 
     let branches = generate_with_first_moves(&mut state);
+    let one_more_attempt =
+        Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status: PokemonVolatileStatus::CONFUSION,
+            amount: 1,
+        });
 
     assert_eq!(
         vec![
             StateInstructions {
                 percentage: 50.0,
                 instruction_list: vec![
+                    one_more_attempt.clone(),
                     damage_side(SideReference::SideOne, 35),
                     damage_side(SideReference::SideOne, 5),
                 ],
@@ -2454,6 +2462,7 @@ fn test_residuals_after_hurting_itself_cancel_the_slower_action() {
             StateInstructions {
                 percentage: 50.0,
                 instruction_list: vec![
+                    one_more_attempt,
                     damage_side(SideReference::SideOne, 12),
                     boost_side_two_attack(),
                 ],
