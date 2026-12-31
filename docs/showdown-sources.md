@@ -240,6 +240,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_disables_fake_out_after_the_first_action` | `data/mods/champions/moves.ts:329-336,361-368` |
 | `emergency_exit_only_triggers_if_the_holder_stays_below_half` | `data/abilities.ts:1252`, `sim/battle-actions.ts:1066-1077` |
 | `champions_stalwart_hits_through_substitute` | `data/mods/champions/abilities.ts:110-117` |
+| `drain_punch_heals_from_damage_to_substitute` | `data/moves.ts:18372`, `data/abilities.ts:2403`, `data/mods/gen4/moves.ts:1335`, `data/mods/gen5/moves.ts:878` |
 
 ## tests/test_doubles_items.rs
 

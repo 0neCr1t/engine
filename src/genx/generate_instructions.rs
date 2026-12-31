@@ -3305,7 +3305,11 @@ fn run_doubles_hit_rolls(
                 } else {
                     HitDamage::default()
                 };
-                total.add(dealt, choice.drain);
+                total.add(
+                    dealt,
+                    choice.drain,
+                    MOVES.get(&choice.move_id).and_then(|m| m.drain).is_some(),
+                );
                 apply_doubles_hit_effects(state, &side_ref, &mut choice, &mut hit, dealt.hit_sub);
                 let secondaries = choice
                     .secondaries
@@ -3390,12 +3394,15 @@ struct HitTotal {
 
 #[cfg(feature = "doubles")]
 impl HitTotal {
-    fn add(&mut self, hit: HitDamage, drain: Option<f32>) {
+    fn add(&mut self, hit: HitDamage, drain: Option<f32>, move_drains: bool) {
         self.damage += hit.amount;
         self.hit_sub = hit.hit_sub;
         if hit.hit_sub {
-            if let Some(drain) = drain.filter(|&fraction| fraction > 0.0) {
-                self.drain += (f32::from(hit.amount) * drain).ceil() as i16;
+            if move_drains {
+                if let Some(drain) = drain.filter(|_| hit.amount > 0) {
+                    let amount = (f32::from(hit.amount) * drain.abs()).ceil() as i16;
+                    self.drain += if drain > 0.0 { amount } else { -amount };
+                }
             }
         } else {
             self.hp_damage += hit.amount;

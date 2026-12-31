@@ -170,6 +170,67 @@ mod doubles {
             assert_eq!(after.side_two.pokemon[P0].hp, 200);
             assert_eq!(after.side_two.substitute_health, 0);
         }
+
+        let mut spread = battle();
+        spread.side_one.pokemon[P0].hp = 50;
+        spread
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        spread.side_two.substitute_health = 21;
+        spread.side_two.pokemon[P1].types = (PokemonType::FIRE, PokemonType::TYPELESS);
+        set_move(&mut spread, A, P0, Choices::MATCHAGOTCHA);
+
+        let branches = simulate(&spread, [action(SlotTarget::None), PASS], [PASS, PASS]);
+        assert!(!branches.is_empty());
+        let mut saw_hit_both = false;
+        for (_, after) in branches {
+            let sub_broken = after.side_two.substitute_health == 0;
+            let foe_b_damage = 200 - after.side_two.pokemon[P1].hp;
+            if sub_broken && foe_b_damage > 0 {
+                saw_hit_both = true;
+                let hp_heal = if cfg!(feature = "gen4") {
+                    (f32::from(foe_b_damage) * 0.5).floor() as i16
+                } else {
+                    (f32::from(foe_b_damage) * 0.5).round() as i16
+                };
+                assert_eq!(after.side_one.pokemon[P0].hp, 50 + 11 + hp_heal);
+            }
+        }
+        assert!(saw_hit_both);
+
+        let mut ooze = state.clone();
+        ooze.side_two.pokemon[P0].ability = Abilities::LIQUIDOOZE;
+        for (_, after) in simulate(&ooze, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 89);
+        }
+
+        let mut ooze_suppressed = ooze.clone();
+        ooze_suppressed.side_two.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
+        for (_, after) in simulate(
+            &ooze_suppressed,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+        ) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 111);
+        }
+
+        let mut recoil = state.clone();
+        set_move(&mut recoil, A, P0, Choices::DOUBLEEDGE);
+        for (_, after) in simulate(&recoil, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 93);
+        }
+
+        let mut shell_bell = state.clone();
+        shell_bell.side_one.pokemon[P0].item = Items::SHELLBELL;
+        set_move(&mut shell_bell, A, P0, Choices::TACKLE);
+        for (_, after) in simulate(
+            &shell_bell,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+        ) {
+            assert_eq!(after.side_one.pokemon[P0].hp, 100);
+        }
     }
 
     #[test]
