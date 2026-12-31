@@ -50,7 +50,8 @@ The engine is asked twice:
 - **Average view**: no critical hits. Every outcome is compared.
 - **Full view**: with critical hits. It is asked when a leaf has a hit or uses an
   attack, also when Showdown has no critical hit or the target is immune, because
-  the engine could add one.
+  the engine could add one. It is also asked when some probability is not explored,
+  because an attack may only be used there.
 
 In both views the damage of a hit in Showdown is `trunc(highest roll * 0.925)`,
 the value that the engine uses. The hits of Beat Up before the last one use the
@@ -61,7 +62,9 @@ some rolls. `splitRolls` does the same with the leaf: one part faints and the
 other has the mean of the rolls that the engine takes as survival. `rollDamage`
 runs the damage formula of Showdown once for each roll, because the same type
 bonus, the effectiveness and the roundings come after the roll. The share that
-faints counts those 16 values, so a wrong share of the engine is reported as
+faints counts those 16 values, against the HP of the Substitute when it takes the
+hit. A hit whose 16 values are enough always faints in the full view, also when
+the average value is not. So a wrong share of the engine is reported as
 `faint by the damage roll`. The engine scales the highest roll instead. When it
 takes no roll as survival, the leaf has the mean of Showdown. The later hits of
 a move on the same target repeat the first one, as in the engine.
@@ -100,7 +103,10 @@ can name the other one.
 
 An inconclusive check does not prove that a known probability divergence is
 solved. `inconclusiveDecisions` lists those decisions, and their `probability:`
-signatures are not resolved and stay in the baseline.
+signatures are not resolved and stay in the baseline. The baseline does not store
+the view of a signature, so an inconclusive check of one view also keeps the
+signatures of the other one. If the engine solves such a divergence and it comes
+back later in the same decision, the run does not fail for it.
 
 ### Failures of the engine and of the comparator
 

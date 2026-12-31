@@ -876,6 +876,9 @@
     "outcome: Sturdy: hp": {
       "issue": 40
     },
+    "outcome: Substitute: -SUBSTITUTE": {
+      "issue": 371
+    },
     "outcome: Substitute: hp": {
       "issue": 194
     },
@@ -1134,6 +1137,9 @@
     "outcome: steelbeam: hp": {
       "issue": 118
     },
+    "outcome: substitute: -SUBSTITUTE": {
+      "issue": 371
+    },
     "outcome: supercellslam: hp": {
       "issue": 313
     },
@@ -1340,9 +1346,6 @@
     },
     "probability: critical hit of Sparkling Aria": {
       "issue": 194
-    },
-    "probability: critical hit of Steel Beam": {
-      "issue": 118
     },
     "probability: critical hit of Stomping Tantrum": {
       "issue": null
@@ -2112,6 +2115,7 @@
     "pr-0041#13": [
       "outcome: Acid Spray: hp",
       "outcome: Electromorphosis: -CHARGE",
+      "outcome: Sandstorm: hp",
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0041#14": [
@@ -3792,6 +3796,7 @@
       "outcome: Shed Tail: hp"
     ],
     "pr-0115#5": [
+      "outcome: Substitute: -SUBSTITUTE",
       "outcome: confusion: -CONFUSION",
       "outcome: confusion: CONFUSION turns",
       "outcome: confusion: hp",
@@ -4642,6 +4647,7 @@
       "outcome: Electrify: +ELECTRIFY"
     ],
     "pr-0155#13": [
+      "outcome: substitute: -SUBSTITUTE",
       "probability: Poison Touch"
     ],
     "pr-0155#3": [
@@ -5713,7 +5719,6 @@
     ],
     "pr-0202#13": [
       "outcome: Steel Beam: hp",
-      "probability: critical hit of Steel Beam",
       "probability: only in the engine: steelbeam: hp"
     ],
     "pr-0202#2": [

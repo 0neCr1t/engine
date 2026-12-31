@@ -6,7 +6,7 @@ import { choose, seededDecision, seedFor } from '../src/choices.ts';
 import { compareBattle, DEFAULT_LEAF_BUDGET, type LeafValue } from '../src/compare.ts';
 import type { BattleInput, DecisionPair, DivergenceKind, EngineAnswer, EngineBridge } from '../src/types.ts';
 import { type Alteration, compareMirror, editPokemon, everyBranch, fakeBridge, signaturesOf } from './support/mirror-bridge.ts';
-import { battleInput, branchesOf, play, pokemon, PREVIEW } from './support/showdown-battle.ts';
+import { battleInput, branchesOf, play, pokemon, PREVIEW, textOf } from './support/showdown-battle.ts';
 
 const extension = process.platform === 'win32' ? '.exe' : '';
 const executable =
@@ -162,26 +162,72 @@ test('damage that only the engine gives to an immune target is detected in the f
   assert.deepEqual(result.divergences.map(({ kind }) => kind), ['outcome']);
 });
 
+test('an attack that is only used in an unexplored leaf is checked in the full view', async () => {
+  const input = battleInput([pokemon('Charizard', ['aerialace']), pokemon('Torkoal', ['irondefense'])], [pokemon('Umbreon', ['spore', 'irondefense'])]);
+  const asked: boolean[] = [];
+  const engine = fakeBridge((branchOnDamage) => {
+    asked.push(branchOnDamage);
+    return { kind: 'ok', options: [[], []], legal: [true, true], restored: true, branches: [[100, textOf(play(input, []))]] };
+  });
+  const asleep: DecisionPair = ['move 1 1, move 1', 'move 2, move 1'];
+  const decisions: DecisionPair[] = [PREVIEW, ['move 1 1, move 1', 'move 1 1, move 1'], asleep, asleep];
+  await compareBattle({ ...input, decisions }, engine, { leafBudget: 1, onlyDecision: 3 });
+  assert.deepEqual(asked, [false, true]);
+});
+
+const rolledDamages = (input: BattleInput, before: DecisionPair[], decision: DecisionPair, left: (battle: any) => number): number[] =>
+  Array.from({ length: 16 }, (_, index) => {
+    const { battle } = play(input, before);
+    const start = left(battle);
+    battle.randomizer = (damage: number) => battle.trunc(battle.trunc(damage * (100 - index)) / 100);
+    choose(battle, decision);
+    battle.commitChoices();
+    return start - left(battle);
+  });
+
+const shareOf = ({ leaves }: ReturnType<typeof branchesOf>, line: string): number => {
+  const share = (chosen: typeof leaves) => chosen.reduce((sum, { full }) => sum + full, 0);
+  return share(leaves.filter(({ value }) => value.log.some((entry) => entry.startsWith(line)))) / share(leaves);
+};
+
+test('a target faints in the full view when the 16 damages of Showdown are enough', () => {
+  const input = battleInput([pokemon('Charizard', ['aerialace'], { level: 30 })], [pokemon('Aggron', ['irondefense'], { ability: 'Shell Armor' })]);
+  const decision: DecisionPair = ['move 1 1, move 1', quiet];
+  const damages = rolledDamages(input, [], decision, (battle) => battle.sides[1].active[0].hp);
+  const start = play(input, []);
+  start.battle.sides[1].active[0].hp = Math.min(...damages);
+  assert.ok(Math.trunc(Math.max(...damages) * 0.925) < Math.min(...damages));
+  assert.equal(shareOf(branchesOf(start, decision), '|faint|p2a'), 1);
+});
+
+test('the chance to break a Substitute by roll uses its own HP', () => {
+  const input = battleInput(
+    [pokemon('Charizard', ['aerialace', 'irondefense'])],
+    [pokemon('Umbreon', ['substitute', 'irondefense', 'protect'], { ability: 'Shell Armor' })],
+  );
+  const before: DecisionPair[] = [['move 2, move 1', quiet]];
+  const decision: DecisionPair = ['move 1 1, move 1', 'move 2, move 1'];
+  const start = play(input, before);
+  const [target] = start.battle.sides[1].active;
+  const damages = rolledDamages(input, [['move 2, move 1', 'move 3, move 1']], decision, (battle) => battle.sides[1].active[0].hp);
+  const middle = damages.slice().sort((a, b) => a - b)[8];
+  target.volatiles.substitute.hp = middle;
+  target.hp = middle - 1;
+  assert.ok(Math.abs(shareOf(branchesOf(start, decision), '|-end|p2a: Umbreon|Substitute') - damages.filter((damage) => damage >= middle).length / 16) < 1e-9);
+});
+
 test('the chance to faint by roll counts the 16 damages of Showdown', () => {
   const input = battleInput([pokemon('Charizard', ['aerialace'], { level: 20 })], [pokemon('Umbreon', ['irondefense'], { ability: 'Shell Armor' })]);
   const decision: DecisionPair = ['move 1 1, move 1', quiet];
   const start = play(input, []);
   const [target] = start.battle.sides[1].active;
-  const damages = Array.from({ length: 16 }, (_, index) => {
-    const { battle } = play(input, []);
-    battle.randomizer = (damage: number) => battle.trunc(battle.trunc(damage * (100 - index)) / 100);
-    choose(battle, decision);
-    battle.commitChoices();
-    return target.maxhp - battle.sides[1].active[0].hp;
-  });
+  const damages = rolledDamages(input, [], decision, (battle) => battle.sides[1].active[0].hp);
   const highest = Math.max(...damages);
   assert.notEqual(damages.filter((damage) => damage >= highest - 1).length, damages.filter((_, index) => Math.trunc((highest * (100 - index)) / 100) >= highest - 1).length);
   for (let hp = Math.min(...damages); hp <= highest; hp++) {
     target.hp = hp;
-    const { leaves } = branchesOf(start, decision);
-    const fainting = leaves.filter(({ value }) => value.log.some((line) => line.startsWith('|faint|p2a'))).reduce((sum, { full }) => sum + full, 0);
-    const total = leaves.reduce((sum, { full }) => sum + full, 0);
-    assert.ok(Math.abs(fainting / total - damages.filter((damage) => damage >= hp).length / 16) < 1e-9, `${hp}: ${fainting}`);
+    const fainting = shareOf(branchesOf(start, decision), '|faint|p2a');
+    assert.ok(Math.abs(fainting - damages.filter((damage) => damage >= hp).length / 16) < 1e-9, `${hp}: ${fainting}`);
   }
 });
 

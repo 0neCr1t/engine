@@ -140,6 +140,11 @@ function survivalEffect(target: any): string {
   return target.hasItem('focussash') ? 'Focus Sash' : '';
 }
 
+function hitPointsOf(target: any, source: any, move: any): number {
+  const { substitute } = target.volatiles;
+  return substitute && target !== source && !move.flags.bypasssub && !move.infiltrates ? substitute.hp : target.hp;
+}
+
 export interface NormalizeOptions {
   collapse: boolean;
 }
@@ -177,7 +182,7 @@ export function normalize(battle: any, random: TreeRandom, options: NormalizeOpt
   let firstRoll = { target: null, highest: 0, value: 0 };
   const keyOf = (pokemon: any) => `${pokemon.side.n}:${pokemon.m.roster}`;
   wrap(actions, 'modifyDamage', (original, args) => {
-    const [, , target, move] = args;
+    const [, source, target, move] = args;
     const { highest, rolls } = rollDamage(battle, () => original(...args));
     hits.push({
       move: move.id,
@@ -193,8 +198,10 @@ export function normalize(battle: any, random: TreeRandom, options: NormalizeOpt
     if (move.multihit && move.id !== 'beatup' && move.hit > 1 && target === firstRoll.target) {
       return highest === firstRoll.highest ? firstRoll.value : average(highest);
     }
-    const { surviving, chance } = highest < target.hp ? { surviving: 0, chance: 0 } : splitRolls(rolls(), target.hp);
-    const value = [average(highest), surviving, target.hp][chance ? random.branch([0, 1 - chance, chance], [1, 0, 0]) : 0];
+    const hp = hitPointsOf(target, source, move);
+    const { surviving, chance } = highest < hp ? { surviving: 0, chance: 0 } : splitRolls(rolls(), hp);
+    const divided = chance > 0 && (chance < 1 || average(highest) < hp);
+    const value = [average(highest), surviving, hp][divided ? random.branch([0, 1 - chance, chance], [1, 0, 0]) : 0];
     firstRoll = { target, highest, value };
     return value;
   });

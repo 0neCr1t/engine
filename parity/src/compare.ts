@@ -327,7 +327,8 @@ async function compareDecision(
     comparison.isInconclusive = true;
   };
   view(average, 'average', enumeration.unexploredAverage);
-  if (!average.branches.length || !enumeration.leaves.some(({ value }) => mayDamage(value, comparison.context.dex))) return unrepresented;
+  const needsFull = enumeration.unexploredFull > 0 || enumeration.leaves.some(({ value }) => mayDamage(value, comparison.context.dex));
+  if (!average.branches.length || !needsFull) return unrepresented;
   const full = await bridge.ask(state, actions[0], actions[1], true);
   if (answerIsUsable(comparison, full, 'full', unrepresented)) view(full, 'full', enumeration.unexploredFull);
   return unrepresented;

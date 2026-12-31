@@ -24,7 +24,7 @@ function engineSurvivors(highest: number, hp: number): number[] {
 
 export function splitRolls(rolls: number[], hp: number): { surviving: number; chance: number } {
   const survivors = rolls.filter((damage) => damage < hp);
-  if (!survivors.length) return { surviving: 0, chance: 0 };
+  if (!survivors.length) return { surviving: 0, chance: 1 };
   const expected = engineSurvivors(Math.max(...rolls), hp);
   return { surviving: meanRoll(expected.length ? expected : survivors), chance: 1 - survivors.length / rolls.length };
 }
