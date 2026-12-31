@@ -365,6 +365,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_disables_fake_out_after_the_first_action` | `data/mods/champions/moves.ts:329-336,361-368` |
 | `emergency_exit_only_triggers_if_the_holder_stays_below_half` | `data/abilities.ts:1252`, `sim/battle-actions.ts:1066-1077` |
 | `champions_stalwart_hits_through_substitute` | `data/mods/champions/abilities.ts:110-117` |
+| `scrappy_and_minds_eye_hit_ghosts_in_doubles` | `data/abilities.ts:2620,4080`, `sim/pokemon.ts:2258-2266` |
 
 ## tests/test_doubles_items.rs
 

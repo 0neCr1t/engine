@@ -153,6 +153,128 @@ mod doubles {
     }
 
     #[test]
+    fn scrappy_and_minds_eye_hit_ghosts_in_doubles() {
+        for ability in [Abilities::SCRAPPY, Abilities::MINDSEYE] {
+            for attack in [Choices::FACADE, Choices::FAKEOUT, Choices::DRAINPUNCH] {
+                let mut state = battle();
+                state.side_one.pokemon[P0].ability = ability;
+                state.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::POISON);
+                set_move(&mut state, A, P0, attack);
+                let branches = simulate(&state, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]);
+                assert!(!branches.is_empty());
+                for (_, after) in branches {
+                    assert!(
+                        after.side_two.pokemon[P0].hp < 200,
+                        "{:?} {:?} should damage Ghost/Poison",
+                        ability,
+                        attack
+                    );
+                }
+            }
+
+            let mut spread = battle();
+            spread.side_one.pokemon[P0].ability = ability;
+            spread.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::POISON);
+            spread.side_two.pokemon[P1].types = (PokemonType::NORMAL, PokemonType::TYPELESS);
+            set_move(&mut spread, A, P0, Choices::HYPERVOICE);
+            let branches = simulate(&spread, [action(SlotTarget::None), PASS], [PASS, PASS]);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                assert!(after.side_two.pokemon[P0].hp < 200);
+                assert!(after.side_two.pokemon[P1].hp < 200);
+            }
+        }
+
+        for attack in [
+            Choices::FACADE,
+            Choices::FAKEOUT,
+            Choices::DRAINPUNCH,
+            Choices::HYPERVOICE,
+        ] {
+            let mut state = battle();
+            state.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::POISON);
+            set_move(&mut state, A, P0, attack);
+            let target = if attack == Choices::HYPERVOICE {
+                SlotTarget::None
+            } else {
+                SlotTarget::Foe(0)
+            };
+            let branches = simulate(&state, [action(target), PASS], [PASS, PASS]);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                assert_eq!(after.side_two.pokemon[P0].hp, 200);
+            }
+        }
+
+        let mut suppressed = battle();
+        suppressed.side_one.pokemon[P0].ability = Abilities::SCRAPPY;
+        suppressed.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::POISON);
+        suppressed.side_two.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
+        set_move(&mut suppressed, A, P0, Choices::FACADE);
+        for (_, after) in simulate(
+            &suppressed,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+        ) {
+            assert_eq!(after.side_two.pokemon[P0].hp, 200);
+        }
+
+        #[cfg(any(
+            feature = "gen9",
+            feature = "terastallization",
+            feature = "champions",
+            feature = "bss"
+        ))]
+        {
+            let mut shielded = suppressed.clone();
+            shielded.side_one.pokemon[P0].item = Items::ABILITYSHIELD;
+            for (_, after) in simulate(&shielded, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS])
+            {
+                assert!(after.side_two.pokemon[P0].hp < 200);
+            }
+        }
+
+        #[cfg(not(any(feature = "gen4", feature = "gen5")))]
+        for (types, activates) in [
+            ((PokemonType::GHOST, PokemonType::ICE), true),
+            ((PokemonType::GHOST, PokemonType::TYPELESS), false),
+        ] {
+            let mut policy = battle();
+            policy.side_one.pokemon[P0].ability = Abilities::SCRAPPY;
+            policy.side_two.pokemon[P0].types = types;
+            policy.side_two.pokemon[P0].item = Items::WEAKNESSPOLICY;
+            set_move(&mut policy, A, P0, Choices::DRAINPUNCH);
+            for (_, after) in simulate(&policy, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+                assert!(after.side_two.pokemon[P0].hp < 200);
+                assert_eq!(
+                    after.side_two.pokemon[P0].item == Items::NONE,
+                    activates && after.side_two.pokemon[P0].hp > 0
+                );
+            }
+        }
+
+        let mut slot_one = battle();
+        slot_one.side_one.pokemon[P1].ability = Abilities::SCRAPPY;
+        slot_one.side_two.pokemon[P1].types = (PokemonType::GHOST, PokemonType::POISON);
+        set_move(&mut slot_one, A, P1, Choices::DRAINPUNCH);
+        for (_, after) in simulate(&slot_one, [PASS, action(SlotTarget::Foe(1))], [PASS, PASS]) {
+            assert!(after.side_two.pokemon[P1].hp < 200);
+        }
+
+        #[cfg(feature = "terastallization")]
+        {
+            let mut tera = battle();
+            tera.side_one.pokemon[P0].ability = Abilities::MINDSEYE;
+            tera.side_two.pokemon[P0].terastallized = true;
+            tera.side_two.pokemon[P0].tera_type = PokemonType::GHOST;
+            set_move(&mut tera, A, P0, Choices::FACADE);
+            for (_, after) in simulate(&tera, [action(SlotTarget::Foe(0)), PASS], [PASS, PASS]) {
+                assert!(after.side_two.pokemon[P0].hp < 200);
+            }
+        }
+    }
+
+    #[test]
     fn double_ko_is_terminal_for_search_in_every_generation() {
         let mut state = battle();
         for side in [&mut state.side_one, &mut state.side_two] {
