@@ -114,9 +114,6 @@
     "outcome: Acid Spray: hp": {
       "issue": 109
     },
-    "outcome: Aerial Ace: hp": {
-      "issue": 730
-    },
     "outcome: Anger Point: boosts": {
       "issue": 170
     },
@@ -552,9 +549,6 @@
     "outcome: Megahorn: action": {
       "issue": 347
     },
-    "outcome: Metal Burst: hp": {
-      "issue": null
-    },
     "outcome: Meteor Assault: hp": {
       "issue": null
     },
@@ -981,6 +975,12 @@
     "outcome: end of the turn: types": {
       "issue": 166
     },
+    "outcome: fallen3: +FALLEN3": {
+      "issue": 730
+    },
+    "outcome: fallen4: +FALLEN4": {
+      "issue": 730
+    },
     "outcome: flashfire: +FLASHFIRE": {
       "issue": null
     },
@@ -1065,6 +1065,12 @@
     "outcome: supercellslam: hp": {
       "issue": 313
     },
+    "outcome: switch in: -FALLEN1": {
+      "issue": 730
+    },
+    "outcome: switch in: -FALLEN2": {
+      "issue": 730
+    },
     "outcome: switch in: active": {
       "issue": 48
     },
@@ -1091,9 +1097,6 @@
     },
     "probability: Copycat": {
       "issue": 167
-    },
-    "probability: Crush Claw: unboost": {
-      "issue": null
     },
     "probability: Dire Claw: status": {
       "issue": 445
@@ -1358,6 +1361,9 @@
     },
     "probability: only in the engine: Swagger: boosts": {
       "issue": 158
+    },
+    "probability: only in the engine: Syrup Bomb: hp": {
+      "issue": 111
     },
     "probability: only in the engine: Torch Song: boosts": {
       "issue": 307
@@ -1883,14 +1889,14 @@
     "pr-0037#2": [
       "engine-error: state: added type is not represented"
     ],
+    "pr-0037#4": [
+      "engine-error: state: added type is not represented"
+    ],
     "pr-0037#5": [
       "engine-error: state: added type is not represented"
     ],
     "pr-0037#6": [
       "engine-error: state: added type is not represented"
-    ],
-    "pr-0037#8": [
-      "outcome: Metal Burst: hp"
     ],
     "pr-0037#9": [
       "outcome: Guillotine: hp",
@@ -2165,22 +2171,14 @@
     "pr-0051#8": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0052#1": [
-      "outcome: Shadow Claw: hp",
-      "outcome: drain: hp"
-    ],
     "pr-0052#3": [
-      "outcome: Aerial Ace: hp"
+      "probability: faint by the damage roll"
     ],
     "pr-0052#6": [
-      "outcome: Outrage: hp",
-      "outcome: Shadow Claw: hp"
+      "probability: faint by the damage roll"
     ],
     "pr-0052#7": [
-      "outcome: Outrage: hp",
-      "outcome: Shadow Claw: hp",
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE",
-      "outcome: no visible cause: hp",
       "probability: critical hit of Shadow Claw"
     ],
     "pr-0052#8": [
@@ -2692,13 +2690,10 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0080#11": [
-      "outcome: Kowtow Cleave: hp",
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0080#12": [
-      "outcome: Dual Wingbeat: hp",
       "outcome: Kowtow Cleave: hp",
-      "outcome: critical hits of a multi-hit move: hp",
       "probability: cannot move: paralysis",
       "probability: confusion"
     ],
@@ -2729,6 +2724,10 @@
     ],
     "pr-0080#8": [
       "outcome: PECHABERRY: item"
+    ],
+    "pr-0080#9": [
+      "outcome: fallen4: +FALLEN4",
+      "outcome: switch in: -FALLEN2"
     ],
     "pr-0081#1": [
       "outcome: Mega Evolution: weight"
@@ -3007,8 +3006,7 @@
     ],
     "pr-0093#10": [
       "options: extra target of a charging move",
-      "outcome: Bounce: hp",
-      "outcome: semi-invulnerable target: hp"
+      "outcome: Bounce: hp"
     ],
     "pr-0093#11": [
       "probability: faint by the damage roll"
@@ -3019,10 +3017,12 @@
     "pr-0093#4": [
       "outcome: Poltergeist: hp"
     ],
+    "pr-0093#5": [
+      "outcome: fallen3: +FALLEN3",
+      "outcome: switch in: -FALLEN1"
+    ],
     "pr-0093#6": [
-      "outcome: Kowtow Cleave: hp",
-      "outcome: Syrup Bomb: hp",
-      "probability: accuracy of Syrup Bomb"
+      "probability: only in the engine: Syrup Bomb: hp"
     ],
     "pr-0094#10": [
       "outcome: SHUCABERRY: item"
@@ -3378,20 +3378,13 @@
       "outcome: Mega Evolution of Garchomp: ability",
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0113#11": [
-      "outcome: Bone Rush: hp"
-    ],
     "pr-0113#16": [
       "outcome: Infestation: hp"
     ],
     "pr-0113#2": [
       "options: extra target of a charging move"
     ],
-    "pr-0113#3": [
-      "outcome: Kowtow Cleave: hp"
-    ],
     "pr-0113#5": [
-      "outcome: Bone Rush: hp",
       "outcome: Kowtow Cleave: hp",
       "outcome: critical hits of a multi-hit move: hp"
     ],
@@ -3775,8 +3768,11 @@
     "pr-0134#11": [
       "probability: faint by the damage roll"
     ],
+    "pr-0134#2": [
+      "outcome: fallen3: +FALLEN3",
+      "outcome: switch in: -FALLEN1"
+    ],
     "pr-0134#4": [
-      "outcome: Kowtow Cleave: hp",
       "outcome: Magic Powder: -TYPECHANGE"
     ],
     "pr-0134#6": [
@@ -4187,21 +4183,17 @@
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0154#1": [
-      "outcome: Kowtow Cleave: hp"
+      "outcome: Mega Evolution: weight",
+      "probability: faint by the damage roll"
     ],
     "pr-0154#10": [
       "outcome: bad poison: hp"
     ],
     "pr-0154#3": [
-      "outcome: Kowtow Cleave: hp",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0154#4": [
       "outcome: Nuzzle: action"
-    ],
-    "pr-0154#6": [
-      "outcome: Kowtow Cleave: hp",
-      "outcome: bad poison: hp"
     ],
     "pr-0154#7": [
       "outcome: Frost Breath: action"
@@ -4543,9 +4535,12 @@
     "pr-0171#10": [
       "outcome: Sweet Scent: boosts"
     ],
+    "pr-0171#14": [
+      "outcome: fallen4: +FALLEN4",
+      "outcome: switch in: -FALLEN2"
+    ],
     "pr-0171#15": [
-      "outcome: Sweet Scent: boosts",
-      "probability: Crush Claw: unboost"
+      "outcome: Sweet Scent: boosts"
     ],
     "pr-0171#3": [
       "outcome: Recoil: hp",

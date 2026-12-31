@@ -574,6 +574,57 @@ pub(super) fn remove_unburden(
     }
 }
 
+pub(crate) fn supreme_overlord_fallen(side: &Side) -> usize {
+    PokemonVolatileStatus::FALLEN
+        .iter()
+        .position(|status| side.volatile_statuses.contains(status))
+        .unwrap_or_else(|| fainted_teammates(side))
+}
+
+fn fainted_teammates(side: &Side) -> usize {
+    let active = side.get_active_immutable();
+    let own = i8::from(active.hp == 0 && active.id != PokemonName::NONE);
+    (side.num_fainted_pkmn() - own).clamp(0, 5) as usize
+}
+
+pub(crate) fn record_supreme_overlord_fallen(
+    side: &mut Side,
+    side_ref: SideReference,
+    started: bool,
+    ins: &mut StateInstructions,
+) {
+    let fallen = if started { fainted_teammates(side) } else { 0 };
+    let status = PokemonVolatileStatus::FALLEN[fallen];
+    if side.volatile_statuses.contains(&status) {
+        return;
+    }
+    forget_supreme_overlord_fallen(side, side_ref, ins);
+    side.volatile_statuses.insert(status);
+    ins.instruction_list.push(Instruction::ApplyVolatileStatus(
+        ApplyVolatileStatusInstruction {
+            side_ref,
+            volatile_status: status,
+        },
+    ));
+}
+
+pub(crate) fn forget_supreme_overlord_fallen(
+    side: &mut Side,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    for status in PokemonVolatileStatus::FALLEN {
+        if side.volatile_statuses.remove_with_check(&status) {
+            ins.instruction_list.push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status: status,
+                },
+            ));
+        }
+    }
+}
+
 pub(crate) fn usable_ability(pkmn: &Pokemon) -> Abilities {
     if pkmn.transform_original.is_some() && ability_no_transform(pkmn.ability) {
         Abilities::NONE
@@ -2359,6 +2410,7 @@ fn transform_into(
     if had_unburden {
         remove_unburden(side, *side_ref, instructions);
     }
+    forget_supreme_overlord_fallen(side, *side_ref, instructions);
     copy_boosts(side, side_ref, target_boosts, instructions);
     if !cfg!(any(feature = "gen4", feature = "gen5")) {
         copy_crit_volatiles(side, side_ref, target_volatiles, instructions);
@@ -2529,6 +2581,12 @@ fn ability_on_switch_in_doubles(
         },
         excluded_gas,
     );
+    if active_ability == Abilities::NONE && excluded_gas.is_none() {
+        let side = state.get_side(side_ref);
+        if side.get_active_immutable().ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(side, *side_ref, false, instructions);
+        }
+    }
     ability_on_switch_in_doubles_dispatch(
         state,
         side_ref,
@@ -3168,6 +3226,9 @@ fn ability_on_switch_in_common(
                 set_weather(state, Weather::RAIN, WEATHER_ABILITY_TURNS, instructions);
             }
         }
+        Abilities::SUPREMEOVERLORD => {
+            record_supreme_overlord_fallen(attacking_side, *side_ref, true, instructions);
+        }
         _ => {}
     }
 }
@@ -3567,6 +3628,7 @@ pub fn ability_after_damage_hit(
                 if had_unburden {
                     remove_unburden(attacking_side, *side_ref, instructions);
                 }
+                forget_supreme_overlord_fallen(attacking_side, *side_ref, instructions);
             }
         }
         Abilities::GULPMISSILE => {
@@ -4296,6 +4358,9 @@ pub fn ability_on_switch_in(
     let active_pkmn = attacking_side.get_active();
     let defending_pkmn = defending_side.get_active_immutable();
     if usable_ability(defending_pkmn) == Abilities::NEUTRALIZINGGAS {
+        if active_pkmn.ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(attacking_side, *side_ref, false, instructions);
+        }
         return;
     }
 
@@ -4781,10 +4846,8 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::SUPREMEOVERLORD if !is_doubles => {
-            let fainted = attacking_side.num_fainted_pkmn()
-                - i8::from(attacking_pkmn.hp == 0 && attacking_pkmn.id != PokemonName::NONE);
             let mut boost_amount = 1.0;
-            boost_amount += 0.1 * fainted as f32;
+            boost_amount += 0.1 * supreme_overlord_fallen(attacking_side) as f32;
             attacker_choice.base_power *= boost_amount;
         }
         Abilities::ADAPTABILITY if !is_doubles => {

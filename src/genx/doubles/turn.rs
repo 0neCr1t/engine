@@ -13,8 +13,8 @@ use crate::decision::SideAction;
 use crate::engine::abilities::{
     ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations, cotton_down_on_foes,
     effective_ability_at, extra_pressure_pp, ignores_target_ability_with, is_commanded,
-    is_commanding, is_dance_move, sheer_force_eligible, slot_volatiles, telepathy_blocks_ally_move,
-    Abilities,
+    is_commanding, is_dance_move, record_supreme_overlord_fallen, sheer_force_eligible,
+    slot_volatiles, telepathy_blocks_ally_move, Abilities,
 };
 use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
 use crate::engine::damage_calc::is_semi_invulnerable;
@@ -3078,6 +3078,28 @@ pub fn generate_instructions_from_side_actions(
     crate::engine::generate_instructions::expand_random_volatile_durations(out)
 }
 
+fn record_missing_fallen_counts(state: &mut State, ins: &mut StateInstructions) {
+    for position in state.live_active_positions() {
+        let recorded = slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+            .is_some_and(|volatiles| {
+                PokemonVolatileStatus::FALLEN
+                    .iter()
+                    .any(|status| volatiles.contains(status))
+            });
+        if recorded || effective_ability_at(state, &position) != Abilities::SUPREMEOVERLORD {
+            continue;
+        }
+        focused(state, ins, &position, |state, ins| {
+            record_supreme_overlord_fallen(
+                state.get_side(&position.side),
+                position.side,
+                true,
+                ins,
+            );
+        });
+    }
+}
+
 fn resolve_side_actions(
     state: &mut State,
     s1: &SideAction,
@@ -3104,6 +3126,7 @@ fn resolve_side_actions(
     };
 
     let mut ins = StateInstructions::default();
+    record_missing_fallen_counts(state, &mut ins);
     if kind == Kind::ResidualSwitch {
         push_and_apply(
             state,

@@ -331,7 +331,13 @@ define_enum_with_from_str! {
         UNBURDEN,
         UPROAR,
         YAWN,
-        TRAPPED
+        TRAPPED,
+        FALLEN0,
+        FALLEN1,
+        FALLEN2,
+        FALLEN3,
+        FALLEN4,
+        FALLEN5
         $(,$extra)*
     },
     default = NONE
@@ -360,6 +366,15 @@ impl PokemonVolatileStatus {
         Self::MAGNETRISE,
         Self::EMBARGO,
         Self::PARTIALLYTRAPPED,
+    ];
+
+    pub(crate) const FALLEN: [Self; 6] = [
+        Self::FALLEN0,
+        Self::FALLEN1,
+        Self::FALLEN2,
+        Self::FALLEN3,
+        Self::FALLEN4,
+        Self::FALLEN5,
     ];
 
     pub(crate) fn timed_index(self) -> Option<usize> {
