@@ -42,6 +42,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
+| `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
+
+## src/gen1/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `Pokemon::volatile_status_can_be_applied` | `data/mods/gen1/moves.ts:835-847`, `data/moves.ts:10218` |
 
 ## src/gen2/damage_calc.rs
 
@@ -122,6 +129,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `double_kick_consumes_focus_sash_and_faints_on_second_hit_from_gen5` | `data/moves.ts:3936-3950`, `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166` |
 | `shedinja_spends_focus_sash_and_faints_on_the_next_attack` | `data/items.ts:2281-2297`, `data/mods/gen4/items.ts:147-166`, `data/moves.ts:9966-9995` |
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
+| `pursuit_intercepts` | `data/moves.ts:1108-1112,16192-16196`, `sim/battle-actions.ts:62-77` |
+| `get_instructions_from_pursuit_hitting_switching_target` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506`, `sim/battle.ts:1799` |
+| `cancel_pivot` | `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 
 ## src/genx/items.rs
 
@@ -138,6 +148,16 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_inactive_leafguard_and_shields_down_do_not_replace_a_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/moves.ts:21154-21158`, `sim/pokemon.ts:1691-1692` |
 | `test_inactive_leafguard_and_shields_down_keep_other_status_immunities` | `data/moves.ts:12180-12186,15598-15609,18348-18351`, `sim/pokemon.ts:2299-2319` |
 | `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
+| `test_pursuit_knocking_out_uturn_user_ends_the_turn_before_the_replacement` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
+| `test_pursuit_knocking_out_side_two_uturn_user_ends_the_turn` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
+| `test_uturn_user_surviving_pursuit_switches_before_the_end_of_the_turn` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
+| `test_baton_pass_completes_before_pursuit_hits_the_replacement` | `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:62-77` |
+| `test_side_two_baton_pass_completes_before_pursuit_hits_the_replacement` | `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:62-77` |
+| `test_stakeout_doubles_pursuit_against_the_baton_pass_replacement` | `data/abilities.ts:4487-4506`, `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:157` |
+| `test_shed_tail_completes_before_pursuit_hits_the_replacement_substitute` | `data/moves.ts:16192-16196`, `sim/battle-actions.ts:62-77` |
+| `test_stakeout_does_not_double_pursuit_against_a_leaving_pokemon` | `data/abilities.ts:4487-4506`, `sim/battle.ts:1799` |
+| `test_terastallized_pursuit_against_a_leaving_pokemon_doubles_before_the_minimum_power` | `data/moves.ts:14378-14385`, `sim/battle-actions.ts:1717-1725` |
+| `test_pursuit_called_by_sleep_talk_hits_the_entering_pokemon_with_normal_power` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506` |
 
 ## tests/test_gen2_gen3_protect.rs
 
@@ -512,6 +532,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_foe_acts_once_when_a_sleeping_pokemon_selects_a_missable_move` | `data/mods/gen1/conditions.ts:70-78` |
 | `test_confused_sleeping_pokemon_does_not_hit_itself` | `data/mods/gen1/conditions.ts:70-78,144-145` |
 | `test_rest_loses_two_turns` | `data/mods/gen1/moves.ts:690-692`, `data/mods/gen1/conditions.ts:71-82` |
+| `test_thunderwave_into_substitute`, `test_sleep_powder_into_substitute`, `test_leech_seed_into_substitute_drains_the_pokemon_behind_it`, `test_substitute_blocks_poison_and_stat_drop_moves` | `data/mods/gen1/moves.ts:835-847` |
+| `test_substitute_blocks_secondary_burn_freeze_and_paralysis` | `data/mods/gen1/moves.ts:848-895`, `data/mods/gen1/scripts.ts:574-576,719` |
 
 ## tests/test_gen2.rs
 
