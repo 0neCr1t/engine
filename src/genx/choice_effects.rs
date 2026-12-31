@@ -3,9 +3,10 @@ use super::abilities::break_blocking_forme;
 use super::abilities::{
     ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
     ability_on_side_condition_start, ability_on_switch_in, effective_ability_at,
-    effective_ability_focused, foe_side_magic_bounce_active, forget_supreme_overlord_fallen,
-    ignores_target_ability_with, magic_bounce_reflect, neutralizing_gas_on_end,
-    order_up_boost_stat, remove_unburden, slot_volatiles, veil_blocks_volatile,
+    effective_ability_focused, effective_move_user_ability, foe_side_magic_bounce_active,
+    forget_supreme_overlord_fallen, ignores_target_ability_with, magic_bounce_reflect,
+    neutralizing_gas_on_end, order_up_boost_stat, remove_unburden, slot_volatiles,
+    veil_blocks_volatile,
 };
 use super::abilities::{ignores_target_ability, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
@@ -2631,6 +2632,7 @@ pub(super) fn run_beat_up_doubles(
     let last_idx = hits.len() - 1;
     let mut dealt_any = false;
     let mut ally_cotton_down_triggers = 0;
+    let mut hp_lost = 0;
     for &(bp, _attack) in &hits[..last_idx] {
         let defender_hp = state.get_side_immutable(&def_ref).get_active_immutable().hp;
         if defender_hp <= 0 {
@@ -2700,52 +2702,55 @@ pub(super) fn run_beat_up_doubles(
                         damage_amount: dealt,
                     }),
                 );
-                if state.get_side_immutable(&def_ref).get_active_immutable().hp > 0 {
-                    if hit_choice.ally_target
-                        && effective_ability_focused(state, &def_ref) == Abilities::COTTONDOWN
-                    {
-                        ally_cotton_down_triggers += 1;
-                    }
-                    if hit_choice.move_type == PokemonType::DARK
-                        && effective_ability_focused(state, &def_ref) == Abilities::JUSTIFIED
-                    {
-                        apply_boost_focused(
-                            state,
-                            &PokemonBoostableStat::Attack,
-                            &1,
-                            attacking_side_ref,
-                            &def_ref,
-                            instructions,
-                        );
-                    }
-                    ability_after_damage_hit(
+                if hit_choice.ally_target
+                    && effective_move_user_ability(state, &def_ref) == Abilities::COTTONDOWN
+                {
+                    ally_cotton_down_triggers += 1;
+                }
+                if hit_choice.move_type == PokemonType::DARK
+                    && effective_ability_focused(state, &def_ref) == Abilities::JUSTIFIED
+                {
+                    apply_boost_focused(
                         state,
-                        &mut hit_choice,
+                        &PokemonBoostableStat::Attack,
+                        &1,
                         attacking_side_ref,
-                        dealt,
+                        &def_ref,
                         instructions,
                     );
-                    let def_pkmn = state.get_side_immutable(&def_ref).get_active_immutable();
-                    if def_pkmn.item == Items::WEAKNESSPOLICY
-                        && !cfg!(any(feature = "gen4", feature = "gen5"))
-                        && type_effectiveness_modifier(&hit_choice.move_type, def_pkmn) > 1.0
-                    {
-                        for stat in [
-                            PokemonBoostableStat::Attack,
-                            PokemonBoostableStat::SpecialAttack,
-                        ] {
-                            apply_boost_focused(state, &stat, &2, &def_ref, &def_ref, instructions);
-                        }
-                        change_held_item(state, def_ref, Items::NONE, instructions);
-                        crate::engine::items::item_consumed(
-                            state,
-                            &BattlePosition {
-                                side: def_ref,
-                                slot: 0,
-                            },
-                            instructions,
-                        );
+                }
+                hit_choice.user_destiny_bonded =
+                    knocked_out_destiny_bond_foe(state, *attacking_side_ref, choice);
+                hit_choice.earlier_hits_damage = hp_lost;
+                hp_lost += dealt;
+                ability_after_damage_hit(
+                    state,
+                    &mut hit_choice,
+                    attacking_side_ref,
+                    dealt,
+                    instructions,
+                );
+                let def_pkmn = state.get_side_immutable(&def_ref).get_active_immutable();
+                if def_pkmn.hp > 0
+                    && def_pkmn.item == Items::WEAKNESSPOLICY
+                    && !cfg!(any(feature = "gen4", feature = "gen5"))
+                    && type_effectiveness_modifier(&hit_choice.move_type, def_pkmn) > 1.0
+                {
+                    for stat in [
+                        PokemonBoostableStat::Attack,
+                        PokemonBoostableStat::SpecialAttack,
+                    ] {
+                        apply_boost_focused(state, &stat, &2, &def_ref, &def_ref, instructions);
                     }
+                    change_held_item(state, def_ref, Items::NONE, instructions);
+                    crate::engine::items::item_consumed(
+                        state,
+                        &BattlePosition {
+                            side: def_ref,
+                            slot: 0,
+                        },
+                        instructions,
+                    );
                 }
             }
         }
@@ -2774,6 +2779,7 @@ pub(super) fn run_beat_up_doubles(
         choice.remove_all_effects();
     } else {
         choice.base_power = hits[last_idx].0;
+        choice.earlier_hits_damage = hp_lost;
         #[cfg(feature = "gen4")]
         {
             choice.beat_up_base_attack = hits[last_idx].1;

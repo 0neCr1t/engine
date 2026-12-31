@@ -3749,6 +3749,7 @@ fn run_doubles_hit_rolls(
                         state.apply_instructions(&hit.instruction_list);
                         let user_destiny_bonded =
                             knocked_out_destiny_bond_foe(state, side_ref, &choice);
+                        choice.earlier_hits_damage = total.hp_damage - dealt.amount;
                         total.ally_cotton_down_triggers += u8::from(run_doubles_damaging_hit(
                             state,
                             &choice,
@@ -3971,6 +3972,7 @@ fn run_doubles_damaging_hit(
     let foe_ref = side_ref.get_other_side();
     let mut ally_cotton_down = false;
     let user = state.get_side_immutable(&side_ref).get_active_immutable();
+    let magic_guard = user.ability == Abilities::MAGICGUARD;
     if user.hp > 0 || cfg!(feature = "champions") {
         let mut choice = choice.clone();
         choice.user_destiny_bonded = user_destiny_bonded;
@@ -3978,20 +3980,40 @@ fn run_doubles_damaging_hit(
             .get_side_immutable(&foe_ref)
             .get_active_immutable()
             .ability;
-        if user.ability == Abilities::MAGICGUARD
-            && matches!(target_ability, Abilities::ROUGHSKIN | Abilities::IRONBARBS)
-        {
+        if magic_guard && matches!(target_ability, Abilities::ROUGHSKIN | Abilities::IRONBARBS) {
             choice.flags.contact = false;
         }
         ally_cotton_down = choice.ally_target
-            && effective_ability_focused(state, &foe_ref) == Abilities::COTTONDOWN;
+            && effective_move_user_ability(state, &foe_ref) == Abilities::COTTONDOWN;
         ability_after_damage_hit(state, &mut choice, &side_ref, hp_damage, ins);
-    }
-    if reactive_items.helmet {
-        let user = state.get_side_immutable(&side_ref).get_active_immutable();
-        if user.ability != Abilities::MAGICGUARD {
-            damage_doubles_user(state, side_ref, (user.maxhp / 6).max(1), ins);
+        if cfg!(any(feature = "gen5", feature = "gen6"))
+            && !choice.ally_target
+            && matches!(
+                effective_move_user_ability(state, &foe_ref),
+                Abilities::ROUGHSKIN | Abilities::IRONBARBS | Abilities::AFTERMATH
+            )
+            && state
+                .get_side_immutable(&side_ref)
+                .get_active_immutable()
+                .hp
+                <= 0
+            && state.side_one.visible_alive_pkmn() == 0
+            && state.side_two.visible_alive_pkmn() == 0
+        {
+            push_and_apply(
+                state,
+                ins,
+                Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                    side_ref: foe_ref,
+                    side_condition: PokemonSideCondition::LastFaint,
+                    amount: 1,
+                }),
+            );
         }
+    }
+    if reactive_items.helmet && !magic_guard {
+        let user = state.get_side_immutable(&side_ref).get_active_immutable();
+        damage_doubles_user(state, side_ref, (user.maxhp / 6).max(1), ins);
     }
     let target = state.get_side_immutable(&foe_ref).get_active_immutable();
     if reactive_items.weakness_policy && target.hp > 0 && target.item == Items::WEAKNESSPOLICY {
@@ -7401,6 +7423,7 @@ pub(crate) fn doubles_after_action(
     start: usize,
     actor: BattlePosition,
     choice: &Choice,
+    faints_first: Option<BattlePosition>,
 ) {
     let move_id = choice.move_id;
     if !is_doubles_state(state)
@@ -7554,6 +7577,15 @@ pub(crate) fn doubles_after_action(
     for source in departed_sources {
         clear_linked_residuals(state, source, ins);
     }
+    fainted.sort_by_key(|(position, _)| {
+        (
+            state
+                .get_side_immutable(&position.side)
+                .doubles_effects
+                .last_faint,
+            Some(*position) != faints_first,
+        )
+    });
     for (position, index) in fainted {
         let side = state.get_side_immutable(&position.side);
         if side.active_index_of(position.slot) == Some(index) && side.pokemon[index].hp <= 0 {

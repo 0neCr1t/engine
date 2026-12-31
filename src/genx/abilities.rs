@@ -3524,7 +3524,32 @@ pub fn ability_after_damage_hit(
         return;
     };
     #[cfg(feature = "doubles")]
-    let atk_ability = if choice.user_destiny_bonded {
+    let def_ability = if doubles_mode {
+        effective_move_user_ability(state, &side_ref.get_other_side())
+    } else {
+        def_ability
+    };
+    #[cfg(feature = "doubles")]
+    let magic_guard = doubles_mode && atk_ability == Abilities::MAGICGUARD;
+    #[cfg(not(feature = "doubles"))]
+    let magic_guard = false;
+    #[cfg(feature = "doubles")]
+    let ability_locked = doubles_mode && {
+        let side = state.get_side_immutable(side_ref);
+        let attacker = side.get_active_immutable();
+        ability_cant_suppress(attacker.ability)
+            || ability_shield_active(attacker, &side.volatile_statuses)
+    };
+    #[cfg(not(feature = "doubles"))]
+    let ability_locked = false;
+    let replaces_ability = choice.flags.contact
+        && !ability_locked
+        && matches!(
+            def_ability,
+            Abilities::MUMMY | Abilities::LINGERINGAROMA | Abilities::WANDERINGSPIRIT
+        );
+    #[cfg(feature = "doubles")]
+    let atk_ability = if choice.user_destiny_bonded || (doubles_mode && replaces_ability) {
         Abilities::NONE
     } else {
         atk_ability
@@ -3616,7 +3641,7 @@ pub fn ability_after_damage_hit(
     let defending_pkmn = defending_side.get_active();
     match def_ability {
         Abilities::MUMMY | Abilities::LINGERINGAROMA | Abilities::WANDERINGSPIRIT => {
-            if choice.flags.contact {
+            if replaces_ability {
                 instructions
                     .instruction_list
                     .push(Instruction::ChangeAbility(ChangeAbilityInstruction {
@@ -3643,14 +3668,16 @@ pub fn ability_after_damage_hit(
                     },
                 ));
 
-                let damage_dealt = cmp::min(attacking_pkmn.maxhp / 4, attacking_pkmn.hp);
-                instructions
-                    .instruction_list
-                    .push(Instruction::Damage(DamageInstruction {
-                        side_ref: *side_ref,
-                        damage_amount: damage_dealt,
-                    }));
-                attacking_pkmn.hp -= damage_dealt;
+                if !magic_guard {
+                    let damage_dealt = cmp::min(attacking_pkmn.maxhp / 4, attacking_pkmn.hp);
+                    instructions
+                        .instruction_list
+                        .push(Instruction::Damage(DamageInstruction {
+                            side_ref: *side_ref,
+                            damage_amount: damage_dealt,
+                        }));
+                    attacking_pkmn.hp -= damage_dealt;
+                }
 
                 if defending_pkmn.id == PokemonName::CRAMORANTGULPING {
                     defending_pkmn.id = PokemonName::CRAMORANT;
@@ -3795,10 +3822,19 @@ pub fn ability_after_damage_hit(
         }
         Abilities::AFTERMATH => {
             #[cfg(feature = "doubles")]
-            let damp_active = doubles_mode && any_active_has_ability(state, Abilities::DAMP);
+            let damp_active = doubles_mode
+                && any_active_has_damp(
+                    state,
+                    &BattlePosition {
+                        side: *side_ref,
+                        slot: 0,
+                    },
+                    choice,
+                );
             #[cfg(not(feature = "doubles"))]
             let damp_active = false;
             if !damp_active
+                && !magic_guard
                 && damage_dealt > 0
                 && state
                     .get_side_immutable(&side_ref.get_other_side())
@@ -3819,7 +3855,9 @@ pub fn ability_after_damage_hit(
             }
         }
         Abilities::INNARDSOUT => {
-            if damage_dealt > 0 && defending_side.get_active_immutable().hp == 0 {
+            if !magic_guard && damage_dealt > 0 && defending_side.get_active_immutable().hp == 0 {
+                #[cfg(feature = "doubles")]
+                let damage_dealt = damage_dealt + choice.earlier_hits_damage;
                 let damage_dealt = cmp::min(damage_dealt, attacking_pkmn.hp);
                 instructions
                     .instruction_list

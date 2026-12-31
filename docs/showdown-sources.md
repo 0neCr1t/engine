@@ -151,6 +151,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `ability_modify_attack_against`, moves that do not reach the foe in singles | `sim/battle-actions.ts:554-560,900-909`, `data/abilities.ts:2450-2460` |
 | `ability_modify_attack_being_used`, Stench and Toxic Chain | `data/abilities.ts:4613-4627,5102-5110` |
 | `ability_before_move_against` and `break_blocking_forme`, Disguise and Ice Face | `data/abilities.ts:970-1016,1970-2026`, `data/mods/gen7/abilities.ts:2-25` |
+| `ability_after_damage_hit`, reactions on a knockout hit | `data/abilities.ts:78-89,725-741,811-828,1746-1770,2141-2153,2225-2236,2388-2402,2466-2477,2780-2794,3228-3239,3939-3950,3989-3997,4120-4128,5116-5129`, `data/items.ts:2-21`, `sim/battle-actions.ts:1182-1190`, `data/mods/champions/scripts.ts:582-590`, `sim/pokemon.ts:879-899` |
 | `ability_modify_attack_against`, reactions to a damaging hit | `data/abilities.ts:2250-2255,3772-3777,4477-4481,4569-4574,5002-5007,5430-5435`, `sim/battle-actions.ts:1171-1191` |
 | `aura_base_power_modifier` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
 | `ability_modify_attack_being_used`, category, defense target, auras and fainted user | `data/abilities.ts:342-354,384-396,1330-1338,1771-1778,4397-4403,4741-4763,4831-4843,5090-5098`, `data/mods/champions/abilities.ts:118-124`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |
@@ -165,6 +166,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `modify_choice` | `data/moves.ts:1500-1502` |
 | `modify_choice`, Strength Sap and raising moves against a Substitute | `data/moves.ts:3394,5703,17454,18181,18349,18562` |
 | `choice_after_damage_hit`, Clear Smog against a Substitute | `data/moves.ts:2566`, `sim/battle-actions.ts:1122-1127` |
+| `run_beat_up_doubles`, reactions of each hit | `data/moves.ts:1150-1168`, `sim/battle-actions.ts:1182-1190` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
 
 ## src/genx/damage_calc.rs
@@ -190,6 +192,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `run_target_set` | `sim/battle-actions.ts:673`, `sim/battle-actions.ts:959` |
 | `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791` |
 | `apply_move_effect` | `data/moves.ts:15506-15524`, `sim/battle-queue.ts:282` |
+| `run_target_set`, faint order of Final Gambit | `data/moves.ts:5307-5326`, `sim/battle.ts:2677-2683` |
 | `move_step` | `data/items.ts:5348-5353`, `data/items.ts:4941-4945`, `data/items.ts:1744-1748` |
 | `transform` | `sim/battle-actions.ts:1956-1973`, `data/pokedex.ts:837-850`, `data/abilities.ts:1179-1186`, `sim/field.ts:130-156` |
 | `finish_switch_phase` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
@@ -213,6 +216,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `apply_boost_with_abilities`, drops blocked for the foe | `data/abilities.ts:523,678,1559,1941,5485`, `data/items.ts:1076`, `sim/battle.ts:2066-2068` |
 | `generate_instructions_from_damage` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
 | `forme_absorbs_hit`, the hit that Disguise or Ice Face blocks | `data/abilities.ts:970-1016,1970-2026`, `sim/battle-actions.ts:720-727,1030,1084-1196` |
+| `run_doubles_damaging_hit`, faint order of contact reactions in gen5 and gen6 | `data/mods/gen6/abilities.ts:9-16,24-31,79-86`, `sim/battle.ts:2211-2224` |
 | `apply_protect`, `shield_blocks` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,13990,16433,17563` |
 | `stop_at_shield` | `data/moves.ts:1008,2046,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496-523` |
 | `target_is_immune_to_attack_type` | `sim/battle-actions.ts:618-662`, `sim/pokemon.ts:2258` |
@@ -476,6 +480,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_supreme_overlord_counts_when_the_ability_is_gained` | `data/abilities.ts:4741-4750`, `sim/pokemon.ts:1944-1968`, `sim/battle.ts:1340-1370` |
 | `test_supreme_overlord_tricked_ability_shield_does_not_restart_the_count` | `data/moves.ts:19872-19914`, `data/items.ts:2-21`, `data/abilities.ts:4741-4766`, `sim/battle.ts:629`, `sim/pokemon.ts:879-899,1891-1910` |
 | `test_supreme_overlord_keeps_its_count_until_neutralizing_gas_leaves` | `data/abilities.ts:2906-2960,4741-4766`, `sim/pokemon.ts:879-899` |
+| `reactions_to_a_hit_act_on_the_knockout_hit` | `data/abilities.ts:78-89,725-741,1746-1770,2141-2153,2225-2236,2388-2402,2780-2794,3228-3239,3939-3950,3989-3997,4120-4128,5116-5129`, `sim/battle-actions.ts:1182-1190` |
+| `knockout_reactions_respect_suppression_and_blockers` | `data/abilities.ts:811-828,2466-2477,2690-2701,2780-2794`, `data/items.ts:2-21`, `sim/pokemon.ts:879-899` |
+| `mummy_on_the_knockout_hit_replaces_the_ability_before_it_triggers` | `data/abilities.ts:2780-2794` |
+| `knockout_reactions_reach_the_second_slot_and_allies` | `data/abilities.ts:725-741,3939-3950` |
+| `knockout_reactions_follow_every_hit_of_a_multi_hit_move` | `data/abilities.ts:2141-2153,3939-3950`, `data/moves.ts:1150-1168,3936-3950` |
+| `double_knockout_by_a_reaction_awards_the_winner_of_each_generation` | `sim/battle.ts:2211-2224,2677-2683`, `data/mods/gen6/abilities.ts:9-16,24-31,79-86` |
 
 ## tests/test_doubles_bugfix.rs
 
@@ -789,6 +799,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `sheer_force_attacks_with_secondaries_pay_no_life_orb_recoil_in_doubles` | `data/abilities.ts:4203-4217`, `sim/battle-actions.ts:604-611`, `data/moves.ts:3632-3650,19396-19444` |
 | `glaive_rush_exposes_only_its_slot_to_both_foes_and_the_ally`, `glaive_rush_exposure_lasts_until_its_slot_acts`, `glaive_rush_exposure_needs_a_hit_and_ends_on_a_lost_action_but_not_on_a_pass` | `data/moves.ts:6653-6684`, `sim/battle-actions.ts:312,802` |
 | `spread_move_applies_its_effect_to_a_disguised_mimikyu`, `blocked_hit_pops_the_balloon_removes_items_and_pivots_in_doubles`, `fixed_damage_and_counter_are_blocked_by_disguise_in_doubles`, `immune_moves_leave_disguise_intact_in_doubles`, `ally_damage_is_blocked_by_disguise`, `substitute_takes_the_hit_for_disguise_and_ice_face_in_doubles`, `later_hits_damage_the_broken_forme_in_doubles`, `beat_up_only_loses_its_first_hit_on_the_disguise` | `data/abilities.ts:970-1016,1970-2026`, `data/items.ts:185-210`, `sim/battle-actions.ts:720-727,1030,1084-1196` |
+| `final_gambit_lets_the_target_side_win_a_double_knockout`, `final_gambit_keeps_other_results_and_needs_to_connect` | `data/moves.ts:5307-5326`, `sim/battle.ts:2600-2683` |
 
 ## tests/test_doubles_perf.rs
 

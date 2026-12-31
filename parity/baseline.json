@@ -162,9 +162,6 @@
     "outcome: Brave Bird: hp": {
       "issue": 345
     },
-    "outcome: Brick Break: hp": {
-      "issue": 70
-    },
     "outcome: Brick Break: lightscreen": {
       "issue": 152
     },
@@ -242,9 +239,6 @@
     },
     "outcome: Defog: boosts": {
       "issue": 109
-    },
-    "outcome: Dig: hp": {
-      "issue": null
     },
     "outcome: Discharge: hp": {
       "issue": null
@@ -335,9 +329,6 @@
     },
     "outcome: Fissure: hp": {
       "issue": 164
-    },
-    "outcome: Flail: hp": {
-      "issue": 70
     },
     "outcome: Flame Charge: hp": {
       "issue": 354
@@ -441,9 +432,6 @@
     "outcome: Ice Hammer: boosts": {
       "issue": null
     },
-    "outcome: Ice Hammer: toxicspikes": {
-      "issue": 70
-    },
     "outcome: Ice Shard: hp": {
       "issue": 354
     },
@@ -470,9 +458,6 @@
     },
     "outcome: Ingrain: hp": {
       "issue": 233
-    },
-    "outcome: Innards Out: hp": {
-      "issue": 70
     },
     "outcome: Iron Defense: action": {
       "issue": 167
@@ -506,9 +491,6 @@
     },
     "outcome: Lightning Rod: boosts": {
       "issue": 69
-    },
-    "outcome: Low Sweep: hp": {
-      "issue": 70
     },
     "outcome: Lunge: boosts": {
       "issue": 192
@@ -696,8 +678,8 @@
     "outcome: Rock Wrecker: toxicspikes": {
       "issue": 530
     },
-    "outcome: Rough Skin: hp": {
-      "issue": 70
+    "outcome: Rocky Helmet: hp": {
+      "issue": 157
     },
     "outcome: SHEDSHELL: item": {
       "issue": 191
@@ -716,9 +698,6 @@
     },
     "outcome: Scary Face: boosts": {
       "issue": 164
-    },
-    "outcome: Seed Sower: terrain": {
-      "issue": 70
     },
     "outcome: Shadow Claw: hp": {
       "issue": 730
@@ -804,9 +783,6 @@
     "outcome: Stockpile: boosts": {
       "issue": 165
     },
-    "outcome: Stomping Tantrum: toxicspikes": {
-      "issue": 70
-    },
     "outcome: Stone Axe: hp": {
       "issue": null
     },
@@ -854,9 +830,6 @@
     },
     "outcome: Trailblaze: boosts": {
       "issue": 192
-    },
-    "outcome: Trick: ability": {
-      "issue": 125
     },
     "outcome: Trick: item": {
       "issue": 162
@@ -998,9 +971,6 @@
     },
     "outcome: mustrecharge: +MUSTRECHARGE": {
       "issue": null
-    },
-    "outcome: no visible cause: ability": {
-      "issue": 125
     },
     "outcome: no visible cause: action": {
       "issue": 169
@@ -1344,9 +1314,6 @@
     "probability: only in the engine: Sandstorm: hp": {
       "issue": 153
     },
-    "probability: only in the engine: Seed Sower: terrain": {
-      "issue": 70
-    },
     "probability: only in the engine: Smack Down: +SMACKDOWN": {
       "issue": 326
     },
@@ -1641,8 +1608,8 @@
       "options: extra target of a charging move",
       "outcome: Anger Point: boosts",
       "outcome: Bounce: hp",
-      "outcome: Skill Swap without the move: ability",
-      "outcome: confusion: action"
+      "outcome: Rocky Helmet: hp",
+      "outcome: Skill Swap without the move: ability"
     ],
     "pr-0025#14": [
       "engine-error: state: Wonder Room is not represented"
@@ -1764,9 +1731,6 @@
     ],
     "pr-0031#5": [
       "outcome: trapped: -TRAPPED"
-    ],
-    "pr-0031#6": [
-      "outcome: Rough Skin: hp"
     ],
     "pr-0031#8": [
       "outcome: NORMALGEM: item",
@@ -1966,9 +1930,6 @@
     ],
     "pr-0041#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0041#10": [
-      "outcome: Flail: hp"
     ],
     "pr-0041#13": [
       "outcome: Acid Spray: hp",
@@ -2253,9 +2214,7 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0056#4": [
-      "outcome: Fake Tears: boosts",
-      "outcome: Low Sweep: hp",
-      "probability: only in the engine: Seed Sower: terrain"
+      "probability: faint by the damage roll"
     ],
     "pr-0057#10": [
       "outcome: Aqua Jet: hp"
@@ -2573,18 +2532,13 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0072#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Trick: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0072#10": [
       "outcome: Recoil: hp"
     ],
     "pr-0072#14": [
-      "options: extra target of a charging move",
-      "outcome: no visible cause: ability"
-    ],
-    "pr-0072#16": [
-      "outcome: no visible cause: ability"
+      "options: extra target of a charging move"
     ],
     "pr-0073#4": [
       "outcome: Mega Evolution: weight"
@@ -2643,10 +2597,6 @@
     ],
     "pr-0077#6": [
       "outcome: cannot move: Focus Punch: action"
-    ],
-    "pr-0077#8": [
-      "outcome: Grassy Terrain: hp",
-      "outcome: Seed Sower: terrain"
     ],
     "pr-0078#1": [
       "outcome: Mega Evolution: weight"
@@ -2802,14 +2752,8 @@
       "options: missing Mega Evolution",
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0085#10": [
-      "outcome: Innards Out: hp"
-    ],
     "pr-0085#2": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0085#8": [
-      "outcome: Innards Out: hp"
     ],
     "pr-0086#1": [
       "outcome: Mega Evolution: weight"
@@ -3085,10 +3029,6 @@
       "outcome: Mega Evolution: weight",
       "outcome: Mummy: ability"
     ],
-    "pr-0097#12": [
-      "outcome: Mummy: ability",
-      "probability: confusion"
-    ],
     "pr-0097#5": [
       "outcome: Steel Beam: hp",
       "probability: only in the engine: cannot move: paralysis: action"
@@ -3304,9 +3244,6 @@
     ],
     "pr-0109#11": [
       "engine-error: state: Wonder Room is not represented"
-    ],
-    "pr-0109#3": [
-      "outcome: Ice Hammer: toxicspikes"
     ],
     "pr-0109#4": [
       "outcome: Mega Evolution: weight"
@@ -3525,16 +3462,10 @@
     "pr-0120#11": [
       "probability: faint by the damage roll"
     ],
-    "pr-0120#13": [
-      "outcome: Innards Out: hp"
-    ],
     "pr-0120#2": [
       "engine-error: state: added type is not represented"
     ],
     "pr-0120#3": [
-      "engine-error: state: added type is not represented"
-    ],
-    "pr-0120#4": [
       "engine-error: state: added type is not represented"
     ],
     "pr-0121#10": [
@@ -3749,9 +3680,6 @@
     ],
     "pr-0132#6": [
       "outcome: Fissure: hp"
-    ],
-    "pr-0132#8": [
-      "engine-error: state: Magic Room is not represented"
     ],
     "pr-0132#9": [
       "engine-error: state: Magic Room is not represented"
@@ -4047,9 +3975,6 @@
     ],
     "pr-0149#11": [
       "outcome: Soak: -TYPECHANGE"
-    ],
-    "pr-0149#13": [
-      "outcome: Mummy: ability"
     ],
     "pr-0149#4": [
       "outcome: Guillotine: hp",
@@ -4431,7 +4356,6 @@
     ],
     "pr-0166#9": [
       "outcome: Avalanche: hp",
-      "outcome: Rough Skin: hp",
       "outcome: Superpower: hp"
     ],
     "pr-0167#10": [
@@ -4579,8 +4503,7 @@
       "options: extra switch blocked by octolock"
     ],
     "pr-0172#6": [
-      "options: extra switch blocked by octolock",
-      "outcome: Sandstorm: hp"
+      "options: extra switch blocked by octolock"
     ],
     "pr-0172#8": [
       "outcome: Sandstorm: hp",
@@ -4654,8 +4577,7 @@
       "outcome: Rock Wrecker: toxicspikes"
     ],
     "pr-0176#8": [
-      "options: extra target of a charging move",
-      "outcome: Stomping Tantrum: toxicspikes"
+      "options: extra target of a charging move"
     ],
     "pr-0177#11": [
       "outcome: Mega Evolution: weight"
@@ -5088,9 +5010,7 @@
       "probability: critical hits of a multi-hit move"
     ],
     "pr-0200#6": [
-      "options: extra target of a charging move",
-      "outcome: Dig: hp",
-      "outcome: Innards Out: hp"
+      "options: extra target of a charging move"
     ],
     "pr-0200#8": [
       "outcome: Sheer Cold: hp"
@@ -5143,7 +5063,6 @@
       "outcome: Worry Seed: ability"
     ],
     "pr-0202#3": [
-      "outcome: Brick Break: hp",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0202#6": [
@@ -5151,9 +5070,6 @@
     ],
     "pr-0202#7": [
       "outcome: Shed Tail: hp"
-    ],
-    "pr-0202#8": [
-      "outcome: Innards Out: hp"
     ],
     "pr-0203#1": [
       "outcome: Mega Evolution: weight"
