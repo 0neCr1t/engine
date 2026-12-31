@@ -5,7 +5,7 @@ use super::abilities::{
 };
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
-    choice_special_effect, modify_choice,
+    choice_special_effect, modify_choice, starts_charging,
 };
 use crate::choices::{
     Boost, Choices, Effect, Heal, MoveTarget, MultiHitMove, Secondary, SideCondition, Status,
@@ -1171,7 +1171,11 @@ fn before_move(
     modify_choice(state, choice, defender_choice, attacking_side);
 
     ability_modify_attack_being_used(state, choice, defender_choice, attacking_side);
-    ability_modify_attack_against(state, choice, defender_choice, attacking_side);
+    if choice.aims_at_opponent()
+        && !starts_charging(choice, state.get_side_immutable(attacking_side))
+    {
+        ability_modify_attack_against(state, choice, defender_choice, attacking_side);
+    }
 
     item_modify_attack_being_used(state, choice, attacking_side);
     item_modify_attack_against(state, choice, attacking_side);
@@ -1188,18 +1192,12 @@ fn before_move(
         choice.flags.drag = false;
     }
 
-    if choice.flags.charge {
-        let charge_volatile_status = charge_choice_to_volatile(&choice.move_id);
-        if !attacking_side
-            .volatile_statuses
-            .contains(&charge_volatile_status)
-        {
-            choice.remove_all_effects();
-            choice.volatile_status = Some(VolatileStatus {
-                target: MoveTarget::User,
-                volatile_status: charge_volatile_status,
-            });
-        }
+    if starts_charging(choice, attacking_side) {
+        choice.remove_all_effects();
+        choice.volatile_status = Some(VolatileStatus {
+            target: MoveTarget::User,
+            volatile_status: charge_choice_to_volatile(&choice.move_id),
+        });
     }
 
     if defending_side

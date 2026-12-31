@@ -13,6 +13,12 @@ from Showdown.
 Tables copied from Showdown data are distributed under its MIT license, in
 [data/showdown-license.txt](../data/showdown-license.txt).
 
+## src/choices.rs
+
+| Function | Sources |
+| --- | --- |
+| `aims_at_opponent` | `target` of each move in `data/moves.ts` |
+
 ## src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
 
 | Function | Sources |
@@ -97,6 +103,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `before_move`, ability of the foe | `data/mods/gen3/scripts.ts:212-214,228-231` |
 | `generate_instructions_from_switch` | `data/mods/gen4/moves.ts:1268-1274`, `sim/battle-actions.ts:195-197` |
 | `generate_instructions_from_damage` | `data/mods/gen4/moves.ts:430-441`, `data/mods/gen4/abilities.ts:493-497` |
 | `add_end_of_turn_instructions` | `data/mods/gen4/moves.ts:1019-1025,1518-1533`, `data/mods/gen4/conditions.ts:134-160`, `sim/battle.ts:408-427,480-491,2869-2875` |
@@ -111,6 +118,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
+| `ability_modify_attack_against`, moves that do not reach the foe in singles | `sim/battle-actions.ts:554-560,900-909`, `data/abilities.ts:2450-2460` |
+| `ability_modify_attack_being_used`, Stench and Toxic Chain | `data/abilities.ts:4613-4627,5102-5110` |
 
 ## src/genx/choice_effects.rs
 
@@ -580,6 +589,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `fling_bestow_and_trick_on_ally_and_foe` | `data/moves.ts:1237,5739,19872` |
 | `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
 | `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
+| `stench_and_toxic_chain_ignore_status_moves` | `data/abilities.ts:4613-4627,5102-5110` |
 | `champions_move_data_overrides_bp_accuracy_flags_and_secondaries` | `data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035` |
 | `destiny_bond_only_faints_an_opposing_attacker` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
 | `sheer_force_leaves_status_moves_unchanged_in_doubles` | `data/abilities.ts:4203-4217` |
@@ -737,6 +747,18 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_wish_heals_before_sand_damage` | `data/mods/gen4/moves.ts:1518-1533`, `data/mods/gen4/conditions.ts:152-155` |
 | `test_leftovers_heals_before_partial_trap_and_perish_song`, `test_future_sight_hits_after_the_residuals_of_each_pokemon` | `data/mods/gen4/items.ts:233-237`, `data/mods/gen4/conditions.ts:105-114,134-137`, `data/mods/gen4/moves.ts:1019-1025` |
 | `test_residuals_start_with_the_faster_side_after_a_priority_move`, `test_residuals_follow_the_speed_reached_during_the_turn`, `test_faster_pokemon_takes_all_its_residuals_before_the_slower_one`, `test_tied_pokemon_take_their_residuals_effect_by_effect` | `sim/battle.ts:408-427,2869-2875` |
+
+## tests/test_untargeted_abilities.rs
+
+| Function | Sources |
+| --- | --- |
+| `rain_dance_does_not_heal_water_absorb`, `rain_dance_only_starts_the_rain_against_dry_skin`, `sunny_day_does_not_activate_flash_fire`, `field_moves_do_not_activate_the_ability_of_the_foe` | `data/moves.ts:4503-4561,7679-7736,14684-14698,18423-18437`, `sim/battle-actions.ts:900-909` |
+| `surf_still_heals_water_absorb` | `data/abilities.ts:5375-5388` |
+| `self_targeted_moves_do_not_activate_the_ability_of_the_foe`, `burning_bulwark_does_not_activate_flash_fire` | `data/moves.ts:2023-2073,2267-2320,20965-20981` |
+| `spikes_are_set_against_earth_eater`, `magic_bounce_still_reflects_spikes` | `data/moves.ts:17507-17538`, `data/abilities.ts:1133-1146,2438-2465` |
+| `dive_charges_and_is_then_absorbed_by_water_absorb`, `solar_beam_charges_and_is_then_absorbed_by_sap_sipper`, `dig_charges_and_is_then_absorbed_by_earth_eater`, `moves_that_skip_the_charge_are_absorbed_at_once` | `data/moves.ts:3588-3631,3753-3800,17228-17263`, `data/abilities.ts:1133-1146,4024-4033,5375-5388` |
+| `dig_charges_and_then_does_nothing_against_wonder_guard`, `meteor_beam_boosts_and_charges_against_wonder_guard` | `data/moves.ts:3588-3631,11749-11772`, `data/abilities.ts:5566-5584` |
+| `stench_does_not_make_status_moves_flinch`, `toxic_chain_does_not_poison_with_status_moves` | `data/abilities.ts:4613-4627,5102-5110` |
 
 ## tests/test_pivot_search.rs
 
