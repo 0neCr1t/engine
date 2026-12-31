@@ -1471,6 +1471,7 @@ pub fn generate_instructions_from_move(
         let num_choices = new_choices.len() as f32;
         for mut new_choice in new_choices {
             new_choice.sleep_talk_move = true;
+            new_choice.first_move = choice.first_move;
             let mut sleep_talk_instructions = incoming_instructions.clone();
             sleep_talk_instructions.update_percentage(1.0 / num_choices);
             generate_instructions_from_move(

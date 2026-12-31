@@ -2739,6 +2739,7 @@ fn test_pursuit_against_baton_pass_takes_the_residual_once() {
                 state.apply_instructions(&baton_pass[0].instruction_list);
                 assert!(state.side_one.force_switch);
                 assert_eq!(100 - first_step_residual, state.side_two.get_active().hp);
+                assert_eq!(vec![pending_move.clone()], state.get_all_options().1);
 
                 let relay = generate_reversible_instructions(
                     &mut state,
