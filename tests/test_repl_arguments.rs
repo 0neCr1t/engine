@@ -15,6 +15,8 @@ fn repl_stays_open_after_invalid_command_arguments() {
         "monte-carlo-tree-search invalid\n",
         "monte-carlo-tree-search-parallel invalid 10\n",
         "monte-carlo-tree-search-parallel 2 invalid\n",
+        "monte-carlo-tree-search-parallel 0 10\n",
+        "apply invalid\n",
         "apply 100\n",
         "expectiminimax invalid\n",
         "expectiminimax 1 invalid\n",
@@ -30,6 +32,6 @@ fn repl_stays_open_after_invalid_command_arguments() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(stdout.matches("Usage:").count(), 9, "{}", stdout);
+    assert_eq!(stdout.matches("Usage:").count(), 11, "{}", stdout);
     assert!(stdout.contains("Evaluation:"), "{}", stdout);
 }
