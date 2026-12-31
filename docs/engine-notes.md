@@ -131,6 +131,10 @@ similar moves. In gen6 and earlier the immunity comes first and the attacker is
 not punished. A move with crash damage takes the effect of the shield, then the
 crash. Psychic Terrain stops a priority move before any shield does.
 
+A contact move that fails before it reaches the shield is not punished: Sucker
+Punch, Steel Roller, Counter and Comeuppance when their condition is not met,
+and Fire or Water moves that extreme weather cancels.
+
 Singles ignore Quick Guard, Wide Guard, Crafty Shield and Mat Block: the side
 condition is set, blocks nothing and is never removed. Doubles implement them.
 

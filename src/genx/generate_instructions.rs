@@ -46,7 +46,7 @@ use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
 use super::damage_calc::calculate_futuresight_damage;
 use super::damage_calc::{
     calculate_damage, is_semi_invulnerable, type_chart_immunity, type_effectiveness_modifier,
-    DamageRolls,
+    weather_modifier, DamageRolls,
 };
 #[cfg(feature = "doubles")]
 use super::items::{
@@ -4271,10 +4271,19 @@ fn apply_protect(state: &State, choice: &mut Choice, attacking_side: &SideRefere
         return false;
     };
     let punishes = choice.flags.contact
+        && !fails_before_shield(state, choice, defender)
         && !(TYPE_IMMUNITY_PRECEDES_PROTECT
             && target_is_immune_to_attack_type(state, choice, attacking_side));
     stop_at_shield(choice, punishes.then_some(shield));
     true
+}
+
+fn fails_before_shield(state: &State, choice: &Choice, defender: &Side) -> bool {
+    match choice.move_id {
+        Choices::SUCKERPUNCH | Choices::STEELROLLER => choice.base_power == 0.0,
+        Choices::COUNTER | Choices::COMEUPPANCE => defender.damage_dealt.damage == 0,
+        _ => weather_modifier(&choice.move_type, &state.get_weather()) == 0.0,
+    }
 }
 
 fn target_is_immune_to_attack_type(

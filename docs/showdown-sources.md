@@ -183,6 +183,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `protect_blocks_effects_that_depend_on_the_move_id` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458,4801,5321,12332,12649,12744,13141,13990,14707,15542,16004,18479,18659,19880` |
 | `contact_shields_block_the_move_and_only_punish_the_attacker` | `data/moves.ts:1009-1025,2047-2063,9936-9954,12902-12920,16433-16449,17563-17579`, `data/mods/gen7/moves.ts:496-523` |
+| `a_contact_move_that_fails_before_the_shield_is_not_punished`, `damage_from_an_earlier_turn_does_not_let_a_shield_punish_counter`, `a_contact_move_that_reaches_the_shield_is_still_punished` | `sim/battle-actions.ts:554-556,618-662`, `data/moves.ts:2700-2703,3006-3009,17909-17911,18412-18417`, `data/conditions.ts:523-530,601-608` |
 | `status_moves_stop_at_spiky_shield_and_baneful_bunker_but_not_at_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,16433,17563` |
 | `growl_goes_through_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:2047,9937,12903,16433` |
 | `thunder_wave_and_screech_only_stop_at_shields_that_block_status` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,9937,12903,13990,15851,16433,17563,19598` |
@@ -418,7 +419,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `protect_counts_a_recharging_ally_as_pending` | `sim/battle-queue.ts:315`, `sim/pokemon.ts:988`, `data/moves.ts:4823,13978,14505,20826` |
 | `slot_shields_use_the_correct_status_filter_and_contact_effect` | `data/moves.ts:985,2023,9912,12878,16409,17539`, `data/mods/gen7/moves.ts:496` |
 | `an_older_text_that_holds_protect_for_obstruct_still_lowers_defense` | `data/moves.ts:12902-12920` |
-| `a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles` | `data/moves.ts:8904-8919,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496` |
+| `a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles` | `data/moves.ts:1008,2046,8904-8919,9936,12902,16432,17562`, `data/mods/gen7/moves.ts:496` |
 | `a_protected_target_keeps_the_field_effects` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458-3485,12332,13990,14707-14722` |
 | `crafty_shield_stops_defog` | `data/moves.ts:3146,3458` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |

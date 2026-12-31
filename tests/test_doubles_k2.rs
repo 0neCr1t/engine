@@ -19,14 +19,16 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::Terrain;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
 #[cfg(not(any(feature = "gen4", feature = "gen5")))]
-use poke_engine::instruction::{BoostInstruction, DamageInstruction, HealInstruction};
+use poke_engine::instruction::{
+    BoostInstruction, ChangeStatusInstruction, DamageInstruction, HealInstruction,
+};
 use poke_engine::instruction::{Instruction, StateInstructions};
-#[cfg(not(any(feature = "gen4", feature = "gen5")))]
-use poke_engine::state::PokemonBoostableStat;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, LastUsedMove, PokemonIndex, PokemonMoveIndex, PokemonType,
     SideReference, State, VolatileStatusDurations,
 };
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+use poke_engine::state::{PokemonBoostableStat, PokemonStatus};
 #[cfg(any(feature = "gen9", feature = "champions"))]
 use poke_engine::{decision::get_all_side_options, pokemon::PokemonName, state::PokemonIndex::P2};
 
@@ -477,21 +479,43 @@ fn a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles() {
             amount,
         })
     };
-    for (shield, effect) in [
-        (Choices::PROTECT, None),
-        (Choices::DETECT, None),
-        (Choices::SPIKYSHIELD, Some(shield_damage)),
+    let status = |new_status| {
+        Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: A,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::NONE,
+            new_status,
+        })
+    };
+    let burn_damage = if cfg!(feature = "gen6") { 25 } else { 12 };
+    for (shield, effect, residual_damage) in [
+        (Choices::PROTECT, None, None),
+        (Choices::DETECT, None, None),
+        (Choices::SPIKYSHIELD, Some(shield_damage), None),
+        (
+            Choices::BANEFULBUNKER,
+            Some(status(PokemonStatus::POISON)),
+            Some(25),
+        ),
+        (
+            Choices::BURNINGBULWARK,
+            Some(status(PokemonStatus::BURN)),
+            Some(burn_damage),
+        ),
         (
             Choices::KINGSSHIELD,
             Some(boost(PokemonBoostableStat::Attack, kings_shield_drop)),
+            None,
         ),
         (
             Choices::OBSTRUCT,
             Some(boost(PokemonBoostableStat::Defense, -2)),
+            None,
         ),
         (
             Choices::SILKTRAP,
             Some(boost(PokemonBoostableStat::Speed, -1)),
+            None,
         ),
     ] {
         let mut state = battle();
@@ -504,10 +528,16 @@ fn a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles() {
         let branches = simulate(&state, [action(Foe(0)), PASS], [SELF, PASS]);
 
         let mut expected = effect.into_iter().collect::<Vec<_>>();
-        expected.push(Instruction::Damage(DamageInstruction {
-            side_ref: A,
-            damage_amount: 100,
-        }));
+        expected.extend(
+            std::iter::once(100)
+                .chain(residual_damage)
+                .map(|damage_amount| {
+                    Instruction::Damage(DamageInstruction {
+                        side_ref: A,
+                        damage_amount,
+                    })
+                }),
+        );
         for (branch, _) in branches {
             let effects = branch
                 .instruction_list
@@ -515,7 +545,10 @@ fn a_crash_move_takes_the_effect_of_the_shield_before_the_crash_in_doubles() {
                 .filter(|instruction| {
                     matches!(
                         instruction,
-                        Instruction::Heal(_) | Instruction::Boost(_) | Instruction::Damage(_)
+                        Instruction::Heal(_)
+                            | Instruction::Boost(_)
+                            | Instruction::ChangeStatus(_)
+                            | Instruction::Damage(_)
                     )
                 })
                 .collect::<Vec<_>>();

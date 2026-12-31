@@ -4,11 +4,12 @@ use poke_engine::choices::Choices;
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::items::Items;
-use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain};
+use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use poke_engine::instruction::{
-    ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
-    ChangeSideConditionInstruction, ChangeStatusInstruction, DamageInstruction, HealInstruction,
-    Instruction, RemoveVolatileStatusInstruction, StateInstructions,
+    ApplyVolatileStatusInstruction, BoostInstruction, ChangeDamageDealtDamageInstruction,
+    ChangeItemInstruction, ChangeSideConditionInstruction, ChangeStatusInstruction,
+    DamageInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    StateInstructions,
 };
 use poke_engine::state::{
     PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition, PokemonStatus,
@@ -256,6 +257,78 @@ fn contact_shields_block_the_move_and_only_punish_the_attacker() {
                 "{attack:?} into {shield:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_contact_move_that_fails_before_the_shield_is_not_punished() {
+    for (attack, weather) in [
+        (Choices::SUCKERPUNCH, Weather::NONE),
+        (Choices::STEELROLLER, Weather::NONE),
+        (Choices::COUNTER, Weather::NONE),
+        (Choices::COMEUPPANCE, Weather::NONE),
+        (Choices::FIREPUNCH, Weather::HEAVYRAIN),
+        (Choices::AQUAJET, Weather::HARSHSUN),
+    ] {
+        for (shield, volatile_status, _) in contact_shields() {
+            let mut state = battle(attack, shield);
+            state.weather.weather_type = weather;
+            state.weather.turns_remaining = -1;
+
+            let branches = run_turn(&mut state);
+
+            assert_eq!(
+                branches,
+                shielded(volatile_status, vec![]),
+                "{attack:?} into {shield:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn damage_from_an_earlier_turn_does_not_let_a_shield_punish_counter() {
+    for attack in [Choices::COUNTER, Choices::COMEUPPANCE] {
+        for (shield, volatile_status, _) in contact_shields() {
+            let mut state = battle(attack, shield);
+            state.side_two.damage_dealt.damage = 40;
+            state.set_conditional_mechanics();
+            let mut expected = shielded(volatile_status, vec![]);
+            expected[0].instruction_list.insert(
+                0,
+                Instruction::ChangeDamageDealtDamage(ChangeDamageDealtDamageInstruction {
+                    side_ref: SideTwo,
+                    damage_change: -40,
+                }),
+            );
+
+            let branches = run_turn(&mut state);
+
+            assert_eq!(branches, expected, "{attack:?} into {shield:?}");
+        }
+    }
+}
+
+#[test]
+fn a_contact_move_that_reaches_the_shield_is_still_punished() {
+    for (attack, terrain, weather) in [
+        (Choices::STEELROLLER, Terrain::GRASSYTERRAIN, Weather::NONE),
+        (Choices::FIREPUNCH, Terrain::NONE, Weather::HARSHSUN),
+        (Choices::AQUAJET, Terrain::NONE, Weather::HEAVYRAIN),
+    ] {
+        let mut state = battle(attack, Choices::KINGSSHIELD);
+        state.terrain.terrain_type = terrain;
+        state.weather.weather_type = weather;
+        state.weather.turns_remaining = -1;
+        let (_, volatile_status, punishment) = contact_shields()[4].clone();
+
+        let branches = run_turn(&mut state);
+
+        assert_eq!(
+            branches,
+            shielded(volatile_status, vec![punishment]),
+            "{attack:?}"
+        );
     }
 }
 

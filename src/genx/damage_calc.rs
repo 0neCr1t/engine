@@ -156,7 +156,7 @@ fn strong_winds_type_effectiveness_modifier(
     modifier
 }
 
-fn weather_modifier(attacking_move_type: &PokemonType, weather: &Weather) -> f32 {
+pub(crate) fn weather_modifier(attacking_move_type: &PokemonType, weather: &Weather) -> f32 {
     match weather {
         Weather::SUN => match attacking_move_type {
             PokemonType::FIRE => 1.5,
