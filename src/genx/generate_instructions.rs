@@ -1,8 +1,8 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, focused_abilities, ignores_target_ability_with, usable_ability,
-    Abilities,
+    ability_on_switch_out, focused_abilities, ignores_target_ability_with, remove_unburden,
+    usable_ability, Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
@@ -55,8 +55,9 @@ use super::items::{
     safety_goggles_applies,
 };
 use super::items::{
-    item_before_move, item_end_of_turn, item_modify_attack_against, item_modify_attack_being_used,
-    item_on_switch_in, Items,
+    activate_focused_terrain_seed, change_held_item, item_before_move, item_end_of_turn,
+    item_modify_attack_against, item_modify_attack_being_used, item_on_switch_in,
+    unburden_activation, Items,
 };
 use super::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{Choice, MoveCategory};
@@ -1350,6 +1351,9 @@ pub(crate) fn get_instructions_from_volatile_statuses(
                 &mut incoming_instructions.instruction_list,
             );
         }
+        if volatile_status.volatile_status == V::GASTROACID {
+            remove_unburden(side, target_side, incoming_instructions);
+        }
     }
 }
 
@@ -1545,35 +1549,21 @@ pub(crate) fn get_instructions_from_status_effects(
         return;
     }
 
-    let target_side = state.get_side(&target_side_ref);
-    let target_side_active = target_side.active_index;
-    let target_pkmn = target_side.get_active();
-
-    let instruction = if target_pkmn.item == Items::LUMBERRY {
-        target_pkmn.item = Items::NONE;
-        Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: target_side_ref,
-            current_item: Items::LUMBERRY,
-            new_item: Items::NONE,
-        })
-    } else if target_pkmn.item == Items::CHESTOBERRY && status.status == PokemonStatus::SLEEP {
-        target_pkmn.item = Items::NONE;
-        Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: target_side_ref,
-            current_item: Items::CHESTOBERRY,
-            new_item: Items::NONE,
-        })
+    let target_side = state.get_side_immutable(&target_side_ref);
+    let target = target_side.get_active_immutable();
+    if target.item == Items::LUMBERRY
+        || (target.item == Items::CHESTOBERRY && status.status == PokemonStatus::SLEEP)
+    {
+        change_held_item(state, target_side_ref, Items::NONE, incoming_instructions);
     } else {
-        let old_status = target_pkmn.status;
-        target_pkmn.status = status.status;
-        Instruction::ChangeStatus(ChangeStatusInstruction {
+        let instruction = Instruction::ChangeStatus(ChangeStatusInstruction {
             side_ref: target_side_ref,
-            pokemon_index: target_side_active,
-            old_status,
+            pokemon_index: target_side.active_index,
+            old_status: target.status,
             new_status: status.status,
-        })
-    };
-    incoming_instructions.instruction_list.push(instruction);
+        });
+        push_and_apply(state, incoming_instructions, instruction);
+    }
 }
 
 pub fn get_boost_amount(side: &Side, boost: &PokemonBoostableStat, amount: i8) -> i8 {
@@ -1868,15 +1858,12 @@ fn get_instructions_from_secondaries(
                                 secondary_target_side_ref = *side_reference;
                             }
                         }
-                        let target_pkmn = state.get_side(&secondary_target_side_ref).get_active();
-                        secondary_hit_instructions
-                            .instruction_list
-                            .push(Instruction::ChangeItem(ChangeItemInstruction {
-                                side_ref: secondary_target_side_ref,
-                                current_item: target_pkmn.item.clone(),
-                                new_item: Items::NONE,
-                            }));
-                        target_pkmn.item = Items::NONE;
+                        change_held_item(
+                            state,
+                            secondary_target_side_ref,
+                            Items::NONE,
+                            &mut secondary_hit_instructions,
+                        );
                     }
                 }
                 state.reverse_instructions(&secondary_hit_instructions.instruction_list);
@@ -1977,6 +1964,9 @@ pub(crate) fn check_move_hit_or_miss(
                     current_item: Items::BLUNDERPOLICY,
                     new_item: Items::NONE,
                 }));
+            move_missed_instruction
+                .instruction_list
+                .extend(unburden_activation(state, *attacking_side_ref));
         }
 
         frozen_instructions.push(move_missed_instruction);
@@ -2142,7 +2132,7 @@ impl Gen4FocusSash {
     }
 }
 
-fn survival_ability(state: &State, side_ref: SideReference) -> Abilities {
+pub(super) fn survival_ability(state: &State, side_ref: SideReference) -> Abilities {
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
         return effective_move_user_ability(state, &side_ref);
@@ -2167,6 +2157,14 @@ fn survival_ability(state: &State, side_ref: SideReference) -> Abilities {
     }
 }
 
+pub(super) fn unburden_ability_active(state: &State, side_ref: SideReference) -> bool {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return effective_ability_focused(state, &side_ref) == Abilities::UNBURDEN;
+    }
+    survival_ability(state, side_ref) == Abilities::UNBURDEN
+}
+
 fn focus_sash_active(state: &State, target: SideReference) -> bool {
     let side = state.get_side_immutable(&target);
     if side.get_active_immutable().item != Items::FOCUSSASH {
@@ -2189,15 +2187,7 @@ fn focus_sash_active(state: &State, target: SideReference) -> bool {
 }
 
 fn consume_focus_sash(state: &mut State, target: SideReference, ins: &mut StateInstructions) {
-    push_and_apply(
-        state,
-        ins,
-        Instruction::ChangeItem(ChangeItemInstruction {
-            side_ref: target,
-            current_item: Items::FOCUSSASH,
-            new_item: Items::NONE,
-        }),
-    );
+    change_held_item(state, target, Items::NONE, ins);
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
         item_consumed(
@@ -3876,15 +3866,7 @@ fn run_doubles_damaging_hit(
         ] {
             apply_boost_instruction(state.get_side(&foe_ref), &stat, &2, &foe_ref, &foe_ref, ins);
         }
-        push_and_apply(
-            state,
-            ins,
-            Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: foe_ref,
-                current_item: Items::WEAKNESSPOLICY,
-                new_item: Items::NONE,
-            }),
-        );
+        change_held_item(state, foe_ref, Items::NONE, ins);
         item_consumed(
             state,
             &BattlePosition {
@@ -5422,25 +5404,13 @@ pub(crate) fn get_effective_speed(state: &State, side_reference: &SideReference)
             boosted_speed *= 2.0
         }
         Abilities::UNBURDEN
-            if side
-                .volatile_statuses
-                .contains(&PokemonVolatileStatus::UNBURDEN) =>
+            if active_pkmn.item == Items::NONE
+                && side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::UNBURDEN)
+                && unburden_ability_active(state, *side_reference) =>
         {
-            #[cfg(feature = "doubles")]
-            let unburden_applies = !is_doubles_state(state)
-                || (active_pkmn.item == Items::NONE
-                    && effective_ability_at(
-                        state,
-                        &BattlePosition {
-                            side: *side_reference,
-                            slot: 0,
-                        },
-                    ) == Abilities::UNBURDEN);
-            #[cfg(not(feature = "doubles"))]
-            let unburden_applies = true;
-            if unburden_applies {
-                boosted_speed *= 2.0;
-            }
+            boosted_speed *= 2.0;
         }
         Abilities::QUICKFEET if active_pkmn.status != PokemonStatus::NONE => boosted_speed *= 1.5,
         _ => {}
@@ -5679,6 +5649,9 @@ fn moves_first(
                     new_item: Items::NONE,
                     current_item: Items::CUSTAPBERRY,
                 }));
+            incoming_instructions
+                .instruction_list
+                .extend(unburden_activation(state, SideReference::SideOne));
             return SideMovesFirst::SideOne;
         } else if side_two_active.item == Items::CUSTAPBERRY
             && side_two_active.hp < side_two_active.maxhp / 4
@@ -5690,6 +5663,9 @@ fn moves_first(
                     new_item: Items::NONE,
                     current_item: Items::CUSTAPBERRY,
                 }));
+            incoming_instructions
+                .instruction_list
+                .extend(unburden_activation(state, SideReference::SideTwo));
             return SideMovesFirst::SideTwo;
         }
 
@@ -6042,6 +6018,15 @@ pub(crate) fn set_terrain(
         }));
     state.terrain.terrain_type = new_terrain;
     state.terrain.turns_remaining = new_terrain_turns_remaining;
+    #[cfg(feature = "doubles")]
+    let singles = !doubles;
+    #[cfg(not(feature = "doubles"))]
+    let singles = true;
+    if singles && new_terrain != Terrain::NONE {
+        for side in [SideReference::SideOne, SideReference::SideTwo] {
+            activate_focused_terrain_seed(state, side, instructions);
+        }
+    }
     #[cfg(feature = "doubles")]
     if doubles
         && new_terrain == Terrain::ELECTRICTERRAIN
@@ -8943,19 +8928,10 @@ pub(crate) fn white_herb_after_move(
     state_instructions: &mut StateInstructions,
 ) {
     let side = state.get_side(&side_ref);
-    let active_has_whiteherb = side.get_active_immutable().item == Items::WHITEHERB;
-    if active_has_whiteherb {
-        if side.reset_negative_boosts(side_ref, state_instructions) {
-            let active = side.get_active();
-            active.item = Items::NONE;
-            state_instructions
-                .instruction_list
-                .push(Instruction::ChangeItem(ChangeItemInstruction {
-                    side_ref,
-                    current_item: Items::WHITEHERB,
-                    new_item: Items::NONE,
-                }));
-        }
+    if side.get_active_immutable().item == Items::WHITEHERB
+        && side.reset_negative_boosts(side_ref, state_instructions)
+    {
+        change_held_item(state, side_ref, Items::NONE, state_instructions);
     }
 }
 
@@ -9062,6 +9038,8 @@ pub(crate) fn mega_evolve(
 
     active_pkmn.recalculate_stats(&side_ref, instructions);
 
+    let loses_unburden = active_pkmn.ability == Abilities::UNBURDEN
+        && mega_evolve_data.ability != Abilities::UNBURDEN;
     if mega_evolve_data.ability != active_pkmn.ability {
         instructions
             .instruction_list
@@ -9099,6 +9077,9 @@ pub(crate) fn mega_evolve(
         ));
     active_pkmn.mega_evolved = true;
 
+    if loses_unburden {
+        remove_unburden(side, side_ref, instructions);
+    }
     ability_on_switch_in(state, &side_ref, instructions);
 }
 
@@ -12356,6 +12337,144 @@ mod tests {
             current_item: Items::FOCUSSASH,
             new_item: Items::NONE,
         })
+    }
+
+    #[test]
+    fn singles_unburden_tracks_item_loss_and_turn_order() {
+        let rival = SideReference::SideOne;
+        let holder = SideReference::SideTwo;
+        let splash = MoveChoice::Move(PokemonMoveIndex::M0);
+        let unburden = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: holder,
+            volatile_status: PokemonVolatileStatus::UNBURDEN,
+        });
+        let splash_data = MOVES.get(&Choices::SPLASH).unwrap();
+        let check_order = |state: &State, expected| {
+            assert!(
+                moves_first(
+                    state,
+                    splash_data,
+                    splash_data,
+                    (None, None),
+                    &mut StateInstructions::default(),
+                ) == expected
+            );
+        };
+
+        for (item, rival_move) in [
+            (Items::LEFTOVERS, Choices::KNOCKOFF),
+            (Items::LEFTOVERS, Choices::TRICK),
+            (Items::SITRUSBERRY, Choices::SPLASH),
+            (Items::WHITEHERB, Choices::SPLASH),
+            (Items::FOCUSSASH, Choices::SEISMICTOSS),
+            (Items::GRASSYSEED, Choices::GRASSYTERRAIN),
+        ] {
+            let mut state = State::default();
+            let attacker = state.side_one.get_active();
+            attacker.level = 100;
+            attacker.speed = 100;
+            attacker.item = Items::NONE;
+            attacker.replace_move(PokemonMoveIndex::M0, rival_move);
+            let pokemon = state.side_two.get_active();
+            pokemon.ability = Abilities::UNBURDEN;
+            pokemon.base_ability = Abilities::UNBURDEN;
+            pokemon.item = item;
+            pokemon.speed = 80;
+            pokemon.maxhp = 96;
+            pokemon.hp = if item == Items::SITRUSBERRY { 20 } else { 96 };
+            pokemon.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+            if item == Items::WHITEHERB {
+                state.side_two.attack_boost = -1;
+            }
+            let before = format!("{state:?}");
+            check_order(&state, SideMovesFirst::SideOne);
+            let branches =
+                generate_instructions_from_move_pair(&mut state, &splash, &splash, false);
+            assert_eq!(format!("{state:?}"), before);
+            assert!(!branches.is_empty());
+            for branch in branches {
+                assert!(
+                    branch.instruction_list.windows(2).any(|pair| pair
+                        == [
+                            Instruction::ChangeItem(ChangeItemInstruction {
+                                side_ref: holder,
+                                current_item: item,
+                                new_item: Items::NONE,
+                            }),
+                            unburden.clone(),
+                        ]),
+                    "{item:?}: {branch:?}"
+                );
+                state.apply_instructions(&branch.instruction_list);
+                check_order(&state, SideMovesFirst::SideTwo);
+                state.reverse_instructions(&branch.instruction_list);
+                assert_eq!(format!("{state:?}"), before);
+            }
+            if rival_move != Choices::TRICK {
+                continue;
+            }
+
+            let branches =
+                generate_instructions_from_move_pair(&mut state, &splash, &splash, false);
+            state.apply_instructions(&branches[0].instruction_list);
+            let mut switched = state.clone();
+            let before_switch = format!("{switched:?}");
+            let switches = generate_instructions_from_move_pair(
+                &mut switched,
+                &MoveChoice::None,
+                &MoveChoice::Switch(PokemonIndex::P1),
+                false,
+            );
+            let remove = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: holder,
+                volatile_status: PokemonVolatileStatus::UNBURDEN,
+            });
+            assert!(switches[0].instruction_list.contains(&remove));
+            switched.apply_instructions(&switches[0].instruction_list);
+            assert!(!switched
+                .side_two
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::UNBURDEN));
+            switched.reverse_instructions(&switches[0].instruction_list);
+            assert_eq!(format!("{switched:?}"), before_switch);
+
+            let before_recovery = format!("{state:?}");
+            let recovered =
+                generate_instructions_from_move_pair(&mut state, &splash, &splash, false);
+            state.apply_instructions(&recovered[0].instruction_list);
+            assert_eq!(state.side_two.get_active_immutable().item, Items::LEFTOVERS);
+            check_order(&state, SideMovesFirst::SideOne);
+            state.reverse_instructions(&recovered[0].instruction_list);
+            assert_eq!(format!("{state:?}"), before_recovery);
+
+            state
+                .side_one
+                .get_active()
+                .replace_move(PokemonMoveIndex::M0, Choices::GASTROACID);
+            let before_suppression = format!("{state:?}");
+            let suppression =
+                generate_instructions_from_move_pair(&mut state, &splash, &splash, false);
+            let gastro_acid = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: holder,
+                volatile_status: PokemonVolatileStatus::GASTROACID,
+            });
+            assert!(suppression[0]
+                .instruction_list
+                .windows(2)
+                .any(|pair| pair == [gastro_acid.clone(), remove.clone()]));
+            state.apply_instructions(&suppression[0].instruction_list);
+            check_order(&state, SideMovesFirst::SideOne);
+            state.reverse_instructions(&suppression[0].instruction_list);
+            assert_eq!(format!("{state:?}"), before_suppression);
+        }
+
+        let mut state = State::default();
+        state.get_side(&rival).get_active().speed = 100;
+        let pokemon = state.get_side(&holder).get_active();
+        pokemon.speed = 80;
+        pokemon.ability = Abilities::UNBURDEN;
+        pokemon.item = Items::NONE;
+        check_order(&state, SideMovesFirst::SideOne);
     }
 
     #[test]

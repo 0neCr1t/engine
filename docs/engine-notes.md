@@ -157,6 +157,15 @@ Focus Sash at full HP and consumes it after the move if any hit needed it.
 The gen3 damage path applies Endure to lethal hits. Sturdy's immunity to
 one-hit knockout moves depends on support for those moves.
 
+### Unburden
+
+In gen4 and later, held-item loss records Unburden as a reversible volatile.
+The Speed multiplier requires an empty item slot and an effective Unburden
+ability. Gaining an item pauses the multiplier. An ability-ending effect or a
+switch clears the volatile. Focus Sash follows the consumption timing described
+above. Terrain Seeds are consumed when the terrain matches, including at the
+stat cap.
+
 ### Shields and type immunity
 
 From gen7 a shield stops a move before type immunity is checked, so a contact
