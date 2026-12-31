@@ -136,20 +136,6 @@ pub fn choice_special_effect(
                 active_pkmn.rest_turns = 2;
             }
         }
-        Choices::SEISMICTOSS => {
-            let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
-            let attacker_level = attacking_side.get_active_immutable().level;
-            let defender_active = defending_side.get_active();
-
-            let damage_amount = cmp::min(attacker_level as i16, defender_active.hp);
-            instructions
-                .instruction_list
-                .push(Instruction::Damage(DamageInstruction {
-                    side_ref: attacking_side_ref.get_other_side(),
-                    damage_amount: damage_amount,
-                }));
-            defender_active.hp -= damage_amount;
-        }
         Choices::SUBSTITUTE => {
             if attacking_side
                 .volatile_statuses
