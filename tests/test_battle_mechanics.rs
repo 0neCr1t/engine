@@ -30,7 +30,7 @@ use poke_engine::mcts::perform_mcts;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, LastUsedMove, Move, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
-    PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State, StateTrickRoom,
+    PokemonSideCondition, PokemonStatus, PokemonType, Side, SideReference, State, StateTrickRoom,
     StateWeather,
 };
 use std::time::Duration;
@@ -2866,6 +2866,384 @@ fn test_consecutive_protect_while_paralyzed() {
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+const STREAK_PROTECT: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M0);
+const STREAK_SPLASH: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M1);
+const STREAK_TACKLE: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M2);
+
+fn protect_streak_state() -> State {
+    let mut state = State::default();
+    for (side, speed) in [(&mut state.side_one, 150), (&mut state.side_two, 100)] {
+        for index in [PokemonIndex::P0, PokemonIndex::P1, PokemonIndex::P2] {
+            side.pokemon[index].speed = speed;
+            side.pokemon[index].replace_move(PokemonMoveIndex::M0, Choices::PROTECT);
+            side.pokemon[index].replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+            side.pokemon[index].replace_move(PokemonMoveIndex::M2, Choices::TACKLE);
+        }
+    }
+    state
+}
+
+fn play_turn(
+    state: &mut State,
+    side_one_move: &MoveChoice,
+    side_two_move: &MoveChoice,
+) -> Vec<Instruction> {
+    let mut branches =
+        generate_instructions_with_state_assertion(state, side_one_move, side_two_move);
+    assert_eq!(1, branches.len());
+    let branch = branches.remove(0);
+    assert_eq!(100.0, branch.percentage);
+    state.apply_instructions(&branch.instruction_list);
+    branch.instruction_list
+}
+
+fn protect_streak_change(side_ref: SideReference, amount: i8) -> Instruction {
+    Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+        side_ref,
+        side_condition: PokemonSideCondition::Protect,
+        amount,
+    })
+}
+
+fn apply_protect(side_ref: SideReference) -> Instruction {
+    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref,
+        volatile_status: PokemonVolatileStatus::PROTECT,
+    })
+}
+
+fn remove_protect(side_ref: SideReference) -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref,
+        volatile_status: PokemonVolatileStatus::PROTECT,
+    })
+}
+
+fn switch_to(
+    side_ref: SideReference,
+    previous_index: PokemonIndex,
+    next_index: PokemonIndex,
+) -> Instruction {
+    Instruction::Switch(SwitchInstruction {
+        side_ref,
+        previous_index,
+        next_index,
+    })
+}
+
+fn successful_protect() -> Vec<Instruction> {
+    vec![
+        apply_protect(SideReference::SideOne),
+        remove_protect(SideReference::SideOne),
+        protect_streak_change(SideReference::SideOne, 1),
+    ]
+}
+
+fn burn_side_to_one_hp(side: &mut Side) {
+    side.get_active().status = PokemonStatus::BURN;
+    side.get_active().hp = 1;
+}
+
+fn damage_one(side_ref: SideReference) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref,
+        damage_amount: 1,
+    })
+}
+
+#[test]
+fn test_replacement_of_a_fainted_protector_starts_without_its_streak() {
+    let mut state = protect_streak_state();
+    state.side_one.get_active().hp = 1;
+
+    assert_eq!(
+        successful_protect(),
+        play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH)
+    );
+    assert_eq!(
+        vec![damage_one(SideReference::SideOne)],
+        play_turn(&mut state, &STREAK_SPLASH, &STREAK_TACKLE)
+    );
+    assert_eq!(1, state.side_one.side_conditions.protect);
+
+    let replacement = play_turn(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    );
+    assert_eq!(
+        vec![
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+        ],
+        replacement
+    );
+    assert_eq!(0, state.side_one.side_conditions.protect);
+    state.reverse_instructions(&replacement);
+    assert_eq!(1, state.side_one.side_conditions.protect);
+    state.apply_instructions(&replacement);
+
+    assert_eq!(
+        successful_protect(),
+        play_turn(&mut state, &STREAK_PROTECT, &STREAK_TACKLE)
+    );
+}
+
+#[test]
+fn test_replacement_after_a_residual_knockout_starts_without_a_protect_streak() {
+    let mut state = protect_streak_state();
+
+    play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    burn_side_to_one_hp(&mut state.side_one);
+    assert_eq!(
+        vec![damage_one(SideReference::SideOne)],
+        play_turn(&mut state, &STREAK_SPLASH, &STREAK_SPLASH)
+    );
+
+    assert_eq!(
+        vec![
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &MoveChoice::None,
+        )
+    );
+    assert_eq!(
+        successful_protect(),
+        play_turn(&mut state, &STREAK_PROTECT, &STREAK_TACKLE)
+    );
+}
+
+#[test]
+fn test_protector_knocked_out_by_a_residual_in_the_same_turn_leaves_no_streak() {
+    let mut state = protect_streak_state();
+    state.side_one.side_conditions.protect = 1;
+    burn_side_to_one_hp(&mut state.side_one);
+
+    let branches =
+        generate_instructions_with_state_assertion(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![
+            StateInstructions {
+                percentage: 100.0 * (1.0 - CONSECUTIVE_PROTECT_CHANCE),
+                instruction_list: vec![damage_one(SideReference::SideOne)],
+            },
+            StateInstructions {
+                percentage: 100.0 * CONSECUTIVE_PROTECT_CHANCE,
+                instruction_list: vec![
+                    apply_protect(SideReference::SideOne),
+                    damage_one(SideReference::SideOne),
+                ],
+            },
+        ],
+        branches
+    );
+    state.apply_instructions(&branches[1].instruction_list);
+
+    assert_eq!(
+        vec![
+            remove_protect(SideReference::SideOne),
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &MoveChoice::None,
+        )
+    );
+}
+
+#[test]
+fn test_double_knockout_clears_both_protect_streaks() {
+    let mut state = protect_streak_state();
+    state.side_one.side_conditions.protect = 1;
+    state.side_two.side_conditions.protect = 2;
+    burn_side_to_one_hp(&mut state.side_one);
+    burn_side_to_one_hp(&mut state.side_two);
+
+    assert_eq!(
+        vec![
+            damage_one(SideReference::SideOne),
+            damage_one(SideReference::SideTwo),
+        ],
+        play_turn(&mut state, &STREAK_SPLASH, &STREAK_SPLASH)
+    );
+
+    assert_eq!(
+        vec![
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+            protect_streak_change(SideReference::SideTwo, -2),
+            switch_to(SideReference::SideTwo, PokemonIndex::P0, PokemonIndex::P1),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &MoveChoice::Switch(PokemonIndex::P1),
+        )
+    );
+    assert_eq!(0, state.side_one.side_conditions.protect);
+    assert_eq!(0, state.side_two.side_conditions.protect);
+}
+
+#[test]
+fn test_protect_streak_stays_with_the_pokemon_that_was_not_replaced() {
+    let mut state = protect_streak_state();
+    burn_side_to_one_hp(&mut state.side_two);
+
+    play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![switch_to(
+            SideReference::SideTwo,
+            PokemonIndex::P0,
+            PokemonIndex::P1
+        )],
+        play_turn(
+            &mut state,
+            &MoveChoice::None,
+            &MoveChoice::Switch(PokemonIndex::P1),
+        )
+    );
+    assert_eq!(1, state.side_one.side_conditions.protect);
+
+    let branches =
+        generate_instructions_with_state_assertion(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![
+            StateInstructions {
+                percentage: 100.0 * (1.0 - CONSECUTIVE_PROTECT_CHANCE),
+                instruction_list: vec![protect_streak_change(SideReference::SideOne, -1)],
+            },
+            StateInstructions {
+                percentage: 100.0 * CONSECUTIVE_PROTECT_CHANCE,
+                instruction_list: successful_protect(),
+            },
+        ],
+        branches
+    );
+}
+
+#[test]
+fn test_voluntary_switch_resets_the_protect_streak_at_the_end_of_the_turn() {
+    let mut state = protect_streak_state();
+
+    play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+            protect_streak_change(SideReference::SideOne, -1),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &STREAK_SPLASH,
+        )
+    );
+}
+
+#[test]
+fn test_protect_streak_is_not_inherited_when_the_switched_in_pokemon_faints_first() {
+    let mut state = protect_streak_state();
+    state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+
+    play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+            damage_one(SideReference::SideOne),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &STREAK_TACKLE,
+        )
+    );
+    assert_eq!(
+        vec![
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P1, PokemonIndex::P2),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P2),
+            &MoveChoice::None,
+        )
+    );
+}
+
+fn save_side_two_move(new_choice: Choices, previous_choice: Choices) -> Instruction {
+    Instruction::SetSideTwoMoveSecondSwitchOutMove(SetSecondMoveSwitchOutMoveInstruction {
+        new_choice,
+        previous_choice,
+    })
+}
+
+#[test]
+fn test_pivot_moves_reset_the_protect_streak_at_the_end_of_the_turn() {
+    let baton_passing = Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+        side_ref: SideReference::SideOne,
+    });
+    let cases = [
+        (
+            Choices::UTURN,
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 55,
+            }),
+            vec![ToggleSideOneForceSwitch],
+        ),
+        (
+            Choices::BATONPASS,
+            baton_passing.clone(),
+            vec![ToggleSideOneForceSwitch, baton_passing],
+        ),
+    ];
+    for (pivot, first_instruction, switch_flags) in cases {
+        let mut state = protect_streak_state();
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M3, pivot);
+        state.side_one.side_conditions.protect = 1;
+
+        assert_eq!(
+            vec![
+                first_instruction,
+                ToggleSideOneForceSwitch,
+                save_side_two_move(Choices::SPLASH, Choices::NONE),
+            ],
+            play_turn(
+                &mut state,
+                &MoveChoice::Move(PokemonMoveIndex::M3),
+                &STREAK_SPLASH,
+            ),
+            "{:?}",
+            pivot
+        );
+        assert_eq!(1, state.side_one.side_conditions.protect, "{:?}", pivot);
+
+        let mut expected = switch_flags;
+        expected.extend([
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+            protect_streak_change(SideReference::SideOne, -1),
+        ]);
+        assert_eq!(
+            expected,
+            play_turn(
+                &mut state,
+                &MoveChoice::Switch(PokemonIndex::P1),
+                &STREAK_SPLASH,
+            ),
+            "{:?}",
+            pivot
+        );
+    }
 }
 
 #[test]

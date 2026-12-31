@@ -444,6 +444,10 @@ pub(crate) fn install_switch(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
     );
+    let side = state.get_side(&switching_side_ref);
+    if side.get_active_immutable().hp == 0 {
+        reset_protect_streak(side, &switching_side_ref, incoming_instructions);
+    }
     if !baton_passing {
         state.reset_boosts(
             &switching_side_ref,
@@ -6764,17 +6768,27 @@ fn residual_protect(
                 },
             ));
         side.side_conditions.protect += 1;
-    } else if side.side_conditions.protect > 0 {
+    } else {
+        reset_protect_streak(side, side_ref, incoming_instructions);
+    }
+}
+
+fn reset_protect_streak(
+    side: &mut Side,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    if side.side_conditions.protect > 0 {
         incoming_instructions
             .instruction_list
             .push(Instruction::ChangeSideCondition(
                 ChangeSideConditionInstruction {
                     side_ref: *side_ref,
                     side_condition: PokemonSideCondition::Protect,
-                    amount: -1 * side.side_conditions.protect,
+                    amount: -side.side_conditions.protect,
                 },
             ));
-        side.side_conditions.protect -= side.side_conditions.protect;
+        side.side_conditions.protect = 0;
     }
 }
 
