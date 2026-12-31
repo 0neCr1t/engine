@@ -29,11 +29,8 @@
 
 ## Parity with Showdown
 
-A change of a doubles mechanic of Champions can make divergences of the fixed
-suite appear or disappear. Fix the new ones, or record them in
-`parity/baseline.json` in the same change as
-[parity/README.md](../parity/README.md) describes. Do not edit the comparator or
-the suite to hide a divergence.
+A change that can reach a doubles mechanic of Champions is also compared with
+Pokémon Showdown, as [parity.md](parity.md) describes.
 
 ## Long doubles runs
 

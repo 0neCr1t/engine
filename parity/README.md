@@ -17,6 +17,10 @@ method, its tolerances and its limits.
 [ADR 0001](../.agents/decisions/0001-compiled-showdown-runtime.md) explains why
 the comparator is delivered as an executable compiled with Bun.
 
+It only covers doubles of `gen9championsvgc2026regmd`; see
+[Add another format](#add-another-format). To fix a mechanic of the engine with it,
+step by step, read [.agents/parity.md](../.agents/parity.md).
+
 ## Requirements
 
 - Node 22.18 or later, Git and npm, to prepare Showdown.
@@ -30,7 +34,7 @@ From the root of the repository:
 ```bash
 node parity/src/setup.ts
 cargo build --release --locked --manifest-path parity/bridge/Cargo.toml
-node parity/src/cli.ts generate --out battles.json --count 100 --seed 1
+node parity/src/cli.ts generate --out battles.json --count 100 --seed 1 --isolate parity/suites/isolated.json
 node parity/src/cli.ts run --battles battles.json --out parity/runs/first
 ```
 
@@ -92,8 +96,10 @@ say that a battle uses them.
 
 `--isolate` is for elements that the engine does not define. One of them in
 either team makes the engine reject the state, so the decisions of that battle
-cannot be compared. The file has the names as Showdown writes them, and every key
-is optional:
+cannot be compared. Use it with
+[suites/isolated.json](suites/isolated.json) for every suite that is going to be
+compared: without it most battles have one. The file has the names as Showdown
+writes them, and every key is optional:
 
 ```json
 {"items": ["Light Clay"], "abilities": ["Special Order"], "moves": []}
@@ -300,7 +306,7 @@ One battles file can hold a million battles, about 3.8 GB. The file is read in
 pieces, so it can have any size and any JSON layout:
 
 ```bash
-node parity/src/cli.ts generate --out million.json --count 1000000 --seed 1
+node parity/src/cli.ts generate --out million.json --count 1000000 --seed 1 --isolate parity/suites/isolated.json
 node parity/src/cli.ts run --battles million.json --out parity/runs/million --baseline parity/baseline.json
 ```
 

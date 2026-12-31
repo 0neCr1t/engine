@@ -105,6 +105,7 @@ The singles build skips `test_doubles.py`. With `POKE_ENGINE_EXPECT_DOUBLES=1` t
 ### Parity comparator (Git Bash)
 
 Run it when a change affects `parity/` or the doubles mechanics of Champions.
+[parity.md](parity.md) explains how to work with it and read its results.
 [parity/README.md](../parity/README.md) has the requirements, the options and the
 meaning of the exit codes.
 
