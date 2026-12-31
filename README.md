@@ -196,7 +196,7 @@ Any gen4+ feature combines with `doubles`. `make test` runs every singles and do
 
 A doubles action is `<slot 0>;<slot 1>`. Each slot is `none`, `switch <pokemon>`, `struggle` or `<move>[-mega|-tera][,<target>]`, where targets `0`/`1` are foe slots and `-1`/`-2` are your own slots. A target is written only when the move needs one. Team preview picks two leads and two reserves as `<lead0>,<lead1>,<reserve0>,<reserve1>`.
 
-Within each pair, the Pokémon must appear in their original roster order. For the roster `venusaur,charizard,blastoise,pikachu,snorlax,gengar`, the parser accepts `venusaur,blastoise,pikachu,gengar` and rejects `blastoise,venusaur,pikachu,gengar`.
+The engine treats each pair as an unordered selection and assigns the lead slots in roster order. Write each pair in roster order in the action text. For the roster `venusaur,charizard,blastoise,pikachu,snorlax,gengar`, the parser accepts `venusaur,blastoise,pikachu,gengar` and rejects `blastoise,venusaur,pikachu,gengar` and `venusaur,blastoise,gengar,pikachu`.
 
 ```shell
 poke-engine generate-instructions --state <doubles-state> -o "fakeout,1;earthquake" -t "protect;switch garchomp"

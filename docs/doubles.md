@@ -148,7 +148,7 @@ Out of scope by design: Dynamax, G-Max moves and Max Guard, Z-Moves, triples and
 
 A regular doubles action is `<slot0>;<slot1>`. A slot is `none`, `switch <pokemon>`, `struggle`, or `<move>[-mega|-tera][,<target>]`. Targets `0` and `1` are foe slots; `-1` and `-2` are own slots 0 and 1 (`SlotTarget::Foe(i)` / `SlotTarget::Own(i)`). The target is printed only when the move's category requires one; the parser rejects missing, extra or out-of-range tokens and a target where none applies. A preview action (`MoveChoice::TeamPreviewDoubles`) is `<lead0>,<lead1>,<reserve0>,<reserve1>` with Pokémon names. A side without `slot_b` keeps the singles action text. Parsers return `Err` and never panic.
 
-Within each pair, the Pokémon must appear in their original roster order. For the roster `venusaur,charizard,blastoise,pikachu,snorlax,gengar`, the parser accepts `venusaur,blastoise,pikachu,gengar` and rejects `blastoise,venusaur,pikachu,gengar`.
+The engine treats each pair as an unordered selection and assigns the lead slots in roster order. Write each pair in roster order in the action text. For the roster `venusaur,charizard,blastoise,pikachu,snorlax,gengar`, the parser accepts `venusaur,blastoise,pikachu,gengar` and rejects `blastoise,venusaur,pikachu,gengar` and `venusaur,blastoise,gengar,pikachu`.
 
 Examples:
 
