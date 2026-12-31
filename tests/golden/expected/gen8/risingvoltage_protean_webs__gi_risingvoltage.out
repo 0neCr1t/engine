@@ -6,8 +6,8 @@ StateInstruction:
 		Heal SideOne: -20
 		ChangeType SideTwo: (POISON, TYPELESS) -> (WATER, TYPELESS)
 		Damage SideOne: 150
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo LightScreen: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 1
 StateInstruction: 
@@ -15,6 +15,6 @@ StateInstruction:
 	Instructions:
 		Damage SideTwo: 330
 		Heal SideOne: -20
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo LightScreen: -1
+		DecrementTerrainTurnsRemaining
 

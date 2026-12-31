@@ -93,7 +93,16 @@ PP" row in
 - Gen2 and gen3 use the effective Speed at the end of the turn. On a tie the
   Pokémon that acted first goes first in every effect, or the one that switched
   first if the phase was waiting for a replacement. The game picks the order at
-  random for each effect; the engine does not branch on it.
+  random for each effect. The engine resolves ties without additional branches.
+- From gen4, singles takes a snapshot of effective Speed as the residual phase
+  begins, with Trick Room in effect if it is still active. The faster Pokémon
+  goes first within each residual order, and suborder resolves effects of the
+  same Pokémon. Speed ties use the side that acted first, as in gen2 and gen3.
+  In gen4 Wish precedes weather and most Pokémon effects share order 10.
+  From gen5, weather precedes Future Sight and Wish. Recovery effects such as
+  Leftovers precede Leech Seed and status damage, and status orbs follow them.
+  Sitrus Berry is checked before and after the phase, and from gen7 also after
+  the weather.
 - In gen2 and gen3 a mid-turn KO cancels pending moves and delays the end of
   turn until all fainted actives have been replaced. The battle state records
   the interruption, including when a replacement faints to entry hazards.
@@ -248,9 +257,9 @@ act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning an
 
 These notes apply to gen4 and later unless they name another generation.
 
-- **Shed Skin** always cures, also in gen3. The game cures one time in three. In
-  gen3 it cures after poison and burn damage, not before as in the game, so that
-  its holder does not always avoid that damage.
+- **Shed Skin** always cures in singles, starting in gen3. The game cures one
+  time in three. Singles schedules the cure after poison and burn damage so the
+  holder still takes that damage.
 - **Disguise and Ice Face** change forme before the accuracy check, so a move
   that misses also breaks them.
 - **Ice Face** turns the move into a status move. This removes the damage and

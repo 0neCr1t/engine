@@ -16,10 +16,10 @@ StateInstruction:
 		Damage SideOne: 111
 		ChangeStatus SideTwo-P0: NONE -> PARALYZE
 		DecrementWeatherTurnsRemaining
-		Damage SideTwo: 12
 		Damage SideOne: 13
-		Heal SideTwo: 12
+		Damage SideTwo: 12
 		Heal SideOne: 13
+		Heal SideTwo: 12
 
 Index: 2
 StateInstruction: 
