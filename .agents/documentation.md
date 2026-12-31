@@ -38,7 +38,7 @@
 | Decisions, known limitations and pending work of the engines, damage, search and evaluation | [docs/engine-notes.md](../docs/engine-notes.md) |
 | Pokémon Showdown code that a function or test follows | [docs/showdown-sources.md](../docs/showdown-sources.md) |
 | Public Python API | [reference.rst](../poke-engine-py/docs/source/reference.rst) |
-| A frozen contract | [doubles-contracts.md](doubles-contracts.md), only with the user's agreement |
+| A frozen contract | [doubles-contracts.md](doubles-contracts.md), only for its [allowed changes](doubles-contracts.md#allowed-changes) or with the user's agreement |
 | A decision with real alternatives that none of the above covers | An ADR |
 
 ADRs live in `.agents/decisions/`, named with a four-digit number and a short

@@ -1,0 +1,14 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 36
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 44
+		ChangeSpecialDefense SideOne: 40
+		ChangeAbility SideOne: -127
+		ChangeBaseAbility SideOne: -127
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 100
+
