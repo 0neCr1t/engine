@@ -1004,10 +1004,9 @@ fn doubles_base_power(
         let sf_boosted = if choice.move_id == Choices::NONE {
             super::abilities::sheer_force_eligible(choice)
         } else {
-            choice.move_id == Choices::DIRECLAW
-                || MOVES
-                    .get(&choice.move_id)
-                    .is_some_and(super::abilities::sheer_force_eligible)
+            MOVES
+                .get(&choice.move_id)
+                .is_some_and(super::abilities::sheer_force_eligible)
         };
         if sf_boosted {
             bp_mod = chain_mod(bp_mod, 5325);
