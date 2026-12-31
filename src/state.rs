@@ -1618,6 +1618,51 @@ pub struct Side {
     pub doubles_effects: DoublesSideEffects,
 }
 impl Side {
+    #[cfg(not(any(feature = "gen1", feature = "gen2")))]
+    pub(crate) fn rampage_move_index(&self) -> Option<PokemonMoveIndex> {
+        if !self
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+        {
+            return None;
+        }
+        let moves = &self.get_active_immutable().moves;
+        if let LastUsedMove::Move(index) = self.last_used_move {
+            if moves[&index].id.is_rampage() {
+                return Some(index);
+            }
+        }
+        let mut blocked = None;
+        let mut iter = moves.into_iter();
+        while let Some(mv) = iter.next() {
+            if mv.id.is_rampage() {
+                if !mv.disabled {
+                    return Some(iter.pokemon_move_index);
+                }
+                blocked = Some(iter.pokemon_move_index);
+            }
+        }
+        blocked
+    }
+
+    #[cfg(not(any(feature = "gen1", feature = "gen2")))]
+    pub(crate) fn advance_rampage(
+        &mut self,
+        side_ref: SideReference,
+        instructions: &mut StateInstructions,
+    ) {
+        self.volatile_status_durations.lockedmove += 1;
+        instructions
+            .instruction_list
+            .push(Instruction::ChangeVolatileStatusDuration(
+                ChangeVolatileStatusDurationInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
+                    amount: 1,
+                },
+            ));
+    }
+
     fn io_conditional_print(&self) -> String {
         let mut output = String::new();
         if self.baton_passing {
@@ -2174,6 +2219,58 @@ impl State {
                 amount: -1 * side.accuracy_boost,
             }));
             side.accuracy_boost = 0;
+        }
+    }
+
+    #[cfg(not(any(feature = "gen1", feature = "gen2")))]
+    pub(crate) fn end_rampage(
+        &mut self,
+        side_ref: SideReference,
+        instructions: &mut StateInstructions,
+        keep_move_disables: bool,
+        fatigue: bool,
+    ) {
+        let side = self.get_side(&side_ref);
+        if !side
+            .volatile_statuses
+            .remove_with_check(&PokemonVolatileStatus::LOCKEDMOVE)
+        {
+            return;
+        }
+        if side.volatile_status_durations.lockedmove != 0 {
+            reset_volatile_duration(
+                &mut side.volatile_status_durations.lockedmove,
+                PokemonVolatileStatus::LOCKEDMOVE,
+                side_ref,
+                &mut instructions.instruction_list,
+            );
+        }
+        instructions
+            .instruction_list
+            .push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
+                },
+            ));
+        if fatigue
+            && !side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::CONFUSION)
+        {
+            side.volatile_statuses
+                .insert(PokemonVolatileStatus::CONFUSION);
+            instructions
+                .instruction_list
+                .push(Instruction::ApplyVolatileStatus(
+                    crate::instruction::ApplyVolatileStatusInstruction {
+                        side_ref,
+                        volatile_status: PokemonVolatileStatus::CONFUSION,
+                    },
+                ));
+        }
+        if !keep_move_disables {
+            self.re_enable_disabled_moves(&side_ref, &mut instructions.instruction_list);
         }
     }
 

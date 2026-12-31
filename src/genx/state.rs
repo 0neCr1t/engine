@@ -393,17 +393,15 @@ impl Side {
         !choice.sleep_talk_move && self.disabled_move() == Some(choice.move_id)
     }
 
-    pub(crate) fn has_rampage_or_gorilla_lock(&self) -> bool {
-        self.volatile_statuses
-            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
-            || self.get_active_immutable().ability == Abilities::GORILLATACTICS
+    pub(crate) fn has_gorilla_tactics_lock(&self) -> bool {
+        self.get_active_immutable().ability == Abilities::GORILLATACTICS
     }
 
     pub(crate) fn choice_lock_suspended(&self) -> bool {
         self.volatile_statuses
             .contains(&PokemonVolatileStatus::EMBARGO)
             && self.get_active_immutable().item.is_choice()
-            && !self.has_rampage_or_gorilla_lock()
+            && !self.has_gorilla_tactics_lock()
     }
 
     pub(crate) fn disabled_move(&self) -> Option<Choices> {
@@ -1412,6 +1410,9 @@ impl State {
                 self.side_one.choice_lock_suspended(),
             );
             self.side_one.retain_unblocked_moves(&mut s1_options);
+            if let Some(mv_index) = self.side_one.rampage_move_index() {
+                s1_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if self.side_two.force_trapped {
@@ -1444,6 +1445,9 @@ impl State {
                 self.side_two.choice_lock_suspended(),
             );
             self.side_two.retain_unblocked_moves(&mut s2_options);
+            if let Some(mv_index) = self.side_two.rampage_move_index() {
+                s2_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if s1_options.len() == 0 {
@@ -1514,7 +1518,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_one_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_one.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_one
+            .active_is_charging_move()
+            .or_else(|| self.side_one.rampage_move_index())
+        {
             side_one_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
@@ -1546,7 +1554,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_two_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_two.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_two
+            .active_is_charging_move()
+            .or_else(|| self.side_two.rampage_move_index())
+        {
             side_two_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
