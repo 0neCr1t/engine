@@ -209,6 +209,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `singles_gastro_acid_fails` | `data/moves.ts:6442-6445` |
 | `end_neutralizing_gas`, `end_gastro_acid_target_ability` | `data/abilities.ts:2934-2965`, `data/moves.ts:6451-6457` |
 | `entry_volatile_is_active` | `sim/pokemon.ts:2005-2008` |
+| `reset_slow_start_counter`, restart when Neutralizing Gas ends | `data/abilities.ts:2934-2965,4312-4316` |
 | `neutralizing_gas_faints_on_entry` | `data/abilities.ts:2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
 | `singles_ability_start`, Download against a fainted foe | `data/abilities.ts:1017-1035`, `sim/side.ts:392-405` |
 
@@ -1134,6 +1135,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `neutralizing_gas_switching_out_restarts_the_foes_entry_ability`, `gastro_acid_on_the_neutralizing_gas_holder_restarts_the_foes_entry_ability`, `neutralizing_gas_holder_fainting_restarts_the_foes_entry_ability` | `data/abilities.ts:1017-1035,1088-1097,2194-2213,2934-2965`, `data/moves.ts:6451-6457`, `sim/battle-actions.ts:99-121`, `sim/battle.ts:2578-2650`, `sim/side.ts:392-405` |
 | `neutralizing_gas_holder_knocked_out_by_hazards_restarts_the_foes_entry_ability` | `data/abilities.ts:1088-1097,2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
 | `neutralizing_gas_leaving_does_not_reapply_an_active_entry_volatile` | `data/abilities.ts:2934-2965`, `sim/pokemon.ts:2005-2008` |
+| `neutralizing_gas_leaving_restarts_a_running_slow_start_without_reapplying_it` | `data/abilities.ts:2934-2965,4312-4316` |
+| `memento_from_a_neutralizing_gas_holder_ignores_the_targets_ability` | `data/moves.ts:11630-11644`, `sim/battle-actions.ts:1346`, `sim/pokemon.ts:879-901` |
+| `neutralizing_gas_holder_knocked_out_by_hazards_in_a_double_replacement_restarts_once` | `data/abilities.ts:2906-2965,4312-4316`, `sim/battle.ts:499-585` |
+| `neutralizing_gas_holder_fainting_restarts_the_foes_entry_ability_in_every_branch` | `data/abilities.ts:2934-2965`, `sim/battle.ts:2578-2650` |
 | `neutralizing_gas_entering_ends_slow_start_and_strong_weather` | `data/abilities.ts:946-969,2909-2933,4312-4347` |
 | `trace_does_not_copy_a_suppressed_neutralizing_gas` | `data/abilities.ts:2966,5130-5154` |
 | `supreme_overlord_keeps_the_count_it_had_when_it_switched_in` | `data/abilities.ts:4741-4766`, `sim/battle.ts:2618` |

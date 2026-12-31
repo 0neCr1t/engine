@@ -553,10 +553,16 @@ fn switch_in_replacements(
         switch_in_ability_priority(state.get_side(&order[1]).get_active().ability),
     ];
     for &priority in SWITCH_IN_PRIORITIES {
-        for (side_ref, &ability_priority) in order.iter().zip(&ability_priorities) {
+        for (index, (side_ref, &ability_priority)) in
+            order.iter().zip(&ability_priorities).enumerate()
+        {
             if priority == 0 && !cfg!(feature = "gen4") {
+                let gas_holders = living_neutralizing_gas_holders(state);
                 switch_in_healing_wish(state, *side_ref, instructions);
                 switch_in_singles_hazards(state, *side_ref, instructions);
+                if index == 1 && ability_priorities[0] >= priority {
+                    end_fainted_neutralizing_gas(state, gas_holders, instructions);
+                }
             }
             if state.get_side(side_ref).get_active().hp == 0 {
                 continue;
@@ -1830,15 +1836,22 @@ pub(crate) fn get_instructions_from_boosts(
         MoveTarget::Opponent => target_side_ref = attacking_side_reference.get_other_side(),
         MoveTarget::User => target_side_ref = *attacking_side_reference,
     }
+    let (target_ability, partner_ability, _) = focused_abilities(state, &target_side_ref);
+    let target_ability = match boosts.target {
+        MoveTarget::Opponent => move_modifier_abilities(state, attacking_side_reference).1,
+        MoveTarget::User => target_ability,
+    };
     let boostable_stats = boosts.boosts.get_as_pokemon_boostable();
     for (pkmn_boostable_stat, boost) in boostable_stats.iter().filter(|(_, b)| b != &0) {
-        apply_boost_focused(
-            state,
+        apply_boost_with_abilities(
+            state.get_side(&target_side_ref),
             pkmn_boostable_stat,
             boost,
             attacking_side_reference,
             &target_side_ref,
             incoming_instructions,
+            target_ability,
+            partner_ability,
         );
     }
 }
@@ -5142,23 +5155,35 @@ pub fn generate_instructions_from_move(
     branch_on_damage: bool,
 ) {
     let gas_holders = living_neutralizing_gas_holders_after(state, &incoming_instructions);
-    let first_branch = final_instructions.len();
+    if gas_holders.iter().all(Option::is_none) {
+        generate_instructions_from_move_impl::<false>(
+            state,
+            choice,
+            defender_choice,
+            attacking_side,
+            incoming_instructions,
+            final_instructions,
+            branch_on_damage,
+        );
+        return;
+    }
+    let mut attempted = Vec::with_capacity(4);
     generate_instructions_from_move_impl::<false>(
         state,
         choice,
         defender_choice,
         attacking_side,
         incoming_instructions,
-        final_instructions,
+        &mut attempted,
         branch_on_damage,
     );
-    if gas_holders.iter().any(Option::is_some) {
-        for branch in &mut final_instructions[first_branch..] {
-            state.apply_instructions(&branch.instruction_list);
-            end_fainted_neutralizing_gas(state, gas_holders, branch);
-            state.reverse_instructions(&branch.instruction_list);
-        }
+    for branch in attempted.iter_mut() {
+        state.apply_instructions(&branch.instruction_list);
+        end_fainted_neutralizing_gas(state, gas_holders, branch);
+        state.reverse_instructions(&branch.instruction_list);
     }
+    final_instructions.append(&mut attempted);
+    combine_duplicate_instructions(final_instructions);
 }
 
 pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(

@@ -1892,6 +1892,23 @@ fn remove_slow_start(
     }
 }
 
+fn reset_slow_start_counter(
+    side: &mut Side,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    instructions
+        .instruction_list
+        .push(Instruction::ChangeVolatileStatusDuration(
+            ChangeVolatileStatusDurationInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::SLOWSTART,
+                amount: 6 - side.volatile_status_durations.slowstart,
+            },
+        ));
+    side.volatile_status_durations.slowstart = 6;
+}
+
 fn neutralizing_gas_on_start(
     state: &mut State,
     side_ref: &SideReference,
@@ -1923,7 +1940,6 @@ fn starts_once_per_battle(ability: Abilities) -> bool {
 fn entry_volatile_is_active(side: &Side) -> bool {
     let volatiles = &side.volatile_statuses;
     match side.get_active_immutable().ability {
-        Abilities::SLOWSTART => volatiles.contains(&PokemonVolatileStatus::SLOWSTART),
         Abilities::PROTOSYNTHESIS => get_active_protosynthesis(volatiles).is_some(),
         Abilities::QUARKDRIVE => get_active_quarkdrive(volatiles).is_some(),
         _ => false,
@@ -3281,19 +3297,10 @@ fn ability_on_switch_in_common(
                         volatile_status: PokemonVolatileStatus::SLOWSTART,
                     },
                 ));
-            instructions
-                .instruction_list
-                .push(Instruction::ChangeVolatileStatusDuration(
-                    ChangeVolatileStatusDurationInstruction {
-                        side_ref: *side_ref,
-                        volatile_status: PokemonVolatileStatus::SLOWSTART,
-                        amount: 6 - attacking_side.volatile_status_durations.slowstart,
-                    },
-                ));
             attacking_side
                 .volatile_statuses
                 .insert(PokemonVolatileStatus::SLOWSTART);
-            attacking_side.volatile_status_durations.slowstart = 6;
+            reset_slow_start_counter(attacking_side, *side_ref, instructions);
         }
         Abilities::DROUGHT | Abilities::ORICHALCUMPULSE => {
             if state.weather.weather_type != Weather::SUN
@@ -4743,6 +4750,13 @@ fn singles_ability_start(
             }
         }
         Abilities::NEUTRALIZINGGAS => neutralizing_gas_on_start(state, side_ref, instructions),
+        Abilities::SLOWSTART
+            if attacking_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SLOWSTART) =>
+        {
+            reset_slow_start_counter(attacking_side, *side_ref, instructions);
+        }
         other => ability_on_switch_in_common(state, side_ref, other, instructions),
     }
 }

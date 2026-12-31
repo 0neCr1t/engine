@@ -8,8 +8,9 @@ use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Wea
 #[cfg(feature = "gen4")]
 use poke_engine::instruction::ChangeStatusInstruction;
 use poke_engine::instruction::{
-    ApplyVolatileStatusInstruction, BoostInstruction, DamageInstruction, HealInstruction,
-    Instruction, RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
+    ApplyVolatileStatusInstruction, BoostInstruction, ChangeVolatileStatusDurationInstruction,
+    DamageInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -811,7 +812,6 @@ fn neutralizing_gas_holder_knocked_out_by_hazards_restarts_the_foes_entry_abilit
 #[test]
 fn neutralizing_gas_leaving_does_not_reapply_an_active_entry_volatile() {
     for (ability, volatile) in [
-        (Abilities::SLOWSTART, PokemonVolatileStatus::SLOWSTART),
         (
             Abilities::PROTOSYNTHESIS,
             PokemonVolatileStatus::PROTOSYNTHESISATK,
@@ -831,6 +831,139 @@ fn neutralizing_gas_leaving_does_not_reapply_an_active_entry_volatile() {
             "{:?}",
             ability
         );
+    }
+}
+
+#[test]
+fn neutralizing_gas_leaving_restarts_a_running_slow_start_without_reapplying_it() {
+    let mut state = singles_state(
+        Choices::SPLASH,
+        Abilities::NEUTRALIZINGGAS,
+        Abilities::SLOWSTART,
+    );
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SLOWSTART);
+    state.side_two.volatile_status_durations.slowstart = 3;
+    let slow_start_turns = |amount| {
+        Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::SLOWSTART,
+            amount,
+        })
+    };
+
+    assert_eq!(
+        switch_side_one(&mut state),
+        certain(vec![
+            slow_start_turns(3),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            slow_start_turns(-1),
+        ])
+    );
+}
+
+#[test]
+fn memento_from_a_neutralizing_gas_holder_ignores_the_targets_ability() {
+    for ability in [
+        Abilities::CLEARBODY,
+        Abilities::DEFIANT,
+        Abilities::CONTRARY,
+    ] {
+        let mut state = singles_state(Choices::MEMENTO, Abilities::NEUTRALIZINGGAS, ability);
+        let lower_foe = |stat| {
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideTwo,
+                stat,
+                amount: -2,
+            })
+        };
+
+        assert_eq!(
+            run_turn(&mut state),
+            certain(vec![
+                Instruction::Heal(HealInstruction {
+                    side_ref: SideReference::SideOne,
+                    heal_amount: -400,
+                }),
+                lower_foe(PokemonBoostableStat::Attack),
+                lower_foe(PokemonBoostableStat::SpecialAttack),
+            ]),
+            "{:?}",
+            ability
+        );
+    }
+}
+
+#[test]
+fn neutralizing_gas_holder_knocked_out_by_hazards_in_a_double_replacement_restarts_once() {
+    for ability in [Abilities::DROUGHT, Abilities::SLOWSTART] {
+        for (foe_speed, holder_speed) in [(300, 100), (100, 300)] {
+            let mut state = singles_state(Choices::SPLASH, Abilities::NONE, Abilities::NONE);
+            state.side_one.get_active().hp = 0;
+            state.side_two.get_active().hp = 0;
+            let foe = &mut state.side_one.pokemon[PokemonIndex::P1];
+            foe.ability = ability;
+            foe.speed = foe_speed;
+            let holder = &mut state.side_two.pokemon[PokemonIndex::P1];
+            holder.ability = Abilities::NEUTRALIZINGGAS;
+            holder.speed = holder_speed;
+            holder.hp = 1;
+            state.side_two.side_conditions.stealth_rock = 1;
+            let replacement = MoveChoice::Switch(PokemonIndex::P1);
+
+            let branches = run_choices(&mut state, &replacement, &replacement);
+
+            assert_eq!(branches.len(), 1);
+            let starts = branches[0]
+                .instruction_list
+                .iter()
+                .filter(|instruction| {
+                    matches!(
+                        instruction,
+                        Instruction::ChangeWeather(_)
+                            | Instruction::ChangeVolatileStatusDuration(_)
+                    )
+                })
+                .count();
+            assert_eq!(starts, 1, "{:?} {}", ability, foe_speed);
+            state.apply_instructions(&branches[0].instruction_list);
+            assert_eq!(state.side_two.get_active().hp, 0);
+        }
+    }
+}
+
+#[test]
+fn neutralizing_gas_holder_fainting_restarts_the_foes_entry_ability_in_every_branch() {
+    let mut state = singles_state(
+        Choices::CROSSCHOP,
+        Abilities::DROUGHT,
+        Abilities::NEUTRALIZINGGAS,
+    );
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::CONFUSION);
+    state.side_one.volatile_status_durations.confusion = 2;
+    let attacker = state.side_one.get_active();
+    attacker.hp = 2000;
+    attacker.maxhp = 2000;
+    state.side_two.accuracy_boost = -1;
+    let holder = state.side_two.get_active();
+    holder.hp = 1;
+    holder.replace_move(PokemonMoveIndex::M0, Choices::EXPLOSION);
+
+    for branch in run_turn(&mut state) {
+        state.apply_instructions(&branch.instruction_list);
+        if state.side_two.get_active().hp == 0 {
+            assert_eq!(state.weather.weather_type, Weather::SUN, "{:?}", branch);
+        }
+        state.reverse_instructions(&branch.instruction_list);
     }
 }
 

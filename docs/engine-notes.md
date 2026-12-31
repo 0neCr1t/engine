@@ -291,8 +291,8 @@ types, would change the damage.
   a Pokémon that was revived, while Showdown counts every faint. Last Respects
   counts at each use. Supreme Overlord counts when the ability starts and keeps
   that number in the [`FALLEN` volatiles](doubles.md#state-text). A suppressed
-  start records zero. Doubles recalculates the count when Neutralizing Gas ends
-  and the ability starts again.
+  start records zero. Singles and doubles recalculate the count when
+  Neutralizing Gas ends and the ability starts again.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.
@@ -329,17 +329,23 @@ These notes apply to gen4 and later unless they name another generation.
 
 - **Ability suppression:** Gastro Acid and an active Neutralizing Gas suppress
   every ability that does not have the `cantsuppress` flag, and
-  `effective_ability_focused` answers it for singles and doubles. In singles the
-  gas holder still suppresses while its own move makes it faint. When the gas
-  leaves, the foe's entry ability runs again, except Intrepid Sword and Dauntless
-  Shield from gen9 and Embody Aspect, which act once and the state does not
-  record it. A restarted Slow Start counts from its switch-in value, so it lasts
-  one turn longer than in Showdown. A holder that faints from residual damage
-  restarts the foe's ability after the last residual.
-  **Not covered in singles:** a Trace holder does not copy after the gas leaves,
-  Ability Shield does not exist (#213), moves that Gorilla Tactics already
-  disabled stay disabled, effective Speed (#113), trapping abilities (#403) and
-  boosts kept in a volatile status such as Flash Fire or Protosynthesis (#217).
+  `effective_ability_focused` answers it for singles and doubles. In singles a
+  move that makes the gas holder faint still ignores the target's ability for its
+  damage and stat changes. When the gas leaves, the foe's entry ability runs
+  again, except Intrepid Sword and Dauntless Shield from gen9 and Embody Aspect,
+  which act once and the state does not record it. A restarted Slow Start counts
+  from its switch-in value, so it lasts one turn longer than in Showdown. A
+  holder that faints from residual damage restarts the foe's ability after the
+  last residual.
+  **Not covered in singles:** a Trace holder does not copy after the gas leaves;
+  Truant does not restart, so a pending rest is still taken and a holder that has
+  already moved does not rest on the next turn (related to #640); a status that
+  the restored ability would cure, such as paralysis on Limber, stays; recoil
+  that knocks out the gas holder ends the suppression before the secondary effect
+  of Flare Blitz or Volt Tackle; Ability Shield does not exist (#213); moves that
+  Gorilla Tactics already disabled stay disabled; and effective Speed (#113),
+  trapping abilities (#403) and boosts kept in a volatile status such as Flash
+  Fire or Protosynthesis (#217) are not suppressed.
 - **Shed Skin** always cures in singles, starting in gen3. The game cures one
   time in three. Singles schedules the cure after poison and burn damage so the
   holder still takes that damage.
