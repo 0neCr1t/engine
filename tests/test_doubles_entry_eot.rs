@@ -8,6 +8,8 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain,
 };
+#[cfg(not(feature = "gen4"))]
+use poke_engine::instruction::DamageInstruction;
 use poke_engine::instruction::{Instruction, StateInstructions};
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -2179,4 +2181,120 @@ fn a_form_change_comes_before_the_berry() {
     let minior = &after.side_one.pokemon[PokemonIndex::P0];
     assert_eq!(minior.item, Items::NONE);
     assert_eq!(minior.id, PokemonName::MINIOR);
+}
+
+#[cfg(not(feature = "gen4"))]
+fn future_strike_changes(state: &mut State, side: SideReference, source: i8) -> Vec<Instruction> {
+    let struck = match side {
+        SideReference::SideOne => &mut state.side_one,
+        SideReference::SideTwo => &mut state.side_two,
+    };
+    struck.doubles_effects.future_strike_turns[0] = 1;
+    struck.doubles_effects.future_strike_source[0] = source;
+    let branches = turn(state, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    branches[0]
+        .instruction_list
+        .iter()
+        .filter(|instruction| {
+            matches!(
+                instruction,
+                Instruction::Damage(_) | Instruction::ChangeItem(_)
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+#[cfg(not(feature = "gen4"))]
+fn damage(side_ref: SideReference, damage_amount: i16) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref,
+        damage_amount,
+    })
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn future_strikes_use_the_caster_only_while_it_is_active() {
+    for (offset, move_type, active, benched) in [
+        (0, PokemonType::PSYCHIC, 245, 141),
+        (12, PokemonType::STEEL, 285, 164),
+    ] {
+        for (index, expected) in [
+            (
+                PokemonIndex::P1,
+                vec![
+                    damage(SideReference::SideTwo, active),
+                    damage(SideReference::SideOne, 16),
+                ],
+            ),
+            (
+                PokemonIndex::P2,
+                vec![damage(SideReference::SideTwo, benched)],
+            ),
+        ] {
+            let mut state = battle();
+            state.side_one.special_attack_boost = 6;
+            state.side_two.pokemon[PokemonIndex::P0].maxhp = 1000;
+            state.side_two.pokemon[PokemonIndex::P0].hp = 1000;
+            let caster = &mut state.side_one.pokemon[index];
+            caster.hp = 160;
+            caster.types.0 = move_type;
+            caster.ability = Abilities::ADAPTABILITY;
+            caster.item = Items::LIFEORB;
+            let source = index as i8 + 1 + offset;
+            assert_eq!(
+                future_strike_changes(&mut state, SideReference::SideTwo, source),
+                expected
+            );
+        }
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn a_future_strike_fails_on_its_own_caster() {
+    for (_, offset, _) in FUTURE_STRIKES {
+        let mut state = battle();
+        for (source, struck) in [(1, false), (2, true)] {
+            let changes =
+                future_strike_changes(&mut state, SideReference::SideOne, source + offset);
+            assert_eq!(!changes.is_empty(), struck);
+        }
+    }
+}
+
+#[cfg(feature = "terastallization")]
+#[test]
+fn a_fainted_caster_strikes_without_its_tera_type() {
+    let mut state = battle();
+    state.side_two.pokemon[PokemonIndex::P0].maxhp = 1000;
+    state.side_two.pokemon[PokemonIndex::P0].hp = 1000;
+    let caster = &mut state.side_one.pokemon[PokemonIndex::P2];
+    caster.tera_type = PokemonType::PSYCHIC;
+    caster.terastallized = true;
+    assert_eq!(
+        future_strike_changes(&mut state, SideReference::SideTwo, 3),
+        vec![damage(SideReference::SideTwo, 94)]
+    );
+}
+
+#[cfg(any(feature = "gen6", feature = "gen7"))]
+#[test]
+fn a_fainted_mega_strikes_with_its_base_special_attack() {
+    let strike = |id, special_attack| {
+        let mut state = battle();
+        state.side_two.pokemon[PokemonIndex::P0].maxhp = 1000;
+        state.side_two.pokemon[PokemonIndex::P0].hp = 1000;
+        let caster = &mut state.side_one.pokemon[PokemonIndex::P2];
+        caster.id = id;
+        caster.evs = (0, 0, 0, 0, 0, 0);
+        caster.mega_evolved = id == PokemonName::GARDEVOIRMEGA;
+        caster.special_attack = special_attack;
+        future_strike_changes(&mut state, SideReference::SideTwo, 3)
+    };
+    let expected = strike(PokemonName::GARDEVOIR, 286);
+    assert_eq!(expected.len(), 1);
+    assert_eq!(strike(PokemonName::GARDEVOIRMEGA, 366), expected);
 }

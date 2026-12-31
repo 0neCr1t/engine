@@ -655,9 +655,20 @@ impl Pokemon {
             instructions.instruction_list.push(ins);
         }
     }
-    pub fn calculate_stats_from_base_stats(&self) -> (i16, i16, i16, i16, i16, i16) {
-        let base_stats = self.id.base_stats();
+    #[cfg(any(feature = "gen6", feature = "gen7"))]
+    pub(super) fn special_attack_before_mega(&self) -> Option<i16> {
+        let special_attack = self.id.base_special_attack_before_mega()?;
+        Some(self.calculate_stats((0, 0, 0, special_attack, 0, 0)).3)
+    }
 
+    pub fn calculate_stats_from_base_stats(&self) -> (i16, i16, i16, i16, i16, i16) {
+        self.calculate_stats(self.id.base_stats())
+    }
+
+    fn calculate_stats(
+        &self,
+        base_stats: (i16, i16, i16, i16, i16, i16),
+    ) -> (i16, i16, i16, i16, i16, i16) {
         #[cfg(feature = "champions")]
         let evs = (
             stat_points_to_effective_ev(self.evs.0 as u16),

@@ -3,10 +3,8 @@ StateInstruction:
 	Percentage: 10.000002
 	Instructions:
 		Switch SideTwo: P0 -> P1
-		Damage SideTwo: 305
+		Damage SideTwo: 390
 		DecrementFutureSight SideOne
-		Heal SideTwo: 25
-		Heal SideTwo: 25
 		ChangeSideCondition SideTwo Reflect: -1
 		DecrementTerrainTurnsRemaining
 

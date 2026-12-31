@@ -633,9 +633,6 @@
     "outcome: Population Bomb: action": {
       "issue": 167
     },
-    "outcome: Population Bomb: hp": {
-      "issue": null
-    },
     "outcome: Power Split: stats": {
       "issue": 166
     },
@@ -4126,7 +4123,7 @@
       "probability: faint by the damage roll"
     ],
     "pr-0151#8": [
-      "outcome: Population Bomb: hp",
+      "outcome: critical hits of a multi-hit move: hp",
       "outcome: end of the turn: hp"
     ],
     "pr-0152#1": [

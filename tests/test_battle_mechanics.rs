@@ -14322,6 +14322,181 @@ fn test_futuresight_activating_on_reserve_pkmn() {
 }
 
 #[test]
+fn test_future_strikes_do_not_depend_on_the_active_pokemon() {
+    for strike in [Choices::FUTURESIGHT, Choices::DOOMDESIRE] {
+        let [on_the_field, on_the_bench] = [PokemonIndex::P1, PokemonIndex::P0].map(|active| {
+            let mut state = State::default();
+            state.side_two.get_active().maxhp = 1000;
+            state.side_two.get_active().hp = 1000;
+            state.side_one.future_sight = (1, PokemonIndex::P1);
+            let user = &mut state.side_one.pokemon[PokemonIndex::P1];
+            user.replace_move(PokemonMoveIndex::M1, strike);
+            user.types = (PokemonType::PSYCHIC, PokemonType::STEEL);
+            user.special_attack = 150;
+            state.side_one.active_index = active;
+            if active == PokemonIndex::P0 {
+                state.side_one.special_attack_boost = 2;
+                state.side_one.get_active().item = Items::LIFEORB;
+                state.side_one.pokemon[PokemonIndex::P1].item = Items::LIFEORB;
+            }
+            set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                Choices::SPLASH,
+                Choices::SPLASH,
+            )
+        });
+        assert_eq!(on_the_field.len(), 1);
+        assert_eq!(on_the_field, on_the_bench);
+    }
+}
+
+#[test]
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+fn test_futuresight_applies_the_modifiers_of_both_pokemon() {
+    let damage = |side_ref, damage_amount| {
+        Instruction::Damage(DamageInstruction {
+            side_ref,
+            damage_amount,
+        })
+    };
+    let hit = |damage_amount| vec![damage(SideReference::SideTwo, damage_amount)];
+    let cases: [(fn(&mut State), Vec<Instruction>); 7] = [
+        (|state| state.side_one.special_attack_boost = 2, hit(187)),
+        (
+            |state| state.side_one.get_active().item = Items::LIFEORB,
+            vec![
+                damage(SideReference::SideTwo, 123),
+                damage(SideReference::SideOne, 10),
+            ],
+        ),
+        (
+            |state| state.side_one.get_active().item = Items::TWISTEDSPOON,
+            hit(112),
+        ),
+        (|state| state.side_two.special_defense_boost = 2, hit(48)),
+        (
+            |state| state.side_two.get_active().item = Items::ASSAULTVEST,
+            hit(63),
+        ),
+        (
+            |state| {
+                let target = state.side_two.get_active();
+                target.types.0 = PokemonType::FIGHTING;
+                target.ability = Abilities::FILTER;
+            },
+            hit(142),
+        ),
+        (
+            |state| {
+                let target = state.side_two.get_active();
+                target.types.0 = PokemonType::FIGHTING;
+                target.item = Items::PAYAPABERRY;
+            },
+            vec![
+                Instruction::ChangeItem(ChangeItemInstruction {
+                    side_ref: SideReference::SideTwo,
+                    current_item: Items::PAYAPABERRY,
+                    new_item: Items::NONE,
+                }),
+                damage(SideReference::SideTwo, 96),
+            ],
+        ),
+    ];
+    for (modify, mut expected) in cases {
+        let mut state = State::default();
+        state.side_two.get_active().maxhp = 1000;
+        state.side_two.get_active().hp = 1000;
+        state.side_one.future_sight = (1, PokemonIndex::P0);
+        modify(&mut state);
+        expected.push(Instruction::DecrementFutureSight(
+            DecrementFutureSightInstruction {
+                side_ref: SideReference::SideOne,
+            },
+        ));
+        assert_eq!(
+            set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                Choices::SPLASH,
+                Choices::SPLASH,
+            ),
+            vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: expected,
+            }]
+        );
+    }
+}
+
+#[test]
+#[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+fn test_auroraveil_reduces_futuresight() {
+    let mut state = State::default();
+    state.side_one.future_sight = (1, PokemonIndex::P0);
+    state.side_two.side_conditions.aurora_veil = 2;
+    let branches = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+    assert_eq!(branches.len(), 1);
+    assert!(branches[0]
+        .instruction_list
+        .contains(&Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideTwo,
+            damage_amount: 47,
+        })));
+}
+
+#[test]
+#[cfg(not(feature = "gen4"))]
+fn test_doomdesire_strikes_later_as_a_steel_move() {
+    let mut state = State::default();
+    state.side_two.get_active().types.0 = PokemonType::ROCK;
+    state.side_two.get_active().maxhp = 1000;
+    state.side_two.get_active().hp = 1000;
+    let decrement = Instruction::DecrementFutureSight(DecrementFutureSightInstruction {
+        side_ref: SideReference::SideOne,
+    });
+    assert_eq!(
+        set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::DOOMDESIRE,
+            Choices::SPLASH,
+        ),
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::SetFutureSight(SetFutureSightInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    previous_pokemon_index: PokemonIndex::P0,
+                }),
+                decrement.clone(),
+            ],
+        }]
+    );
+
+    state.side_one.future_sight = (1, PokemonIndex::P0);
+    assert_eq!(
+        generate_instructions_with_state_assertion(
+            &mut state,
+            &MoveChoice::None,
+            &MoveChoice::None,
+        ),
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 220,
+                }),
+                decrement,
+            ],
+        }]
+    );
+}
+
+#[test]
 fn test_meteorbeam_charging() {
     let mut state = State::default();
 

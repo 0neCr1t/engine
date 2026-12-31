@@ -294,6 +294,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
 | `test_sheer_force_leaves_moves_without_secondary_effects_unchanged` | `data/abilities.ts:4203-4217` |
 | `test_sheer_force_boosts_attacks_and_removes_their_secondary_effects` | `data/abilities.ts:4203-4217`, `data/moves.ts:14084-14099,15636-15664,19396-19444` |
+| `test_future_strikes_do_not_depend_on_the_active_pokemon`, `test_futuresight_applies_the_modifiers_of_both_pokemon`, `test_auroraveil_reduces_futuresight`, `test_doomdesire_strikes_later_as_a_steel_move` | `data/conditions.ts:400-425`, `data/moves.ts:3852-3884,6397-6432` |
 | `test_blizzard_cannot_miss_in_snow` | `data/moves.ts:1500-1502` |
 | `test_slush_rush_moves_first_in_snow` | `data/abilities.ts:4349-4353` |
 | `test_icebody_heals_in_snow` | `data/abilities.ts:1957-1961` |
@@ -568,6 +569,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `terminal_poison_damage_skips_later_burn_damage` | `sim/battle.ts:576-585` |
 | `bad_dreams_damages_both_and_faint_runs_receiver` | `data/abilities.ts:321-334` |
 | `future_sight_hits_the_replacement_in_the_targeted_slot` | `data/conditions.ts:395-451`, `data/moves.ts:6397-6432` |
+| `future_strikes_use_the_caster_only_while_it_is_active`, `a_future_strike_fails_on_its_own_caster` | `data/conditions.ts:400-425`, `sim/pokemon.ts:879-920` |
+| `a_fainted_caster_strikes_without_its_tera_type`, `a_fainted_mega_strikes_with_its_base_special_attack` | `data/conditions.ts:400-425`, `sim/battle.ts:2624-2640` |
 | `healing_wish_only_heals_the_replacement_in_its_slot` | `data/moves.ts:8354-8385`, `sim/battle.ts:2923-2941` |
 | `healing_wish_keeps_the_user_alive_without_reserves` | `data/moves.ts:8363-8369` |
 | `moody_raises_and_lowers_different_stats_and_opportunist_only_copies_raise` | `data/abilities.ts:2702-2730`, `data/mods/gen7/abilities.ts:39-68` |

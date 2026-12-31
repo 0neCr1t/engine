@@ -49,7 +49,7 @@ in older states and states waiting to replace Pokémon that fainted to residuals
 | 10 | `substitute_health` | |
 | 11–17 | boosts | Attack, Defense, Special Attack, Special Defense, Speed, accuracy, evasion. |
 | 18, 19 | Wish | Turns, then HP to heal. |
-| 20, 21 | Future Sight | Turns, then roster index of the user. |
+| 20, 21 | Future Sight or Doom Desire | Turns, then roster index of the user. The move is [inferred from the moves of the user](engine-notes.md#move-approximations). |
 | 22 | `force_switch` | Boolean. |
 | 23 | `switch_out_move_second_saved_move` | Move name or `NONE`. |
 | 24 | `baton_passing` | Boolean. |

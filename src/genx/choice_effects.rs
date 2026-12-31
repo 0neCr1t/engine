@@ -1042,7 +1042,7 @@ pub fn choice_before_move(
     let defender = defending_side.get_active_immutable();
 
     match choice.move_id {
-        Choices::FUTURESIGHT => {
+        Choices::FUTURESIGHT | Choices::DOOMDESIRE => {
             choice.remove_all_effects();
             if attacking_side.future_sight.0 == 0 {
                 instructions
