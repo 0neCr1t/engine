@@ -13,6 +13,54 @@ from Showdown.
 Tables copied from Showdown data are distributed under its MIT license, in
 [data/showdown-license.txt](../data/showdown-license.txt).
 
+## src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `before_move` | `data/mods/gen2/scripts.ts:199-203`, `data/mods/gen3/scripts.ts:391-401`, `data/mods/gen4/moves.ts:1040-1056`, `sim/battle.ts:1324-1332` |
+
+## src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_move`, Sleep Talk without a move to call | `data/moves.ts:16883-16900`, `data/mods/gen2/moves.ts:650-663`, `data/mods/gen3/moves.ts:559-578` |
+
+## src/gen1/generate_instructions.rs, src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_move_pair` | `sim/battle.ts:443-472`, `sim/battle-queue.ts:424-428` |
+
+## src/gen1/damage_calc.rs
+
+| Function | Sources |
+| --- | --- |
+| `calculate_damage` | `data/mods/gen1/moves.ts:561-565,716-720,898-902`, `data/mods/gen1/scripts.ts:775-787`, `data/moves.ts:18472-18474` |
+
+## src/gen1/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
+
+## src/gen2/damage_calc.rs
+
+| Function | Sources |
+| --- | --- |
+| `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
+
+## src/gen1/state.rs and src/gen2/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `active_is_charging_move` | `data/conditions.ts:287-323`, `data/mods/gen1/conditions.ts:305-317`, `sim/pokemon.ts:1105-1108` |
+
+## src/gen3/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_switch` | `data/mods/gen4/moves.ts:1268-1274`, `sim/battle-actions.ts:195-197` |
+
 ## src/genx/abilities.rs
 
 | Function | Sources |
@@ -55,12 +103,36 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
+| `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
 
 ## src/genx/items.rs
 
 | Function | Sources |
 | --- | --- |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
+| `item_end_of_turn` | `data/items.ts:2163-2165,6377-6379`, `sim/pokemon.ts:1691-1692` |
+
+## tests/test_battle_mechanics.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_status_orbs_do_not_overwrite_existing_status` | `data/items.ts:2163-2165,6377-6379`, `sim/pokemon.ts:1691-1692` |
+| `test_inactive_leafguard_and_shields_down_do_not_replace_a_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/moves.ts:21154-21158`, `sim/pokemon.ts:1691-1692` |
+| `test_inactive_leafguard_and_shields_down_keep_other_status_immunities` | `data/moves.ts:12180-12186,15598-15609,18348-18351`, `sim/pokemon.ts:2299-2319` |
+| `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
+
+## tests/test_gen2_gen3_protect.rs
+
+| Function | Sources |
+| --- | --- |
+| `protect_blocks_move_specific_effects` | `data/mods/gen4/moves.ts:1040-1056`, `data/moves.ts:4801,12744,13141,14707,16004,18479,19880` |
+| `move_specific_effects_still_resolve_without_protect` | `data/mods/gen4/moves.ts:1103-1120`, `data/moves.ts:4790-4804,12735-12746,13133-13149,15995-16006,18468-18481,19872-19904` |
+
+## tests/test_gen1_gen2_two_turn_moves.rs
+
+| Function | Sources |
+| --- | --- |
+| `two_turn_moves_lock_the_user_until_they_hit` | `data/mods/gen1/moves.ts:235-249,329-342,625-638,726-749,761-772`, `data/mods/gen7/moves.ts:233-246`, `data/moves.ts:3588-3631,14785-14810,16629-16683,17228-17263` |
 
 ## tests/doubles_common/mod.rs
 
@@ -267,6 +339,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `follow_me_deflects_an_enemy_move_and_spotlight_has_precedence` | `data/moves.ts:6045,17770`, `sim/battle.ts:428` |
 | `rage_powder_respects_grass_and_overcoat_since_gen6` | `data/moves.ts:14603`, `data/mods/gen5/moves.ts:685` |
 | `typed_redirection_includes_allies_and_gen4_only_redirects` | `data/abilities.ts:2344,4647`, `data/mods/gen4/abilities.ts:269,488` |
+| `trick_room_reverses_redirector_speed_order` | `sim/battle.ts:427-433,1011`, `sim/pokemon.ts:577,659`, `data/mods/champions/scripts.ts:218`, `data/mods/gen4/scripts.ts:6` |
 | `equal_speed_redirectors_share_probability` | `sim/battle.ts:428-433` |
 | `stalwart_propeller_tail_and_snipe_shot_bypass_follow_me` | `sim/battle.ts:2470-2487`, `data/moves.ts:17142`, `data/abilities.ts:3487,4514` |
 | `wide_guard_blocks_ally_spread_and_rolls_only_in_gen5` | `data/moves.ts:20815`, `data/mods/gen5/moves.ts:990` |
@@ -276,6 +349,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `slot_shields_use_the_correct_status_filter_and_contact_effect` | `data/moves.ts:985,2023,9912,12878,16409,17539`, `data/mods/gen7/moves.ts:496` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |
 | `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:468` |
+| `ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target` | `sim/battle.ts:2489-2496`, `data/moves.ts:137,302,591,2593` |
 | `ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place` | `data/moves.ts:302`, `sim/battle.ts:1621` |
 | `ally_switch_streak_follows_the_user_and_resets_after_a_failed_roll` | `data/moves.ts:330-346` |
 | `after_you_and_quash_change_the_order_of_pending_actions` | `data/moves.ts:195,14459` |
@@ -401,3 +475,62 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_end_of_turn_runs_once_per_slot` | `data/moves.ts:13978`, `sim/battle-queue.ts:315-322` |
 | `test_choice_without_move_ignores_ally_target` | `sim/battle.ts:2830`, `sim/battle-actions.ts:334-348` |
+
+## tests/test_gen1.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_night_shade_deals_user_level_to_a_normal_type` | `data/mods/gen1/moves.ts:561-565`, `data/mods/gen1/scripts.ts:780-782` |
+| `test_super_fang_halves_the_current_hp_of_a_ghost_type` | `data/mods/gen1/moves.ts:898-902`, `data/moves.ts:18472-18474` |
+| `test_seismic_toss_breaks_a_weak_substitute_without_hurting_its_owner` | `data/mods/gen1/moves.ts:716-720,835-895` |
+| `test_fixed_damage_misses_a_digging_target` | `data/mods/gen1/conditions.ts:318-327` |
+| `test_counter_returns_twice_the_seismic_toss_damage` | `data/mods/gen1/moves.ts:146-230`, `sim/battle.ts:2164-2169` |
+| `test_cannot_use_move_after_waking_when_only_a_chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
+| `test_sleep_can_end_on_the_first_turn` | `data/mods/gen1/conditions.ts:62-82` |
+| `test_sleep_lasts_one_to_seven_turns_with_equal_chance` | `data/mods/gen1/conditions.ts:62-82` |
+| `test_foe_acts_once_when_a_sleeping_pokemon_selects_a_missable_move` | `data/mods/gen1/conditions.ts:70-78` |
+| `test_confused_sleeping_pokemon_does_not_hit_itself` | `data/mods/gen1/conditions.ts:70-78,144-145` |
+| `test_rest_loses_two_turns` | `data/mods/gen1/moves.ts:690-692`, `data/mods/gen1/conditions.ts:71-82` |
+
+## tests/test_gen2.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_crit_keeps_stat_stages_only_when_attack_stage_is_higher` | `data/mods/gen2/scripts.ts:586-600` |
+| `test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages` | `data/mods/gen2/scripts.ts:35-40,46-54,586-600` |
+
+## tests/test_speed_tie.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `sim/battle.ts:443-472`, `data/moves.ts:1351-1367,9727-9743,13977-13979,20275-20288`, `data/mods/gen1/moves.ts:82-90` |
+
+## tests/test_pending_branches.rs
+
+| Function | Sources |
+| --- | --- |
+| `full_paralysis_keeps_its_chance_after_a_paralyzed_foe_without_effect` | `data/conditions.ts:40-45`, `data/mods/gen1/conditions.ts:37-50`, `data/mods/gen2/conditions.ts:20-25`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
+| `full_paralysis_keeps_its_chance_after_a_sleeping_foe` | `data/mods/gen1/conditions.ts:37-50,71-78`, `data/mods/gen2/conditions.ts:20-25`, `data/mods/gen4/conditions.ts:15-20` |
+| `full_paralysis_keeps_its_chance_after_a_frozen_foe` | `data/mods/gen1/conditions.ts:37-50,94-98` |
+| `seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn` | `data/mods/gen1/conditions.ts:37-50,145-164`, `data/mods/gen1/moves.ts:716-720` |
+| `trick_room_from_both_sides_stays_active_when_the_first_is_fully_paralyzed` | `data/moves.ts:19956-19975`, `data/conditions.ts:40-45`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
+| `charge_beam_keeps_its_boost_chance_when_the_foe_triggers_the_ability_of_its_user` | `data/moves.ts:2321-2341`, `data/abilities.ts:2344-2352,4647-4655` |
+
+## tests/test_sleep_talk.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `data/moves.ts:16870-16906`, `data/mods/gen2/moves.ts:647-664`, `data/mods/gen3/moves.ts:557-579`, `data/conditions.ts:47-82`, `data/mods/gen2/conditions.ts:27-56`, `data/mods/gen3/conditions.ts:2-42`, `data/mods/gen4/conditions.ts:22-54`, `data/mods/champions/conditions.ts:11-30` |
+
+## tests/test_gen3.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_spikes_damage_by_layers` | `data/mods/gen4/moves.ts:1270-1274` |
+| `test_spikes_spare_flying_and_levitate_pokemon` | `data/mods/gen4/moves.ts:1271`, `sim/pokemon.ts:2170-2182` |
+
+## tests/test_pivot_search.rs
+
+| Function | Sources |
+| --- | --- |
+| `a_pivot_at_the_horizon_includes_the_pending_foe_action` | `sim/battle-actions.ts:1370-1372`, `sim/battle.ts:2954-2985` |

@@ -1,0 +1,8 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		RemoveVolatileStatus SideOne: DESTINYBOND
+		Damage SideOne: 230
+		Heal SideTwo: -22
+

@@ -112,7 +112,7 @@ fn get_side_options(state: &State, is_root: bool) -> (Vec<SideAction>, Vec<SideA
     )
 }
 
-fn fainted_slots_needing_replacement(side: &Side) -> [bool; 2] {
+pub(crate) fn fainted_slots_needing_replacement(side: &Side) -> [bool; 2] {
     if side.bench_indices().is_empty() {
         return [false, false];
     }
