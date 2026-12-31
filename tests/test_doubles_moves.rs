@@ -3715,3 +3715,245 @@ fn sheer_force_attacks_with_secondaries_pay_no_life_orb_recoil_in_doubles() {
             .contains(&PokemonVolatileStatus::THROATCHOP));
     }
 }
+
+fn disguised_foe(state: &mut State, id: PokemonName, ability: Abilities) {
+    let foe = &mut state.side_two.pokemon[P0];
+    foe.id = id;
+    foe.ability = ability;
+}
+
+fn disguise_cost() -> i16 {
+    if cfg!(any(
+        feature = "gen8",
+        feature = "gen9",
+        feature = "champions"
+    )) {
+        25
+    } else {
+        0
+    }
+}
+
+fn foe_hit_by(state: &mut State, attack: Choices) -> Vec<StateInstructions> {
+    set_move(state, A, P0, attack);
+    simulate(
+        state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    )
+}
+
+fn likeliest(branches: &[StateInstructions]) -> &StateInstructions {
+    branches
+        .iter()
+        .max_by(|a, b| a.percentage.total_cmp(&b.percentage))
+        .unwrap()
+}
+
+#[test]
+fn spread_move_applies_its_effect_to_a_disguised_mimikyu() {
+    let mut state = battle();
+    disguised_foe(&mut state, PokemonName::MIMIKYU, Abilities::DISGUISE);
+    set_move(&mut state, A, P0, Choices::ICYWIND);
+
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    let after = apply(&state, likeliest(&out));
+
+    assert_eq!(after.side_two.pokemon[P0].id, PokemonName::MIMIKYUBUSTED);
+    assert_eq!(after.side_two.pokemon[P0].hp, 200 - disguise_cost());
+    assert_eq!(after.side_two.speed_boost, -1);
+    assert!(after.side_two.pokemon[P1].hp < 200);
+    assert_eq!(after.side_two.slot_b.as_ref().unwrap().speed_boost, -1);
+}
+
+#[test]
+fn blocked_hit_pops_the_balloon_removes_items_and_pivots_in_doubles() {
+    for (id, ability) in [
+        (PokemonName::MIMIKYU, Abilities::DISGUISE),
+        (PokemonName::EISCUE, Abilities::ICEFACE),
+    ] {
+        let broken = if id == PokemonName::EISCUE {
+            PokemonName::EISCUENOICE
+        } else {
+            PokemonName::MIMIKYUBUSTED
+        };
+        let cost = if id == PokemonName::EISCUE {
+            0
+        } else {
+            disguise_cost()
+        };
+        for (attack, item) in [
+            (Choices::TACKLE, Items::AIRBALLOON),
+            (Choices::KNOCKOFF, Items::LEFTOVERS),
+        ] {
+            let mut state = battle();
+            disguised_foe(&mut state, id, ability);
+            state.side_two.pokemon[P0].item = item;
+
+            let out = foe_hit_by(&mut state, attack);
+            let after = apply(&state, &out[0]);
+
+            assert_eq!(out.len(), 1, "{attack:?} {ability:?}");
+            let foe = &after.side_two.pokemon[P0];
+            assert_eq!(foe.id, broken, "{attack:?} {ability:?}");
+            assert_eq!(foe.hp, 200 - cost, "{attack:?} {ability:?}");
+            assert_eq!(foe.item, Items::NONE, "{attack:?} {ability:?}");
+        }
+
+        if id == PokemonName::MIMIKYU {
+            let mut state = battle();
+            disguised_foe(&mut state, id, ability);
+            state.side_two.pokemon[P0].item = Items::AIRBALLOON;
+
+            for branch in &foe_hit_by(&mut state, Choices::WATERPULSE) {
+                let after = apply(&state, branch);
+                assert_eq!(after.side_two.pokemon[P0].id, broken);
+                assert_eq!(after.side_two.pokemon[P0].item, Items::NONE);
+            }
+        }
+
+        let mut state = battle();
+        disguised_foe(&mut state, id, ability);
+        state.side_one.pokemon[P2].hp = 200;
+        state.side_one.pokemon[P2].maxhp = 200;
+
+        let out = foe_hit_by(&mut state, Choices::UTURN);
+        let after = apply(&state, &out[0]);
+
+        assert_eq!(after.side_two.pokemon[P0].id, broken, "{ability:?}");
+        assert_eq!(after.side_two.pokemon[P0].hp, 200 - cost, "{ability:?}");
+        assert!(after.side_one.force_switch, "{:?}", ability);
+    }
+}
+
+#[test]
+fn fixed_damage_and_counter_are_blocked_by_disguise_in_doubles() {
+    let mut state = battle();
+    disguised_foe(&mut state, PokemonName::MIMIKYU, Abilities::DISGUISE);
+    state.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::FAIRY);
+
+    let out = foe_hit_by(&mut state, Choices::NIGHTSHADE);
+    let after = apply(&state, &out[0]);
+
+    assert_eq!(after.side_two.pokemon[P0].id, PokemonName::MIMIKYUBUSTED);
+    assert_eq!(after.side_two.pokemon[P0].hp, 200 - disguise_cost());
+
+    let mut state = battle();
+    disguised_foe(&mut state, PokemonName::MIMIKYU, Abilities::DISGUISE);
+    state.side_two.pokemon[P0].speed = 200;
+    set_move(&mut state, A, P0, Choices::COUNTER);
+    set_move(&mut state, B, P0, Choices::TACKLE);
+
+    let out = simulate(
+        &mut state,
+        [action(SlotTarget::None), PASS],
+        [action(SlotTarget::Foe(0)), PASS],
+        false,
+    );
+    let after = apply(&state, &out[0]);
+
+    assert!(after.side_one.pokemon[P0].hp < 200);
+    assert_eq!(after.side_two.pokemon[P0].id, PokemonName::MIMIKYUBUSTED);
+    assert_eq!(after.side_two.pokemon[P0].hp, 200 - disguise_cost());
+}
+
+#[test]
+fn immune_moves_leave_disguise_intact_in_doubles() {
+    for attack in [Choices::BODYSLAM, Choices::CLOSECOMBAT, Choices::DRAGONCLAW] {
+        let mut state = battle();
+        disguised_foe(&mut state, PokemonName::MIMIKYU, Abilities::DISGUISE);
+        state.side_two.pokemon[P0].types = (PokemonType::GHOST, PokemonType::FAIRY);
+
+        let out = foe_hit_by(&mut state, attack);
+        let after = apply(&state, &out[0]);
+
+        assert_eq!(out.len(), 1, "{attack:?}");
+        assert_eq!(
+            after.side_two.pokemon[P0].id,
+            PokemonName::MIMIKYU,
+            "{attack:?}"
+        );
+        assert_eq!(after.side_two.pokemon[P0].hp, 200, "{attack:?}");
+    }
+}
+
+#[test]
+fn ally_damage_is_blocked_by_disguise() {
+    let mut state = battle();
+    let partner = &mut state.side_one.pokemon[P1];
+    partner.id = PokemonName::MIMIKYU;
+    partner.ability = Abilities::DISGUISE;
+    set_move(&mut state, A, P0, Choices::EARTHQUAKE);
+
+    let out = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+    let after = apply(&state, likeliest(&out));
+
+    assert_eq!(after.side_one.pokemon[P1].id, PokemonName::MIMIKYUBUSTED);
+    assert_eq!(after.side_one.pokemon[P1].hp, 200 - disguise_cost());
+    assert!(after.side_two.pokemon[P0].hp < 200);
+}
+
+#[test]
+fn substitute_takes_the_hit_for_disguise_and_ice_face_in_doubles() {
+    for (id, ability) in [
+        (PokemonName::MIMIKYU, Abilities::DISGUISE),
+        (PokemonName::EISCUE, Abilities::ICEFACE),
+    ] {
+        let mut state = battle();
+        disguised_foe(&mut state, id, ability);
+        state.side_two.substitute_health = 100;
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+
+        let out = foe_hit_by(&mut state, Choices::TACKLE);
+        let after = apply(&state, &out[0]);
+
+        assert_eq!(after.side_two.pokemon[P0].id, id, "{ability:?}");
+        assert_eq!(after.side_two.pokemon[P0].hp, 200, "{ability:?}");
+        assert!(after.side_two.substitute_health < 100, "{:?}", ability);
+    }
+}
+
+#[test]
+fn later_hits_damage_the_broken_forme_in_doubles() {
+    let mut state = battle();
+    disguised_foe(&mut state, PokemonName::EISCUE, Abilities::ICEFACE);
+
+    let out = foe_hit_by(&mut state, Choices::DUALWINGBEAT);
+    let blocked = apply(&state, likeliest(&out));
+    let second_hit = 200 - blocked.side_two.pokemon[P0].hp;
+    assert_eq!(blocked.side_two.pokemon[P0].id, PokemonName::EISCUENOICE);
+
+    let mut noice = state.clone();
+    noice.side_two.pokemon[P0] = blocked.side_two.pokemon[P0].clone();
+    noice.side_two.pokemon[P0].hp = 200;
+    let out = foe_hit_by(&mut noice, Choices::DUALWINGBEAT);
+    let both_hits = 200 - apply(&noice, likeliest(&out)).side_two.pokemon[P0].hp;
+
+    assert_eq!(2 * second_hit, both_hits);
+}
+
+#[test]
+fn beat_up_only_loses_its_first_hit_on_the_disguise() {
+    let mut state = battle();
+    disguised_foe(&mut state, PokemonName::MIMIKYU, Abilities::DISGUISE);
+    state.side_one.pokemon[P2].hp = 200;
+    state.side_one.pokemon[P2].maxhp = 200;
+
+    let out = foe_hit_by(&mut state, Choices::BEATUP);
+    let losses = damage_to(&out[0], B);
+
+    if disguise_cost() > 0 {
+        assert_eq!(losses.len(), 3);
+        assert_eq!(losses[0], disguise_cost());
+    } else {
+        assert_eq!(losses.len(), 2);
+    }
+    assert_eq!(
+        apply(&state, &out[0]).side_two.pokemon[P0].id,
+        PokemonName::MIMIKYUBUSTED
+    );
+}

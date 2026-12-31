@@ -2,8 +2,8 @@
 use super::abilities::Abilities;
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
-    apply_boost_focused, apply_boost_instruction, immune_to_status, push_and_apply,
-    survival_ability, unburden_ability_active,
+    apply_boost_focused, apply_boost_instruction, forme_absorbs_move, immune_to_status,
+    push_and_apply, survival_ability, unburden_ability_active,
 };
 use super::state::Terrain;
 use crate::choices::{Choice, Choices, Effect, MoveCategory, MoveTarget, Secondary, StatBoosts};
@@ -1722,8 +1722,7 @@ pub fn item_modify_attack_against(
     let is_doubles = false;
     match defending_side.get_active_immutable().item {
         Items::ABSORBBULB | Items::CELLBATTERY
-            if attacking_choice.category == MoveCategory::Status
-                && attacking_choice.base_power == 0.0 => {}
+            if attacking_choice.category == MoveCategory::Status => {}
         Items::ABSORBBULB => {
             if attacking_choice.move_type == PokemonType::WATER {
                 attacking_choice.add_or_create_secondaries(Secondary {
@@ -1809,6 +1808,7 @@ pub fn item_modify_attack_against(
                     &attacking_choice.move_type,
                     &defending_side.get_active_immutable(),
                 ) > 1.0
+                && !forme_absorbs_move(state, attacking_choice, attacking_side_ref)
             {
                 attacking_choice.add_or_create_secondaries(Secondary {
                     chance: 100.0,
