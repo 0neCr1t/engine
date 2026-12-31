@@ -9295,10 +9295,10 @@ fn generate_instructions_from_switch_pair(
     side_one_choice: &Choice,
     side_two_choice: &Choice,
     replacing: bool,
+    mut base: StateInstructions,
 ) -> Vec<StateInstructions> {
     let side_one = (SideReference::SideOne, side_one_choice.switch_id);
     let side_two = (SideReference::SideTwo, side_two_choice.switch_id);
-    let mut base = StateInstructions::default();
     if replacing {
         for &(side_ref, switch_id) in &[side_one, side_two] {
             install_switch(state, switch_id, side_ref, &mut base);
@@ -9457,17 +9457,6 @@ pub fn generate_instructions_from_move_pair(
         }
     }
 
-    if side_one_choice.category == MoveCategory::Switch
-        && side_two_choice.category == MoveCategory::Switch
-    {
-        return expand_random_volatile_durations(generate_instructions_from_switch_pair(
-            state,
-            &side_one_choice,
-            &side_two_choice,
-            s1_replacing_fainted_pkmn || s2_replacing_fainted_pkmn,
-        ));
-    }
-
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
 
@@ -9485,6 +9474,18 @@ pub fn generate_instructions_from_move_pair(
             );
         }
         state.apply_instructions(&incoming_instructions.instruction_list);
+    }
+
+    if side_one_choice.category == MoveCategory::Switch
+        && side_two_choice.category == MoveCategory::Switch
+    {
+        return expand_random_volatile_durations(generate_instructions_from_switch_pair(
+            state,
+            &side_one_choice,
+            &side_two_choice,
+            s1_replacing_fainted_pkmn || s2_replacing_fainted_pkmn,
+            incoming_instructions,
+        ));
     }
 
     if side_one_choice.move_id == Choices::PURSUIT
