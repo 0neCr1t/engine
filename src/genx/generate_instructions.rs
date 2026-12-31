@@ -1,17 +1,20 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, break_blocking_forme, dark_type_blocks_prankster,
-    end_fainted_strong_weather, focused_abilities, forget_supreme_overlord_fallen,
-    ignores_target_ability_with, move_modifier_abilities, remove_unburden, usable_ability,
-    Abilities,
+    ability_on_switch_out, ability_unless_singles_suppressed, break_blocking_forme,
+    dark_type_blocks_prankster, effective_ability_focused, end_fainted_neutralizing_gas,
+    end_fainted_strong_weather, end_gastro_acid_target_ability, focused_abilities,
+    forget_supreme_overlord_fallen, ignores_target_ability_with, living_neutralizing_gas_holders,
+    living_neutralizing_gas_holders_after, move_modifier_abilities,
+    neutralizing_gas_faints_on_entry, neutralizing_gas_switches_out, remove_unburden,
+    singles_gastro_acid_fails, usable_ability, Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
     ability_before_doubles_move, ability_before_doubles_recipient, ability_end_of_turn_branches,
     ability_on_faint, ability_on_switch_in_at_branches, ability_opportunist_on_boosts,
-    effective_ability_at, effective_ability_focused, effective_move_user_ability, foe_has_unnerve,
-    sheer_force_eligible, slot_volatiles, trace_candidates,
+    effective_ability_at, effective_move_user_ability, foe_has_unnerve, sheer_force_eligible,
+    slot_volatiles, trace_candidates,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -312,6 +315,9 @@ pub(crate) fn install_switch(
     let doubles_battle = is_doubles_state(state);
     #[cfg(not(feature = "doubles"))]
     let doubles_battle = false;
+    if !doubles_battle {
+        neutralizing_gas_switches_out(state, switching_side_ref, incoming_instructions);
+    }
 
     let (side, opposite_side) = state.get_both_sides(&switching_side_ref);
     if side.force_switch {
@@ -531,6 +537,8 @@ pub(crate) fn generate_instructions_from_switch(
     switch_in_singles_hazards(state, switching_side_ref, incoming_instructions);
     if state.get_side(&switching_side_ref).get_active().hp > 0 {
         ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
+    } else {
+        neutralizing_gas_faints_on_entry(state, switching_side_ref, incoming_instructions);
     }
     item_on_switch_in(state, &switching_side_ref, incoming_instructions);
 }
@@ -545,10 +553,16 @@ fn switch_in_replacements(
         switch_in_ability_priority(state.get_side(&order[1]).get_active().ability),
     ];
     for &priority in SWITCH_IN_PRIORITIES {
-        for (side_ref, &ability_priority) in order.iter().zip(&ability_priorities) {
+        for (index, (side_ref, &ability_priority)) in
+            order.iter().zip(&ability_priorities).enumerate()
+        {
             if priority == 0 && !cfg!(feature = "gen4") {
+                let gas_holders = living_neutralizing_gas_holders(state);
                 switch_in_healing_wish(state, *side_ref, instructions);
                 switch_in_singles_hazards(state, *side_ref, instructions);
+                if index == 1 && ability_priorities[0] >= priority {
+                    end_fainted_neutralizing_gas(state, gas_holders, instructions);
+                }
             }
             if state.get_side(side_ref).get_active().hp == 0 {
                 continue;
@@ -620,13 +634,14 @@ fn switch_in_singles_hazards(
     switching_side_ref: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    let ability = ability_unless_singles_suppressed(state, &switching_side_ref);
     let side = state.get_side(&switching_side_ref);
     let active = side.get_active_immutable();
     if active.item != Items::HEAVYDUTYBOOTS {
         let switched_in_pkmn = side.get_active_immutable();
-        if side.side_conditions.sticky_web == 1 && switched_in_pkmn.is_grounded() {
-            apply_boost_instruction(
-                side,
+        if side.side_conditions.sticky_web == 1 && switched_in_pkmn.is_grounded_with(ability) {
+            apply_boost_unless_singles_suppressed(
+                state,
                 &PokemonBoostableStat::Speed,
                 &-1,
                 &switching_side_ref,
@@ -638,7 +653,7 @@ fn switch_in_singles_hazards(
         let side = state.get_side_immutable(&switching_side_ref);
         let switched_in_pkmn = side.get_active_immutable();
         let mut toxic_spike_instruction: Option<Instruction> = None;
-        if side.side_conditions.toxic_spikes > 0 && switched_in_pkmn.is_grounded() {
+        if side.side_conditions.toxic_spikes > 0 && switched_in_pkmn.is_grounded_with(ability) {
             if !immune_to_status(
                 &state,
                 &MoveTarget::User,
@@ -678,8 +693,7 @@ fn switch_in_singles_hazards(
         }
 
         let side = state.get_side(&switching_side_ref);
-        let active = side.get_active_immutable();
-        if active.ability != Abilities::MAGICGUARD {
+        if ability != Abilities::MAGICGUARD {
             if side.side_conditions.stealth_rock == 1 {
                 let switched_in_pkmn = side.get_active();
                 let multiplier = type_effectiveness_modifier(&PokemonType::ROCK, &switched_in_pkmn);
@@ -699,7 +713,7 @@ fn switch_in_singles_hazards(
             }
 
             let switched_in_pkmn = side.get_active_immutable();
-            if side.side_conditions.spikes > 0 && switched_in_pkmn.is_grounded() {
+            if side.side_conditions.spikes > 0 && switched_in_pkmn.is_grounded_with(ability) {
                 let layer_numerator = match side.side_conditions.spikes {
                     1 => 3,
                     2 => 4,
@@ -1327,6 +1341,11 @@ pub(crate) fn get_instructions_from_volatile_statuses(
     {
         return;
     }
+    if volatile_status.volatile_status == PokemonVolatileStatus::GASTROACID
+        && singles_gastro_acid_fails(state, &target_side)
+    {
+        return;
+    }
     let disable_slot = if volatile_status.volatile_status == PokemonVolatileStatus::DISABLE {
         let side = state.get_side_immutable(&target_side);
         let LastUsedMove::Move(index) = side.last_used_move else {
@@ -1345,10 +1364,12 @@ pub(crate) fn get_instructions_from_volatile_statuses(
     } else {
         None
     };
+    let target_ability = ability_unless_singles_suppressed(state, &target_side);
     let side = state.get_side(&target_side);
     let affected_pkmn = side.get_active_immutable();
     if affected_pkmn.volatile_status_can_be_applied(
         &volatile_status.volatile_status,
+        target_ability,
         &side.volatile_statuses,
         attacker_choice.first_move,
     ) {
@@ -1407,6 +1428,7 @@ pub(crate) fn get_instructions_from_volatile_statuses(
         }
         if volatile_status.volatile_status == V::GASTROACID {
             remove_unburden(side, target_side, incoming_instructions);
+            end_gastro_acid_target_ability(state, target_side, incoming_instructions);
         }
     }
 }
@@ -1505,7 +1527,9 @@ pub fn immune_to_status(
 
     if target_pkmn.status != PokemonStatus::NONE || target_pkmn.hp <= 0 {
         true
-    } else if state.terrain.terrain_type == Terrain::MISTYTERRAIN && target_pkmn.is_grounded() {
+    } else if state.terrain.terrain_type == Terrain::MISTYTERRAIN
+        && target_pkmn.is_grounded_with(ability_unless_singles_suppressed(state, target_side_ref))
+    {
         true
     } else if (target_side
         .volatile_statuses
@@ -1535,7 +1559,10 @@ pub fn immune_to_status(
             }
             PokemonStatus::SLEEP => {
                 (state.terrain.terrain_type == Terrain::ELECTRICTERRAIN
-                    && target_pkmn.is_grounded())
+                    && target_pkmn.is_grounded_with(ability_unless_singles_suppressed(
+                        state,
+                        target_side_ref,
+                    )))
                     || [
                         Abilities::INSOMNIA,
                         Abilities::SWEETVEIL,
@@ -1642,6 +1669,27 @@ pub fn apply_boost_instruction(
     let target_ability = target_side.get_active_immutable().ability;
     apply_boost_with_abilities(
         target_side,
+        stat,
+        boost,
+        attacking_side_ref,
+        target_side_ref,
+        instructions,
+        target_ability,
+        None,
+    )
+}
+
+pub(crate) fn apply_boost_unless_singles_suppressed(
+    state: &mut State,
+    stat: &PokemonBoostableStat,
+    boost: &i8,
+    attacking_side_ref: &SideReference,
+    target_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) -> bool {
+    let target_ability = ability_unless_singles_suppressed(state, target_side_ref);
+    apply_boost_with_abilities(
+        state.get_side(target_side_ref),
         stat,
         boost,
         attacking_side_ref,
@@ -1788,15 +1836,22 @@ pub(crate) fn get_instructions_from_boosts(
         MoveTarget::Opponent => target_side_ref = attacking_side_reference.get_other_side(),
         MoveTarget::User => target_side_ref = *attacking_side_reference,
     }
+    let (target_ability, partner_ability, _) = focused_abilities(state, &target_side_ref);
+    let target_ability = match boosts.target {
+        MoveTarget::Opponent => move_modifier_abilities(state, attacking_side_reference).1,
+        MoveTarget::User => target_ability,
+    };
     let boostable_stats = boosts.boosts.get_as_pokemon_boostable();
     for (pkmn_boostable_stat, boost) in boostable_stats.iter().filter(|(_, b)| b != &0) {
-        apply_boost_focused(
-            state,
+        apply_boost_with_abilities(
+            state.get_side(&target_side_ref),
             pkmn_boostable_stat,
             boost,
             attacking_side_reference,
             &target_side_ref,
             incoming_instructions,
+            target_ability,
+            partner_ability,
         );
     }
 }
@@ -2208,32 +2263,11 @@ pub(super) fn survival_ability(state: &State, side_ref: SideReference) -> Abilit
     if is_doubles_state(state) {
         return effective_move_user_ability(state, &side_ref);
     }
-    let (side, foe) = state.get_both_sides_immutable(&side_ref);
-    let pokemon = side.get_active_immutable();
-    let ability = usable_ability(pokemon);
-    let opposing_pokemon = foe.get_active_immutable();
-    if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::GASTROACID)
-        || (ability != Abilities::NEUTRALIZINGGAS
-            && opposing_pokemon.hp > 0
-            && usable_ability(opposing_pokemon) == Abilities::NEUTRALIZINGGAS
-            && !foe
-                .volatile_statuses
-                .contains(&PokemonVolatileStatus::GASTROACID))
-    {
-        Abilities::NONE
-    } else {
-        ability
-    }
+    effective_ability_focused(state, &side_ref)
 }
 
 pub(super) fn unburden_ability_active(state: &State, side_ref: SideReference) -> bool {
-    #[cfg(feature = "doubles")]
-    if is_doubles_state(state) {
-        return effective_ability_focused(state, &side_ref) == Abilities::UNBURDEN;
-    }
-    survival_ability(state, side_ref) == Abilities::UNBURDEN
+    effective_ability_focused(state, &side_ref) == Abilities::UNBURDEN
 }
 
 fn focus_sash_active(state: &State, target: SideReference) -> bool {
@@ -2305,13 +2339,9 @@ pub(super) fn damage_after_survival(
         is_doubles_state(state) && ability_shield_active(pokemon, &side.volatile_statuses);
     #[cfg(not(feature = "doubles"))]
     let shielded = false;
-    if survival_ability(state, target) == Abilities::STURDY
-        && (shielded
-            || !ignores_target_ability_with(
-                survival_ability(state, attacker),
-                choice,
-                &Abilities::STURDY,
-            ))
+    let (attacker_ability, target_ability) = move_modifier_abilities(state, &attacker);
+    if target_ability == Abilities::STURDY
+        && (shielded || !ignores_target_ability_with(attacker_ability, choice, &Abilities::STURDY))
     {
         return hp - 1;
     }
@@ -2327,12 +2357,12 @@ fn substitute_takes_hit(
     choice: &Choice,
     attacking_side_ref: &SideReference,
 ) -> bool {
-    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
-    defending_side
+    state
+        .get_side_immutable(&attacking_side_ref.get_other_side())
         .volatile_statuses
         .contains(&PokemonVolatileStatus::SUBSTITUTE)
         && !choice.flags.sound
-        && attacking_side.get_active_immutable().ability != Abilities::INFILTRATOR
+        && ability_unless_singles_suppressed(state, attacking_side_ref) != Abilities::INFILTRATOR
         && !champions_stalwart(state, attacking_side_ref)
 }
 
@@ -2592,9 +2622,7 @@ pub(crate) struct DoublesMoveAttempt {
 }
 
 fn champions_stalwart(state: &State, side_ref: &SideReference) -> bool {
-    cfg!(feature = "champions")
-        && move_modifier_abilities(state, side_ref)
-            .is_some_and(|(user_ability, _)| user_ability == Abilities::STALWART)
+    cfg!(feature = "champions") && move_modifier_abilities(state, side_ref).0 == Abilities::STALWART
 }
 
 pub(crate) fn substitute_stops_status_move(state: &State, side_ref: &SideReference) -> bool {
@@ -2602,9 +2630,9 @@ pub(crate) fn substitute_stops_status_move(state: &State, side_ref: &SideReferen
     if is_doubles_state(state) {
         return false;
     }
-    let (user_side, target_side) = state.get_both_sides_immutable(side_ref);
+    let target_side = state.get_side_immutable(&side_ref.get_other_side());
     let infiltrates = cfg!(not(any(feature = "gen4", feature = "gen5")))
-        && user_side.get_active_immutable().ability == Abilities::INFILTRATOR;
+        && effective_ability_focused(state, side_ref) == Abilities::INFILTRATOR;
     target_side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::SUBSTITUTE)
@@ -3028,7 +3056,7 @@ fn dice_for_doubles_hit(
         return vec![(1.0, 0)];
     };
     let rate = doubles_dragon_cheer_crit_rate(state, attacker, choice)
-        .unwrap_or_else(|| crit_rate(choice, defender));
+        .unwrap_or_else(|| crit_rate(choice, defender.ability));
     let (ordinary, extra) =
         damage_outcomes_with_rate(defender, normal, critical, fixed, branch, rate);
     std::iter::once(ordinary)
@@ -3154,26 +3182,10 @@ pub(crate) fn generate_doubles_hit(
         && defender
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && (!choice.flags.sound
-            || (choice.move_id == Choices::HOWL && !cfg!(feature = "champions")))
+        && !choice.flags.bypasssub
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
-        && !champions_stalwart(state, &side_ref)
-        && !(cfg!(feature = "gen4") && choice.move_id == Choices::TRANSFORM)
-        && !matches!(
-            choice.move_id,
-            Choices::HELPINGHAND
-                | Choices::AROMATICMIST
-                | Choices::COACHING
-                | Choices::DRAGONCHEER
-                | Choices::INSTRUCT
-                | Choices::AFTERYOU
-                | Choices::LIFEDEW
-                | Choices::JUNGLEHEALING
-                | Choices::SKILLSWAP
-                | Choices::ROLEPLAY
-                | Choices::BESTOW
-        );
+        && !champions_stalwart(state, &side_ref);
     let absorbed = damaging_attempt
         && choice.category == MoveCategory::Status
         && matches!(
@@ -3278,6 +3290,10 @@ pub(crate) fn generate_doubles_hit(
             side_ref
         };
         let side = state.get_side_immutable(&target);
+        let substituted = cfg!(feature = "gen4")
+            && side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SUBSTITUTE);
         let stats = [
             PokemonBoostableStat::Attack,
             PokemonBoostableStat::Defense,
@@ -3290,7 +3306,7 @@ pub(crate) fn generate_doubles_hit(
         .iter()
         .filter(|stat| side.get_boost_from_boost_enum(stat) < 6)
         .collect::<Vec<_>>();
-        if stats.is_empty() {
+        if substituted || stats.is_empty() {
             out.push(DoublesHit::no_impact(ins));
         } else {
             let weight = 1.0 / stats.len() as f32;
@@ -3801,7 +3817,7 @@ fn run_doubles_hit_rolls(
             if boost.is_some() || gen4_sash == Gen4FocusSash::Activated {
                 state.apply_instructions(&hit.instruction_list);
                 if let Some(boost) = boost {
-                    get_instructions_from_boosts(state, boost, &side_ref, &mut hit);
+                    apply_doubles_boosts(state, &choice, boost, &side_ref, &mut hit);
                 }
                 gen4_sash.finish(state, foe_ref, &mut hit);
                 state.reverse_instructions(&hit.instruction_list);
@@ -3827,6 +3843,29 @@ fn run_doubles_hit_rolls(
         }
     }
     out
+}
+
+#[cfg(feature = "doubles")]
+fn apply_doubles_boosts(
+    state: &mut State,
+    choice: &Choice,
+    boost: &Boost,
+    side_ref: &SideReference,
+    ins: &mut StateInstructions,
+) {
+    let foe_ref = side_ref.get_other_side();
+    let ignores_substitute = choice.flags.bypasssub
+        && state
+            .get_side(&foe_ref)
+            .volatile_statuses
+            .remove_with_check(&PokemonVolatileStatus::SUBSTITUTE);
+    get_instructions_from_boosts(state, boost, side_ref, ins);
+    if ignores_substitute {
+        state
+            .get_side(&foe_ref)
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -4240,12 +4279,23 @@ fn move_has_no_effect(
             LastUsedMove::Switch(_) => true,
         };
     }
-    check_psychic_terrain && psychic_terrain_blocks(state, choice, defender)
+    check_psychic_terrain && psychic_terrain_blocks(state, choice, attacking_side_ref)
 }
 
-fn psychic_terrain_blocks(state: &State, choice: &Choice, defender: &Pokemon) -> bool {
+fn psychic_terrain_blocks(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> bool {
+    let defending_side_ref = attacking_side_ref.get_other_side();
     state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
-        && defender.is_grounded()
+        && state
+            .get_side_immutable(&defending_side_ref)
+            .get_active_immutable()
+            .is_grounded_with(ability_unless_singles_suppressed(
+                state,
+                &defending_side_ref,
+            ))
         && choice.aims_at_opponent()
         && choice.priority > 0
 }
@@ -4608,8 +4658,11 @@ fn target_is_immune_to_attack_type(
     if choice.move_type == PokemonType::GROUND {
         return !active_is_grounded(state, &attacking_side.get_other_side());
     }
-    let (attacker, defender) = state.get_both_sides_immutable(attacking_side);
-    type_chart_immunity(attacker, defender, choice)
+    type_chart_immunity(
+        ability_unless_singles_suppressed(state, attacking_side),
+        state.get_side_immutable(&attacking_side.get_other_side()),
+        choice,
+    )
 }
 
 pub(crate) fn generate_instructions_from_existing_status_conditions(
@@ -4823,6 +4876,7 @@ fn confusion_before_move(
     if confused {
         confusion_ended = state.count_confused_attempt(*attacking_side_ref, incoming_instructions);
     }
+    let attacker_ability = ability_unless_singles_suppressed(state, attacking_side_ref);
     let attacking_side = state.get_side(attacking_side_ref);
     if confused
         && attacking_side
@@ -4845,7 +4899,7 @@ fn confusion_before_move(
         damage_dealt = damage_dealt.floor();
         if cfg!(feature = "gen4")
             && attacker_active.status == PokemonStatus::BURN
-            && attacker_active.ability != Abilities::GUTS
+            && attacker_ability != Abilities::GUTS
         {
             damage_dealt = (damage_dealt / 2.0).floor();
         }
@@ -5118,15 +5172,36 @@ pub fn generate_instructions_from_move(
     final_instructions: &mut Vec<StateInstructions>,
     branch_on_damage: bool,
 ) {
+    let gas_holders = living_neutralizing_gas_holders_after(state, &incoming_instructions);
+    if gas_holders.iter().all(Option::is_none) {
+        generate_instructions_from_move_impl::<false>(
+            state,
+            choice,
+            defender_choice,
+            attacking_side,
+            incoming_instructions,
+            final_instructions,
+            branch_on_damage,
+        );
+        return;
+    }
+    let mut attempted = Vec::with_capacity(4);
     generate_instructions_from_move_impl::<false>(
         state,
         choice,
         defender_choice,
         attacking_side,
         incoming_instructions,
-        final_instructions,
+        &mut attempted,
         branch_on_damage,
     );
+    for branch in attempted.iter_mut() {
+        state.apply_instructions(&branch.instruction_list);
+        end_fainted_neutralizing_gas(state, gas_holders, branch);
+        state.reverse_instructions(&branch.instruction_list);
+    }
+    final_instructions.append(&mut attempted);
+    combine_duplicate_instructions(final_instructions);
 }
 
 pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
@@ -5183,6 +5258,8 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
         && attacker_side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::TRUANT)
+        && ability_unless_singles_suppressed(state, &attacking_side)
+            == attacker_side.get_active_immutable().ability
     {
         remove_residual_volatile(
             state,
@@ -5433,10 +5510,11 @@ fn generate_instructions_for_attempted_move<const STRUGGLE: bool>(
     }
 
     if !STRUGGLE {
-        let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
         let pressure = choice.target == MoveTarget::Opponent
             && choice.move_id != Choices::STICKYWEB
-            && defender_side.get_active_immutable().ability == Abilities::PRESSURE;
+            && ability_unless_singles_suppressed(state, &attacking_side.get_other_side())
+                == Abilities::PRESSURE;
+        let attacker_side = state.get_side(&attacking_side);
         decrement_pp(
             attacker_side,
             attacking_side,
@@ -5518,7 +5596,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
             new_choice.prankster_boosted = choice.prankster_boosted;
             let mut sleep_talk_instructions = incoming_instructions.clone();
             sleep_talk_instructions.update_percentage(1.0 / num_choices);
-            generate_instructions_from_move(
+            generate_instructions_from_move_impl::<false>(
                 state,
                 &mut new_choice,
                 defender_choice,
@@ -5538,10 +5616,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
     }
 
     let no_effect = if protected && !TYPE_IMMUNITY_PRECEDES_PROTECT {
-        let defender = state
-            .get_side_immutable(&attacking_side.get_other_side())
-            .get_active_immutable();
-        psychic_terrain_blocks(state, choice, defender)
+        psychic_terrain_blocks(state, choice, &attacking_side)
     } else {
         move_has_no_effect(state, &choice, &attacking_side, true)
     };
@@ -5595,6 +5670,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
 
     let hit_count = move_hit_count(state, choice, &attacking_side);
 
+    let (_, defender_ability) = move_modifier_abilities(state, &attacking_side);
     let defender_active = state
         .get_side_immutable(&attacking_side.get_other_side())
         .get_active_immutable();
@@ -5603,6 +5679,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
         Some((max_damage_dealt, max_crit_damage)) => damage_outcomes(
             choice,
             defender_active,
+            defender_ability,
             max_damage_dealt,
             max_crit_damage,
             fixed_damage.is_some() || forme_absorbs_move(state, choice, &attacking_side),
@@ -5668,14 +5745,15 @@ fn move_hit_count(state: &mut State, choice: &Choice, attacking_side: &SideRefer
             hit_count = 3;
         }
         MultiHitMove::TwoToFiveHits => {
-            hit_count =
-                if state.get_side(attacking_side).get_active().ability == Abilities::SKILLLINK {
-                    5
-                } else if state.get_side(attacking_side).get_active().item == Items::LOADEDDICE {
-                    4
-                } else {
-                    3
-                };
+            hit_count = if ability_unless_singles_suppressed(state, attacking_side)
+                == Abilities::SKILLLINK
+            {
+                5
+            } else if state.get_side(attacking_side).get_active().item == Items::LOADEDDICE {
+                4
+            } else {
+                3
+            };
         }
         MultiHitMove::PopulationBomb => {
             hit_count = if state.get_side(attacking_side).get_active().item == Items::WIDELENS {
@@ -5739,8 +5817,8 @@ fn doubles_dragon_cheer_crit_rate(
     })
 }
 
-pub(crate) fn crit_rate(choice: &Choice, defender: &Pokemon) -> f32 {
-    if defender.ability == Abilities::BATTLEARMOR || defender.ability == Abilities::SHELLARMOR {
+pub(crate) fn crit_rate(choice: &Choice, defender_ability: Abilities) -> f32 {
+    if defender_ability == Abilities::BATTLEARMOR || defender_ability == Abilities::SHELLARMOR {
         0.0
     } else if choice.move_id.guaranteed_crit() {
         1.0
@@ -5754,6 +5832,7 @@ pub(crate) fn crit_rate(choice: &Choice, defender: &Pokemon) -> f32 {
 pub(crate) fn damage_outcomes(
     choice: &Choice,
     defender: &Pokemon,
+    defender_ability: Abilities,
     max_damage_dealt: i16,
     max_crit_damage: i16,
     fixed_damage: bool,
@@ -5765,7 +5844,7 @@ pub(crate) fn damage_outcomes(
         max_crit_damage,
         fixed_damage,
         branch_on_damage,
-        crit_rate(choice, defender),
+        crit_rate(choice, defender_ability),
     )
 }
 
@@ -5929,23 +6008,8 @@ pub(crate) fn active_is_grounded(state: &State, side_ref: &SideReference) -> boo
     if is_doubles_state(state) {
         return doubles_active_is_grounded(state, side_ref);
     }
-    let (side, foe) = state.get_both_sides_immutable(side_ref);
-    let active = side.get_active_immutable();
-    let foe_active = foe.get_active_immutable();
-    let gas_active = foe_active.hp > 0
-        && usable_ability(foe_active) == Abilities::NEUTRALIZINGGAS
-        && !foe
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::GASTROACID);
-    let ability = if gas_active
-        || side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::GASTROACID)
-    {
-        Abilities::NONE
-    } else {
-        active.ability
-    };
+    let side = state.get_side_immutable(side_ref);
+    let ability = effective_ability_focused(state, side_ref);
     let item = if ability == Abilities::KLUTZ
         || side
             .volatile_statuses
@@ -5953,7 +6017,7 @@ pub(crate) fn active_is_grounded(state: &State, side_ref: &SideReference) -> boo
     {
         Items::NONE
     } else {
-        active.item
+        side.get_active_immutable().item
     };
     grounded_with(side, ability, item)
 }
@@ -6021,10 +6085,10 @@ pub(crate) fn move_priority(
             ability => ability,
         }
     } else {
-        active_pkmn.ability
+        effective_ability_focused(state, side_reference)
     };
     #[cfg(not(feature = "doubles"))]
-    let ability = active_pkmn.ability;
+    let ability = effective_ability_focused(state, side_reference);
     match ability {
         Abilities::PRANKSTER if choice.category == MoveCategory::Status => {
             priority += 1;
@@ -6535,6 +6599,7 @@ pub(crate) fn add_end_of_turn_instructions(
     }
     let refs = [&sides[0], &sides[1]];
     let ins = incoming_instructions;
+    let gas_holders = living_neutralizing_gas_holders(state);
 
     singles_slot(state, sides, &[Sitrus], ins);
     if cfg!(feature = "gen4") {
@@ -6612,6 +6677,7 @@ pub(crate) fn add_end_of_turn_instructions(
     singles_slot(state, sides, &[Form], ins);
     singles_slot(state, sides, &[Cleanup], ins);
     singles_slot(state, sides, &[Berry], ins);
+    end_fainted_neutralizing_gas(state, gas_holders, ins);
 }
 
 #[inline(always)]
@@ -6726,15 +6792,15 @@ fn singles_residual(
     if active.hp == 0 {
         return;
     }
-    let ability = usable_ability(active);
     let item = active.item;
     let status = active.status;
     match event {
         WeatherChip => {
-            let takes_weather_damage = active.ability != Abilities::MAGICGUARD
-                && active.ability != Abilities::OVERCOAT
+            let ability = effective_ability_focused(state, &side_ref);
+            let takes_weather_damage = ability != Abilities::MAGICGUARD
+                && ability != Abilities::OVERCOAT
                 && ((state.weather_is_active(&Weather::HAIL)
-                    && active.ability != Abilities::ICEBODY
+                    && ability != Abilities::ICEBODY
                     && !active.has_type(&PokemonType::ICE))
                     || (state.weather_is_active(&Weather::SAND)
                         && ![PokemonType::GROUND, PokemonType::STEEL, PokemonType::ROCK]
@@ -6765,7 +6831,7 @@ fn singles_residual(
         GrassyTerrain
             if state.terrain.turns_remaining > 0
                 && state.terrain.terrain_type == Terrain::GRASSYTERRAIN
-                && active.is_grounded() =>
+                && active.is_grounded_with(effective_ability_focused(state, &side_ref)) =>
         {
             let heal_amount = cmp::min(active.maxhp / 16, active.maxhp - active.hp);
             if heal_amount > 0 {
@@ -6779,8 +6845,12 @@ fn singles_residual(
                 );
             }
         }
-        StatusCure if ability == Abilities::HYDRATION => ability_end_of_turn(state, &side_ref, ins),
-        ShedSkin if ability == Abilities::SHEDSKIN => ability_end_of_turn(state, &side_ref, ins),
+        StatusCure if effective_ability_focused(state, &side_ref) == Abilities::HYDRATION => {
+            ability_end_of_turn(state, &side_ref, ins)
+        }
+        ShedSkin if effective_ability_focused(state, &side_ref) == Abilities::SHEDSKIN => {
+            ability_end_of_turn(state, &side_ref, ins)
+        }
         RecoveryItem if matches!(item, Items::LEFTOVERS | Items::BLACKSLUDGE) => {
             item_end_of_turn(state, &side_ref, ins);
         }
@@ -6855,11 +6925,11 @@ fn singles_residual(
         Yawn => residual_yawn(state, &side_ref, ins),
         Perish => residual_perish(state.get_side(&side_ref), &side_ref, ins),
         Roost => remove_residual_volatile(state, side_ref, V::ROOST, ins),
-        SpeedBoost if ability == Abilities::SPEEDBOOST => {
+        SpeedBoost if effective_ability_focused(state, &side_ref) == Abilities::SPEEDBOOST => {
             ability_end_of_turn(state, &side_ref, ins)
         }
         SlowStart => residual_slow_start(state.get_side(&side_ref), &side_ref, ins),
-        BadDreams if ability == Abilities::BADDREAMS => {
+        BadDreams if effective_ability_focused(state, &side_ref) == Abilities::BADDREAMS => {
             if state
                 .get_side_immutable(&side_ref.get_other_side())
                 .get_active_immutable()
@@ -6870,7 +6940,7 @@ fn singles_residual(
             }
         }
         Form if matches!(
-            ability,
+            effective_ability_focused(state, &side_ref),
             Abilities::HUNGERSWITCH | Abilities::SHIELDSDOWN | Abilities::SCHOOLING
         ) =>
         {
@@ -6970,22 +7040,19 @@ fn singles_status_residual(
     side_ref: SideReference,
     ins: &mut StateInstructions,
 ) {
-    let (side, other) = state.get_both_sides(&side_ref);
+    let ability = effective_ability_focused(state, &side_ref);
+    let side = state.get_side(&side_ref);
     let toxic_count = side.side_conditions.toxic_count;
     let active = side.get_active();
     let toxic = active.status == PokemonStatus::TOXIC;
-    let poison_heal =
-        active.status != PokemonStatus::BURN && active.ability == Abilities::POISONHEAL;
-    let gas = usable_ability(other.get_active_immutable()) == Abilities::NEUTRALIZINGGAS;
+    let poison_heal = active.status != PokemonStatus::BURN && ability == Abilities::POISONHEAL;
     let damage_factor = match active.status {
-        PokemonStatus::BURN if active.ability == Abilities::HEATPROOF => {
-            BURN_RESIDUAL_DAMAGE_PCT / 2.0
-        }
+        PokemonStatus::BURN if ability == Abilities::HEATPROOF => BURN_RESIDUAL_DAMAGE_PCT / 2.0,
         PokemonStatus::BURN => BURN_RESIDUAL_DAMAGE_PCT,
         PokemonStatus::TOXIC => (f32::from(toxic_count) + 1.0) / 16.0,
         _ => 0.125,
     };
-    if active.ability != Abilities::MAGICGUARD && (!poison_heal || (toxic && gas)) {
+    if ability != Abilities::MAGICGUARD && !poison_heal {
         let damage_amount =
             cmp::min((f32::from(active.maxhp) * damage_factor) as i16, active.hp).max(1);
         active.hp -= damage_amount;
@@ -7011,10 +7078,11 @@ fn singles_status_residual(
 }
 
 fn singles_leech_seed(state: &mut State, side_ref: SideReference, ins: &mut StateInstructions) {
+    let ability = effective_ability_focused(state, &side_ref);
     let (side, other) = state.get_both_sides(&side_ref);
     let active = side.get_active();
     let recipient = other.get_active();
-    if recipient.hp == 0 || active.ability == Abilities::MAGICGUARD {
+    if recipient.hp == 0 || ability == Abilities::MAGICGUARD {
         return;
     }
 
@@ -9200,10 +9268,7 @@ fn run_move<const STRUGGLE: bool>(
     }
 
     if choice.flags.drag
-        && state
-            .get_side_immutable(&attacking_side.get_other_side())
-            .get_active_immutable()
-            .ability
+        && ability_unless_singles_suppressed(state, &attacking_side.get_other_side())
             != Abilities::GUARDDOG
     {
         get_instructions_from_drag(state, &attacking_side, instructions, final_instructions);
