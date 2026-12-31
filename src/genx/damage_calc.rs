@@ -6,6 +6,8 @@ use super::abilities::{
 use super::abilities::{ignores_target_ability, Abilities};
 #[cfg(all(feature = "doubles", feature = "champions"))]
 use super::doubles::targets::{move_target_category, MoveTargetCategory};
+#[cfg(feature = "champions")]
+use super::generate_instructions::active_shield;
 #[cfg(feature = "doubles")]
 use super::items::Items;
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
@@ -747,12 +749,34 @@ pub fn calculate_damage(
     {
         let halve = |damage: f32| {
             if damage > 0.0 {
-                ((damage as i16) / 2).max(1)
+                ((damage as i16) / 2).max(1) as f32
             } else {
-                0
+                0.0
             }
         };
-        return Some((halve(damage), halve(crit_damage)));
+        damage = halve(damage);
+        crit_damage = halve(crit_damage);
+    }
+
+    #[cfg(feature = "champions")]
+    if matches!(
+        attacker.ability,
+        Abilities::UNSEENFIST | Abilities::PIERCINGDRILL
+    ) && !choice.flags.protect
+        && MOVES
+            .get(&choice.move_id)
+            .map_or(false, |m| m.flags.protect)
+        && active_shield(defending_side).is_some()
+    {
+        let quarter = |damage: f32| {
+            if damage > 0.0 {
+                poke_round(damage as i32, 1024).max(1) as f32
+            } else {
+                0.0
+            }
+        };
+        damage = quarter(damage);
+        crit_damage = quarter(crit_damage);
     }
 
     Some((damage as i16, crit_damage as i16))
@@ -838,7 +862,7 @@ fn chain_mod(prev: i32, next: i32) -> i32 {
     (((prev as i64 * next as i64) + 2048) >> 12) as i32
 }
 
-#[cfg(feature = "doubles")]
+#[cfg(any(feature = "champions", feature = "doubles"))]
 #[inline]
 pub(crate) fn poke_round(value: i32, modifier: i32) -> i32 {
     (((value as i64 * modifier as i64) + 2047) / 4096).clamp(0, i32::MAX as i64) as i32

@@ -154,6 +154,12 @@ moves.
 Singles ignore Quick Guard, Wide Guard, Crafty Shield and Mat Block: the side
 condition is set, blocks nothing and is never removed. Doubles implement them.
 
+In Champions, Unseen Fist and Piercing Drill let a contact move through Protect
+and the other shields, and that hit deals a quarter of its damage, applied to the
+finished damage as in Showdown. Without a shield the damage is unchanged.
+Because singles ignore the guards, a move that Showdown would cut to a quarter
+against Quick Guard or Mat Block deals full damage there.
+
 ### Defense stat selection
 
 Psyshock, Psystrike and Secret Sword select the Defense stat inside the damage
