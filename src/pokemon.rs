@@ -1473,6 +1473,7 @@ define_enum_with_from_str! {
         TATSUGIRISTRETCHYMEGA,
         ZERAORAMEGA,
         ZYGARDEMEGA,
+        ROCKRUFFDUSK,
     },
     default = NONE
 }

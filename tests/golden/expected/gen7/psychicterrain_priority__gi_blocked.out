@@ -6,8 +6,8 @@ StateInstruction:
 		DisableMove SideOne: M2
 		DisableMove SideOne: M3
 		Damage SideOne: 218
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo Tailwind: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 1
 StateInstruction: 
@@ -18,8 +18,8 @@ StateInstruction:
 		DisableMove SideOne: M3
 		Damage SideOne: 218
 		Boost SideOne SpecialDefense: -1
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo Tailwind: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 2
 StateInstruction: 
@@ -29,6 +29,6 @@ StateInstruction:
 		DisableMove SideOne: M2
 		DisableMove SideOne: M3
 		Damage SideOne: 300
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo Tailwind: -1
+		DecrementTerrainTurnsRemaining
 

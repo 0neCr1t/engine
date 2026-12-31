@@ -148,15 +148,11 @@ fn seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn() {
         branches,
         vec![
             StateInstructions {
-                percentage: 25.0,
-                instruction_list: vec![damage.clone()],
-            },
-            StateInstructions {
-                percentage: 37.5,
+                percentage: 50.0,
                 instruction_list: vec![attempt.clone(), damage.clone(), damage.clone()],
             },
             StateInstructions {
-                percentage: 37.5,
+                percentage: 50.0,
                 instruction_list: vec![attempt, damage],
             },
         ]

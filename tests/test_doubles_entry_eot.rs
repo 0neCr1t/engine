@@ -9,9 +9,10 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{Instruction, StateInstructions};
+use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
-    State,
+    SideReference, State,
 };
 
 const PASS: SideAction = [SlotChoice::NONE; 2];
@@ -289,19 +290,137 @@ fn gen4_weather_priority_overrides_intimidate_speed() {
 ))]
 #[test]
 fn terrain_set_on_entry_activates_the_existing_partners_seed() {
-    let mut state = battle();
-    state.side_one.pokemon[PokemonIndex::P1].item = Items::GRASSYSEED;
-    let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
-    entrant.hp = 160;
-    entrant.ability = Abilities::GRASSYSURGE;
-    let branches = turn(
-        &mut state,
-        [switch(PokemonIndex::P2), SlotChoice::NONE],
-        PASS,
-    );
-    let after = apply(&state, &branches[0]);
-    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
-    assert_eq!(after.side_one.slot_b.unwrap().defense_boost, 1);
+    use poke_engine::instruction::{ApplyVolatileStatusInstruction, ChangeItemInstruction};
+    use poke_engine::state::SideReference;
+
+    for (boost, gas, embargo) in [
+        (0, false, false),
+        (6, false, false),
+        (6, true, false),
+        (6, false, true),
+    ] {
+        let mut state = battle();
+        let holder = &mut state.side_one.pokemon[PokemonIndex::P1];
+        holder.item = Items::GRASSYSEED;
+        holder.ability = Abilities::UNBURDEN;
+        let slot = state.side_one.slot_b.as_mut().unwrap();
+        slot.defense_boost = boost;
+        if embargo {
+            slot.volatile_statuses.insert(Volatile::EMBARGO);
+        }
+        if gas {
+            state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        }
+        let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
+        entrant.hp = 160;
+        entrant.ability = Abilities::GRASSYSURGE;
+        let branches = turn(
+            &mut state,
+            [switch(PokemonIndex::P2), SlotChoice::NONE],
+            PASS,
+        );
+        let expected = [
+            Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideOne,
+                current_item: Items::GRASSYSEED,
+                new_item: Items::NONE,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: Volatile::UNBURDEN,
+            }),
+        ];
+        for branch in &branches {
+            assert_eq!(
+                branch
+                    .instruction_list
+                    .windows(2)
+                    .any(|pair| pair == expected),
+                !gas && !embargo
+            );
+            let after = apply(&state, branch);
+            let slot = after.side_one.slot_b.unwrap();
+            assert_eq!(
+                after.side_one.pokemon[PokemonIndex::P1].item,
+                if gas || embargo {
+                    Items::GRASSYSEED
+                } else {
+                    Items::NONE
+                }
+            );
+            assert_eq!(
+                slot.defense_boost,
+                if gas || embargo {
+                    boost
+                } else {
+                    (boost + 1).min(6)
+                }
+            );
+            assert_eq!(
+                slot.volatile_statuses.contains(&Volatile::UNBURDEN),
+                !gas && !embargo
+            );
+        }
+    }
+}
+
+#[test]
+fn ally_knock_off_triggers_unburden_only_without_neutralizing_gas() {
+    use poke_engine::instruction::{ApplyVolatileStatusInstruction, ChangeItemInstruction};
+    use poke_engine::state::SideReference;
+
+    for gas in [false, true] {
+        let mut state = battle();
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::KNOCKOFF);
+        let holder = &mut state.side_one.pokemon[PokemonIndex::P1];
+        holder.item = Items::LEFTOVERS;
+        holder.ability = Abilities::UNBURDEN;
+        if gas {
+            state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        }
+        let branches = turn(
+            &mut state,
+            [action(SlotTarget::Own(1)), SlotChoice::NONE],
+            PASS,
+        );
+        let loss = Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: SideReference::SideOne,
+            current_item: Items::LEFTOVERS,
+            new_item: Items::NONE,
+        });
+        let unburden = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status: Volatile::UNBURDEN,
+        });
+        for branch in &branches {
+            assert!(branch.instruction_list.contains(&loss));
+            assert_eq!(
+                branch
+                    .instruction_list
+                    .windows(2)
+                    .any(|pair| pair == [loss.clone(), unburden.clone()]),
+                !gas
+            );
+            let after = apply(&state, branch);
+            assert_eq!(after.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
+            assert_eq!(
+                after
+                    .side_one
+                    .slot_b
+                    .unwrap()
+                    .volatile_statuses
+                    .contains(&Volatile::UNBURDEN),
+                !gas
+            );
+            assert!(!after
+                .side_one
+                .volatile_statuses
+                .contains(&Volatile::UNBURDEN));
+        }
+    }
 }
 
 #[cfg(feature = "gen9")]
@@ -1014,6 +1133,21 @@ fn residual_speed_ties_branch_only_when_observable() {
         assert_eq!(side.pokemon[PokemonIndex::P1].hp, 90);
     }
 
+    #[cfg(not(feature = "gen4"))]
+    {
+        let mut state = battle();
+        for side in [&mut state.side_one, &mut state.side_two] {
+            for index in [PokemonIndex::P0, PokemonIndex::P1] {
+                let pokemon = &mut side.pokemon[index];
+                pokemon.speed = 100;
+                pokemon.ability = Abilities::HEALER;
+                pokemon.item = Items::LEFTOVERS;
+                pokemon.hp = 100;
+            }
+        }
+        assert_eq!(turn(&mut state, PASS, PASS).len(), 1);
+    }
+
     state.side_one.pokemon[PokemonIndex::P0].hp = 1;
     state.side_one.pokemon[PokemonIndex::P0].item = Items::NONE;
     let branches = turn(&mut state, PASS, PASS);
@@ -1037,6 +1171,7 @@ fn preview_drop_of_a_damaged_reserve_is_reversible() {
             side.pokemon[index].hp = 160;
         }
     }
+    state.side_one.pokemon[PokemonIndex::P5].id = PokemonName::SYLVEON;
     state.side_one.pokemon[PokemonIndex::P5].hp = 70;
     let selection = [
         PokemonIndex::P0,
@@ -1047,11 +1182,18 @@ fn preview_drop_of_a_damaged_reserve_is_reversible() {
     let before = format!("{state:?}");
     let branches = generate_instructions_for_vgc_team_preview(&mut state, selection, selection);
     check(&mut state, &branches, &before);
-    let drop = Instruction::TeamPreviewFaintHp(SideReference::SideOne, PokemonIndex::P5, 70);
+    let drop = Instruction::TeamPreviewFaintIndex(
+        SideReference::SideOne,
+        PokemonIndex::P5,
+        PokemonName::SYLVEON,
+        70,
+    );
     assert!(branches[0].instruction_list.contains(&drop));
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P5].hp, 0);
     assert_eq!(
-        apply(&state, &branches[0]).side_one.pokemon[PokemonIndex::P5].hp,
-        0
+        after.side_one.pokemon[PokemonIndex::P5].id,
+        PokemonName::NONE
     );
 }
 
@@ -1472,6 +1614,309 @@ fn lunar_dance_restores_the_max_pp_of_each_generation() {
     }
 }
 
+#[test]
+fn waiting_trace_copies_an_eligible_switch_in_ability() {
+    for (item, other_ability, expected) in [
+        (Items::NONE, Abilities::ILLUSION, 100.0),
+        (Items::NONE, Abilities::NOABILITY, 0.0),
+        #[cfg(any(feature = "gen9", feature = "champions"))]
+        (Items::ABILITYSHIELD, Abilities::ILLUSION, 0.0),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+        state.side_one.pokemon[PokemonIndex::P1].item = item;
+        state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::ILLUSION;
+        state.side_two.pokemon[PokemonIndex::P1].ability = other_ability;
+        let entrant = &mut state.side_two.pokemon[PokemonIndex::P2];
+        entrant.hp = 160;
+        entrant.ability = Abilities::INTIMIDATE;
+
+        let branches = turn(
+            &mut state,
+            PASS,
+            [switch(PokemonIndex::P2), SlotChoice::NONE],
+        );
+        let mut copied = 0.0;
+        for branch in &branches {
+            let after = apply(&state, branch);
+            let ability = after.side_one.pokemon[PokemonIndex::P1].ability;
+            if ability == Abilities::INTIMIDATE {
+                copied += branch.percentage;
+                assert_eq!(after.side_two.attack_boost, -1);
+            } else {
+                assert_eq!(ability, Abilities::TRACE);
+                assert_eq!(after.side_two.attack_boost, 0);
+            }
+        }
+        assert!((copied - expected).abs() < 0.01, "{}", copied);
+    }
+}
+
+#[test]
+fn entering_trace_copies_an_ability_that_a_foe_copies_on_the_same_entry() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].hp = 0;
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::INTIMIDATE;
+    state.side_two.pokemon[PokemonIndex::P0].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::ILLUSION;
+    for (side, speed) in [(&mut state.side_one, 200), (&mut state.side_two, 20)] {
+        let entrant = &mut side.pokemon[PokemonIndex::P2];
+        entrant.hp = 160;
+        entrant.speed = speed;
+        entrant.ability = Abilities::TRACE;
+        side.force_switch = true;
+    }
+
+    let branches = turn(
+        &mut state,
+        [switch(PokemonIndex::P2), SlotChoice::NONE],
+        [switch(PokemonIndex::P2), SlotChoice::NONE],
+    );
+
+    for branch in &branches {
+        let after = apply(&state, branch);
+        for side in [&after.side_one, &after.side_two] {
+            assert_eq!(
+                side.pokemon[PokemonIndex::P2].ability,
+                Abilities::INTIMIDATE
+            );
+        }
+    }
+}
+
+#[test]
+fn trace_copies_on_a_forced_entry() {
+    for (trace_side, trace_index) in [
+        (SideReference::SideOne, PokemonIndex::P1),
+        (SideReference::SideTwo, PokemonIndex::P2),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[PokemonIndex::P0].replace_move(PokemonMoveIndex::M0, Choices::ROAR);
+        state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::INTIMIDATE;
+        state.side_two.pokemon[PokemonIndex::P2].hp = 160;
+        state.side_two.pokemon[PokemonIndex::P2].ability = Abilities::INTIMIDATE;
+        state.get_side(&trace_side).pokemon[trace_index].ability = Abilities::TRACE;
+
+        let branches = turn(
+            &mut state,
+            [action(SlotTarget::Foe(0)), SlotChoice::NONE],
+            PASS,
+        );
+
+        for branch in &branches {
+            let after = apply(&state, branch);
+            assert_eq!(after.side_two.active_index, PokemonIndex::P2);
+            assert_eq!(
+                after.get_side_immutable(&trace_side).pokemon[trace_index].ability,
+                Abilities::INTIMIDATE
+            );
+        }
+    }
+}
+
+#[test]
+fn trace_users_on_both_sides_copy_after_a_forced_entry() {
+    for (user, own_foe, dragged) in [
+        (Abilities::INTIMIDATE, Abilities::ILLUSION, Abilities::TRACE),
+        (Abilities::ILLUSION, Abilities::TRACE, Abilities::INTIMIDATE),
+    ] {
+        for speed in [10, 100, 200] {
+            let mut state = battle();
+            state.side_one.pokemon[PokemonIndex::P0]
+                .replace_move(PokemonMoveIndex::M0, Choices::ROAR);
+            state.side_one.pokemon[PokemonIndex::P0].ability = user;
+            state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+            state.side_one.pokemon[PokemonIndex::P1].speed = 100;
+            state.side_two.pokemon[PokemonIndex::P1].ability = own_foe;
+            state.side_two.pokemon[PokemonIndex::P1].speed = speed;
+            let entrant = &mut state.side_two.pokemon[PokemonIndex::P2];
+            entrant.hp = 160;
+            entrant.speed = speed;
+            entrant.ability = dragged;
+
+            let branches = turn(
+                &mut state,
+                [action(SlotTarget::Foe(0)), SlotChoice::NONE],
+                PASS,
+            );
+
+            for branch in &branches {
+                let after = apply(&state, branch);
+                assert_eq!(after.side_two.active_index, PokemonIndex::P2);
+                for side in [&after.side_one, &after.side_two] {
+                    assert!([
+                        side.pokemon[side.active_index].ability,
+                        side.pokemon[PokemonIndex::P1].ability
+                    ]
+                    .iter()
+                    .all(|ability| *ability != Abilities::TRACE));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn waiting_trace_users_copy_in_speed_order_and_split_ties() {
+    for (trick_room, own_speed, foe_speed, expected) in [
+        (false, 120, 80, 100.0),
+        (false, 80, 120, 50.0),
+        (true, 120, 80, 50.0),
+        (false, 100, 100, 75.0),
+    ] {
+        let mut state = battle();
+        state.trick_room.active = trick_room;
+        state.trick_room.turns_remaining = if trick_room { 3 } else { 0 };
+        for (side, speed, ability) in [
+            (&mut state.side_one, own_speed, Abilities::DROUGHT),
+            (&mut state.side_two, foe_speed, Abilities::DRIZZLE),
+        ] {
+            side.pokemon[PokemonIndex::P0].hp = 0;
+            side.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+            side.pokemon[PokemonIndex::P1].speed = speed;
+            side.pokemon[PokemonIndex::P2].hp = 1;
+            side.pokemon[PokemonIndex::P2].ability = ability;
+            side.side_conditions.stealth_rock = 1;
+            side.force_switch = true;
+        }
+        let choices = [switch(PokemonIndex::P2), SlotChoice::NONE];
+
+        let entrant_copied: f32 = turn(&mut state, choices, choices)
+            .iter()
+            .filter(|branch| {
+                apply(&state, branch).side_one.pokemon[PokemonIndex::P1].ability
+                    == Abilities::DRIZZLE
+            })
+            .map(|branch| branch.percentage)
+            .sum();
+
+        assert!(
+            (entrant_copied - expected).abs() < 0.01,
+            "{}",
+            entrant_copied
+        );
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn entering_imposter_that_copies_trace_copies_an_ability() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::INTIMIDATE;
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::ILLUSION;
+    let ditto = &mut state.side_two.pokemon[PokemonIndex::P2];
+    ditto.id = poke_engine::pokemon::PokemonName::DITTO;
+    ditto.hp = 160;
+    ditto.ability = Abilities::IMPOSTER;
+
+    let branches = turn(
+        &mut state,
+        PASS,
+        [switch(PokemonIndex::P2), SlotChoice::NONE],
+    );
+
+    for branch in &branches {
+        let after = apply(&state, branch);
+        assert_eq!(
+            after.side_two.pokemon[PokemonIndex::P2].ability,
+            Abilities::INTIMIDATE
+        );
+        assert_eq!(
+            after.side_one.pokemon[PokemonIndex::P1].ability,
+            Abilities::INTIMIDATE
+        );
+    }
+}
+
+#[test]
+fn waiting_trace_splits_over_two_copyable_entrants() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+    for (fainted, index, ability) in [
+        (PokemonIndex::P0, PokemonIndex::P2, Abilities::INTIMIDATE),
+        (PokemonIndex::P1, PokemonIndex::P3, Abilities::PRESSURE),
+    ] {
+        state.side_two.pokemon[fainted].hp = 0;
+        state.side_two.pokemon[index].hp = 160;
+        state.side_two.pokemon[index].ability = ability;
+    }
+    state.side_two.force_switch = true;
+
+    let branches = turn(
+        &mut state,
+        PASS,
+        [switch(PokemonIndex::P2), switch(PokemonIndex::P3)],
+    );
+
+    for ability in [Abilities::INTIMIDATE, Abilities::PRESSURE] {
+        let copied: f32 = branches
+            .iter()
+            .filter(|branch| {
+                apply(&state, branch).side_one.pokemon[PokemonIndex::P1].ability == ability
+            })
+            .map(|branch| branch.percentage)
+            .sum();
+        assert!((copied - 50.0).abs() < 0.01, "{:?}: {}", ability, copied);
+    }
+}
+
+#[test]
+fn waiting_trace_without_a_copy_does_not_repeat_pastel_veil() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::PASTELVEIL;
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::POISON;
+    for index in [PokemonIndex::P0, PokemonIndex::P1, PokemonIndex::P2] {
+        state.side_two.pokemon[index].ability = Abilities::ILLUSION;
+    }
+    state.side_two.pokemon[PokemonIndex::P0].hp = 0;
+    state.side_two.pokemon[PokemonIndex::P2].hp = 160;
+    state.side_two.force_switch = true;
+
+    let branches = turn(
+        &mut state,
+        PASS,
+        [switch(PokemonIndex::P2), SlotChoice::NONE],
+    );
+
+    for branch in &branches {
+        assert_eq!(
+            apply(&state, branch).side_one.pokemon[PokemonIndex::P1].status,
+            PokemonStatus::POISON
+        );
+    }
+}
+
+#[test]
+fn waiting_trace_copies_a_foe_that_faints_to_entry_hazards_from_gen5() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+    state.side_two.side_conditions.stealth_rock = 1;
+    state.side_two.pokemon[PokemonIndex::P2].hp = 1;
+    state.side_two.pokemon[PokemonIndex::P2].ability = Abilities::INTIMIDATE;
+
+    let branches = turn(
+        &mut state,
+        PASS,
+        [switch(PokemonIndex::P2), SlotChoice::NONE],
+    );
+
+    for branch in &branches {
+        let after = apply(&state, branch);
+        assert_eq!(after.side_two.pokemon[PokemonIndex::P2].hp, 0);
+        assert_eq!(
+            after.side_one.pokemon[PokemonIndex::P1].ability,
+            if cfg!(feature = "gen4") {
+                Abilities::TRACE
+            } else {
+                Abilities::INTIMIDATE
+            }
+        );
+    }
+}
+
 #[cfg(feature = "champions")]
 #[test]
 fn mega_evolution_terrain_activates_both_sides_seeds_before_moves() {
@@ -1601,4 +2046,137 @@ fn terrain_seed_is_consumed_at_max_defense_and_triggers_unburden() {
         .side_one
         .volatile_statuses
         .contains(&Volatile::UNBURDEN));
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn faster_position_takes_its_whole_recovery_order_before_the_slower_one() {
+    use poke_engine::engine::state::Weather;
+    use poke_engine::instruction::{ChangeStatusInstruction, DamageInstruction, HealInstruction};
+    let mut state = battle();
+    state.terrain.terrain_type = Terrain::GRASSYTERRAIN;
+    state.terrain.turns_remaining = 4;
+    state.side_one.pokemon[PokemonIndex::P0].hp = 100;
+    state.side_two.pokemon[PokemonIndex::P0].item = Items::BLACKSLUDGE;
+    let slow_grassy_heal = Instruction::Heal(HealInstruction {
+        side_ref: SideReference::SideOne,
+        heal_amount: 10,
+    });
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    assert_eq!(
+        branches[0].instruction_list,
+        [
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 20,
+            }),
+            slow_grassy_heal.clone(),
+            Instruction::DecrementTerrainTurnsRemaining,
+        ]
+    );
+
+    state.weather.weather_type = Weather::RAIN;
+    state.weather.turns_remaining = 4;
+    let fast = &mut state.side_two.pokemon[PokemonIndex::P0];
+    fast.ability = Abilities::HYDRATION;
+    fast.status = PokemonStatus::BURN;
+    fast.item = Items::LEFTOVERS;
+    fast.hp = 100;
+    let fast_heal = Instruction::Heal(HealInstruction {
+        side_ref: SideReference::SideTwo,
+        heal_amount: 10,
+    });
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    assert_eq!(
+        branches[0].instruction_list,
+        [
+            Instruction::DecrementWeatherTurnsRemaining,
+            fast_heal.clone(),
+            Instruction::ChangeStatus(ChangeStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                pokemon_index: PokemonIndex::P0,
+                old_status: PokemonStatus::BURN,
+                new_status: PokemonStatus::NONE,
+            }),
+            fast_heal,
+            slow_grassy_heal,
+            Instruction::DecrementTerrainTurnsRemaining,
+        ]
+    );
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn faster_orb_acts_before_the_slower_speed_boost_and_bad_dreams() {
+    use poke_engine::instruction::{BoostInstruction, ChangeStatusInstruction, DamageInstruction};
+    use poke_engine::state::PokemonBoostableStat;
+    let burned = Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref: SideReference::SideTwo,
+        pokemon_index: PokemonIndex::P0,
+        old_status: PokemonStatus::NONE,
+        new_status: PokemonStatus::BURN,
+    });
+
+    let mut state = battle();
+    state.side_two.pokemon[PokemonIndex::P0].item = Items::FLAMEORB;
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::SPEEDBOOST;
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(
+        branches[0].instruction_list,
+        [
+            burned.clone(),
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideOne,
+                stat: PokemonBoostableStat::Speed,
+                amount: 1,
+            }),
+        ]
+    );
+
+    let mut state = battle();
+    state.side_two.pokemon[PokemonIndex::P0].item = Items::FLAMEORB;
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::BADDREAMS;
+    state.side_two.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+    let dreams = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: 20,
+    });
+    let branches = turn(&mut state, PASS, PASS);
+    let list = &branches[0].instruction_list;
+    let position = |wanted: &Instruction| list.iter().position(|i| i == wanted).unwrap();
+    assert!(position(&burned) < position(&dreams), "{:?}", list);
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn a_berry_is_eaten_after_the_bad_dreams_of_a_slower_position() {
+    let mut state = battle();
+    let fast = &mut state.side_two.pokemon[PokemonIndex::P0];
+    fast.status = PokemonStatus::SLEEP;
+    fast.item = Items::SITRUSBERRY;
+    fast.hp = 90;
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::BADDREAMS;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 110);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].item, Items::NONE);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+#[test]
+fn a_form_change_comes_before_the_berry() {
+    let mut state = battle();
+    let minior = &mut state.side_one.pokemon[PokemonIndex::P0];
+    minior.id = PokemonName::MINIORMETEOR;
+    minior.ability = Abilities::SHIELDSDOWN;
+    minior.item = Items::SITRUSBERRY;
+    minior.status = PokemonStatus::BURN;
+    minior.hp = minior.maxhp / 2 + 1;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    let minior = &after.side_one.pokemon[PokemonIndex::P0];
+    assert_eq!(minior.item, Items::NONE);
+    assert_eq!(minior.id, PokemonName::MINIOR);
 }

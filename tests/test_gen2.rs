@@ -58,7 +58,7 @@ fn test_branch_when_a_roll_can_kill() {
     let mut state = State::default();
     state.side_two.get_active().hp = 50;
 
-    let move_one = Choices::TACKLE;
+    let move_one = Choices::POUND;
     let move_two = Choices::SPLASH;
     state
         .side_one
@@ -86,10 +86,13 @@ fn test_branch_when_a_roll_can_kill() {
         },
         StateInstructions {
             percentage: 29.980469,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 50,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 50,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -100,7 +103,7 @@ fn test_branch_on_crit() {
     let mut state = State::default();
     state.side_two.get_active().hp = 100;
 
-    let move_one = Choices::TACKLE;
+    let move_one = Choices::POUND;
     let move_two = Choices::SPLASH;
     state
         .side_one
@@ -188,7 +191,7 @@ fn test_crit_does_not_overkill() {
     let mut state = State::default();
     state.side_two.get_active().hp = 85;
 
-    let move_one = Choices::TACKLE;
+    let move_one = Choices::POUND;
     let move_two = Choices::SPLASH;
     state
         .side_one
@@ -216,10 +219,13 @@ fn test_crit_does_not_overkill() {
         },
         StateInstructions {
             percentage: 6.640625,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 85,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 85,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -230,7 +236,7 @@ fn test_branch_when_a_roll_can_kill_on_the_low_side() {
     let mut state = State::default();
     state.side_two.get_active().hp = 45;
 
-    let move_one = Choices::TACKLE;
+    let move_one = Choices::POUND;
     let move_two = Choices::SPLASH;
     state
         .side_one
@@ -258,10 +264,13 @@ fn test_branch_when_a_roll_can_kill_on_the_low_side() {
         },
         StateInstructions {
             percentage: 88.33008,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 45,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 45,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -272,7 +281,7 @@ fn test_min_damage_killing_does_not_branch() {
     let mut state = State::default();
     state.side_two.get_active().hp = 44;
 
-    let move_one = Choices::TACKLE;
+    let move_one = Choices::POUND;
     let move_two = Choices::SPLASH;
     state
         .side_one
@@ -292,10 +301,13 @@ fn test_min_damage_killing_does_not_branch() {
 
     let expected_instructions = vec![StateInstructions {
         percentage: 100.00,
-        instruction_list: vec![Instruction::Damage(DamageInstruction {
-            side_ref: SideReference::SideTwo,
-            damage_amount: 44,
-        })],
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 44,
+            }),
+            Instruction::ToggleEndOfTurnPending,
+        ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
@@ -350,7 +362,7 @@ fn test_sleeptalk_rest_has_no_effect_at_full_hp() {
     state
         .side_one
         .get_active()
-        .replace_move(PokemonMoveIndex::M2, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M2, Choices::POUND);
     state
         .side_one
         .get_active()
@@ -429,7 +441,7 @@ fn test_guaranteed_to_stay_asleep_sleeptalk_move_when_not_rested() {
     state
         .side_one
         .get_active()
-        .replace_move(PokemonMoveIndex::M2, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M2, Choices::POUND);
     state
         .side_one
         .get_active()
@@ -548,7 +560,7 @@ fn test_small_chance_to_awaken_sleeptalk_move_when_not_rested() {
     state
         .side_one
         .get_active()
-        .replace_move(PokemonMoveIndex::M2, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M2, Choices::POUND);
     state
         .side_one
         .get_active()
@@ -659,7 +671,7 @@ fn test_destinybond_is_removed_if_non_destinybond_is_used() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::SPLASH,
     );
 
@@ -720,24 +732,30 @@ fn test_same_speed_branch() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
-        Choices::TACKLE,
+        Choices::POUND,
+        Choices::POUND,
     );
 
     let expected_instructions = vec![
         StateInstructions {
             percentage: 50.0,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 1,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 1,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
         StateInstructions {
             percentage: 50.0,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
-                damage_amount: 1,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 1,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -755,8 +773,8 @@ fn test_same_speed_branch_with_residuals() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
-        Choices::TACKLE,
+        Choices::POUND,
+        Choices::POUND,
     );
 
     let expected_instructions = vec![
@@ -767,10 +785,7 @@ fn test_same_speed_branch_with_residuals() {
                     side_ref: SideReference::SideTwo,
                     damage_amount: 1,
                 }),
-                Instruction::Heal(HealInstruction {
-                    side_ref: SideReference::SideOne,
-                    heal_amount: 6,
-                }),
+                Instruction::ToggleEndOfTurnPending,
             ],
         },
         StateInstructions {
@@ -780,10 +795,7 @@ fn test_same_speed_branch_with_residuals() {
                     side_ref: SideReference::SideOne,
                     damage_amount: 1,
                 }),
-                Instruction::Heal(HealInstruction {
-                    side_ref: SideReference::SideTwo,
-                    heal_amount: 6,
-                }),
+                Instruction::ToggleEndOfTurnPending,
             ],
         },
     ];
@@ -802,8 +814,8 @@ fn test_same_speed_branch_with_residuals_for_both_sides() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
-        Choices::TACKLE,
+        Choices::POUND,
+        Choices::POUND,
     );
 
     let expected_instructions = vec![
@@ -883,7 +895,7 @@ fn test_sleeptalk_can_call_rest() {
     state
         .side_two
         .get_active()
-        .replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M0, Choices::POUND);
     state
         .side_one
         .get_active()
@@ -895,7 +907,7 @@ fn test_sleeptalk_can_call_rest() {
     state
         .side_one
         .get_active()
-        .replace_move(PokemonMoveIndex::M2, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M2, Choices::POUND);
     state
         .side_one
         .get_active()
@@ -1116,7 +1128,7 @@ fn test_miracleberry_cures_paralysis_and_attack_does_not_branch() {
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
-        Choices::TACKLE,
+        Choices::POUND,
         Choices::THUNDERWAVE,
     );
 
@@ -1321,7 +1333,7 @@ fn test_counter_cannot_hit_ghost_type() {
     state
         .side_two
         .get_active()
-        .replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M0, Choices::POUND);
 
     let vec_of_instructions = generate_instructions_from_move_pair(
         &mut state,
@@ -1387,6 +1399,7 @@ fn test_counter_reflects_special_hiddenpower() {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 100,
             }),
+            Instruction::ToggleEndOfTurnPending,
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -1623,10 +1636,13 @@ fn test_superfang_at_1hp() {
         },
         StateInstructions {
             percentage: 90.0,
-            instruction_list: vec![Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                damage_amount: 1,
-            })],
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 1,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -1651,7 +1667,7 @@ fn assert_hit_and_crit_damage(
         .side_two
         .get_active()
         .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
-    if move_name == Choices::TACKLE {
+    if move_name == Choices::POUND {
         state.side_one.get_active().attack = 318;
         state.side_two.get_active().defense = 108;
         state.side_one.attack_boost = attack_stage;
@@ -1714,7 +1730,7 @@ fn test_crit_keeps_stat_stages_only_when_attack_stage_is_higher() {
         (-2, 0, 70, 277),
         (0, 2, 70, 277),
     ] {
-        for move_name in [Choices::TACKLE, Choices::WATERGUN] {
+        for move_name in [Choices::POUND, Choices::WATERGUN] {
             assert_hit_and_crit_damage(
                 move_name,
                 attack_stage,
@@ -1730,9 +1746,9 @@ fn test_crit_keeps_stat_stages_only_when_attack_stage_is_higher() {
 #[test]
 fn test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages() {
     for (move_name, attack_stage, defense_stage, normal_damage, crit_damage) in [
-        (Choices::TACKLE, 2, 0, 68, 137),
-        (Choices::TACKLE, 0, 0, 34, 277),
-        (Choices::TACKLE, 0, 2, 17, 277),
+        (Choices::POUND, 2, 0, 68, 137),
+        (Choices::POUND, 0, 0, 34, 277),
+        (Choices::POUND, 0, 2, 17, 277),
         (Choices::WATERGUN, 2, 0, 137, 275),
         (Choices::WATERGUN, 0, 0, 69, 277),
         (Choices::WATERGUN, 0, 2, 35, 277),
@@ -2336,6 +2352,13 @@ fn test_fainting_from_residuals_cancels_the_slower_action() {
             } else {
                 10
             };
+            assert_eq!(50 + leeched, state.side_two.get_active().hp);
+            let replacement = generate_reversible_instructions(
+                &mut state,
+                MoveChoice::Switch(PokemonIndex::P1),
+                MoveChoice::None,
+            );
+            state.apply_instructions(&replacement[0].instruction_list);
             assert_eq!(56 + leeched, state.side_two.get_active().hp);
         }
     }
@@ -2352,7 +2375,10 @@ fn test_knocking_out_the_foe_avoids_the_residuals() {
         let branches = generate_with_first_moves(&mut state);
 
         assert_eq!(
-            single_branch(vec![damage_side(SideReference::SideTwo, 1)]),
+            single_branch(vec![
+                damage_side(SideReference::SideTwo, 1),
+                Instruction::ToggleEndOfTurnPending,
+            ]),
             branches
         );
     }
@@ -2458,6 +2484,7 @@ fn test_residuals_after_hurting_itself_cancel_the_slower_action() {
                     one_more_attempt.clone(),
                     damage_side(SideReference::SideOne, 35),
                     damage_side(SideReference::SideOne, 5),
+                    Instruction::ToggleEndOfTurnPending,
                 ],
             },
             StateInstructions {
@@ -2484,10 +2511,13 @@ fn test_explosion_cancels_the_slower_action_and_its_residuals() {
     let branches = generate_with_first_moves(&mut state);
 
     assert_eq!(1, branches.len());
-    assert_eq!(2, branches[0].instruction_list.len(), "{:?}", branches);
     assert_eq!(
-        damage_side(SideReference::SideOne, 100),
-        branches[0].instruction_list[0]
+        single_branch(vec![
+            damage_side(SideReference::SideOne, 100),
+            damage_side(SideReference::SideTwo, 292),
+            Instruction::ToggleEndOfTurnPending,
+        ]),
+        branches
     );
 }
 
@@ -2509,11 +2539,15 @@ fn test_explosion_cancels_the_slower_status_move() {
         let branches = generate_with_first_moves(&mut state);
 
         for branch in branches {
-            assert_eq!(2, branch.instruction_list.len(), "{:?}", slower_move);
-            assert!(branch
-                .instruction_list
-                .iter()
-                .all(|instruction| matches!(instruction, Instruction::Damage(_))));
+            assert_eq!(3, branch.instruction_list.len(), "{:?}", slower_move);
+            assert!(matches!(
+                branch.instruction_list.as_slice(),
+                [
+                    Instruction::Damage(_),
+                    Instruction::Damage(_),
+                    Instruction::ToggleEndOfTurnPending
+                ]
+            ));
         }
     }
 }
@@ -2624,12 +2658,15 @@ fn test_switching_in_takes_the_status_damage_before_the_foe_acts() {
     ];
     let branches = generate_reversible_instructions(&mut state, own_switch, foe_move);
 
-    assert_eq!(single_branch(entry_faint.clone()), branches);
+    let mut entry_faint_before_move = entry_faint.clone();
+    entry_faint_before_move.push(Instruction::ToggleEndOfTurnPending);
+    assert_eq!(single_branch(entry_faint_before_move), branches);
 
     let branches = generate_reversible_instructions(&mut state, own_switch, own_switch);
 
     let mut both_switch = entry_faint;
     both_switch.push(switch_to_first_reserve(SideReference::SideTwo));
+    both_switch.push(Instruction::ToggleEndOfTurnPending);
     assert_eq!(single_branch(both_switch), branches);
 }
 
@@ -2816,7 +2853,7 @@ fn test_fainting_after_sleep_talk_calls_baton_pass_asks_for_a_replacement() {
             heal_foe(10),
             Instruction::ToggleSideOneForceSwitch,
             toggle_baton_passing,
-            heal_foe(6),
+            Instruction::ToggleEndOfTurnPending,
         ]);
 
         let turn = generate_reversible_instructions(
@@ -2845,6 +2882,8 @@ fn test_fainting_after_sleep_talk_calls_baton_pass_asks_for_a_replacement() {
                     volatile_status: PokemonVolatileStatus::LEECHSEED,
                 }),
                 switch_to_first_reserve(SideReference::SideOne),
+                Instruction::ToggleEndOfTurnPending,
+                heal_foe(6),
             ]),
             replacement
         );
@@ -2989,4 +3028,92 @@ fn test_leftovers_start_with_the_faster_side_after_a_priority_move() {
         ]),
         branches
     );
+}
+
+#[test]
+fn test_knockout_on_switch_in_keeps_the_pending_switch() {
+    let mut state = State::default();
+    state.side_one.get_active().speed = 200;
+    state.side_one.side_conditions.spikes = 1;
+    state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+
+    let branches = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::Switch(PokemonIndex::P1),
+        MoveChoice::Switch(PokemonIndex::P1),
+    );
+
+    assert_eq!(
+        single_branch(vec![
+            switch_to_first_reserve(SideReference::SideOne),
+            damage_side(SideReference::SideOne, 1),
+            switch_to_first_reserve(SideReference::SideTwo),
+            Instruction::ToggleEndOfTurnPending,
+        ]),
+        branches
+    );
+}
+
+#[test]
+fn test_roar_and_whirlwind_only_work_as_the_last_action() {
+    for drag_move in [Choices::ROAR, Choices::WHIRLWIND] {
+        for user_is_faster in [true, false] {
+            let mut state = state_with_moves(drag_move, Choices::VITALTHROW);
+            state.side_one.get_active().speed = if user_is_faster { 200 } else { 50 };
+            state.side_one.get_active().hp = 400;
+            state.side_one.get_active().maxhp = 400;
+
+            let branches = generate_with_first_moves(&mut state);
+
+            assert!(
+                branches
+                    .iter()
+                    .all(|branch| dragged(branch) != user_is_faster),
+                "{:?}: {:?}",
+                drag_move,
+                branches
+            );
+            assert!(
+                branches.iter().all(damaged_side_one),
+                "{:?}: {:?}",
+                drag_move,
+                branches
+            );
+        }
+    }
+}
+
+#[test]
+fn test_sleep_talk_roar_only_works_as_the_last_action() {
+    for (reply, expect_drag) in [(Choices::VITALTHROW, false), (Choices::SPLASH, true)] {
+        let mut state = state_with_moves(Choices::SLEEPTALK, reply);
+        state.side_one.get_active().speed = 50;
+        let user = state.side_one.get_active();
+        user.hp = 400;
+        user.maxhp = 400;
+        user.status = PokemonStatus::SLEEP;
+        user.rest_turns = 3;
+        user.replace_move(PokemonMoveIndex::M1, Choices::ROAR);
+
+        let branches = generate_with_first_moves(&mut state);
+
+        assert!(
+            branches.iter().all(|branch| dragged(branch) == expect_drag),
+            "{:?}: {:?}",
+            reply,
+            branches
+        );
+    }
+}
+
+fn dragged(branch: &StateInstructions) -> bool {
+    branch.instruction_list.iter().any(|instruction| {
+        matches!(instruction, Instruction::Switch(s) if s.side_ref == SideReference::SideTwo)
+    })
+}
+
+fn damaged_side_one(branch: &StateInstructions) -> bool {
+    branch.instruction_list.iter().any(|instruction| {
+        matches!(instruction, Instruction::Damage(d) if d.side_ref == SideReference::SideOne)
+    })
 }

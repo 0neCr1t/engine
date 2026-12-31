@@ -9,11 +9,11 @@ StateInstruction:
 		ChangeWeather: NONE,-1 -> SAND,5
 		Damage SideOne: 34
 		DecrementWeatherTurnsRemaining
-		Heal SideOne: 14
-		Heal SideTwo: 28
-		DecrementTerrainTurnsRemaining
 		Damage SideOne: 14
 		Heal SideTwo: 28
+		Heal SideTwo: 28
+		Heal SideOne: 14
+		DecrementTerrainTurnsRemaining
 
 Index: 1
 StateInstruction: 
@@ -26,11 +26,11 @@ StateInstruction:
 		ChangeWeather: NONE,-1 -> SAND,5
 		Damage SideOne: 51
 		DecrementWeatherTurnsRemaining
-		Heal SideOne: 14
-		Heal SideTwo: 28
-		DecrementTerrainTurnsRemaining
 		Damage SideOne: 14
 		Heal SideTwo: 28
+		Heal SideTwo: 28
+		Heal SideOne: 14
+		DecrementTerrainTurnsRemaining
 
 Index: 2
 StateInstruction: 
@@ -42,7 +42,7 @@ StateInstruction:
 		Damage SideTwo: 440
 		ChangeWeather: NONE,-1 -> SAND,5
 		DecrementWeatherTurnsRemaining
+		Damage SideOne: 14
 		Heal SideOne: 14
 		DecrementTerrainTurnsRemaining
-		Damage SideOne: 14
 

@@ -32,6 +32,11 @@ fn score_state(state: &State, remaining_turns: i8) -> f32 {
 }
 
 fn is_paused_for_switch(state: &State) -> bool {
+    #[cfg(any(feature = "gen2", feature = "gen3"))]
+    if state.end_of_turn_pending && state.battle_is_over() == 0.0 {
+        return true;
+    }
+
     let requested = [&state.side_one, &state.side_two].iter().any(|side| {
         let pivoting = side.force_switch && side.get_active_immutable().hp > 0;
         #[cfg(feature = "doubles")]

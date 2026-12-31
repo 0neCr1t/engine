@@ -786,3 +786,30 @@ fn state_text_keeps_the_obstruct_volatile() {
         .volatile_statuses
         .contains(&PokemonVolatileStatus::OBSTRUCT));
 }
+
+#[test]
+fn protect_stops_forced_switches_before_gen6() {
+    let drags = !cfg!(any(feature = "gen4", feature = "gen5"));
+    for attack in [Choices::ROAR, Choices::WHIRLWIND] {
+        let mut state = battle(attack, Choices::PROTECT);
+
+        let branches = run_turn(&mut state);
+
+        if drags {
+            assert!(
+                branches.iter().all(|branch| branch.instruction_list.iter().any(
+                    |instruction| matches!(instruction, Instruction::Switch(s) if s.side_ref == SideTwo)
+                )),
+                "{:?}: {:?}",
+                attack,
+                branches
+            );
+        } else {
+            assert_eq!(
+                branches,
+                shielded(PokemonVolatileStatus::PROTECT, vec![]),
+                "{attack:?}"
+            );
+        }
+    }
+}

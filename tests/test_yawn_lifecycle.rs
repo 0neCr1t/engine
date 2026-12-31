@@ -4,6 +4,7 @@ use poke_engine::choices::Choices;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus};
 use poke_engine::instruction::{
+    ApplyVolatileStatusInstruction, ChangeStatusInstruction,
     ChangeVolatileStatusDurationInstruction, Instruction, RemoveVolatileStatusInstruction,
     SwitchInstruction,
 };
@@ -121,6 +122,56 @@ fn switching_cancels_yawn() {
     let mut state = start();
     play(&mut state, MoveChoice::Switch(PokemonIndex::P1));
     assert_yawn_cleared(&state);
+}
+
+#[test]
+fn sleep_clause_acts_when_yawn_ends() {
+    for rest_turns in [0, 2] {
+        let mut state = state_with_yawn_timer(1);
+        let reserve = &mut state.side_two.pokemon[PokemonIndex::P1];
+        reserve.status = PokemonStatus::SLEEP;
+        reserve.rest_turns = rest_turns;
+
+        let instructions = play(&mut state, MoveChoice::Move(PokemonMoveIndex::M0));
+
+        let mut expected_instructions = vec![REMOVE_YAWN];
+        expected_instructions.extend(change_yawn_timer(&[-1]));
+        if cfg!(feature = "champions") || rest_turns > 0 {
+            expected_instructions.push(Instruction::ChangeStatus(ChangeStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                pokemon_index: PokemonIndex::P0,
+                old_status: PokemonStatus::NONE,
+                new_status: PokemonStatus::SLEEP,
+            }));
+        }
+        assert_eq!(expected_instructions, instructions);
+        assert_yawn_cleared(&state);
+    }
+}
+
+#[test]
+fn sleep_clause_does_not_stop_yawn_from_being_applied() {
+    let mut state = State::default();
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    state.side_two.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::YAWN);
+
+    let instructions = play(&mut state, MoveChoice::Move(PokemonMoveIndex::M0));
+
+    let mut expected_instructions = vec![Instruction::ApplyVolatileStatus(
+        ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::YAWN,
+        },
+    )];
+    expected_instructions.extend(change_yawn_timer(&[1]));
+    assert_eq!(expected_instructions, instructions);
 }
 
 #[test]

@@ -24,23 +24,24 @@ use crate::engine::generate_instructions::{
     break_doubles_protection, charge_doubles_move, clear_linked_residuals,
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
-    doubles_entry_hazards, doubles_hit_secondaries, doubles_move_is_locked, doubles_move_type,
-    finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
-    generate_instructions_from_move, generate_instructions_from_move_impl,
-    generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
-    mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
+    doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active, doubles_move_is_locked,
+    doubles_move_type, finish_doubles_move, focused_action_speed, generate_doubles_hit,
+    generate_doubles_switch_in, generate_instructions_from_move,
+    generate_instructions_from_move_impl, generate_instructions_from_switch, has_stalling_shield,
+    install_switch, mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
     place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, roster_source_code, set_doubles_side_condition,
-    spend_doubles_pp, white_herb_after_move, DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
+    push_and_apply, remove_doubles_guards, reset_damage_dealt, retry_trace, roster_source_code,
+    set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
+    DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
 use crate::engine::items::{
-    activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
-    eject_pack_branches, quick_claw_probability, safety_goggles_applies, update_doubles_item,
-    AfterHitItemBranch, Items,
+    activate_room_service, activate_terrain_seed, after_hit_switch_items, change_held_item,
+    custap_can_activate, eject_pack_branches, quick_claw_probability, safety_goggles_applies,
+    update_doubles_item, AfterHitItemBranch, Items,
 };
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
 use crate::instruction::{
-    ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
+    ApplyVolatileStatusInstruction, ChangeSideConditionInstruction,
     ChangeSubsituteHealthInstruction, ChangeWishInstruction, DecrementFutureSightInstruction,
     DecrementWishInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetFutureSightInstruction, SetSavedMoveTargetInstruction,
@@ -430,24 +431,6 @@ fn key(state: &mut State, position: BattlePosition, actor: &Actor) -> (Key, bool
     })
 }
 
-pub(crate) fn focused_action_speed(state: &State, side_ref: &SideReference) -> i16 {
-    let speed = get_effective_speed(state, side_ref);
-    if cfg!(any(feature = "gen4", feature = "champions")) {
-        if state.trick_room.active {
-            speed.saturating_neg()
-        } else {
-            speed
-        }
-    } else {
-        let speed = speed.min(10000);
-        (if state.trick_room.active {
-            10000 - speed
-        } else {
-            speed
-        }) & 0x1fff
-    }
-}
-
 fn compute_keys(turn: &Turn, state: &mut State, branch: &mut Branch) {
     state.apply_instructions(&branch.ins.instruction_list);
     compute_applied_keys(turn, state, branch);
@@ -608,15 +591,7 @@ fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
     let position = branch.actor_position(index);
     state.apply_instructions(&branch.ins.instruction_list);
     focused(state, &mut branch.ins, &position, |state, ins| {
-        push_and_apply(
-            state,
-            ins,
-            Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: position.side,
-                current_item: Items::CUSTAPBERRY,
-                new_item: Items::NONE,
-            }),
-        )
+        change_held_item(state, position.side, Items::NONE, ins);
     });
     if is_doubles_state(state) && !cfg!(any(feature = "gen4", feature = "gen5")) {
         ability_on_ally_use_item(state, &position, &mut branch.ins);
@@ -1103,7 +1078,18 @@ fn finalize_move_branch(
     mut ins: StateInstructions,
     impacts: &[(BattlePosition, DoublesImpact)],
 ) -> Vec<StateInstructions> {
+    let bonded_foes: Vec<_> = state
+        .live_active_positions()
+        .into_iter()
+        .filter(|foe| {
+            foe.side != actor.side
+                && slot_volatiles(state.get_side_immutable(&foe.side), foe.slot).is_some_and(
+                    |volatiles| volatiles.contains(&PokemonVolatileStatus::DESTINYBOND),
+                )
+        })
+        .collect();
     state.apply_instructions(&ins.instruction_list);
+    let destiny_bond = bonded_foes.iter().any(|foe| state.active_at(foe).is_none());
     if choice.move_id == Choices::TIDYUP && !impacts.is_empty() {
         for target in state.live_active_positions() {
             focused(state, &mut ins, &target, |state, ins| {
@@ -1145,7 +1131,8 @@ fn finalize_move_branch(
         if hit.deferred_contact && hit.hp_damage > 0 {
             let (mut effects, ally_cotton_down) = with_move_pair(state, actor, *target, |state| {
                 let mut effects = StateInstructions::default();
-                let ally_cotton_down = doubles_damaging_hit(state, actor.side, hit, &mut effects);
+                let ally_cotton_down =
+                    doubles_damaging_hit(state, actor.side, hit, destiny_bond, &mut effects);
                 state.reverse_instructions(&effects.instruction_list);
                 (effects, ally_cotton_down)
             });
@@ -1169,11 +1156,37 @@ fn finalize_move_branch(
         ins.instruction_list.extend(effects.instruction_list);
     }
 
+    let mut flung_life_orb = false;
+    if choice.move_id == Choices::FLING
+        && choice.base_power > 0.0
+        && state.active_at(&actor).is_some()
+    {
+        focused(state, &mut ins, &actor, |state, ins| {
+            let item = state
+                .get_side_immutable(&actor.side)
+                .get_active_immutable()
+                .item;
+            flung_life_orb = cfg!(feature = "gen4")
+                && item == Items::LIFEORB
+                && doubles_item_active(state, BattlePosition { slot: 0, ..actor });
+            if item != Items::NONE {
+                change_held_item(state, actor.side, Items::NONE, ins);
+            }
+        });
+    }
+
     for recipient in (0..4).map(position) {
         update_doubles_item(state, &recipient, &mut ins);
     }
     focused(state, &mut ins, &actor, |state, ins| {
-        finish_doubles_move(state, actor.side, choice, impacts, ins);
+        if destiny_bond {
+            let hp = state
+                .get_side_immutable(&actor.side)
+                .get_active_immutable()
+                .hp;
+            damage_doubles_user(state, actor.side, hp, ins);
+        }
+        finish_doubles_move(state, actor.side, choice, impacts, flung_life_orb, ins);
     });
     for recipient in (0..4).map(position) {
         if state
@@ -1244,14 +1257,24 @@ fn finalize_move_branch(
                 for effect in &mut effects {
                     wrap_move_pair(dragger, dragged, effect);
                 }
-                results.extend(join(&base.instruction_list, base.percentage, effects, &[]));
+                results.push((
+                    Some(dragged),
+                    join(&base.instruction_list, base.percentage, effects, &[]),
+                ));
             }
-            None => results.push(base),
+            None => results.push((None, vec![base])),
         }
         state.reverse_instructions(&item.instructions.instruction_list);
     }
     state.reverse_instructions(&ins.instruction_list);
+    let positions = state.live_active_positions();
     results
+        .into_iter()
+        .flat_map(|(dragged, branches)| {
+            let branches = retry_trace(state, dragged.as_slice(), branches);
+            settle_trace(state, &positions, branches)
+        })
+        .collect()
 }
 
 fn apply_field_move(
@@ -1516,7 +1539,13 @@ fn run_target_set(
                 .get_side_immutable(&actor.side)
                 .move_blocked_by_volatile(&choice)
         });
-    if damp || charging || blocked_call || choice.move_id == Choices::SLEEPTALK {
+    let fling_without_target = choice.move_id == Choices::FLING && targets.apparent.is_empty();
+    if damp
+        || charging
+        || blocked_call
+        || fling_without_target
+        || choice.move_id == Choices::SLEEPTALK
+    {
         state.reverse_instructions(&ins.instruction_list);
         return vec![ins.into()];
     }
@@ -2672,6 +2701,18 @@ fn finish_legacy(
     out.push(branch.ins);
 }
 
+fn clear_damage_dealt(state: &mut State, ins: &mut StateInstructions) {
+    for pos in (0..4).map(position) {
+        focused(state, ins, &pos, |state, ins| {
+            let start = ins.instruction_list.len();
+            reset_damage_dealt(state.get_side(&pos.side), &pos.side, ins);
+            for instruction in &ins.instruction_list[start..] {
+                state.apply_one_instruction(instruction);
+            }
+        });
+    }
+}
+
 fn clear_received_damage(state: &mut State, ins: &mut StateInstructions) {
     for pos in (0..4).map(position) {
         let side = state.get_side_immutable(&pos.side);
@@ -3095,6 +3136,9 @@ fn resolve_side_actions(
                 amount: -1,
             }),
         );
+    }
+    if kind == Kind::Normal && state.use_damage_dealt {
+        clear_damage_dealt(state, &mut ins);
     }
     let mut actors = [None, None, None, None];
     let mut quashed = 0;

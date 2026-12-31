@@ -133,6 +133,12 @@ and the range of each value.
    :param team_preview: Whether the battle is in team preview
    :type team_preview: bool
 
+   .. attribute:: end_of_turn_pending
+
+      Read-only boolean. In gen2 and gen3 it marks a battle waiting for a
+      replacement before the end of turn. It is carried by the state text and
+      by the results of applying and reversing instructions.
+
 .. autoclass:: Side
 
    Represents a Side
@@ -326,6 +332,11 @@ and the range of each value.
        in the high nibble and the turns (1-8) in the low one. The other turns are 0-8 and
        the source is 0-12.
    :type timed: List[int]
+   :param partial_trap_lock: In gen1, the partial trapping move that this side must repeat
+       while the active Pokémon of the other side is `partiallytrapped`: move slot (0-3), uses
+       so far (1-4) and damage of each use. `None` when there is no such lock. Other
+       generations reject a value.
+   :type partial_trap_lock: Optional[Tuple[int, int, int]]
 
 .. autoclass:: PokemonIndex
 
