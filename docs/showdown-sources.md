@@ -120,6 +120,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
 | `ability_modify_attack_against`, moves that do not reach the foe in singles | `sim/battle-actions.ts:554-560,900-909`, `data/abilities.ts:2450-2460` |
 | `ability_modify_attack_being_used`, Stench and Toxic Chain | `data/abilities.ts:4613-4627,5102-5110` |
+| `aura_base_power_modifier` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
+| `ability_modify_attack_being_used`, category, defense target, auras and fainted user | `data/abilities.ts:342-354,384-396,1330-1338,1771-1778,4397-4403,4741-4763,4831-4843,5090-5098`, `data/mods/champions/abilities.ts:118-124`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |
+| `ability_modify_attack_against`, defense target and gen4 absorption | `data/abilities.ts:1579-1586,1698-1705,2344-2352,2535-2542,4647-4655`, `data/mods/gen4/abilities.ts:269-273,488-492` |
 
 ## src/genx/choice_effects.rs
 
@@ -134,6 +137,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `calculate_damage`, Unseen Fist and Piercing Drill through a shield | `data/mods/champions/abilities.ts:83,126-133`, `data/abilities.ts:3283-3290`, `data/mods/champions/scripts.ts:471-478`, `sim/battle.ts:1324-1333` |
+| `volatile_status_modifier`, Protosynthesis and Quark Drive defense target | `data/abilities.ts:3548-3565,3685-3702` |
 
 ## src/genx/doubles/targets.rs
 
@@ -767,3 +771,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `a_pivot_user_that_faints_to_rocky_helmet_finishes_the_turn_without_switching` | `data/items.ts:5327-5332`, `sim/pokemon.ts:1603-1608`, `sim/battle.ts:2924-2958` |
 | `a_pivot_at_the_horizon_includes_the_pending_foe_action` | `sim/battle-actions.ts:1370-1372`, `sim/battle.ts:2954-2985` |
 | `a_baton_pass_finishes_its_turn_with_the_residuals` | `sim/battle.ts:3019-3022,3081-3095`, `data/mods/gen2/scripts.ts:139` |
+
+## tests/test_singles_ability_modifiers.rs
+
+| Function | Sources |
+| --- | --- |
+| `storm_drain_absorbs_only_from_gen5`, `lightning_rod_absorbs_only_from_gen5` | `data/abilities.ts:2344-2352,4647-4655`, `data/mods/gen4/abilities.ts:269-273,488-492` |
+| `guts_and_toxic_boost_only_boost_physical_moves_and_champions_toxic_boost_doubles`, `flare_boost_and_solar_power_only_boost_special_moves_and_solar_power_uses_harsh_sun`, `battery_does_not_boost_its_holder_in_singles` | `data/abilities.ts:342-354,1330-1338,1771-1778,4397-4403,5090-5098`, `data/mods/champions/abilities.ts:118-124` |
+| `psyshock_and_secret_sword_use_defense_modifiers_not_special_defense_modifiers` | `data/abilities.ts:384-396,1579-1586,1698-1705,2535-2542,3548-3565,3685-3702,4831-4843` |
+| `dark_aura_and_fairy_aura_apply_once_from_either_side_and_invert_with_aura_break` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
+| `fainted_self_ko_user_does_not_apply_field_abilities_or_count_for_supreme_overlord` | `data/abilities.ts:384-396,836-851,1267-1282,4741-4763,4831-4843`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |

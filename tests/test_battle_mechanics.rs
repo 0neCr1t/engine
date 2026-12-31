@@ -18421,6 +18421,7 @@ fn test_moongeistbeam_into_ice_scales() {
 }
 
 #[test]
+#[cfg(not(feature = "gen4"))]
 fn test_lightning_rod() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::LIGHTNINGROD;
@@ -18555,6 +18556,7 @@ fn test_waterbubble_boost() {
 }
 
 #[test]
+#[cfg(not(feature = "gen4"))]
 fn test_lightning_rod_versus_status_move() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::LIGHTNINGROD;
@@ -22562,6 +22564,7 @@ fn test_thermal_exchange() {
 }
 
 #[test]
+#[cfg(not(feature = "gen4"))]
 fn test_stormdrain() {
     let mut state = State::default();
     state.side_two.get_active().ability = Abilities::STORMDRAIN;
