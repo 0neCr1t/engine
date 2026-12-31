@@ -1133,6 +1133,21 @@ fn residual_speed_ties_branch_only_when_observable() {
         assert_eq!(side.pokemon[PokemonIndex::P1].hp, 90);
     }
 
+    #[cfg(not(feature = "gen4"))]
+    {
+        let mut state = battle();
+        for side in [&mut state.side_one, &mut state.side_two] {
+            for index in [PokemonIndex::P0, PokemonIndex::P1] {
+                let pokemon = &mut side.pokemon[index];
+                pokemon.speed = 100;
+                pokemon.ability = Abilities::HEALER;
+                pokemon.item = Items::LEFTOVERS;
+                pokemon.hp = 100;
+            }
+        }
+        assert_eq!(turn(&mut state, PASS, PASS).len(), 1);
+    }
+
     state.side_one.pokemon[PokemonIndex::P0].hp = 1;
     state.side_one.pokemon[PokemonIndex::P0].item = Items::NONE;
     let branches = turn(&mut state, PASS, PASS);
@@ -2031,4 +2046,137 @@ fn terrain_seed_is_consumed_at_max_defense_and_triggers_unburden() {
         .side_one
         .volatile_statuses
         .contains(&Volatile::UNBURDEN));
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn faster_position_takes_its_whole_recovery_order_before_the_slower_one() {
+    use poke_engine::engine::state::Weather;
+    use poke_engine::instruction::{ChangeStatusInstruction, DamageInstruction, HealInstruction};
+    let mut state = battle();
+    state.terrain.terrain_type = Terrain::GRASSYTERRAIN;
+    state.terrain.turns_remaining = 4;
+    state.side_one.pokemon[PokemonIndex::P0].hp = 100;
+    state.side_two.pokemon[PokemonIndex::P0].item = Items::BLACKSLUDGE;
+    let slow_grassy_heal = Instruction::Heal(HealInstruction {
+        side_ref: SideReference::SideOne,
+        heal_amount: 10,
+    });
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    assert_eq!(
+        branches[0].instruction_list,
+        [
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 20,
+            }),
+            slow_grassy_heal.clone(),
+            Instruction::DecrementTerrainTurnsRemaining,
+        ]
+    );
+
+    state.weather.weather_type = Weather::RAIN;
+    state.weather.turns_remaining = 4;
+    let fast = &mut state.side_two.pokemon[PokemonIndex::P0];
+    fast.ability = Abilities::HYDRATION;
+    fast.status = PokemonStatus::BURN;
+    fast.item = Items::LEFTOVERS;
+    fast.hp = 100;
+    let fast_heal = Instruction::Heal(HealInstruction {
+        side_ref: SideReference::SideTwo,
+        heal_amount: 10,
+    });
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(branches.len(), 1);
+    assert_eq!(
+        branches[0].instruction_list,
+        [
+            Instruction::DecrementWeatherTurnsRemaining,
+            fast_heal.clone(),
+            Instruction::ChangeStatus(ChangeStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                pokemon_index: PokemonIndex::P0,
+                old_status: PokemonStatus::BURN,
+                new_status: PokemonStatus::NONE,
+            }),
+            fast_heal,
+            slow_grassy_heal,
+            Instruction::DecrementTerrainTurnsRemaining,
+        ]
+    );
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn faster_orb_acts_before_the_slower_speed_boost_and_bad_dreams() {
+    use poke_engine::instruction::{BoostInstruction, ChangeStatusInstruction, DamageInstruction};
+    use poke_engine::state::PokemonBoostableStat;
+    let burned = Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref: SideReference::SideTwo,
+        pokemon_index: PokemonIndex::P0,
+        old_status: PokemonStatus::NONE,
+        new_status: PokemonStatus::BURN,
+    });
+
+    let mut state = battle();
+    state.side_two.pokemon[PokemonIndex::P0].item = Items::FLAMEORB;
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::SPEEDBOOST;
+    let branches = turn(&mut state, PASS, PASS);
+    assert_eq!(
+        branches[0].instruction_list,
+        [
+            burned.clone(),
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideOne,
+                stat: PokemonBoostableStat::Speed,
+                amount: 1,
+            }),
+        ]
+    );
+
+    let mut state = battle();
+    state.side_two.pokemon[PokemonIndex::P0].item = Items::FLAMEORB;
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::BADDREAMS;
+    state.side_two.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+    let dreams = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: 20,
+    });
+    let branches = turn(&mut state, PASS, PASS);
+    let list = &branches[0].instruction_list;
+    let position = |wanted: &Instruction| list.iter().position(|i| i == wanted).unwrap();
+    assert!(position(&burned) < position(&dreams), "{:?}", list);
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn a_berry_is_eaten_after_the_bad_dreams_of_a_slower_position() {
+    let mut state = battle();
+    let fast = &mut state.side_two.pokemon[PokemonIndex::P0];
+    fast.status = PokemonStatus::SLEEP;
+    fast.item = Items::SITRUSBERRY;
+    fast.hp = 90;
+    state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::BADDREAMS;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].hp, 110);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].item, Items::NONE);
+}
+
+#[cfg(not(any(feature = "gen4", feature = "gen5", feature = "gen6")))]
+#[test]
+fn a_form_change_comes_before_the_berry() {
+    let mut state = battle();
+    let minior = &mut state.side_one.pokemon[PokemonIndex::P0];
+    minior.id = PokemonName::MINIORMETEOR;
+    minior.ability = Abilities::SHIELDSDOWN;
+    minior.item = Items::SITRUSBERRY;
+    minior.status = PokemonStatus::BURN;
+    minior.hp = minior.maxhp / 2 + 1;
+    let branches = turn(&mut state, PASS, PASS);
+    let after = apply(&state, &branches[0]);
+    let minior = &after.side_one.pokemon[PokemonIndex::P0];
+    assert_eq!(minior.item, Items::NONE);
+    assert_eq!(minior.id, PokemonName::MINIOR);
 }

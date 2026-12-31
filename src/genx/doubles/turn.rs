@@ -25,12 +25,12 @@ use crate::engine::generate_instructions::{
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
     doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active, doubles_move_is_locked,
-    doubles_move_type, finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
-    generate_instructions_from_move, generate_instructions_from_move_impl,
-    generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
-    mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
+    doubles_move_type, finish_doubles_move, focused_action_speed, generate_doubles_hit,
+    generate_doubles_switch_in, generate_instructions_from_move,
+    generate_instructions_from_move_impl, generate_instructions_from_switch, has_stalling_shield,
+    install_switch, mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
     place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, retry_trace, roster_source_code,
+    push_and_apply, remove_doubles_guards, reset_damage_dealt, retry_trace, roster_source_code,
     set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
     DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
@@ -424,24 +424,6 @@ fn key(state: &mut State, position: BattlePosition, actor: &Actor) -> Key {
             speed,
         }
     })
-}
-
-pub(crate) fn focused_action_speed(state: &State, side_ref: &SideReference) -> i16 {
-    let speed = get_effective_speed(state, side_ref);
-    if cfg!(any(feature = "gen4", feature = "champions")) {
-        if state.trick_room.active {
-            speed.saturating_neg()
-        } else {
-            speed
-        }
-    } else {
-        let speed = speed.min(10000);
-        (if state.trick_room.active {
-            10000 - speed
-        } else {
-            speed
-        }) & 0x1fff
-    }
 }
 
 fn compute_keys(turn: &Turn, state: &mut State, branch: &mut Branch) {
@@ -2679,6 +2661,18 @@ fn finish_legacy(
     out.push(branch.ins);
 }
 
+fn clear_damage_dealt(state: &mut State, ins: &mut StateInstructions) {
+    for pos in (0..4).map(position) {
+        focused(state, ins, &pos, |state, ins| {
+            let start = ins.instruction_list.len();
+            reset_damage_dealt(state.get_side(&pos.side), &pos.side, ins);
+            for instruction in &ins.instruction_list[start..] {
+                state.apply_one_instruction(instruction);
+            }
+        });
+    }
+}
+
 fn clear_received_damage(state: &mut State, ins: &mut StateInstructions) {
     for pos in (0..4).map(position) {
         let side = state.get_side_immutable(&pos.side);
@@ -3102,6 +3096,9 @@ fn resolve_side_actions(
                 amount: -1,
             }),
         );
+    }
+    if kind == Kind::Normal && state.use_damage_dealt {
+        clear_damage_dealt(state, &mut ins);
     }
     let mut actors = [None, None, None, None];
     let mut quashed = 0;

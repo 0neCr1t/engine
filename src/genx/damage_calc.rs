@@ -1,7 +1,7 @@
 #[cfg(feature = "doubles")]
 use super::abilities::{
-    effective_ability_focused, effective_move_user_ability, effective_partner_ability,
-    ignores_target_ability_with,
+    aura_base_power_modifier, effective_ability_focused, effective_move_user_ability,
+    effective_partner_ability, ignores_target_ability_with,
 };
 use super::abilities::{ignores_target_ability, Abilities};
 #[cfg(all(feature = "doubles", feature = "champions"))]
@@ -325,13 +325,13 @@ fn volatile_status_modifier(choice: &Choice, attacking_side: &Side, defending_si
     }
     if (def.contains(&PokemonVolatileStatus::PROTOSYNTHESISDEF)
         || def.contains(&PokemonVolatileStatus::QUARKDRIVEDEF))
-        && choice.category == MoveCategory::Physical
+        && !choice.targets_special_defense()
     {
         modifier /= 1.3;
     }
     if (def.contains(&PokemonVolatileStatus::PROTOSYNTHESISSPD)
         || def.contains(&PokemonVolatileStatus::QUARKDRIVESPD))
-        && choice.category == MoveCategory::Special
+        && choice.targets_special_defense()
     {
         modifier /= 1.3;
     }
@@ -881,17 +881,6 @@ fn poke_round_f32(value: f32, modifier: i32) -> i32 {
 }
 
 #[cfg(feature = "doubles")]
-fn any_unignored_active_has_ability(
-    abilities: &[Abilities; 6],
-    choice: &Choice,
-    ability: Abilities,
-) -> bool {
-    abilities[0] == ability
-        || (abilities[1..].contains(&ability)
-            && !ignores_target_ability_with(abilities[0], choice, &ability))
-}
-
-#[cfg(feature = "doubles")]
 fn flower_gift_count(side: &Side, abilities: &[Abilities]) -> u8 {
     IntoIterator::into_iter([Some(side.get_active_immutable()), side.partner()])
         .zip(abilities)
@@ -1022,17 +1011,8 @@ fn doubles_base_power(
     if atk_ab == Abilities::TOUGHCLAWS && choice.flags.contact {
         bp_mod = chain_mod(bp_mod, 5325);
     }
-    let aura_ability = match choice.move_type {
-        PokemonType::FAIRY => Some(Abilities::FAIRYAURA),
-        PokemonType::DARK => Some(Abilities::DARKAURA),
-        _ => None,
-    };
-    if let Some(aura) = aura_ability {
-        if any_unignored_active_has_ability(abilities, choice, aura) {
-            let aura_break =
-                any_unignored_active_has_ability(abilities, choice, Abilities::AURABREAK);
-            bp_mod = chain_mod(bp_mod, if aura_break { 3072 } else { 5448 });
-        }
+    if let Some(aura_break) = aura_base_power_modifier(abilities[0], abilities, choice) {
+        bp_mod = chain_mod(bp_mod, if aura_break { 3072 } else { 5448 });
     }
     if atk_ab == Abilities::FLAREBOOST
         && attacker.status == PokemonStatus::BURN

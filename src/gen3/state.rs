@@ -289,7 +289,7 @@ impl Pokemon {
                 }
                 true
             }
-            PokemonVolatileStatus::TRAPPED => {
+            PokemonVolatileStatus::NIGHTMARE | PokemonVolatileStatus::TRAPPED => {
                 if active_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
                     return false;
                 }
@@ -759,13 +759,11 @@ impl State {
     }
 
     pub fn weather_is_active(&self, weather: &Weather) -> bool {
-        let s1_active = self.side_one.get_active_immutable();
-        let s2_active = self.side_two.get_active_immutable();
-        &self.weather.weather_type == weather
-            && s1_active.ability != Abilities::AIRLOCK
-            && s1_active.ability != Abilities::CLOUDNINE
-            && s2_active.ability != Abilities::AIRLOCK
-            && s2_active.ability != Abilities::CLOUDNINE
+        let suppressed = [&self.side_one, &self.side_two].iter().any(|side| {
+            let active = side.get_active_immutable();
+            active.hp > 0 && matches!(active.ability, Abilities::AIRLOCK | Abilities::CLOUDNINE)
+        });
+        &self.weather.weather_type == weather && !suppressed
     }
 
     fn _state_contains_any_move(&self, moves: &[Choices]) -> bool {
