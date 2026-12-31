@@ -1360,7 +1360,48 @@ fn an_aborted_move_that_cannot_repeat_stays_available() {
 
 #[test]
 fn protect_counts_a_recharging_ally_as_pending() {
-    use poke_engine::engine::state::PokemonVolatileStatus;
+    let protections: &[Choices] = if cfg!(feature = "gen4") {
+        &[Choices::PROTECT, Choices::ENDURE]
+    } else {
+        &[Choices::PROTECT, Choices::ENDURE, Choices::WIDEGUARD]
+    };
+
+    for &protection in protections {
+        for recharging in [false, true] {
+            let mut state = battle();
+            for index in [PokemonIndex::P2, PokemonIndex::P3] {
+                let mon = &mut state.side_two.pokemon[index];
+                mon.level = 50;
+                mon.hp = 200;
+                mon.maxhp = 200;
+                mon.speed = 100;
+            }
+            moves(&mut state, [protection, Choices::NONE], [Choices::NONE; 2]);
+            if recharging {
+                state.side_one.swap_slots();
+                state
+                    .side_one
+                    .volatile_statuses
+                    .insert(PokemonVolatileStatus::MUSTRECHARGE);
+                state.side_one.swap_slots();
+            }
+            let foe_switches = [
+                SlotChoice {
+                    choice: MoveChoice::Switch(PokemonIndex::P2),
+                    target: SlotTarget::None,
+                },
+                SlotChoice {
+                    choice: MoveChoice::Switch(PokemonIndex::P3),
+                    target: SlotTarget::None,
+                },
+            ];
+            let branches = simulate(&state, [SELF, PASS], foe_switches);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                assert_eq!(after.side_one.side_conditions.protect, i8::from(recharging));
+            }
+        }
+    }
 
     for recharging in [false, true] {
         let mut state = battle();
@@ -1370,12 +1411,10 @@ fn protect_counts_a_recharging_ally_as_pending() {
             [Choices::NONE; 2],
         );
         if recharging {
-            state.side_one.swap_slots();
             state
-                .side_one
+                .side_two
                 .volatile_statuses
                 .insert(PokemonVolatileStatus::MUSTRECHARGE);
-            state.side_one.swap_slots();
         }
         let branches = simulate(&state, [SELF, PASS], [PASS; 2]);
         assert!(!branches.is_empty());
