@@ -1,8 +1,9 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, focused_abilities, ignores_target_ability_with, move_modifier_abilities,
-    remove_unburden, usable_ability, Abilities,
+    ability_on_switch_out, end_fainted_strong_weather, focused_abilities,
+    ignores_target_ability_with, move_modifier_abilities, remove_unburden, usable_ability,
+    Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
@@ -413,22 +414,10 @@ pub(crate) fn install_switch(
             .volatile_statuses
             .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
     {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::RemoveVolatileStatus(
-                RemoveVolatileStatusInstruction {
-                    side_ref: switching_side_ref.get_other_side(),
-                    volatile_status: PokemonVolatileStatus::PARTIALLYTRAPPED,
-                },
-            ));
-        opposite_side
-            .volatile_statuses
-            .remove(&PokemonVolatileStatus::PARTIALLYTRAPPED);
-        opposite_side.set_timed_volatile(
-            PokemonVolatileStatus::PARTIALLYTRAPPED,
-            0,
+        free_partially_trapped(
+            opposite_side,
             switching_side_ref.get_other_side(),
-            &mut incoming_instructions.instruction_list,
+            incoming_instructions,
         );
     }
     if opposite_side
@@ -6214,6 +6203,7 @@ fn singles_slot(
     for side_ref in sides {
         for &step in steps {
             singles_residual(state, side_ref, step, ins);
+            end_fainted_strong_weather(state, ins);
         }
     }
 }
@@ -6399,8 +6389,16 @@ fn singles_residual(
             singles_leech_seed(state, side_ref, ins);
         }
         Bind => {
+            let trapper_fainted = state
+                .get_side_immutable(&side_ref.get_other_side())
+                .get_active_immutable()
+                .hp
+                == 0;
             let side = state.get_side(&side_ref);
             tick_timed_volatile(side, side_ref, V::PARTIALLYTRAPPED, ins);
+            if trapper_fainted && side.volatile_statuses.contains(&V::PARTIALLYTRAPPED) {
+                free_partially_trapped(side, side_ref, ins);
+            }
             if side.volatile_statuses.contains(&V::PARTIALLYTRAPPED) {
                 let active = side.get_active();
                 let damage_amount = cmp::min(
@@ -6499,9 +6497,6 @@ fn singles_status_residual(
     let (side, other) = state.get_both_sides(&side_ref);
     let toxic_count = side.side_conditions.toxic_count;
     let active = side.get_active();
-    if active.ability == Abilities::MAGICGUARD {
-        return;
-    }
     let toxic = active.status == PokemonStatus::TOXIC;
     let poison_heal =
         active.status != PokemonStatus::BURN && active.ability == Abilities::POISONHEAL;
@@ -6514,7 +6509,7 @@ fn singles_status_residual(
         PokemonStatus::TOXIC => (f32::from(toxic_count) + 1.0) / 16.0,
         _ => 0.125,
     };
-    if !poison_heal || (toxic && gas) {
+    if active.ability != Abilities::MAGICGUARD && (!poison_heal || (toxic && gas)) {
         let damage_amount =
             cmp::min((f32::from(active.maxhp) * damage_factor) as i16, active.hp).max(1);
         active.hp -= damage_amount;
@@ -6619,6 +6614,23 @@ fn residual_wish(
             .instruction_list
             .push(decrement_wish_instruction);
     }
+}
+
+fn free_partially_trapped(side: &mut Side, side_ref: SideReference, ins: &mut StateInstructions) {
+    ins.instruction_list.push(Instruction::RemoveVolatileStatus(
+        RemoveVolatileStatusInstruction {
+            side_ref,
+            volatile_status: PokemonVolatileStatus::PARTIALLYTRAPPED,
+        },
+    ));
+    side.volatile_statuses
+        .remove(&PokemonVolatileStatus::PARTIALLYTRAPPED);
+    side.set_timed_volatile(
+        PokemonVolatileStatus::PARTIALLYTRAPPED,
+        0,
+        side_ref,
+        &mut ins.instruction_list,
+    );
 }
 
 fn tick_timed_volatile(
@@ -7642,6 +7654,7 @@ fn residual_events() -> &'static [ResidualEvent] {
                 BadDreams,
                 Yawn,
                 Orb,
+                Berry,
             ]),
             Slot(&[FutureSight]),
             Slot(&[Perish]),
@@ -7656,9 +7669,7 @@ fn residual_events() -> &'static [ResidualEvent] {
         Slot(&[WeatherChip]),
         Slot(&[FutureSight]),
         Slot(&[Wish]),
-        Slot(&[GrassyTerrain]),
-        Slot(&[StatusCure]),
-        Slot(&[RecoveryItem]),
+        Slot(&[GrassyTerrain, StatusCure, RecoveryItem]),
         Slot(&[AquaRing]),
         Slot(&[Ingrain]),
         Slot(&[LeechSeed]),
@@ -7680,9 +7691,9 @@ fn residual_events() -> &'static [ResidualEvent] {
         AURORA_VEIL,
         Field(decrement_trick_room),
         Field(expire_terrain),
-        Slot(&[BadDreams, Harvest, SlowStart, SpeedBoost, Moody]),
-        Slot(&[Orb]),
+        Slot(&[BadDreams, Harvest, SlowStart, SpeedBoost, Moody, Orb]),
         Slot(&[Form]),
+        Slot(&[Berry]),
         Slot(&[Cleanup]),
     ]
 }
@@ -7724,7 +7735,7 @@ fn residual_pending(state: &mut State, pos: &BattlePosition, event: Residual) ->
                 ])
                 || (cfg!(feature = "gen4") && has_ability(&[Abilities::HYDRATION]))
         }
-        FutureSight | Wish | ShedSkin | Sitrus | Berry | Timers => unreachable!(),
+        FutureSight | Wish | ShedSkin | Sitrus | Timers => unreachable!(),
         GrassyTerrain => {
             state.terrain_is_active(&Terrain::GRASSYTERRAIN)
                 && active.hp < active.maxhp
@@ -7775,11 +7786,13 @@ fn residual_pending(state: &mut State, pos: &BattlePosition, event: Residual) ->
         }
         BadDreams => has_ability(&[Abilities::BADDREAMS]),
         Orb => {
+            matches!(active.item, Items::FLAMEORB | Items::TOXICORB)
+                && doubles_item_active(state, *pos)
+        }
+        Berry => {
             matches!(
                 active.item,
-                Items::FLAMEORB
-                    | Items::TOXICORB
-                    | Items::LUMBERRY
+                Items::LUMBERRY
                     | Items::SITRUSBERRY
                     | Items::ASPEARBERRY
                     | Items::CHERIBERRY
@@ -7938,7 +7951,10 @@ fn residual_order_observable(
     let interacting = pending.iter().any(|(pos, _)| {
         steps.iter().any(|&step| match step {
             Residual::LeechSeed => residual_pending(state, pos, step),
-            Residual::StatusCure => effective_ability_at(state, pos) == Abilities::HEALER,
+            Residual::StatusCure => {
+                effective_ability_at(state, pos) == Abilities::HEALER
+                    && residual_pending(state, pos, step)
+            }
             _ => false,
         })
     });
@@ -8032,7 +8048,7 @@ fn run_residual_slot(
             residual_on_focused_slot(state, pos.side, event, ins)
         }),
     }
-    if matches!(event, Residual::Orb) {
+    if matches!(event, Residual::Berry) {
         let start = base.instruction_list.len();
         if let Some(berry) = base.instruction_list[residual_start..start]
             .iter()
@@ -8338,16 +8354,16 @@ fn residual_on_focused_slot(
         }
         RecoveryItem => doubles_residual_heal(state, side_ref, maxhp / 16, ins),
         Orb => {
-            let item = active.item;
-            match item {
-                Items::FLAMEORB => {
-                    doubles_residual_status(state, side_ref, PokemonStatus::BURN, ins)
-                }
-                Items::TOXICORB => {
-                    doubles_residual_status(state, side_ref, PokemonStatus::TOXIC, ins)
-                }
-                _ if !foe_has_unnerve(state, &side_ref) => item_end_of_turn(state, &side_ref, ins),
-                _ => {}
+            let status = if active.item == Items::FLAMEORB {
+                PokemonStatus::BURN
+            } else {
+                PokemonStatus::TOXIC
+            };
+            doubles_residual_status(state, side_ref, status, ins);
+        }
+        Berry => {
+            if !foe_has_unnerve(state, &side_ref) {
+                item_end_of_turn(state, &side_ref, ins);
             }
         }
         Poison => {
@@ -8493,7 +8509,7 @@ fn residual_on_focused_slot(
             residual_protect(state.get_side(&side_ref), &side_ref, ins);
             release_disabled_rampage(state, &side_ref, ins);
         }
-        FutureSight | LeechSeed | Moody | Harvest | ShedSkin | Sitrus | Berry | Timers => {
+        FutureSight | LeechSeed | Moody | Harvest | ShedSkin | Sitrus | Timers => {
             unreachable!()
         }
     }
@@ -8952,6 +8968,7 @@ pub(crate) fn after_move_finish(
     for state_instructions in final_instructions.iter_mut() {
         state.apply_instructions(&state_instructions.instruction_list);
 
+        end_fainted_strong_weather(state, state_instructions);
         for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
             white_herb_after_move(state, side_ref, state_instructions);
         }

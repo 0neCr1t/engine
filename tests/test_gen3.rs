@@ -1620,3 +1620,79 @@ fn test_gen3_nightmare_fails_against_a_substitute() {
         }]
     );
 }
+
+#[test]
+fn test_fainted_air_lock_no_longer_suppresses_the_weather() {
+    for suppressor in [Abilities::CLOUDNINE, Abilities::AIRLOCK] {
+        let mut state = State::default();
+        state.weather.weather_type = Weather::SAND;
+        state.weather.turns_remaining = 5;
+        state.side_two.get_active().ability = suppressor;
+        state.side_two.get_active().hp = 1;
+        for index in [
+            PokemonIndex::P1,
+            PokemonIndex::P2,
+            PokemonIndex::P3,
+            PokemonIndex::P4,
+            PokemonIndex::P5,
+        ] {
+            state.side_two.pokemon[index].hp = 0;
+        }
+
+        let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::TACKLE,
+            Choices::SPLASH,
+        );
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 1,
+                }),
+                Instruction::DecrementWeatherTurnsRemaining,
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 6,
+                }),
+            ],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions, "{suppressor:?}");
+    }
+}
+
+#[test]
+fn test_rain_dish_heals_once_air_lock_faints_to_poison() {
+    let mut state = State::default();
+    state.weather.weather_type = Weather::RAIN;
+    state.weather.turns_remaining = 5;
+    state.side_one.get_active().ability = Abilities::RAINDISH;
+    state.side_one.get_active().hp = 50;
+    state.side_two.get_active().ability = Abilities::AIRLOCK;
+    state.side_two.get_active().status = PokemonStatus::POISON;
+    state.side_two.get_active().hp = 1;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::DecrementWeatherTurnsRemaining,
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 1,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: 6,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
