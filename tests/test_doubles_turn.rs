@@ -11,13 +11,14 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
 };
+#[cfg(not(feature = "gen4"))]
+use poke_engine::instruction::{
+    ApplyVolatileStatusInstruction, RemoveVolatileStatusInstruction, SetSavedMoveTargetInstruction,
+    SetSecondMoveSwitchOutMoveInstruction, SwitchInstruction,
+};
 use poke_engine::instruction::{
     BoostInstruction, ChangeDamageDealtDamageInstruction, ChangeStatusInstruction,
     DamageInstruction, DecrementPPInstruction, HealInstruction, Instruction, StateInstructions,
-};
-#[cfg(not(feature = "gen4"))]
-use poke_engine::instruction::{
-    SetSavedMoveTargetInstruction, SetSecondMoveSwitchOutMoveInstruction, SwitchInstruction,
 };
 use poke_engine::state::{
     ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, Side,
@@ -432,6 +433,14 @@ fn test_ejected_pokemon_drops_its_pending_action_when_replaced() {
                 side_ref: S2,
                 previous_index: [PokemonIndex::P0, PokemonIndex::P1][ejected],
                 next_index: PokemonIndex::P2,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: S2,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: S2,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
             }),
         ];
         if ejected == 1 {
