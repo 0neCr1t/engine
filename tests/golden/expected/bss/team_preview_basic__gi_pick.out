@@ -1,0 +1,14 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		Switch SideOne: P0 -> P2
+		Switch SideTwo: P0 -> P3
+		TeamPreviewFaintIndex: SideOne, P0
+		TeamPreviewFaintIndex: SideOne, P1
+		TeamPreviewFaintIndex: SideOne, P5
+		TeamPreviewFaintIndex: SideTwo, P0
+		TeamPreviewFaintIndex: SideTwo, P1
+		TeamPreviewFaintIndex: SideTwo, P2
+		ToggleTeamPreview
+

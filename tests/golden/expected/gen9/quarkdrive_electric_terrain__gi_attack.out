@@ -1,0 +1,30 @@
+Index: 0
+StateInstruction: 
+	Percentage: 62.291664
+	Instructions:
+		Damage SideOne: 93
+		Damage SideTwo: 100
+		DecrementTerrainTurnsRemaining
+		ChangeItem SideOne: BOOSTERENERGY -> NONE
+		ChangeTerrain: ELECTRICTERRAIN,0 -> NONE,0
+
+Index: 1
+StateInstruction: 
+	Percentage: 15.572916
+	Instructions:
+		Damage SideOne: 93
+		Boost SideOne SpecialDefense: -1
+		Damage SideTwo: 100
+		DecrementTerrainTurnsRemaining
+		ChangeItem SideOne: BOOSTERENERGY -> NONE
+		ChangeTerrain: ELECTRICTERRAIN,0 -> NONE,0
+
+Index: 2
+StateInstruction: 
+	Percentage: 22.135418
+	Instructions:
+		Damage SideOne: 100
+		DecrementTerrainTurnsRemaining
+		ChangeItem SideOne: BOOSTERENERGY -> NONE
+		ChangeTerrain: ELECTRICTERRAIN,0 -> NONE,0
+

@@ -15,6 +15,8 @@ on top of a genx engine.
 | `src/search.rs`, `src/mcts.rs`, `src/mcts_threaded.rs` | Expectiminimax and both MCTS implementations. |
 | `src/io.rs`, `src/main.rs`, `data/benchmark.rs` | CLI, REPL, and benchmark. |
 | `poke-engine-py/` | PyO3 extension, Python API, type stubs, and tests. |
+| `parity/bridge/` | Program that answers engine requests of the comparator over standard input and output. |
+| `parity/src/`, `parity/suites/`, `parity/baseline.json` | Comparator of the engine with Pokémon Showdown, its fixed battles and the known divergences: [parity/README.md](../parity/README.md). |
 
 ## Generated data
 
@@ -36,3 +38,7 @@ on top of a genx engine.
   `calculate_both_damage_rolls`.
 - The Python crate is a workspace member that depends on the root crate and
   forwards its features; it holds no battle mechanics.
+- `parity/` depends on the engine and nothing depends on it. The bridge is a
+  crate with its own workspace, and the root package excludes the folder.
+  Differences with Showdown are recorded in the baseline, never compensated in
+  the comparator.
