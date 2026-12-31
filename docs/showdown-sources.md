@@ -53,6 +53,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
+| `generate_instructions_from_damage` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 
@@ -357,6 +358,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
 | `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
 | `champions_move_data_overrides_bp_accuracy_flags_and_secondaries` | `data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035` |
+| `destiny_bond_only_faints_an_opposing_attacker` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
 
 ## tests/test_doubles_perf.rs
 
