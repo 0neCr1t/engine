@@ -97,6 +97,8 @@ pub enum Instruction {
     #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
     TeamPreviewFaintIndex(SideReference, PokemonIndex, PokemonName, i16),
     ToggleTeamPreview,
+    #[cfg(any(feature = "gen2", feature = "gen3"))]
+    ToggleEndOfTurnPending,
     #[cfg(feature = "doubles")]
     ChangeSideOneDamageReceived([u16; 2]),
     #[cfg(feature = "doubles")]
@@ -377,6 +379,8 @@ impl fmt::Debug for Instruction {
             Instruction::ToggleTeamPreview => {
                 write!(f, "ToggleTeamPreview")
             }
+            #[cfg(any(feature = "gen2", feature = "gen3"))]
+            Instruction::ToggleEndOfTurnPending => write!(f, "ToggleEndOfTurnPending"),
             #[cfg(feature = "doubles")]
             Instruction::ChangeSideOneDamageReceived(change) => {
                 write!(f, "ChangeDamageReceived SideOne {:?}", change)
