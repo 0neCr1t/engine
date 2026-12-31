@@ -18,7 +18,8 @@ use super::generate_instructions::{
 };
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{
-    apply_boost_focused, damage_after_survival, doubles_active_is_grounded, Gen4FocusSash,
+    apply_boost_focused, damage_after_survival, doubles_active_is_grounded,
+    knocked_out_destiny_bond_foe, Gen4FocusSash,
 };
 use super::items::{change_held_item, get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
@@ -2705,7 +2706,7 @@ pub(super) fn run_beat_up_doubles(
         }
     }
     if state.get_side_immutable(&def_ref).get_active_immutable().hp <= 0 {
-        if dealt_any {
+        if dealt_any && !knocked_out_destiny_bond_foe(state, *attacking_side_ref, choice) {
             let user = state
                 .get_side_immutable(attacking_side_ref)
                 .get_active_immutable();
