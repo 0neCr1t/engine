@@ -1,8 +1,6 @@
 use super::abilities::Abilities;
 use super::generate_instructions::add_remove_status_instructions;
-use super::items::{
-    get_choice_move_disable_instructions, lock_received_choice_item, release_choice_lock, Items,
-};
+use super::items::{lock_received_choice_item, release_choice_lock, Items};
 use super::state::{PokemonVolatileStatus, Weather};
 use crate::choices::{Boost, Choice, Choices, Heal, MoveCategory, MoveTarget, StatBoosts};
 use crate::instruction::{
@@ -58,6 +56,7 @@ pub fn modify_choice(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -130,7 +129,7 @@ pub fn modify_choice(
         }
         Choices::THUNDER => {
             if state.weather_is_active(&Weather::RAIN) {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             } else if state.weather_is_active(&Weather::SUN) {
                 attacker_choice.accuracy = 50.0;
             }
@@ -182,7 +181,6 @@ pub fn choice_after_damage_hit(
     hit_sub: bool,
 ) {
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
-    let attacker_active = attacking_side.get_active();
     if choice.flags.recharge {
         let instruction = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: attacking_side_ref.clone(),
@@ -192,15 +190,6 @@ pub fn choice_after_damage_hit(
         attacking_side
             .volatile_statuses
             .insert(PokemonVolatileStatus::MUSTRECHARGE);
-    } else if attacker_active.ability == Abilities::TRUANT {
-        let instruction = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
-            side_ref: attacking_side_ref.clone(),
-            volatile_status: PokemonVolatileStatus::TRUANT,
-        });
-        instructions.instruction_list.push(instruction);
-        attacking_side
-            .volatile_statuses
-            .insert(PokemonVolatileStatus::TRUANT);
     }
     match choice.move_id {
         Choices::KNOCKOFF => {
@@ -327,20 +316,6 @@ pub fn choice_before_move(
             attacker.hp = 0;
         }
         _ => {}
-    }
-    let attacking_side = state.get_side(attacking_side_ref);
-    let attacker = attacking_side.get_active();
-    if let Some(choice_volatile_status) = &choice.volatile_status {
-        if choice_volatile_status.volatile_status == PokemonVolatileStatus::LOCKEDMOVE
-            && choice_volatile_status.target == MoveTarget::User
-        {
-            let ins =
-                get_choice_move_disable_instructions(attacker, attacking_side_ref, &choice.move_id);
-            for i in ins {
-                state.apply_one_instruction(&i);
-                instructions.instruction_list.push(i);
-            }
-        }
     }
 }
 

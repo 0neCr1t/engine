@@ -25,8 +25,8 @@ use crate::engine::generate_instructions::{
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
     doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active, doubles_move_is_locked,
-    doubles_move_type, finish_doubles_move, focused_action_speed, generate_doubles_hit,
-    generate_doubles_switch_in, generate_instructions_from_move,
+    doubles_move_type, end_interrupted_rampage, finish_doubles_move, focused_action_speed,
+    generate_doubles_hit, generate_doubles_switch_in, generate_instructions_from_move,
     generate_instructions_from_move_impl, generate_instructions_from_switch, has_stalling_shield,
     install_switch, mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
     place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
@@ -1587,6 +1587,15 @@ fn run_target_set(
         targets.apparent.as_slice()
     };
     let auxiliary = auxiliary();
+    if !field_or_side
+        && recipients
+            .iter()
+            .all(|target| state.active_at(target).is_none() || is_commanding(state, target))
+    {
+        focused(state, &mut ins, &actor, |state, ins| {
+            end_interrupted_rampage(state, actor.side, ins)
+        });
+    }
     state.reverse_instructions(&ins.instruction_list);
     let smart = is_smart_target(&choice, &targets);
     choice.spread_hit = targets.apparent.len() > 1 && !smart;
@@ -1992,6 +2001,9 @@ fn execute_ready_move(
     let mut executions = Vec::new();
     let mut outcomes = Vec::new();
     for mut choice in choices {
+        if external && !locked && choice.move_id.is_rampage() {
+            choice.volatile_status = None;
+        }
         if called_by_sleep_talk && choice.move_id != Choices::SLEEPTALK {
             choice.sleep_talk_move = true;
             choice.prankster_boosted = prankster_boosted;
@@ -2650,7 +2662,23 @@ fn switch_step(
                     let source = roster_source_code(position.side, leaving);
                     clear_linked_residuals(state, source, &mut branch.ins);
                 }
+                set_saved_action(
+                    state,
+                    &mut branch.ins,
+                    &position,
+                    Choices::NONE,
+                    SlotTarget::None,
+                );
                 focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
+                    if turn.kind == Kind::ResidualSwitch {
+                        set_doubles_side_condition(
+                            state,
+                            position.side,
+                            PokemonSideCondition::Protect,
+                            0,
+                            ins,
+                        );
+                    }
                     install_switch(state, actor.choice.switch_id, position.side, ins);
                 });
                 if cfg!(feature = "gen4") {

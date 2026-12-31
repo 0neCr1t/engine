@@ -2,14 +2,11 @@
 use super::choice_effects::starts_charging;
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
-    add_remove_status_instructions, apply_boost_focused, apply_boost_instruction, push_and_apply,
-    set_terrain, set_weather,
+    add_remove_status_instructions, apply_boost_focused, apply_boost_instruction,
+    get_active_protosynthesis, get_active_quarkdrive, push_and_apply, set_terrain, set_weather,
 };
 #[cfg(feature = "doubles")]
-use super::generate_instructions::{
-    combine_duplicate_instructions, get_active_protosynthesis, get_active_quarkdrive,
-    get_effective_speed,
-};
+use super::generate_instructions::{combine_duplicate_instructions, get_effective_speed};
 #[cfg(feature = "doubles")]
 use super::items::{ability_shield_active, activate_mirror_herb, has_ability_shield};
 use super::items::{change_held_item, get_choice_move_disable_instructions, Items};
@@ -28,10 +25,10 @@ use crate::instruction::{
 };
 use crate::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
-use crate::state::{is_doubles_state, BattlePosition, PokemonIndex};
+use crate::state::{is_doubles_state, BattlePosition};
 use crate::state::{
-    Pokemon, PokemonBoostableStat, PokemonSideCondition, PokemonStatus, PokemonType, Side,
-    SideReference, State, VolatileStatusBitset, DISABLE_TIMER,
+    Pokemon, PokemonBoostableStat, PokemonIndex, PokemonSideCondition, PokemonStatus, PokemonType,
+    Side, SideReference, State, VolatileStatusBitset, DISABLE_TIMER,
 };
 use std::cmp;
 
@@ -374,6 +371,7 @@ define_enum_with_from_str! {
         EELEVATE,
         FIREMANE,
         AURAGUARD,
+        SPECIALORDER,
     },
     default = NONE
 }
@@ -638,30 +636,23 @@ pub fn focused_abilities(
     side_ref: &SideReference,
 ) -> (Abilities, Option<Abilities>, Abilities) {
     #[cfg(feature = "doubles")]
-    if is_doubles_state(state) {
-        return (
-            effective_ability_focused(state, side_ref),
-            Some(effective_partner_ability(state, side_ref)),
-            effective_ability_focused(state, &side_ref.get_other_side()),
-        );
-    }
-    let (own_side, foe_side) = state.get_both_sides_immutable(side_ref);
+    let partner = is_doubles_state(state).then(|| effective_partner_ability(state, side_ref));
+    #[cfg(not(feature = "doubles"))]
+    let partner = None;
     (
-        usable_ability(own_side.get_active_immutable()),
-        None,
-        usable_ability(foe_side.get_active_immutable()),
+        effective_ability_focused(state, side_ref),
+        partner,
+        effective_ability_focused(state, &side_ref.get_other_side()),
     )
 }
 
-fn hook_abilities(
-    state: &State,
-    side_ref: &SideReference,
-    own_gas_skips: bool,
-) -> Option<(Abilities, Abilities)> {
-    let (own, partner, foe) = focused_abilities(state, side_ref);
-    let singles_gas =
-        foe == Abilities::NEUTRALIZINGGAS || (own_gas_skips && own == Abilities::NEUTRALIZINGGAS);
-    (partner.is_some() || !singles_gas).then_some((own, foe))
+fn hook_abilities(state: &State, side_ref: &SideReference) -> (Abilities, Abilities) {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        let (own, _, foe) = focused_abilities(state, side_ref);
+        return (own, foe);
+    }
+    move_modifier_abilities(state, side_ref)
 }
 
 #[cfg(feature = "doubles")]
@@ -672,7 +663,6 @@ pub const HEALER_CHANCE: f32 = 0.5;
 #[cfg(not(feature = "champions"))]
 pub const HEALER_CHANCE: f32 = 0.3;
 
-#[cfg(feature = "doubles")]
 pub fn ability_cant_suppress(ability: Abilities) -> bool {
     matches!(
         ability,
@@ -775,6 +765,32 @@ fn is_transformed(state: &State, pkmn: &Pokemon, volatiles: &VolatileStatusBitse
     pkmn.transform_original.is_some()
 }
 
+fn singles_ability(side: &Side, gas_suppresses: bool) -> Abilities {
+    let ability = usable_ability(side.get_active_immutable());
+    let suppressed = side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::GASTROACID)
+        || (gas_suppresses && ability != Abilities::NEUTRALIZINGGAS);
+    if suppressed && !ability_cant_suppress(ability) {
+        Abilities::NONE
+    } else {
+        ability
+    }
+}
+
+fn holds_neutralizing_gas(side: &Side) -> bool {
+    side.get_active_immutable().ability == Abilities::NEUTRALIZINGGAS
+        && singles_ability(side, false) == Abilities::NEUTRALIZINGGAS
+}
+
+fn holds_living_neutralizing_gas(side: &Side) -> bool {
+    side.get_active_immutable().hp > 0 && holds_neutralizing_gas(side)
+}
+
+pub(crate) fn singles_field_ability(side: &Side, foe: &Side) -> Abilities {
+    singles_ability(side, holds_living_neutralizing_gas(foe))
+}
+
 #[cfg(feature = "doubles")]
 pub fn slot_volatiles(side: &Side, slot: usize) -> Option<&VolatileStatusBitset> {
     match slot {
@@ -872,15 +888,33 @@ pub fn effective_ability_at(state: &State, position: &BattlePosition) -> Abiliti
     effective_ability_at_excluding(state, position, None)
 }
 
-#[cfg(feature = "doubles")]
 pub fn effective_ability_focused(state: &State, side_ref: &SideReference) -> Abilities {
-    effective_ability_at(
-        state,
-        &BattlePosition {
-            side: *side_ref,
-            slot: 0,
-        },
-    )
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return effective_ability_at(
+            state,
+            &BattlePosition {
+                side: *side_ref,
+                slot: 0,
+            },
+        );
+    }
+    let (side, foe) = state.get_both_sides_immutable(side_ref);
+    singles_field_ability(side, foe)
+}
+
+pub(crate) fn ability_unless_singles_suppressed(
+    state: &State,
+    side_ref: &SideReference,
+) -> Abilities {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return state
+            .get_side_immutable(side_ref)
+            .get_active_immutable()
+            .ability;
+    }
+    effective_ability_focused(state, side_ref)
 }
 
 #[cfg(feature = "doubles")]
@@ -897,15 +931,19 @@ pub(crate) fn effective_move_user_ability(state: &State, side_ref: &SideReferenc
 pub(crate) fn move_modifier_abilities(
     state: &State,
     side_ref: &SideReference,
-) -> Option<(Abilities, Abilities)> {
+) -> (Abilities, Abilities) {
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
-        return Some((
+        return (
             effective_move_user_ability(state, side_ref),
             effective_ability_focused(state, &side_ref.get_other_side()),
-        ));
+        );
     }
-    hook_abilities(state, side_ref, false)
+    let (user, target) = state.get_both_sides_immutable(side_ref);
+    (
+        singles_field_ability(user, target),
+        singles_ability(target, holds_neutralizing_gas(user)),
+    )
 }
 
 #[cfg(feature = "doubles")]
@@ -1745,30 +1783,7 @@ fn neutralizing_gas_on_enter(state: &mut State, instructions: &mut StateInstruct
         }
         if volatiles.contains(&PokemonVolatileStatus::SLOWSTART) {
             run_focused_pos(state, pos, instructions, |state, ins| {
-                let side = state.get_side(&pos.side);
-                if side
-                    .volatile_statuses
-                    .remove_with_check(&PokemonVolatileStatus::SLOWSTART)
-                {
-                    ins.instruction_list.push(Instruction::RemoveVolatileStatus(
-                        RemoveVolatileStatusInstruction {
-                            side_ref: pos.side,
-                            volatile_status: PokemonVolatileStatus::SLOWSTART,
-                        },
-                    ));
-                }
-                if side.volatile_status_durations.slowstart != 0 {
-                    let delta = -side.volatile_status_durations.slowstart;
-                    side.volatile_status_durations.slowstart = 0;
-                    ins.instruction_list
-                        .push(Instruction::ChangeVolatileStatusDuration(
-                            ChangeVolatileStatusDurationInstruction {
-                                side_ref: pos.side,
-                                volatile_status: PokemonVolatileStatus::SLOWSTART,
-                                amount: delta,
-                            },
-                        ));
-                }
+                remove_slow_start(state.get_side(&pos.side), pos.side, ins);
             });
         }
         clear_strong_weather |= state
@@ -1845,6 +1860,215 @@ pub fn neutralizing_gas_on_end(
     state.get_side(&leaver.side).pokemon[leaver_idx].ability = saved_leaver_ability;
 }
 
+fn remove_slow_start(
+    side: &mut Side,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    if side
+        .volatile_statuses
+        .remove_with_check(&PokemonVolatileStatus::SLOWSTART)
+    {
+        instructions
+            .instruction_list
+            .push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::SLOWSTART,
+                },
+            ));
+    }
+    if side.volatile_status_durations.slowstart != 0 {
+        let delta = -side.volatile_status_durations.slowstart;
+        side.volatile_status_durations.slowstart = 0;
+        instructions
+            .instruction_list
+            .push(Instruction::ChangeVolatileStatusDuration(
+                ChangeVolatileStatusDurationInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::SLOWSTART,
+                    amount: delta,
+                },
+            ));
+    }
+}
+
+fn reset_slow_start_counter(
+    side: &mut Side,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    instructions
+        .instruction_list
+        .push(Instruction::ChangeVolatileStatusDuration(
+            ChangeVolatileStatusDurationInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::SLOWSTART,
+                amount: 6 - side.volatile_status_durations.slowstart,
+            },
+        ));
+    side.volatile_status_durations.slowstart = 6;
+}
+
+fn neutralizing_gas_on_start(
+    state: &mut State,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let foe_side_ref = side_ref.get_other_side();
+    remove_slow_start(state.get_side(&foe_side_ref), foe_side_ref, instructions);
+    let foe_ability = state
+        .get_side_immutable(&foe_side_ref)
+        .get_active_immutable()
+        .ability;
+    end_strong_weather(state, &foe_side_ref, 0, foe_ability, instructions);
+}
+
+fn starts_once_per_battle(ability: Abilities) -> bool {
+    matches!(
+        ability,
+        Abilities::EMBODYASPECTTEAL
+            | Abilities::EMBODYASPECTWELLSPRING
+            | Abilities::EMBODYASPECTCORNERSTONE
+            | Abilities::EMBODYASPECTHEARTHFLAME
+    ) || (cfg!(any(feature = "gen9", feature = "champions"))
+        && matches!(
+            ability,
+            Abilities::INTREPIDSWORD | Abilities::DAUNTLESSSHIELD
+        ))
+}
+
+fn entry_volatile_is_active(side: &Side) -> bool {
+    let volatiles = &side.volatile_statuses;
+    match side.get_active_immutable().ability {
+        Abilities::PROTOSYNTHESIS => get_active_protosynthesis(volatiles).is_some(),
+        Abilities::QUARKDRIVE => get_active_quarkdrive(volatiles).is_some(),
+        _ => false,
+    }
+}
+
+fn end_neutralizing_gas(
+    state: &mut State,
+    holder_side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let foe_side_ref = holder_side_ref.get_other_side();
+    let foe_side = state.get_side_immutable(&foe_side_ref);
+    let foe = foe_side.get_active_immutable();
+    if foe.hp == 0
+        || holds_neutralizing_gas(foe_side)
+        || ability_cant_suppress(foe.ability)
+        || starts_once_per_battle(foe.ability)
+        || entry_volatile_is_active(foe_side)
+    {
+        return;
+    }
+    let holder_ability = std::mem::replace(
+        &mut state.get_side(&holder_side_ref).get_active().ability,
+        Abilities::NONE,
+    );
+    singles_ability_start(state, &foe_side_ref, instructions);
+    state.get_side(&holder_side_ref).get_active().ability = holder_ability;
+}
+
+pub(crate) fn neutralizing_gas_switches_out(
+    state: &mut State,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    if holds_living_neutralizing_gas(state.get_side_immutable(&side_ref)) {
+        end_neutralizing_gas(state, side_ref, instructions);
+    }
+}
+
+pub(crate) fn neutralizing_gas_faints_on_entry(
+    state: &mut State,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return;
+    }
+    if holds_neutralizing_gas(state.get_side_immutable(&side_ref)) {
+        neutralizing_gas_on_start(state, &side_ref, instructions);
+        end_neutralizing_gas(state, side_ref, instructions);
+    }
+}
+
+pub(crate) fn living_neutralizing_gas_holders(state: &State) -> [Option<PokemonIndex>; 2] {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return [None, None];
+    }
+    let holder = |side: &Side| holds_living_neutralizing_gas(side).then(|| side.active_index);
+    [holder(&state.side_one), holder(&state.side_two)]
+}
+
+pub(crate) fn living_neutralizing_gas_holders_after(
+    state: &mut State,
+    instructions: &StateInstructions,
+) -> [Option<PokemonIndex>; 2] {
+    if ![&state.side_one, &state.side_two].iter().any(|side| {
+        side.pokemon
+            .pkmn
+            .iter()
+            .any(|pkmn| pkmn.ability == Abilities::NEUTRALIZINGGAS)
+    }) {
+        return [None, None];
+    }
+    state.apply_instructions(&instructions.instruction_list);
+    let holders = living_neutralizing_gas_holders(state);
+    state.reverse_instructions(&instructions.instruction_list);
+    holders
+}
+
+pub(crate) fn end_fainted_neutralizing_gas(
+    state: &mut State,
+    holders_before: [Option<PokemonIndex>; 2],
+    instructions: &mut StateInstructions,
+) {
+    for (holder, &side_ref) in holders_before
+        .iter()
+        .zip(&[SideReference::SideOne, SideReference::SideTwo])
+    {
+        let side = state.get_side_immutable(&side_ref);
+        if *holder == Some(side.active_index) && side.get_active_immutable().hp == 0 {
+            end_neutralizing_gas(state, side_ref, instructions);
+        }
+    }
+}
+
+pub(crate) fn singles_gastro_acid_fails(state: &State, side_ref: &SideReference) -> bool {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return false;
+    }
+    ability_cant_suppress(
+        state
+            .get_side_immutable(side_ref)
+            .get_active_immutable()
+            .ability,
+    )
+}
+
+pub(crate) fn end_gastro_acid_target_ability(
+    state: &mut State,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return;
+    }
+    let ability = usable_ability(state.get_side_immutable(&side_ref).get_active_immutable());
+    if ability == Abilities::NEUTRALIZINGGAS {
+        end_neutralizing_gas(state, side_ref, instructions);
+    } else {
+        end_strong_weather(state, &side_ref, 0, ability, instructions);
+    }
+}
+
 fn strong_weather_of(ability: Abilities) -> Option<Weather> {
     match ability {
         Abilities::DESOLATELAND => Some(Weather::HARSHSUN),
@@ -1877,10 +2101,14 @@ fn end_strong_weather(
     {
         return;
     }
-    let rival = state
-        .get_side_immutable(&side_ref.get_other_side())
-        .get_active_immutable();
-    if rival.hp > 0 && rival.ability == ability {
+    let rival_ref = side_ref.get_other_side();
+    if state
+        .get_side_immutable(&rival_ref)
+        .get_active_immutable()
+        .hp
+        > 0
+        && ability_unless_singles_suppressed(state, &rival_ref) == ability
+    {
         return;
     }
     set_weather(state, Weather::NONE, -1, instructions);
@@ -2804,13 +3032,15 @@ fn ability_on_switch_in_doubles_dispatch(
         | Abilities::EMBODYASPECTCORNERSTONE
         | Abilities::EMBODYASPECTHEARTHFLAME
         | Abilities::INTREPIDSWORD
-        | Abilities::DAUNTLESSSHIELD => {
+        | Abilities::DAUNTLESSSHIELD
+        | Abilities::SPECIALORDER => {
             let stat = match active_ability {
                 Abilities::EMBODYASPECTTEAL => PokemonBoostableStat::Speed,
                 Abilities::EMBODYASPECTWELLSPRING => PokemonBoostableStat::SpecialDefense,
                 Abilities::EMBODYASPECTCORNERSTONE | Abilities::DAUNTLESSSHIELD => {
                     PokemonBoostableStat::Defense
                 }
+                Abilities::SPECIALORDER => PokemonBoostableStat::SpecialAttack,
                 _ => PokemonBoostableStat::Attack,
             };
             let pre = state
@@ -3070,19 +3300,10 @@ fn ability_on_switch_in_common(
                         volatile_status: PokemonVolatileStatus::SLOWSTART,
                     },
                 ));
-            instructions
-                .instruction_list
-                .push(Instruction::ChangeVolatileStatusDuration(
-                    ChangeVolatileStatusDurationInstruction {
-                        side_ref: *side_ref,
-                        volatile_status: PokemonVolatileStatus::SLOWSTART,
-                        amount: 6 - attacking_side.volatile_status_durations.slowstart,
-                    },
-                ));
             attacking_side
                 .volatile_statuses
                 .insert(PokemonVolatileStatus::SLOWSTART);
-            attacking_side.volatile_status_durations.slowstart = 6;
+            reset_slow_start_counter(attacking_side, *side_ref, instructions);
         }
         Abilities::DROUGHT | Abilities::ORICHALCUMPULSE => {
             if state.weather.weather_type != Weather::SUN
@@ -3271,10 +3492,7 @@ fn ability_before_move_impl(
     let (atk_ability, def_ability) = if actor_only {
         (focused_abilities(state, side_ref).0, Abilities::NONE)
     } else {
-        let Some(abilities) = hook_abilities(state, side_ref, false) else {
-            return;
-        };
-        abilities
+        hook_abilities(state, side_ref)
     };
     if !actor_only {
         ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
@@ -3385,9 +3603,8 @@ pub(crate) fn ability_before_doubles_recipient(
     ) {
         return;
     }
-    if let Some((atk_ability, def_ability)) = move_modifier_abilities(state, side_ref) {
-        ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
-    }
+    let (atk_ability, def_ability) = move_modifier_abilities(state, side_ref);
+    ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
 }
 
 fn ability_before_move_against(
@@ -3520,9 +3737,8 @@ pub fn ability_after_damage_hit(
 ) {
     #[cfg(feature = "doubles")]
     let doubles_mode = is_doubles_state(state);
-    let Some((atk_ability, def_ability)) = hook_abilities(state, side_ref, true) else {
-        return;
-    };
+    let (atk_ability, def_ability) = hook_abilities(state, side_ref);
+    let defender_ability = ability_unless_singles_suppressed(state, &side_ref.get_other_side());
     #[cfg(feature = "doubles")]
     let def_ability = if doubles_mode {
         effective_move_user_ability(state, &side_ref.get_other_side())
@@ -3589,7 +3805,7 @@ pub fn ability_after_damage_hit(
         Abilities::MAGICIAN | Abilities::PICKPOCKET => {
             let defending_pkmn = defending_side.get_active();
             if damage_dealt > 0
-                && defending_pkmn.item_can_be_removed()
+                && defending_pkmn.item_can_be_removed_with(defender_ability)
                 && active_pkmn.item == Items::NONE
             {
                 let item = defending_pkmn.item;
@@ -3925,10 +4141,12 @@ pub fn ability_after_damage_hit(
                     return;
                 }
                 for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+                    let soundproof =
+                        effective_ability_focused(state, &side_ref) == Abilities::SOUNDPROOF;
                     let side = state.get_side(&side_ref);
                     let pkmn = side.get_active();
                     if pkmn.hp != 0
-                        && pkmn.ability != Abilities::SOUNDPROOF
+                        && !soundproof
                         && !(side
                             .volatile_statuses
                             .contains(&PokemonVolatileStatus::PERISH4)
@@ -4007,10 +4225,7 @@ pub fn ability_on_switch_out(
             doubles && is_transformed(state, side.get_active_immutable(), &side.volatile_statuses),
         )
     };
-    let Some((ability, _)) = hook_abilities(state, side_ref, false) else {
-        restore_transform(state, side_ref, instructions);
-        return;
-    };
+    let (ability, _) = hook_abilities(state, side_ref);
     let attacking_side = state.get_side(side_ref);
     let active_index = attacking_side.active_index;
     let active_pkmn = attacking_side.get_active();
@@ -4145,9 +4360,7 @@ pub fn ability_end_of_turn(
     side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
-    let Some((eff_ability, _)) = hook_abilities(state, side_ref, false) else {
-        return;
-    };
+    let (eff_ability, _) = hook_abilities(state, side_ref);
 
     let (attacking_side, defending_side) = state.get_both_sides(side_ref);
     let active_pkmn = attacking_side.get_active();
@@ -4392,22 +4605,27 @@ pub fn ability_on_switch_in(
         return;
     }
 
-    let (attacking_side, defending_side) = state.get_both_sides(side_ref);
-    let active_pkmn = attacking_side.get_active();
-    let defending_pkmn = defending_side.get_active_immutable();
-    if usable_ability(defending_pkmn) == Abilities::NEUTRALIZINGGAS {
-        if active_pkmn.ability == Abilities::SUPREMEOVERLORD {
-            record_supreme_overlord_fallen(attacking_side, *side_ref, false, instructions);
+    let ability = effective_ability_focused(state, side_ref);
+    if ability == Abilities::NONE {
+        let side = state.get_side(side_ref);
+        if side.get_active_immutable().ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(side, *side_ref, false, instructions);
         }
         return;
     }
 
-    if active_pkmn.ability == Abilities::IMPOSTER {
+    if ability == Abilities::IMPOSTER {
         transform_focused(state, side_ref, instructions);
         return;
     }
 
-    if active_pkmn.ability == Abilities::TRACE && active_pkmn.ability != defending_pkmn.ability {
+    let (attacking_side, defending_side) = state.get_both_sides(side_ref);
+    let active_pkmn = attacking_side.get_active();
+    let defending_pkmn = defending_side.get_active_immutable();
+    if ability == Abilities::TRACE
+        && active_pkmn.ability != defending_pkmn.ability
+        && defending_pkmn.ability != Abilities::NEUTRALIZINGGAS
+    {
         instructions
             .instruction_list
             .push(Instruction::ChangeAbility(ChangeAbilityInstruction {
@@ -4416,8 +4634,19 @@ pub fn ability_on_switch_in(
             }));
         active_pkmn.ability = defending_pkmn.ability;
     }
+    singles_ability_start(state, side_ref, instructions);
+}
 
-    match usable_ability(active_pkmn) {
+fn singles_ability_start(
+    state: &mut State,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let ability = effective_ability_focused(state, side_ref);
+    let foe_ability = effective_ability_focused(state, &side_ref.get_other_side());
+    let (attacking_side, defending_side) = state.get_both_sides(side_ref);
+    let active_pkmn = attacking_side.get_active();
+    match ability {
         Abilities::EMBODYASPECTTEAL => {
             apply_boost_instruction(
                 attacking_side,
@@ -4458,6 +4687,16 @@ pub fn ability_on_switch_in(
                 instructions,
             );
         }
+        Abilities::SPECIALORDER => {
+            apply_boost_instruction(
+                attacking_side,
+                &PokemonBoostableStat::SpecialAttack,
+                &1,
+                side_ref,
+                side_ref,
+                instructions,
+            );
+        }
         Abilities::INTREPIDSWORD if active_pkmn.transform_original.is_none() => {
             attacking_side.attack_boost += 1;
             instructions
@@ -4479,27 +4718,28 @@ pub fn ability_on_switch_in(
             );
         }
         Abilities::INTIMIDATE => {
-            let defender = defending_side.get_active_immutable();
-            if !(defender.ability == Abilities::OWNTEMPO
-                || defender.ability == Abilities::OBLIVIOUS
-                || defender.ability == Abilities::INNERFOCUS
-                || defender.ability == Abilities::SCRAPPY
+            if !(foe_ability == Abilities::OWNTEMPO
+                || foe_ability == Abilities::OBLIVIOUS
+                || foe_ability == Abilities::INNERFOCUS
+                || foe_ability == Abilities::SCRAPPY
                 || defending_side
                     .volatile_statuses
                     .contains(&PokemonVolatileStatus::SUBSTITUTE))
             {
-                if apply_boost_instruction(
-                    defending_side,
+                if apply_boost_focused(
+                    state,
                     &PokemonBoostableStat::Attack,
                     &-1,
                     side_ref,
                     &side_ref.get_other_side(),
                     instructions,
                 ) {
-                    let defender = defending_side.get_active_immutable();
+                    let defender = state
+                        .get_side_immutable(&side_ref.get_other_side())
+                        .get_active_immutable();
                     if defender.item == Items::ADRENALINEORB {
-                        if apply_boost_instruction(
-                            defending_side,
+                        if apply_boost_focused(
+                            state,
                             &PokemonBoostableStat::Speed,
                             &1,
                             &side_ref.get_other_side(),
@@ -4537,7 +4777,7 @@ pub fn ability_on_switch_in(
                 instructions,
             );
         }
-        Abilities::DOWNLOAD => {
+        Abilities::DOWNLOAD if defending_side.get_active_immutable().hp > 0 => {
             if defending_side.calculate_boosted_stat(PokemonBoostableStat::Defense)
                 < defending_side.calculate_boosted_stat(PokemonBoostableStat::SpecialDefense)
             {
@@ -4559,6 +4799,14 @@ pub fn ability_on_switch_in(
                     instructions,
                 );
             }
+        }
+        Abilities::NEUTRALIZINGGAS => neutralizing_gas_on_start(state, side_ref, instructions),
+        Abilities::SLOWSTART
+            if attacking_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SLOWSTART) =>
+        {
+            reset_slow_start_counter(attacking_side, *side_ref, instructions);
         }
         other => ability_on_switch_in_common(state, side_ref, other, instructions),
     }
@@ -4708,9 +4956,7 @@ pub(crate) fn dark_type_blocks_prankster(
     if choice.ally_target {
         return false;
     }
-    let Some((user_ability, _)) = move_modifier_abilities(state, attacking_side_ref) else {
-        return false;
-    };
+    let (user_ability, _) = move_modifier_abilities(state, attacking_side_ref);
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     user_ability == Abilities::PRANKSTER
         && defending_side
@@ -4782,11 +5028,7 @@ pub fn ability_modify_attack_being_used(
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
 
-    let Some((attacking_ability, target_ability)) =
-        move_modifier_abilities(state, attacking_side_ref)
-    else {
-        return;
-    };
+    let (attacking_ability, target_ability) = move_modifier_abilities(state, attacking_side_ref);
     match attacking_ability {
         Abilities::BEADSOFRUIN if !is_doubles => {
             if attacking_pkmn.hp > 0
@@ -5232,9 +5474,7 @@ pub fn ability_modify_attack_being_used(
         } else {
             Abilities::NONE
         };
-        let foe_field_ability = if defending_side.get_active_immutable().hp > 0
-            && attacking_ability != Abilities::NEUTRALIZINGGAS
-        {
+        let foe_field_ability = if defending_side.get_active_immutable().hp > 0 {
             target_ability
         } else {
             Abilities::NONE
@@ -5262,11 +5502,7 @@ pub fn ability_modify_attack_against(
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
 
-    let Some((attacking_ability, target_ability)) =
-        move_modifier_abilities(state, attacking_side_ref)
-    else {
-        return;
-    };
+    let (attacking_ability, target_ability) = move_modifier_abilities(state, attacking_side_ref);
     if attacker_choice.target == MoveTarget::User {
         return;
     }
@@ -5372,6 +5608,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5403,6 +5640,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 6,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5419,6 +5657,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5441,6 +5680,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 2,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5458,6 +5698,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5481,6 +5722,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5547,6 +5789,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 })
             }
@@ -5564,6 +5807,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5583,6 +5827,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5650,6 +5895,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5712,6 +5958,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: -1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 })
             }
@@ -5740,6 +5987,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                     target: MoveTarget::Opponent,
                 });
@@ -5758,6 +6006,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }
@@ -5774,6 +6023,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 })
             }
@@ -5878,6 +6128,7 @@ pub fn ability_modify_attack_against(
                         special_defense: 0,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                 });
             }

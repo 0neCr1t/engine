@@ -1,9 +1,9 @@
 #![allow(unused_variables)]
-use super::abilities::Abilities;
+use super::abilities::{ability_unless_singles_suppressed, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
-    apply_boost_focused, apply_boost_instruction, forme_absorbs_move, immune_to_status,
-    push_and_apply, survival_ability, unburden_ability_active,
+    apply_boost_focused, apply_boost_unless_singles_suppressed, forme_absorbs_move,
+    immune_to_status, push_and_apply, survival_ability, unburden_ability_active,
 };
 use super::state::Terrain;
 use crate::choices::{Choice, Choices, Effect, MoveCategory, MoveTarget, Secondary, StatBoosts};
@@ -1241,7 +1241,7 @@ pub(crate) fn release_choice_lock(
 ) {
     let side = state.get_side_immutable(side_ref);
     if !lost_item.is_choice()
-        || side.has_rampage_or_gorilla_lock()
+        || side.has_gorilla_tactics_lock()
         || cfg!(feature = "gen4") && side.get_active_immutable().item.is_choice()
     {
         return;
@@ -1349,14 +1349,7 @@ fn boost_berry(
     stat: PokemonBoostableStat,
     instructions: &mut StateInstructions,
 ) {
-    apply_boost_instruction(
-        state.get_side(side_ref),
-        &stat,
-        &1,
-        side_ref,
-        side_ref,
-        instructions,
-    );
+    apply_boost_unless_singles_suppressed(state, &stat, &1, side_ref, side_ref, instructions);
     change_held_item(state, *side_ref, Items::NONE, instructions);
 }
 
@@ -1462,6 +1455,7 @@ pub(crate) fn item_before_move_user(
     }
     #[cfg(feature = "doubles")]
     let item_start = instructions.instruction_list.len();
+    let ability = ability_unless_singles_suppressed(state, side_ref);
     let active_pkmn = state.get_side_immutable(side_ref).get_active_immutable();
     match active_pkmn.item {
         Items::NORMALGEM => {
@@ -1502,8 +1496,7 @@ pub(crate) fn item_before_move_user(
             lum_berry(side_ref, state, instructions);
         }
         Items::SITRUSBERRY
-            if active_pkmn.ability == Abilities::GLUTTONY
-                && active_pkmn.hp <= active_pkmn.maxhp / 2 =>
+            if ability == Abilities::GLUTTONY && active_pkmn.hp <= active_pkmn.maxhp / 2 =>
         {
             sitrus_berry(side_ref, state, instructions)
         }
@@ -1550,6 +1543,7 @@ pub(crate) fn item_before_move_user(
             }
             choice.flags.contact = false;
         }
+        Items::PUNCHINGGLOVE if choice.flags.punch => choice.flags.contact = false,
         _ => {}
     }
     #[cfg(feature = "doubles")]
@@ -1620,6 +1614,7 @@ pub fn item_end_of_turn(
             return;
         }
     }
+    let ability = ability_unless_singles_suppressed(state, side_ref);
     let active_pkmn = state.get_side(side_ref).get_active();
     match active_pkmn.item {
         Items::LUMBERRY if active_pkmn.status != PokemonStatus::NONE => {
@@ -1658,7 +1653,7 @@ pub fn item_end_of_turn(
                     active_pkmn.hp += heal_amount;
                     instructions.instruction_list.push(ins);
                 }
-            } else if active_pkmn.ability != Abilities::MAGICGUARD {
+            } else if ability != Abilities::MAGICGUARD {
                 let damage_amount = cmp::min(active_pkmn.maxhp / 8, active_pkmn.hp);
                 let ins = Instruction::Damage(DamageInstruction {
                     side_ref: side_ref.clone(),
@@ -1734,6 +1729,7 @@ pub fn item_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                     target: MoveTarget::Opponent,
                 });
@@ -1780,6 +1776,7 @@ pub fn item_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                     target: MoveTarget::Opponent,
                 });
@@ -1819,6 +1816,7 @@ pub fn item_modify_attack_against(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                     target: MoveTarget::Opponent,
                 });
@@ -1944,6 +1942,7 @@ pub fn item_modify_attack_being_used(
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
     let attacker = attacking_side.get_active_immutable();
+    let attacker_ability = ability_unless_singles_suppressed(state, attacking_side_ref);
     if attacking_choice.move_id == Choices::JUDGMENT {
         if let Some(pt) = plate_type(attacker.item) {
             attacking_choice.move_type = pt;
@@ -1984,7 +1983,7 @@ pub fn item_modify_attack_being_used(
                 if !defending_side
                     .volatile_statuses
                     .contains(&PokemonVolatileStatus::SUBSTITUTE)
-                    && attacker.ability != Abilities::MAGICGUARD
+                    && attacker_ability != Abilities::MAGICGUARD
                 {
                     attacking_choice.add_or_create_secondaries(Secondary {
                         chance: 100.0,
@@ -1994,7 +1993,7 @@ pub fn item_modify_attack_being_used(
                 }
 
                 #[cfg(not(feature = "gen4"))]
-                if attacker.ability != Abilities::MAGICGUARD {
+                if attacker_ability != Abilities::MAGICGUARD {
                     attacking_choice.add_or_create_secondaries(Secondary {
                         chance: 100.0,
                         effect: Effect::Heal(-0.1),
@@ -2038,6 +2037,7 @@ pub fn item_modify_attack_being_used(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     }),
                     target: MoveTarget::User,
                 });

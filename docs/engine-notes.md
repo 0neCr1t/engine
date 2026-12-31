@@ -35,7 +35,8 @@ a switch.
 Singles spends PP only when the move has fewer than 10 left, which avoids an
 extra instruction on most turns. A move with 10 PP or more never loses any, so a
 singles search cannot see PP stalling from a full move. In gen4 and later,
-Transform always spends PP. Doubles spends exact PP: see the "Pressure and move
+Transform always spends PP. A locked turn of Outrage and similar moves spends no
+PP, as in Showdown. Doubles spends exact PP: see the "Pressure and move
 PP" row in
 [Multi-target moves, damage and protection](doubles.md#multi-target-moves-damage-and-protection).
 
@@ -143,7 +144,11 @@ PP" row in
 - The Protect streak belongs to the Pokémon, but the state keeps it in the side
   conditions (per slot in doubles). It is reset at the end of a turn without a
   stalling move. From gen4, it is also reset when the replacement of a fainted
-  Pokémon comes in; until then the state can still carry the old count.
+  Pokémon comes in, and in doubles when a Pokémon comes in after the turn for one
+  that left with Emergency Exit, Wimp Out or Eject Pack; until then the state can
+  still carry the old count.
+- A `none` sent while the foe chooses a replacement, or the Pokémon that comes
+  in after Baton Pass or a pivot move, does not spend a recharge.
 
 ## Damage and hits
 
@@ -158,6 +163,33 @@ PP" row in
 - If no normal roll can knock out, the branches are average and critical damage.
 - Gen1 always branches on the critical hit, unless normal damage already knocks
   the target out or the move deals fixed damage.
+
+### Early-generation accuracy and stats
+
+- Gen1 and gen2 apply their separate accuracy and evasion multipliers on a
+  256-point scale when either stage is active. Gen1 floors after each multiplier.
+  Gen2 floors after both and treats a threshold of 255 as guaranteed. With
+  neutral stages, both continue using the move's percentage directly.
+- Gen3 applies the two stage ratios separately. Compound Eyes and Hustle then
+  modify integer thresholds with Showdown's fixed-point rounding. Its accuracy
+  roll is an integer from 0 to 99, so the hit probability uses the ceiling of
+  a fractional threshold.
+- Moves with guaranteed accuracy and the first turn of charging moves bypass
+  stages. Double Team and Minimize give one evasion stage in gen1 through gen3.
+  Sweet Scent lowers evasion one stage in gen2 and gen3.
+- Boosted stats in gen1 and gen2 use wide intermediates and cap at 999. In gen1,
+  Showdown can recalculate a stat above 999 after a drop. The engine still caps
+  that value because its state stores stages and does not store the previously
+  calculated stat. Gen1 shortens a raise by one stage when the current stat,
+  including any active burn or paralysis penalty, is already capped. Gen2 skips
+  a raise at the cap, and Belly Drum checks Attack before each two-stage increment.
+- Screens double Defense or Special Defense before damage in gen1 and gen2.
+  Gen2 also modifies the relevant stats for Thick Club, Light Ball and Metal
+  Powder. When either damage stat reaches 256, both are divided by four and
+  reduced to eight bits, with a minimum of one.
+- Gen2 high-critical-hit moves add two stages and Focus Energy adds one. The
+  critical thresholds are 17, 32, 64, 85 and 128 out of 256. A critical hit
+  doubles the base damage before applying the minimum of one and adding two.
 
 ### Multi-hit moves
 
@@ -199,11 +231,10 @@ similar moves. In gen6 and earlier the immunity comes first and the attacker is
 not punished. A move with crash damage takes the effect of the shield, then the
 crash. Psychic Terrain stops a priority move before any shield does.
 
-In singles, a contact move that fails before it reaches the shield is not
-punished: Sucker Punch, Steel Roller, Counter and Comeuppance when their
-condition is not met, and Fire or Water moves that extreme weather cancels.
-Doubles still punish Sucker Punch, Steel Roller and the cancelled Fire and Water
-moves.
+A contact move that fails before it reaches the shield is not punished: Sucker
+Punch, Steel Roller, Counter and Comeuppance when their condition is not met,
+and Fire or Water moves that extreme weather cancels. Doubles still punish a
+Sucker Punch that fails.
 
 Singles ignore Quick Guard, Wide Guard, Crafty Shield and Mat Block: the side
 condition is set, blocks nothing and is never removed. Doubles implement them.
@@ -244,6 +275,14 @@ types, would change the damage.
   the game it lasts three to five. The state counts the attempts but not the
   cause, so the second attempt can end it too early.
 - Outrage and similar moves always last three turns. The game picks two or three.
+- The `LOCKEDMOVE` volatile alone holds the user to such a move: the options
+  offer only that move and no switch, and no move flag changes. With two of these
+  moves in the set, the one that started the lock is recorded as the last used
+  move. The lock ends at once when the user cannot move or misses, when the
+  target is immune or an ability nullifies the move, and from gen5 when a shield
+  stops it. A user that ends the turn asleep also loses it. Confusion follows
+  only if the third turn was reached.
+  Showdown ends a stopped lock, and confuses, at the end of the turn.
 - Raging Bull doubles its power against Reflect or Aurora Veil instead of
   ignoring them, and removes the screens after the hit. In singles the result is
   right for a normal hit. Critical hits and users with Infiltrator already ignore
@@ -253,8 +292,8 @@ types, would change the damage.
   a Pokémon that was revived, while Showdown counts every faint. Last Respects
   counts at each use. Supreme Overlord counts when the ability starts and keeps
   that number in the [`FALLEN` volatiles](doubles.md#state-text). A suppressed
-  start records zero. Doubles recalculates the count when Neutralizing Gas ends
-  and the ability starts again.
+  start records zero. Singles and doubles recalculate the count when
+  Neutralizing Gas ends and the ability starts again.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.
@@ -276,10 +315,11 @@ built, and building the table panics if it inserts a move twice.
 `tests/test_move_data.rs` compares base power, accuracy, priority, drain, recoil,
 flags, boosts, status and secondary effects of every move of gen1 to gen3 with
 the fixtures `tests/fixtures/gen1_move_data.txt` to `gen3_move_data.txt`, and
-lists each accepted difference. Moves that never miss, `true` in the fixtures,
-have accuracy 100 in the table, or infinite for Transform. The fixtures hold Pokémon Showdown data,
-distributed under its [MIT license](../data/showdown-license.txt). Do not edit
-them by hand: run `node build` in a checkout of commit
+lists each accepted difference. A move that never misses, `true` in the fixtures,
+has infinite accuracy in the table if it aims at the opponent. Other such moves
+may use 100. The fixtures hold Pokémon Showdown data, distributed under its
+[MIT license](../data/showdown-license.txt). Do not edit them by hand: run
+`node build` in a checkout of commit
 `7aa073fb2e466ad984fa24619312f87e42543a46`, and then
 `node scripts/generate-move-data.mjs /path/to/pokemon-showdown` from the root of
 this repository.
@@ -288,6 +328,25 @@ this repository.
 
 These notes apply to gen4 and later unless they name another generation.
 
+- **Ability suppression:** Gastro Acid and an active Neutralizing Gas suppress
+  every ability that does not have the `cantsuppress` flag, and
+  `effective_ability_focused` answers it for singles and doubles. In singles a
+  move that makes the gas holder faint still ignores the target's ability for its
+  damage and stat changes. When the gas leaves, the foe's entry ability runs
+  again, except Intrepid Sword and Dauntless Shield from gen9 and Embody Aspect,
+  which act once and the state does not record it. A restarted Slow Start counts
+  from its switch-in value, so it lasts one turn longer than in Showdown. A
+  holder that faints from residual damage restarts the foe's ability after the
+  last residual.
+  **Not covered in singles:** a Trace holder does not copy after the gas leaves;
+  Truant does not restart, so a pending rest is still taken and a holder that has
+  already moved does not rest on the next turn (related to #640); a status that
+  the restored ability would cure, such as paralysis on Limber, stays; recoil
+  that knocks out the gas holder ends the suppression before the secondary effect
+  of Flare Blitz or Volt Tackle; Ability Shield does not exist (#213); moves that
+  Gorilla Tactics already disabled stay disabled; and effective Speed (#113),
+  trapping abilities (#403) and boosts kept in a volatile status such as Flash
+  Fire or Protosynthesis (#217) are not suppressed.
 - **Shed Skin** always cures in singles, starting in gen3. The game cures one
   time in three. Singles schedules the cure after poison and burn damage so the
   holder still takes that damage.
@@ -316,10 +375,24 @@ These notes apply to gen4 and later unless they name another generation.
   and end on the third. The game ends them at the end of a turn.
 - **Choice lock:** the `disabled` flags of the other moves hold it, and they
   follow the held item. A Choice item that leaves its holder enables them,
-  unless a rampage or Gorilla Tactics also holds them. A new Choice item locks
-  the next move, but gen3 and gen4 keep an existing lock and lock a Trick or
-  Thief user that receives one into that move. During Embargo the flags stay and
-  the options ignore them. The engine has no Fling in singles.
+  unless Gorilla Tactics also holds them; a rampage does not use the flags. A
+  new Choice item locks the next move, but gen3 and gen4 keep an existing lock
+  and lock a Trick or Thief user that receives one into that move. During
+  Embargo the flags stay and the options ignore them. The engine has no Fling in
+  singles.
+- **Truant:** the `TRUANT` volatile means that the holder loafs on its next
+  attempt to move. From gen5 it starts with any move that the holder tries, also
+  one that misses, hits an immunity, or is stopped by full paralysis or a flinch,
+  but not with a turn lost to sleep or freeze; a recharge move that hits leaves
+  only `MUSTRECHARGE`. In gen3 and gen4 singles it switches at the end of each
+  turn, also while the holder sleeps or is frozen: gen3 also gives it to a holder
+  that comes in, and gen4 does not give it at the end of the turn in which the
+  holder comes in or transforms. A loaf in gen3 or gen4 singles still counts down
+  sleep and rolls to thaw, because the game checks sleep and freeze first. From
+  gen5, and in doubles, the engine checks Truant before them (#639). While Gastro
+  Acid or Neutralizing Gas suppresses the ability in singles, it does not start
+  and a pending rest is not taken; in doubles it still starts from gen5 with a
+  move that deals damage (#640).
 
 ## Gen1 and gen2
 
@@ -348,6 +421,9 @@ Gen1:
   move of the foe cancels it too, even when it misses. If a faster trapping move
   misses, the Pokémon that was going to recharge uses Hyper Beam again in that
   turn and spends its PP.
+- If the foe faints before the Pokémon that has to recharge acts, for example
+  from poison after its own move, the recharge waits for the next turn, unless a
+  flinch had already cancelled it.
 - A forced move with 0 PP ends with 63 PP. This happens to a repeated Hyper Beam
   and to a trapping move whose target switches out.
 - A secondary paralysis does not affect a target that shares the move's type.

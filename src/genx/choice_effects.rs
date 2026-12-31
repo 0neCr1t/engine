@@ -4,29 +4,25 @@ use super::abilities::{
     ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
     ability_on_side_condition_start, ability_on_switch_in, effective_ability_at,
     effective_ability_focused, effective_move_user_ability, foe_side_magic_bounce_active,
-    forget_supreme_overlord_fallen, ignores_target_ability_with, magic_bounce_reflect,
-    neutralizing_gas_on_end, order_up_boost_stat, remove_unburden, slot_volatiles,
-    veil_blocks_volatile,
+    forget_supreme_overlord_fallen, magic_bounce_reflect, neutralizing_gas_on_end,
+    order_up_boost_stat, remove_unburden, slot_volatiles, veil_blocks_volatile,
 };
-use super::abilities::{ignores_target_ability, Abilities};
+use super::abilities::{ability_unless_singles_suppressed, ignores_target_ability_with, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
 #[cfg(feature = "doubles")]
 use super::damage_calc::{calculate_damage, poke_round, DamageRolls};
 #[cfg(feature = "doubles")]
 use super::doubles::ally::{focused, with_focus};
 use super::generate_instructions::{
-    add_remove_status_instructions, apply_boost_instruction, forme_absorbs_hit, push_and_apply,
-    set_terrain, set_weather, substitute_stops_status_move,
+    add_remove_status_instructions, apply_boost_unless_singles_suppressed, forme_absorbs_hit,
+    push_and_apply, set_terrain, set_weather, substitute_stops_status_move,
 };
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{
     apply_boost_focused, damage_after_survival, doubles_active_is_grounded,
     knocked_out_destiny_bond_foe, Gen4FocusSash,
 };
-use super::items::{
-    change_held_item, get_choice_move_disable_instructions, lock_received_choice_item,
-    release_choice_lock, Items,
-};
+use super::items::{change_held_item, lock_received_choice_item, release_choice_lock, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
@@ -64,15 +60,25 @@ pub(crate) const CHOICE_THAWS_USER: [Choices; 10] = [
     Choices::MATCHAGOTCHA,
 ];
 
-fn weight_kg(pkmn: &Pokemon, ignore_ability: bool) -> f32 {
-    if ignore_ability {
-        return pkmn.weight_kg;
-    }
-    match pkmn.ability {
+fn weight_kg(pkmn: &Pokemon, ability: Abilities) -> f32 {
+    match ability {
         Abilities::HEAVYMETAL => pkmn.weight_kg * 2.0,
         Abilities::LIGHTMETAL => ((pkmn.weight_kg * 10.0 / 2.0).trunc() / 10.0).max(0.1),
         _ => pkmn.weight_kg,
     }
+}
+
+fn target_weight_kg(state: &State, choice: &Choice, attacking_side_ref: &SideReference) -> f32 {
+    let target_side_ref = attacking_side_ref.get_other_side();
+    let target_ability = ability_unless_singles_suppressed(state, &target_side_ref);
+    let attacking_ability = ability_unless_singles_suppressed(state, attacking_side_ref);
+    let ability = if ignores_target_ability_with(attacking_ability, choice, &target_ability) {
+        Abilities::NONE
+    } else {
+        target_ability
+    };
+    let target = state.get_side_immutable(&target_side_ref);
+    weight_kg(target.get_active_immutable(), ability)
 }
 
 pub fn modify_choice(
@@ -236,6 +242,7 @@ pub fn modify_choice(
                         special_defense: 1,
                         speed: 1,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -270,6 +277,7 @@ pub fn modify_choice(
                         special_defense: 0,
                         speed: 2,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -298,6 +306,7 @@ pub fn modify_choice(
                         special_defense: 0,
                         speed: 0,
                         accuracy: 0,
+                        evasion: 0,
                     },
                 });
             }
@@ -331,7 +340,7 @@ pub fn modify_choice(
         }
 
         Choices::MORNINGSUN | Choices::MOONLIGHT | Choices::SYNTHESIS => {
-            if attacking_side.get_active_immutable().ability == Abilities::MEGASOL {
+            if ability_unless_singles_suppressed(state, attacking_side_ref) == Abilities::MEGASOL {
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::User,
                     amount: 0.667,
@@ -418,6 +427,7 @@ pub fn modify_choice(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
             if defending_side.attack_boost != -6 {
@@ -425,7 +435,9 @@ pub fn modify_choice(
                     defending_side.calculate_boosted_stat(PokemonBoostableStat::Attack);
                 let attacker_maxhp = attacking_side.get_active_immutable().maxhp;
 
-                if defending_side.get_active_immutable().ability == Abilities::LIQUIDOOZE {
+                if ability_unless_singles_suppressed(state, &attacking_side_ref.get_other_side())
+                    == Abilities::LIQUIDOOZE
+                {
                     attacker_choice.heal = Some(Heal {
                         target: MoveTarget::User,
                         amount: -1.0 * defender_attack as f32 / attacker_maxhp as f32,
@@ -458,6 +470,7 @@ pub fn modify_choice(
                             special_defense: 0,
                             speed: 0,
                             accuracy: 0,
+                            evasion: 0,
                         }),
                     })
                 }
@@ -498,7 +511,7 @@ pub fn modify_choice(
             }
         }
         Choices::WEATHERBALL => {
-            if attacking_side.get_active_immutable().ability == Abilities::MEGASOL {
+            if ability_unless_singles_suppressed(state, attacking_side_ref) == Abilities::MEGASOL {
                 attacker_choice.base_power = 100.0;
                 attacker_choice.move_type = PokemonType::FIRE;
             } else {
@@ -686,12 +699,7 @@ pub fn modify_choice(
             }
         }
         Choices::GRASSKNOT | Choices::LOWKICK => {
-            let attacker = attacking_side.get_active_immutable();
-            let defender = defending_side.get_active_immutable();
-            let defender_weight = weight_kg(
-                defender,
-                ignores_target_ability(attacker, attacker_choice, &defender.ability),
-            );
+            let defender_weight = target_weight_kg(state, attacker_choice, attacking_side_ref);
             if defender_weight < 10.0 {
                 attacker_choice.base_power = 20.0;
             } else if defender_weight < 25.0 {
@@ -708,12 +716,9 @@ pub fn modify_choice(
         }
         Choices::HEATCRASH | Choices::HEAVYSLAM => {
             let attacker = attacking_side.get_active_immutable();
-            let defender = defending_side.get_active_immutable();
-            let defender_weight = weight_kg(
-                defender,
-                ignores_target_ability(attacker, attacker_choice, &defender.ability),
-            );
-            let weight_ratio = defender_weight / weight_kg(attacker, false);
+            let defender_weight = target_weight_kg(state, attacker_choice, attacking_side_ref);
+            let attacker_ability = ability_unless_singles_suppressed(state, attacking_side_ref);
+            let weight_ratio = defender_weight / weight_kg(attacker, attacker_ability);
             if weight_ratio > 0.5 {
                 attacker_choice.base_power = 40.0;
             } else if weight_ratio > 0.3335 {
@@ -753,8 +758,10 @@ pub fn choice_after_damage_hit(
     instructions: &mut StateInstructions,
     hit_sub: bool,
 ) {
+    let attacker_ability = ability_unless_singles_suppressed(state, attacking_side_ref);
+    let defender_ability =
+        ability_unless_singles_suppressed(state, &attacking_side_ref.get_other_side());
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
-    let attacker_active = attacking_side.get_active();
     if choice.flags.recharge {
         let instruction = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: attacking_side_ref.clone(),
@@ -764,7 +771,7 @@ pub fn choice_after_damage_hit(
         attacking_side
             .volatile_statuses
             .insert(PokemonVolatileStatus::MUSTRECHARGE);
-    } else if attacker_active.ability == Abilities::TRUANT {
+    } else if !cfg!(feature = "gen4") && attacker_ability == Abilities::TRUANT {
         let instruction = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: attacking_side_ref.clone(),
             volatile_status: PokemonVolatileStatus::TRUANT,
@@ -901,7 +908,7 @@ pub fn choice_after_damage_hit(
         }
         Choices::KNOCKOFF => {
             let defender_active = defending_side.get_active();
-            if defender_active.item_can_be_removed()
+            if defender_active.item_can_be_removed_with(defender_ability)
                 && defender_active.item != Items::NONE
                 && !hit_sub
             {
@@ -916,7 +923,7 @@ pub fn choice_after_damage_hit(
         Choices::THIEF => {
             let attacker_active = attacking_side.get_active();
             let defender_active = defending_side.get_active();
-            if defender_active.item_can_be_removed()
+            if defender_active.item_can_be_removed_with(defender_ability)
                 && defender_active.item != Items::NONE
                 && attacker_active.item == Items::NONE
                 && !hit_sub
@@ -1024,7 +1031,9 @@ pub fn choice_before_move(
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
-    let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
+    let defender_ability =
+        ability_unless_singles_suppressed(state, &attacking_side_ref.get_other_side());
+    let attacking_side = state.get_side(attacking_side_ref);
 
     destinybond_before_move(attacking_side, attacking_side_ref, choice, instructions);
 
@@ -1040,7 +1049,6 @@ pub fn choice_before_move(
     }
 
     let attacker = attacking_side.get_active();
-    let defender = defending_side.get_active_immutable();
 
     match choice.move_id {
         Choices::FUTURESIGHT => {
@@ -1057,7 +1065,7 @@ pub fn choice_before_move(
             }
         }
         Choices::EXPLOSION | Choices::SELFDESTRUCT | Choices::MISTYEXPLOSION
-            if defender.ability != Abilities::DAMP =>
+            if defender_ability != Abilities::DAMP =>
         {
             let damage_amount = attacker.hp;
             instructions
@@ -1068,7 +1076,7 @@ pub fn choice_before_move(
                 }));
             attacker.hp = 0;
         }
-        Choices::MINDBLOWN if defender.ability != Abilities::DAMP => {
+        Choices::MINDBLOWN if defender_ability != Abilities::DAMP => {
             let damage_amount = cmp::min(attacker.maxhp / 2, attacker.hp);
             instructions
                 .instruction_list
@@ -1079,8 +1087,8 @@ pub fn choice_before_move(
             attacker.hp -= damage_amount;
         }
         Choices::METEORBEAM | Choices::ELECTROSHOT if choice.flags.charge => {
-            apply_boost_instruction(
-                attacking_side,
+            apply_boost_unless_singles_suppressed(
+                state,
                 &PokemonBoostableStat::SpecialAttack,
                 &1,
                 attacking_side_ref,
@@ -1101,21 +1109,6 @@ pub fn choice_before_move(
         choice.flags.charge = false;
         change_held_item(state, *attacking_side_ref, Items::NONE, instructions);
     }
-    if let Some(choice_volatile_status) = &choice.volatile_status {
-        if choice_volatile_status.volatile_status == PokemonVolatileStatus::LOCKEDMOVE
-            && choice_volatile_status.target == MoveTarget::User
-        {
-            let attacker = state
-                .get_side_immutable(attacking_side_ref)
-                .get_active_immutable();
-            let ins =
-                get_choice_move_disable_instructions(attacker, attacking_side_ref, &choice.move_id);
-            for i in ins {
-                state.apply_one_instruction(&i);
-                instructions.instruction_list.push(i);
-            }
-        }
-    }
     #[cfg(feature = "doubles")]
     if is_doubles_state(state) {
         choice_before_move_doubles(state, choice, attacking_side_ref);
@@ -1128,7 +1121,9 @@ pub fn choice_hazard_clear(
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
-    let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
+    let defender_ability =
+        ability_unless_singles_suppressed(state, &attacking_side_ref.get_other_side());
+    let attacking_side = state.get_side(attacking_side_ref);
     match choice.move_id {
         Choices::COURTCHANGE => {
             let mut instruction_list = vec![];
@@ -1174,9 +1169,7 @@ pub fn choice_hazard_clear(
                 instructions.instruction_list.push(i)
             }
         }
-        Choices::DEFOG
-            if defending_side.get_active_immutable().ability != Abilities::GOODASGOLD =>
-        {
+        Choices::DEFOG if defender_ability != Abilities::GOODASGOLD => {
             if state.terrain.terrain_type != Terrain::NONE {
                 set_terrain(state, Terrain::NONE, 0, instructions);
             }
@@ -1624,10 +1617,11 @@ pub fn choice_special_effect(
         }
         Choices::PERISHSONG => {
             for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+                let ability = ability_unless_singles_suppressed(state, &side_ref);
                 let side = state.get_side(&side_ref);
                 let pkmn = side.get_active();
                 if pkmn.hp != 0
-                    && pkmn.ability != Abilities::SOUNDPROOF
+                    && ability != Abilities::SOUNDPROOF
                     && !(side
                         .volatile_statuses
                         .contains(&PokemonVolatileStatus::PERISH4)
@@ -1660,6 +1654,8 @@ pub fn choice_special_effect(
                 effective_ability_focused(state, &attacking_side_ref.get_other_side())
                     == Abilities::STICKYHOLD
             });
+            let defender_ability =
+                ability_unless_singles_suppressed(state, &attacking_side_ref.get_other_side());
             let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
             let defender_has_sub = defending_side
                 .volatile_statuses
@@ -1673,10 +1669,10 @@ pub fn choice_special_effect(
                 Some(sticky_hold) => {
                     !sticky_hold && !defender.item_is_permanent() && !attacker.item_is_permanent()
                 }
-                None => defender.item_can_be_removed(),
+                None => defender.item_can_be_removed_with(defender_ability),
             };
             #[cfg(not(feature = "doubles"))]
-            let removable = defender.item_can_be_removed();
+            let removable = defender.item_can_be_removed_with(defender_ability);
             if !removable || defender_has_sub {
                 return;
             }
@@ -2404,6 +2400,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }
@@ -2417,6 +2414,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }
@@ -2430,6 +2428,7 @@ fn choice_before_move_doubles(
                     special_defense: 0,
                     speed: 1,
                     accuracy: 0,
+                    evasion: 0,
                 },
             });
         }

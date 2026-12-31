@@ -1,9 +1,11 @@
+use super::items::Items;
 use crate::choices::Choices;
 use crate::define_enum_with_from_str;
 use crate::instruction::{
     ChangeSideConditionInstruction, ChangeStatusInstruction, Instruction,
     RemoveVolatileStatusInstruction,
 };
+use crate::pokemon::PokemonName;
 use crate::state::reset_confusion_duration;
 use crate::state::VolatileStatusBitset;
 use crate::state::{
@@ -12,7 +14,8 @@ use crate::state::{
 };
 use core::panic;
 
-fn multiply_boost(boost_num: i8, stat_value: i16) -> i16 {
+fn multiply_boost(boost_num: i8, stat_value: i16) -> i32 {
+    let stat_value = i32::from(stat_value);
     match boost_num {
         -6 => stat_value * 25 / 100,
         -5 => stat_value * 28 / 100,
@@ -249,6 +252,9 @@ impl Pokemon {
                 vec.push(MoveChoice::Move(iter.pokemon_move_index));
             }
         }
+        if vec.len() == 0 {
+            vec.push(MoveChoice::None);
+        }
     }
 
     pub fn has_type(&self, pkmn_type: &PokemonType) -> bool {
@@ -349,31 +355,64 @@ impl Side {
     }
 
     pub fn calculate_boosted_stat(&self, stat: PokemonBoostableStat) -> i16 {
+        self.calculate_stat_at_stage(stat, self.get_boost_from_boost_enum(&stat), false)
+    }
+
+    fn calculate_stat_at_stage(
+        &self,
+        stat: PokemonBoostableStat,
+        stage: i8,
+        burn_drop: bool,
+    ) -> i16 {
         let active = self.get_active_immutable();
-        match stat {
-            PokemonBoostableStat::Attack => {
-                let boost = self.attack_boost;
-                multiply_boost(boost, active.attack)
+        let value = match stat {
+            PokemonBoostableStat::Attack => active.attack,
+            PokemonBoostableStat::Defense => active.defense,
+            PokemonBoostableStat::SpecialAttack => active.special_attack,
+            PokemonBoostableStat::SpecialDefense => active.special_defense,
+            PokemonBoostableStat::Speed => active.speed,
+            _ => panic!("Not implemented"),
+        };
+        let mut boosted = multiply_boost(stage, value);
+        match (stat, active.status) {
+            (PokemonBoostableStat::Speed, PokemonStatus::PARALYZE) => boosted /= 4,
+            (PokemonBoostableStat::Attack, PokemonStatus::BURN) if burn_drop => boosted /= 2,
+            _ => {}
+        }
+        boosted.clamp(1, 999) as i16
+    }
+
+    pub(super) fn calculate_modified_stat(
+        &self,
+        stat: PokemonBoostableStat,
+        stage: i8,
+        burn_drop: bool,
+        screens: bool,
+    ) -> i16 {
+        let active = self.get_active_immutable();
+        let mut value = self.calculate_stat_at_stage(stat, stage, burn_drop);
+        if screens
+            && ((stat == PokemonBoostableStat::Defense && self.side_conditions.reflect > 0)
+                || (stat == PokemonBoostableStat::SpecialDefense
+                    && self.side_conditions.light_screen > 0))
+        {
+            value *= 2;
+        }
+        match (stat, active.item, active.id) {
+            (
+                PokemonBoostableStat::Attack,
+                Items::THICKCLUB,
+                PokemonName::CUBONE | PokemonName::MAROWAK,
+            )
+            | (PokemonBoostableStat::SpecialAttack, Items::LIGHTBALL, PokemonName::PIKACHU) => {
+                value * 2
             }
-            PokemonBoostableStat::Defense => {
-                let boost = self.defense_boost;
-                multiply_boost(boost, active.defense)
-            }
-            PokemonBoostableStat::SpecialAttack => {
-                let boost = self.special_attack_boost;
-                multiply_boost(boost, active.special_attack)
-            }
-            PokemonBoostableStat::SpecialDefense => {
-                let boost = self.special_defense_boost;
-                multiply_boost(boost, active.special_defense)
-            }
-            PokemonBoostableStat::Speed => {
-                let boost = self.speed_boost;
-                multiply_boost(boost, active.speed)
-            }
-            _ => {
-                panic!("Not implemented")
-            }
+            (
+                PokemonBoostableStat::Defense | PokemonBoostableStat::SpecialDefense,
+                Items::METALPOWDER,
+                PokemonName::DITTO,
+            ) => value * 3 / 2,
+            _ => value,
         }
     }
 
@@ -443,6 +482,12 @@ impl State {
                 if self.side_two.pokemon[pkmn_iter.pokemon_index].hp > 0 {
                     s2_options.push(MoveChoice::Switch(pkmn_iter.pokemon_index));
                 }
+            }
+            if s1_options.is_empty() {
+                s1_options.push(MoveChoice::None);
+            }
+            if s2_options.is_empty() {
+                s2_options.push(MoveChoice::None);
             }
             return (s1_options, s2_options);
         }

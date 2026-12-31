@@ -1,7 +1,7 @@
 #![cfg(feature = "doubles")]
 
 use poke_engine::choices::{Choices, MoveTarget, MOVES};
-use poke_engine::decision::generate_instructions_from_side_actions;
+use poke_engine::decision::{generate_instructions_from_side_actions, get_all_side_options};
 use poke_engine::engine::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_end_of_turn_branches, ability_on_ally_use_item, ability_on_faint,
@@ -2508,5 +2508,95 @@ fn double_knockout_by_a_reaction_awards_the_winner_of_each_generation() {
                 );
             }
         }
+    }
+}
+
+fn boosts(branch: &StateInstructions) -> Vec<&Instruction> {
+    branch
+        .instruction_list
+        .iter()
+        .filter(|instruction| matches!(instruction, Instruction::Boost(_)))
+        .collect()
+}
+
+#[test]
+fn test_special_order_raises_special_attack_after_mega_evolution_and_entry() {
+    let special_order = Instruction::Boost(BoostInstruction {
+        side_ref: SideReference::SideOne,
+        stat: PokemonBoostableStat::SpecialAttack,
+        amount: 1,
+    });
+    for (position, index) in [(0, PokemonIndex::P0), (1, PokemonIndex::P1)] {
+        for enters in [false, true] {
+            let mut state = make_state(
+                make_side(
+                    make_pkmn(PokemonName::SNORLAX, Abilities::NONE, 200),
+                    make_pkmn(PokemonName::SNORLAX, Abilities::NONE, 200),
+                ),
+                make_side(
+                    make_pkmn(PokemonName::SNORLAX, Abilities::NONE, 200),
+                    make_pkmn(PokemonName::SNORLAX, Abilities::NONE, 200),
+                ),
+            );
+            let mut actions = [SlotChoice::NONE; 2];
+            let tatsugiri = if enters {
+                state.side_one.pokemon[PokemonIndex::P2] = make_pkmn(
+                    PokemonName::TATSUGIRIDROOPYMEGA,
+                    Abilities::SPECIALORDER,
+                    200,
+                );
+                actions[position] = slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None);
+                PokemonIndex::P2
+            } else {
+                state.side_one.pokemon[index] =
+                    make_pkmn(PokemonName::TATSUGIRI, Abilities::COMMANDER, 200);
+                state.side_one.pokemon[index].item = Items::TATSUGIRINITE;
+                actions[position] =
+                    slot(MoveChoice::MoveMega(PokemonMoveIndex::M0), SlotTarget::None);
+                index
+            };
+
+            let branch = play_turn(&mut state, actions, [SlotChoice::NONE; 2]);
+
+            assert_eq!(boosts(&branch), vec![&special_order]);
+            assert_eq!(
+                state.side_one.pokemon[tatsugiri].ability,
+                Abilities::SPECIALORDER
+            );
+        }
+    }
+}
+
+#[test]
+fn test_greninja_bond_can_mega_evolve_in_either_doubles_slot() {
+    for (position, index) in [(0, PokemonIndex::P0), (1, PokemonIndex::P1)] {
+        let mut state = make_state(
+            make_side(
+                make_pkmn(PokemonName::SNORLAX, Abilities::NONE, 200),
+                make_pkmn(PokemonName::SNORLAX, Abilities::NONE, 200),
+            ),
+            make_side(
+                make_pkmn(PokemonName::SNORLAX, Abilities::NONE, 200),
+                make_pkmn(PokemonName::SNORLAX, Abilities::NONE, 200),
+            ),
+        );
+        state.side_one.pokemon[index] =
+            make_pkmn(PokemonName::GRENINJABOND, Abilities::BATTLEBOND, 200);
+        state.side_one.pokemon[index].item = Items::GRENINJITE;
+        state.side_one.pokemon[index].replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+        let (options, _) = get_all_side_options(&state);
+        assert!(options
+            .iter()
+            .any(|action| matches!(action[position].choice, MoveChoice::MoveMega(_))));
+        let mut actions = [SlotChoice::NONE; 2];
+        actions[position] = slot(MoveChoice::MoveMega(PokemonMoveIndex::M0), SlotTarget::None);
+
+        play_turn(&mut state, actions, [SlotChoice::NONE; 2]);
+
+        let greninja = &state.side_one.pokemon[index];
+        assert_eq!(
+            (greninja.id, greninja.ability),
+            (PokemonName::GRENINJAMEGA, Abilities::PROTEAN)
+        );
     }
 }

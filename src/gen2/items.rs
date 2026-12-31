@@ -5,7 +5,6 @@ use crate::instruction::{
     ChangeItemInstruction, ChangeStatusInstruction, DisableMoveInstruction, HealInstruction,
     Instruction, StateInstructions,
 };
-use crate::pokemon::PokemonName;
 use crate::state::{Pokemon, PokemonStatus, PokemonType, Side, SideReference, State};
 use std::cmp;
 
@@ -164,20 +163,6 @@ pub fn item_end_of_turn(
     }
 }
 
-pub fn item_modify_attack_against(
-    state: &State,
-    attacking_choice: &mut Choice,
-    attacking_side_ref: &SideReference,
-) {
-    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
-    match defending_side.get_active_immutable().item {
-        Items::METALPOWDER if attacking_side.get_active_immutable().id == PokemonName::DITTO => {
-            attacking_choice.base_power /= 1.5;
-        }
-        _ => {}
-    }
-}
-
 pub fn item_modify_attack_being_used(
     state: &State,
     attacking_choice: &mut Choice,
@@ -255,15 +240,6 @@ pub fn item_modify_attack_being_used(
                 attacking_choice.base_power *= 1.1;
             }
         }
-        Items::THICKCLUB => match attacking_side.get_active_immutable().id {
-            PokemonName::CUBONE
-            | PokemonName::MAROWAK
-            | PokemonName::MAROWAKALOLA
-            | PokemonName::MAROWAKALOLATOTEM => {
-                attacking_choice.base_power *= 2.0;
-            }
-            _ => {}
-        },
         Items::TWISTEDSPOON => {
             if attacking_choice.move_type == PokemonType::PSYCHIC {
                 attacking_choice.base_power *= 1.1;
@@ -277,15 +253,6 @@ pub fn item_modify_attack_being_used(
         Items::MAGNET => {
             if attacking_choice.move_type == PokemonType::ELECTRIC {
                 attacking_choice.base_power *= 1.1;
-            }
-        }
-        Items::LIGHTBALL => {
-            if attacking_side
-                .get_active_immutable()
-                .id
-                .is_pikachu_variant()
-            {
-                attacking_choice.base_power *= 2.0;
             }
         }
         _ => {}

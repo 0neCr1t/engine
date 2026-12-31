@@ -16,7 +16,7 @@ use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
     ChangeSideConditionInstruction, ChangeStatusInstruction,
     ChangeVolatileStatusDurationInstruction, DamageInstruction, DecrementPPInstruction,
-    Instruction, RemoveVolatileStatusInstruction, StateInstructions,
+    Instruction, RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -4279,5 +4279,227 @@ fn final_gambit_keeps_other_results_and_needs_to_connect() {
             }
         }
         assert_eq!(misses, 1);
+    }
+}
+
+fn behind_substitute(attack: Choices) -> State {
+    let mut state = battle();
+    set_move(&mut state, A, P0, attack);
+    set_move(&mut state, B, P0, Choices::SPLASH);
+    state.side_one.pokemon[P0].ability = Abilities::NOGUARD;
+    state.side_two.last_used_move = LastUsedMove::Move(M0);
+    state.side_two.substitute_health = 50;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    state
+}
+
+fn without_substitute(state: &State) -> State {
+    let mut unprotected = state.clone();
+    unprotected.side_two.substitute_health = 0;
+    unprotected
+        .side_two
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::SUBSTITUTE);
+    unprotected
+}
+
+fn foe_branches(state: &mut State) -> Vec<Vec<Instruction>> {
+    simulate(
+        state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    )
+    .into_iter()
+    .map(|branch| {
+        branch
+            .instruction_list
+            .into_iter()
+            .filter(|instruction| !matches!(instruction, Instruction::SwapSlots(_)))
+            .collect()
+    })
+    .collect()
+}
+
+fn foe_effects(state: &mut State) -> Vec<Instruction> {
+    let mut branches = foe_branches(state);
+    assert_eq!(branches.len(), 1);
+    branches.remove(0)
+}
+
+fn foe_volatile(volatile_status: PokemonVolatileStatus) -> Instruction {
+    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref: B,
+        volatile_status,
+    })
+}
+
+#[test]
+fn bypass_substitute_status_moves_act_on_a_substituted_foe() {
+    use PokemonVolatileStatus as V;
+
+    for (attack, effect) in [
+        (Choices::TAUNT, foe_volatile(V::TAUNT)),
+        (Choices::TORMENT, foe_volatile(V::TORMENT)),
+        (Choices::ENCORE, foe_volatile(V::ENCORE)),
+        (Choices::DISABLE, foe_volatile(V::DISABLE)),
+        (Choices::ATTRACT, foe_volatile(V::ATTRACT)),
+        (Choices::FORESIGHT, foe_volatile(V::FORESIGHT)),
+        (Choices::ODORSLEUTH, foe_volatile(V::FORESIGHT)),
+        (Choices::MIRACLEEYE, foe_volatile(V::MIRACLEEYE)),
+        (Choices::POWDER, foe_volatile(V::POWDER)),
+        (
+            Choices::PLAYNICE,
+            Instruction::Boost(BoostInstruction {
+                side_ref: B,
+                stat: PokemonBoostableStat::Attack,
+                amount: -1,
+            }),
+        ),
+        (
+            Choices::DEFOG,
+            Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                side_ref: B,
+                side_condition: PokemonSideCondition::Reflect,
+                amount: -3,
+            }),
+        ),
+    ] {
+        let mut state = behind_substitute(attack);
+        state.side_two.side_conditions.reflect = 3;
+
+        let branches = foe_branches(&mut state);
+
+        assert!(
+            branches.iter().all(|branch| branch.contains(&effect)),
+            "{attack:?} {branches:?}"
+        );
+        assert_eq!(
+            branches,
+            foe_branches(&mut without_substitute(&state)),
+            "{attack:?}"
+        );
+    }
+}
+
+#[test]
+fn whirlwind_drags_a_substituted_foe_out() {
+    let mut state = behind_substitute(Choices::WHIRLWIND);
+    state.side_two.pokemon[P2].hp = 200;
+    state.side_two.pokemon[P2].maxhp = 200;
+
+    let effects = foe_effects(&mut state);
+
+    assert_eq!(
+        effects,
+        vec![
+            slot_0_move_pp(A),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+            }),
+            Instruction::Switch(SwitchInstruction {
+                side_ref: B,
+                previous_index: P0,
+                next_index: P2,
+            }),
+        ]
+    );
+}
+
+#[test]
+fn status_moves_without_the_bypass_flag_stop_at_a_substitute() {
+    for attack in [Choices::YAWN, Choices::THUNDERWAVE, Choices::TRICK] {
+        let mut state = behind_substitute(attack);
+        state.side_two.pokemon[P0].item = Items::CHOICESCARF;
+
+        assert_eq!(
+            foe_effects(&mut state),
+            vec![slot_0_move_pp(A)],
+            "{attack:?}"
+        );
+        assert!(
+            foe_effects(&mut without_substitute(&state)).len() > 1,
+            "{attack:?}"
+        );
+    }
+}
+
+#[test]
+fn sound_status_moves_pass_a_substitute_from_gen6() {
+    let mut state = behind_substitute(Choices::SCREECH);
+    let mut expected = vec![slot_0_move_pp(A)];
+    if !cfg!(any(feature = "gen4", feature = "gen5")) {
+        expected.push(Instruction::Boost(BoostInstruction {
+            side_ref: B,
+            stat: PokemonBoostableStat::Defense,
+            amount: -2,
+        }));
+    }
+
+    assert_eq!(foe_effects(&mut state), expected);
+}
+
+#[test]
+fn ghost_curse_passes_a_substitute_from_gen5() {
+    let mut state = behind_substitute(Choices::CURSE);
+    state.side_one.pokemon[P0].types = (PokemonType::GHOST, PokemonType::TYPELESS);
+
+    let effects = foe_effects(&mut state);
+
+    if cfg!(feature = "gen4") {
+        assert_eq!(effects, vec![slot_0_move_pp(A)]);
+    } else {
+        assert!(effects.contains(&foe_volatile(PokemonVolatileStatus::CURSE)));
+        assert_eq!(effects, foe_effects(&mut without_substitute(&state)));
+    }
+}
+
+#[test]
+fn ally_moves_reach_a_substituted_ally() {
+    for (attack, choice) in [
+        (Choices::AROMATICMIST, action(SlotTarget::Own(1))),
+        (Choices::COACHING, action(SlotTarget::Own(1))),
+        (Choices::DRAGONCHEER, action(SlotTarget::Own(1))),
+        (Choices::SKILLSWAP, action(SlotTarget::Own(1))),
+        (Choices::ROLEPLAY, action(SlotTarget::Own(1))),
+        (Choices::BESTOW, action(SlotTarget::Own(1))),
+        (Choices::LIFEDEW, SPREAD),
+        (Choices::JUNGLEHEALING, SPREAD),
+    ] {
+        let mut unprotected = battle();
+        set_move(&mut unprotected, A, P0, attack);
+        unprotected.side_one.pokemon[P0].ability = Abilities::KEENEYE;
+        unprotected.side_one.pokemon[P0].item = Items::CHOICESCARF;
+        unprotected.side_one.pokemon[P1].ability = Abilities::LEVITATE;
+        unprotected.side_one.pokemon[P1].hp = 100;
+        let mut protected = unprotected.clone();
+        let ally = protected.side_one.slot_b.as_mut().unwrap();
+        ally.substitute_health = 50;
+        ally.volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        let effects = |state: &mut State| {
+            simulate(state, [choice, PASS], [PASS, PASS], false)
+                .into_iter()
+                .map(|branch| branch.instruction_list)
+                .collect::<Vec<_>>()
+        };
+
+        let reached = effects(&mut unprotected);
+
+        assert!(
+            reached[0]
+                .iter()
+                .any(|i| !matches!(i, Instruction::SwapSlots(_) | Instruction::DecrementPP(_))),
+            "{attack:?} {reached:?}"
+        );
+        if attack == Choices::BESTOW && cfg!(any(feature = "gen4", feature = "gen5")) {
+            assert_ne!(effects(&mut protected), reached);
+        } else {
+            assert_eq!(effects(&mut protected), reached, "{attack:?}");
+        }
     }
 }

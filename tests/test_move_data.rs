@@ -23,6 +23,47 @@ fn take_down_recoil_is_a_quarter_of_the_damage() {
     assert_eq!(MOVES[&Choices::TAKEDOWN].recoil, Some(0.25));
 }
 
+#[cfg(feature = "doubles")]
+#[test]
+fn bypass_substitute_moves_match_showdown() {
+    let mut flagged: Vec<String> = MOVES
+        .iter()
+        .filter(|(_, choice)| choice.flags.bypasssub)
+        .map(|(id, _)| format!("{id:?}"))
+        .collect();
+    flagged.sort_unstable();
+    let always = "AFTERYOU ALLURINGVOICE AROMATICMIST ATTRACT BOOMBURST CLANGINGSCALES COACHING \
+        CONFIDE CONVERSION2 DEFOG DESTINYBOND DISABLE DISARMINGVOICE DRAGONCHEER EERIESPELL \
+        ENCORE FAIRYLOCK FORESIGHT GEARUP GRUDGE GUARDSWAP HAZE HEARTSWAP HELPINGHAND HOLDHANDS \
+        HYPERSPACEFURY HYPERSPACEHOLE IMPRISON INSTRUCT JUNGLEHEALING LIFEDEW MAGNETICFLUX \
+        MEFIRST MIRACLEEYE NOBLEROAR ODORSLEUTH OVERDRIVE PARTINGSHOT PLAYNICE POWDER \
+        POWERSWAP PSYCHICNOISE PSYCHUP REFLECTTYPE ROAR ROLEPLAY SKETCH SKILLSWAP SNATCH \
+        SPARKLINGARIA SPECTRALTHIEF SPEEDSWAP SPITE TAUNT TEATIME TORCHSONG TORMENT WHIRLWIND";
+    let from_gen6 = if cfg!(any(feature = "gen4", feature = "gen5")) {
+        ""
+    } else {
+        "BESTOW BUGBUZZ CHATTER ECHOEDVOICE GRASSWHISTLE GROWL HEALBELL HYPERVOICE METALSOUND \
+        PERISHSONG RELICSONG ROUND SCREECH SING SNARL SNORE SUPERSONIC UPROAR"
+    };
+    let generation = if cfg!(feature = "gen4") {
+        "TRANSFORM"
+    } else {
+        "CURSE MIMIC"
+    };
+    let champions = if cfg!(feature = "champions") {
+        "HOWL"
+    } else {
+        ""
+    };
+    let mut expected: Vec<&str> = [always, from_gen6, generation, champions]
+        .iter()
+        .flat_map(|names| names.split_whitespace())
+        .collect();
+    expected.sort_unstable();
+
+    assert_eq!(flagged, expected);
+}
+
 #[cfg(any(feature = "gen2", feature = "gen3"))]
 #[test]
 fn faster_quick_attack_moves_before_slower_extreme_speed() {
@@ -120,11 +161,6 @@ mod showdown_table {
         ),
         (
             "boosts",
-            "evasion boosts are not modeled",
-            &[Choices::DOUBLETEAM, Choices::MINIMIZE, Choices::SWEETSCENT],
-        ),
-        (
-            "boosts",
             "the table holds the non-Ghost effect of Curse",
             &[Choices::CURSE],
         ),
@@ -195,11 +231,16 @@ mod showdown_table {
             assert_eq!(move_id.to_string(), values[0]);
             assert_eq!(values.len(), FIELDS.len() + 1, "{line}");
             names.insert(values[0].to_string());
-            let actual = describe(&MOVES[&move_id]);
+            let choice = &MOVES[&move_id];
+            let actual = describe(choice);
             for (index, field) in FIELDS.iter().enumerate() {
                 let expected = values[index + 1];
                 let matches = if expected == NEVER_MISSES {
-                    NEVER_MISSES_IN_THE_TABLE.contains(&actual[index].as_str())
+                    if choice.aims_at_opponent() {
+                        choice.accuracy == f32::INFINITY
+                    } else {
+                        NEVER_MISSES_IN_THE_TABLE.contains(&actual[index].as_str())
+                    }
                 } else {
                     expected == actual[index]
                 };
@@ -305,6 +346,7 @@ mod showdown_table {
             ("spd", boosts.special_defense),
             ("spe", boosts.speed),
             ("accuracy", boosts.accuracy),
+            ("evasion", boosts.evasion),
         ]
         .iter()
         .filter(|(_, amount)| *amount != 0)

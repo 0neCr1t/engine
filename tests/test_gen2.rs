@@ -133,7 +133,7 @@ fn test_branch_on_crit() {
             percentage: 6.640625,
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
-                damage_amount: 97,
+                damage_amount: 94,
             })],
         },
     ];
@@ -169,17 +169,17 @@ fn test_highcrit_move() {
             instruction_list: vec![],
         },
         StateInstructions {
-            percentage: 83.125,
+            percentage: 71.25,
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 44,
             })],
         },
         StateInstructions {
-            percentage: 11.875,
+            percentage: 23.75,
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
-                damage_amount: 88,
+                damage_amount: 86,
             })],
         },
     ];
@@ -1725,10 +1725,10 @@ fn assert_hit_and_crit_damage(
 #[test]
 fn test_crit_keeps_stat_stages_only_when_attack_stage_is_higher() {
     for (attack_stage, defense_stage, normal_damage, crit_damage) in [
-        (0, 0, 138, 277),
-        (2, 0, 275, 552),
-        (-2, 0, 70, 277),
-        (0, 2, 70, 277),
+        (0, 0, 138, 274),
+        (2, 0, 275, 549),
+        (-2, 0, 70, 274),
+        (0, 2, 70, 274),
     ] {
         for move_name in [Choices::POUND, Choices::WATERGUN] {
             assert_hit_and_crit_damage(
@@ -1746,12 +1746,12 @@ fn test_crit_keeps_stat_stages_only_when_attack_stage_is_higher() {
 #[test]
 fn test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages() {
     for (move_name, attack_stage, defense_stage, normal_damage, crit_damage) in [
-        (Choices::POUND, 2, 0, 68, 137),
-        (Choices::POUND, 0, 0, 34, 277),
-        (Choices::POUND, 0, 2, 17, 277),
-        (Choices::WATERGUN, 2, 0, 137, 275),
-        (Choices::WATERGUN, 0, 0, 69, 277),
-        (Choices::WATERGUN, 0, 2, 35, 277),
+        (Choices::POUND, 2, 0, 70, 138),
+        (Choices::POUND, 0, 0, 36, 274),
+        (Choices::POUND, 0, 2, 19, 274),
+        (Choices::WATERGUN, 2, 0, 138, 274),
+        (Choices::WATERGUN, 0, 0, 70, 274),
+        (Choices::WATERGUN, 0, 2, 36, 274),
     ] {
         assert_hit_and_crit_damage(
             move_name,
@@ -2514,7 +2514,7 @@ fn test_explosion_cancels_the_slower_action_and_its_residuals() {
     assert_eq!(
         single_branch(vec![
             damage_side(SideReference::SideOne, 100),
-            damage_side(SideReference::SideTwo, 292),
+            damage_side(SideReference::SideTwo, 294),
             Instruction::ToggleEndOfTurnPending,
         ]),
         branches
@@ -3116,4 +3116,75 @@ fn damaged_side_one(branch: &StateInstructions) -> bool {
     branch.instruction_list.iter().any(|instruction| {
         matches!(instruction, Instruction::Damage(d) if d.side_ref == SideReference::SideOne)
     })
+}
+
+#[test]
+fn test_recharge_waits_while_the_knocked_out_target_is_replaced() {
+    let mut state = state_with_moves(Choices::HYPERBEAM, Choices::SPLASH);
+    let recharge = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+    });
+
+    let knockout = generate_with_first_moves(&mut state);
+    assert_eq!(
+        vec![
+            damage_side(SideReference::SideTwo, 100),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+            }),
+            Instruction::ToggleEndOfTurnPending,
+        ],
+        knockout[1].instruction_list
+    );
+    state.apply_instructions(&knockout[1].instruction_list);
+
+    let replacement = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::None,
+        MoveChoice::Switch(PokemonIndex::P1),
+    );
+    assert_eq!(
+        single_branch(vec![
+            switch_to_first_reserve(SideReference::SideTwo),
+            Instruction::ToggleEndOfTurnPending,
+        ]),
+        replacement
+    );
+    state.apply_instructions(&replacement[0].instruction_list);
+
+    assert_eq!(
+        single_branch(vec![recharge]),
+        generate_reversible_instructions(&mut state, MoveChoice::None, MoveChoice::None)
+    );
+}
+
+#[test]
+fn test_recharge_waits_for_the_recipient_of_a_slower_baton_pass() {
+    let mut state = state_with_moves(Choices::HYPERBEAM, Choices::BATONPASS);
+    state.side_two.get_active().hp = 500;
+    state.side_two.get_active().maxhp = 500;
+    let recharge = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+    });
+
+    let hit = generate_with_first_moves(&mut state);
+    state.apply_instructions(&hit[1].instruction_list);
+    assert!(state.side_two.force_switch);
+
+    let relay = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::None,
+        MoveChoice::Switch(PokemonIndex::P1),
+    );
+    assert_eq!(1, relay.len());
+    assert!(!relay[0].instruction_list.contains(&recharge));
+    state.apply_instructions(&relay[0].instruction_list);
+
+    assert_eq!(
+        single_branch(vec![recharge]),
+        generate_reversible_instructions(&mut state, MoveChoice::None, MoveChoice::None)
+    );
 }

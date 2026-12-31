@@ -925,7 +925,7 @@ fn test_deterministic_fuzz_state_and_action_text() {
         doubles_state_text(),
         singles_state_text(),
         mixed_state_text(),
-        doubles_state_text().replacen("/false", "/true", 1),
+        doubles_state_text().replacen("/false;0/false", "/false;0/true", 1),
     ];
 
     let mut ok_states = 0usize;

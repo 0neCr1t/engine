@@ -1,6 +1,6 @@
 #[cfg(feature = "doubles")]
 use super::abilities::weather_suppressed;
-use super::abilities::Abilities;
+use super::abilities::{effective_ability_focused, Abilities};
 use super::items::Items;
 use crate::choices::{Choice, Choices, MoveCategory};
 use crate::define_enum_with_from_str;
@@ -393,17 +393,15 @@ impl Side {
         !choice.sleep_talk_move && self.disabled_move() == Some(choice.move_id)
     }
 
-    pub(crate) fn has_rampage_or_gorilla_lock(&self) -> bool {
-        self.volatile_statuses
-            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
-            || self.get_active_immutable().ability == Abilities::GORILLATACTICS
+    pub(crate) fn has_gorilla_tactics_lock(&self) -> bool {
+        self.get_active_immutable().ability == Abilities::GORILLATACTICS
     }
 
     pub(crate) fn choice_lock_suspended(&self) -> bool {
         self.volatile_statuses
             .contains(&PokemonVolatileStatus::EMBARGO)
             && self.get_active_immutable().item.is_choice()
-            && !self.has_rampage_or_gorilla_lock()
+            && !self.has_gorilla_tactics_lock()
     }
 
     pub(crate) fn disabled_move(&self) -> Option<Choices> {
@@ -829,6 +827,9 @@ impl Pokemon {
                 vec.push(MoveChoice::Move(iter.pokemon_move_index));
             }
         }
+        if vec.len() == 0 {
+            vec.push(MoveChoice::None);
+        }
     }
 
     #[cfg(feature = "terastallization")]
@@ -908,19 +909,27 @@ impl Pokemon {
     }
 
     pub fn item_can_be_removed(&self) -> bool {
-        if self.ability == Abilities::STICKYHOLD {
+        self.item_can_be_removed_with(self.ability)
+    }
+
+    pub(crate) fn item_can_be_removed_with(&self, ability: Abilities) -> bool {
+        if ability == Abilities::STICKYHOLD {
             return false;
         }
         !self.item_is_permanent()
     }
 
     pub fn is_grounded(&self) -> bool {
+        self.is_grounded_with(self.ability)
+    }
+
+    pub(crate) fn is_grounded_with(&self, ability: Abilities) -> bool {
         if self.item == Items::IRONBALL {
             return true;
         }
         if self.has_type(&PokemonType::FLYING)
-            || self.ability == Abilities::LEVITATE
-            || self.ability == Abilities::EELEVATE
+            || ability == Abilities::LEVITATE
+            || ability == Abilities::EELEVATE
             || self.item == Items::AIRBALLOON
         {
             return false;
@@ -931,6 +940,7 @@ impl Pokemon {
     pub fn volatile_status_can_be_applied(
         &self,
         volatile_status: &PokemonVolatileStatus,
+        ability: Abilities,
         active_volatiles: &VolatileStatusBitset,
         first_move: bool,
     ) -> bool {
@@ -960,7 +970,7 @@ impl Pokemon {
             }
             PokemonVolatileStatus::SUBSTITUTE => self.hp > self.maxhp / 4,
             PokemonVolatileStatus::FLINCH => {
-                if !first_move || [Abilities::INNERFOCUS].contains(&self.ability) {
+                if !first_move || [Abilities::INNERFOCUS].contains(&ability) {
                     return false;
                 }
                 true
@@ -973,7 +983,7 @@ impl Pokemon {
             | PokemonVolatileStatus::ENCORE
             | PokemonVolatileStatus::DISABLE
             | PokemonVolatileStatus::HEALBLOCK
-            | PokemonVolatileStatus::ATTRACT => self.ability != Abilities::AROMAVEIL,
+            | PokemonVolatileStatus::ATTRACT => ability != Abilities::AROMAVEIL,
             _ => true,
         }
     }
@@ -1189,12 +1199,25 @@ impl Side {
         }
     }
 
+    #[cfg(feature = "gen4")]
+    fn simple_is_active(&self) -> bool {
+        #[cfg(feature = "doubles")]
+        let gastro_acid_applies = self.slot_b.is_none();
+        #[cfg(not(feature = "doubles"))]
+        let gastro_acid_applies = true;
+        self.get_active_immutable().ability == Abilities::SIMPLE
+            && !(gastro_acid_applies
+                && self
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::GASTROACID))
+    }
+
     pub fn calculate_boosted_stat(&self, stat: PokemonBoostableStat) -> i16 {
         let active = self.get_active_immutable();
         match stat {
             PokemonBoostableStat::Attack => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.attack_boost * 2).min(6).max(-6)
                 } else {
                     self.attack_boost
@@ -1207,7 +1230,7 @@ impl Side {
             }
             PokemonBoostableStat::Defense => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.defense_boost * 2).min(6).max(-6)
                 } else {
                     self.defense_boost
@@ -1219,7 +1242,7 @@ impl Side {
             }
             PokemonBoostableStat::SpecialAttack => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.special_attack_boost * 2).min(6).max(-6)
                 } else {
                     self.special_attack_boost
@@ -1231,7 +1254,7 @@ impl Side {
             }
             PokemonBoostableStat::SpecialDefense => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.special_defense_boost * 2).min(6).max(-6)
                 } else {
                     self.special_defense_boost
@@ -1243,7 +1266,7 @@ impl Side {
             }
             PokemonBoostableStat::Speed => {
                 #[cfg(feature = "gen4")]
-                let boost = if active.ability == Abilities::SIMPLE {
+                let boost = if self.simple_is_active() {
                     (self.speed_boost * 2).min(6).max(-6)
                 } else {
                     self.speed_boost
@@ -1374,6 +1397,12 @@ impl State {
                     s2_options.push(MoveChoice::Switch(pkmn_iter.pokemon_index));
                 }
             }
+            if s1_options.is_empty() {
+                s1_options.push(MoveChoice::None);
+            }
+            if s2_options.is_empty() {
+                s2_options.push(MoveChoice::None);
+            }
             return (s1_options, s2_options);
         }
 
@@ -1409,6 +1438,9 @@ impl State {
                 self.side_one.choice_lock_suspended(),
             );
             self.side_one.retain_unblocked_moves(&mut s1_options);
+            if let Some(mv_index) = self.side_one.rampage_move_index() {
+                s1_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if self.side_two.force_trapped {
@@ -1441,6 +1473,9 @@ impl State {
                 self.side_two.choice_lock_suspended(),
             );
             self.side_two.retain_unblocked_moves(&mut s2_options);
+            if let Some(mv_index) = self.side_two.rampage_move_index() {
+                s2_options = vec![MoveChoice::Move(mv_index)];
+            }
         }
 
         if s1_options.len() == 0 {
@@ -1511,7 +1546,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_one_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_one.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_one
+            .active_is_charging_move()
+            .or_else(|| self.side_one.rampage_move_index())
+        {
             side_one_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
@@ -1543,7 +1582,11 @@ impl State {
             .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             side_two_options.push(MoveChoice::None);
-        } else if let Some(mv_index) = self.side_two.active_is_charging_move() {
+        } else if let Some(mv_index) = self
+            .side_two
+            .active_is_charging_move()
+            .or_else(|| self.side_two.rampage_move_index())
+        {
             side_two_options.push(MoveChoice::Move(mv_index));
         } else {
             let encored = self
@@ -1704,10 +1747,14 @@ impl State {
     }
 
     fn singles_weather_is_suppressed(&self) -> bool {
-        [&self.side_one, &self.side_two].iter().any(|side| {
-            let active = side.get_active_immutable();
-            active.hp > 0 && matches!(active.ability, Abilities::AIRLOCK | Abilities::CLOUDNINE)
-        })
+        [SideReference::SideOne, SideReference::SideTwo]
+            .iter()
+            .any(|side_ref| {
+                let active = self.get_side_immutable(side_ref).get_active_immutable();
+                active.hp > 0
+                    && matches!(active.ability, Abilities::AIRLOCK | Abilities::CLOUDNINE)
+                    && effective_ability_focused(self, side_ref) != Abilities::NONE
+            })
     }
 
     pub fn get_weather(&self) -> Weather {
