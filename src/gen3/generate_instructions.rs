@@ -1014,20 +1014,13 @@ fn generate_instructions_from_damage(
                 .contains(&PokemonVolatileStatus::ENDURE);
             let attacking_pokemon = attacking_side.get_active();
             let defending_pokemon = defending_side.get_active();
-            let mut knocked_out = false;
             damage_dealt = cmp::min(calculated_damage, defending_pokemon.hp);
             if damage_dealt != 0 {
-                if has_endure
-                    || ((defending_pokemon.ability == Abilities::STURDY
-                        || defending_pokemon.item == Items::FOCUSSASH)
-                        && defending_pokemon.maxhp == defending_pokemon.hp)
-                {
+                if has_endure && calculated_damage >= defending_pokemon.hp {
                     damage_dealt -= 1;
                 }
 
-                if damage_dealt >= defending_pokemon.hp {
-                    knocked_out = true;
-                }
+                let knocked_out = damage_dealt >= defending_pokemon.hp;
 
                 let damage_instruction = Instruction::Damage(DamageInstruction {
                     side_ref: attacking_side_ref.get_other_side(),
@@ -1684,6 +1677,10 @@ fn generate_instructions_after_status_checks(
     if choice.move_id == Choices::SLEEPTALK && attacker.status == PokemonStatus::SLEEP {
         let new_choices = attacker.get_sleep_talk_choices();
         state.reverse_instructions(&incoming_instructions.instruction_list);
+        if new_choices.is_empty() {
+            final_instructions.push(incoming_instructions);
+            return;
+        }
         let num_choices = new_choices.len() as f32;
         for mut new_choice in new_choices {
             new_choice.sleep_talk_move = true;
@@ -2617,9 +2614,17 @@ fn add_end_of_turn_instructions(
     state.reverse_instructions(&incoming_instructions.instruction_list);
 }
 
-fn end_of_turn_triggered(side_one_move: &MoveChoice, side_two_move: &MoveChoice) -> bool {
-    !(matches!(side_one_move, &MoveChoice::Switch(_)) && side_two_move == &MoveChoice::None)
-        && !(side_one_move == &MoveChoice::None && matches!(side_two_move, &MoveChoice::Switch(_)))
+fn end_of_turn_triggered(
+    state: &State,
+    side_one_move: &MoveChoice,
+    side_two_move: &MoveChoice,
+) -> bool {
+    !(matches!(side_one_move, &MoveChoice::Switch(_))
+        && side_two_move == &MoveChoice::None
+        && state.side_one.get_active_immutable().hp == 0)
+        && !(side_one_move == &MoveChoice::None
+            && matches!(side_two_move, &MoveChoice::Switch(_))
+            && state.side_two.get_active_immutable().hp == 0)
 }
 
 fn run_move(
@@ -2814,11 +2819,8 @@ fn handle_both_moves(
         branch_on_damage,
     );
 
-    let mut i = 0;
-    let vec_len = state_instructions_vec.len();
     second_move_side_choice.first_move = false;
-    while i < vec_len {
-        let state_instruction = state_instructions_vec.remove(0);
+    for state_instruction in std::mem::take(state_instructions_vec) {
         generate_instructions_from_move(
             state,
             &mut second_move_side_choice.clone(),
@@ -2828,7 +2830,6 @@ fn handle_both_moves(
             state_instructions_vec,
             branch_on_damage,
         );
-        i += 1;
     }
 }
 
@@ -2872,6 +2873,7 @@ pub fn generate_instructions_from_move_pair(
 
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
+    let runs_end_of_turn = end_of_turn_triggered(state, side_one_move, side_two_move);
     match moves_first(&state, &side_one_choice, &side_two_choice) {
         SideMovesFirst::SideOne => {
             handle_both_moves(
@@ -2883,7 +2885,7 @@ pub fn generate_instructions_from_move_pair(
                 &mut state_instructions_vec,
                 branch_on_damage,
             );
-            if end_of_turn_triggered(side_one_move, side_two_move) {
+            if runs_end_of_turn {
                 for state_instruction in state_instructions_vec.iter_mut() {
                     add_end_of_turn_instructions(state, state_instruction, &SideReference::SideOne);
                 }
@@ -2899,7 +2901,7 @@ pub fn generate_instructions_from_move_pair(
                 &mut state_instructions_vec,
                 branch_on_damage,
             );
-            if end_of_turn_triggered(side_one_move, side_two_move) {
+            if runs_end_of_turn {
                 for state_instruction in state_instructions_vec.iter_mut() {
                     add_end_of_turn_instructions(state, state_instruction, &SideReference::SideTwo);
                 }
@@ -2919,7 +2921,7 @@ pub fn generate_instructions_from_move_pair(
                 &mut state_instructions_vec,
                 branch_on_damage,
             );
-            if end_of_turn_triggered(side_one_move, side_two_move) {
+            if runs_end_of_turn {
                 for state_instruction in state_instructions_vec.iter_mut() {
                     add_end_of_turn_instructions(state, state_instruction, &SideReference::SideOne);
                 }
@@ -2935,7 +2937,7 @@ pub fn generate_instructions_from_move_pair(
                 &mut side_two_moves_first_si,
                 branch_on_damage,
             );
-            if end_of_turn_triggered(side_one_move, side_two_move) {
+            if runs_end_of_turn {
                 for state_instruction in side_two_moves_first_si.iter_mut() {
                     add_end_of_turn_instructions(state, state_instruction, &SideReference::SideTwo);
                 }

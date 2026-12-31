@@ -309,9 +309,6 @@
     "outcome: Electroweb: hp": {
       "issue": 158
     },
-    "outcome: Endure: hp": {
-      "issue": 40
-    },
     "outcome: Energy Ball: hp": {
       "issue": null
     },
@@ -330,9 +327,6 @@
     "outcome: Feather Dance: boosts": {
       "issue": 124
     },
-    "outcome: Feint: hp": {
-      "issue": 66
-    },
     "outcome: Fell Stinger: boosts": {
       "issue": 168
     },
@@ -343,10 +337,7 @@
       "issue": 164
     },
     "outcome: Final Gambit: hp": {
-      "issue": 66
-    },
-    "outcome: Fire Blast: hp": {
-      "issue": 40
+      "issue": 194
     },
     "outcome: Fire Lash: hp": {
       "issue": 41
@@ -380,9 +371,6 @@
     },
     "outcome: Focus Punch: hp": {
       "issue": 219
-    },
-    "outcome: Focus Sash: hp": {
-      "issue": 40
     },
     "outcome: Forecast: species": {
       "issue": 170
@@ -516,9 +504,6 @@
     "outcome: Iron Defense: action": {
       "issue": 167
     },
-    "outcome: Iron Tail: hp": {
-      "issue": 66
-    },
     "outcome: Knock Off: hp": {
       "issue": 136
     },
@@ -638,9 +623,6 @@
     },
     "outcome: NORMALGEM: item": {
       "issue": 174
-    },
-    "outcome: Night Shade: hp": {
-      "issue": null
     },
     "outcome: Nuzzle: action": {
       "issue": 167
@@ -872,9 +854,6 @@
     },
     "outcome: Stone Axe: hp": {
       "issue": null
-    },
-    "outcome: Sturdy: hp": {
-      "issue": 40
     },
     "outcome: Substitute: -SUBSTITUTE": {
       "issue": 371
@@ -1184,9 +1163,6 @@
     },
     "probability: Fiery Dance: boost": {
       "issue": 164
-    },
-    "probability: Iron Tail: unboost": {
-      "issue": null
     },
     "probability: Poison Fang: status": {
       "issue": null
@@ -1625,11 +1601,7 @@
       "outcome: Cursed Body: -DISABLE"
     ],
     "pr-0020#7": [
-      "outcome: Feint: hp",
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0020#9": [
-      "outcome: Feint: hp"
     ],
     "pr-0021#6": [
       "probability: accuracy of Iron Tail"
@@ -1777,15 +1749,11 @@
       "probability: confusion"
     ],
     "pr-0026#1": [
-      "outcome: Endure: hp",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0026#10": [
       "outcome: critical hits of a multi-hit move: hp",
       "outcome: trapped: +TRAPPED"
-    ],
-    "pr-0026#2": [
-      "outcome: Endure: hp"
     ],
     "pr-0026#3": [
       "outcome: pending move: savedMove"
@@ -1912,7 +1880,6 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0032#7": [
-      "outcome: Endure: hp",
       "outcome: critical hits of a multi-hit move: hp",
       "probability: critical hits of a multi-hit move"
     ],
@@ -1939,7 +1906,6 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0034#8": [
-      "outcome: Endure: hp",
       "outcome: MIRRORHERB: item",
       "outcome: Mirror Herb: boosts"
     ],
@@ -1948,9 +1914,6 @@
     ],
     "pr-0035#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0035#14": [
-      "outcome: Focus Sash: hp"
     ],
     "pr-0035#3": [
       "outcome: no visible cause: hp",
@@ -2588,9 +2551,6 @@
       "outcome: Mega Evolution: weight",
       "probability: accuracy of Horn Drill"
     ],
-    "pr-0064#6": [
-      "outcome: Focus Sash: hp"
-    ],
     "pr-0064#7": [
       "outcome: Clanging Scales: hp",
       "outcome: Horn Drill: hp",
@@ -2784,13 +2744,6 @@
     "pr-0074#4": [
       "outcome: Steel Beam: hp",
       "outcome: steelbeam: hp"
-    ],
-    "pr-0074#6": [
-      "outcome: Fire Blast: hp"
-    ],
-    "pr-0074#8": [
-      "outcome: Final Gambit: hp",
-      "outcome: Night Shade: hp"
     ],
     "pr-0074#9": [
       "probability: faint by the damage roll"
@@ -3027,7 +2980,6 @@
       "probability: cannot move: sleep"
     ],
     "pr-0086#13": [
-      "outcome: Endure: hp",
       "outcome: Icy Wind: hp"
     ],
     "pr-0086#14": [
@@ -3045,9 +2997,6 @@
     ],
     "pr-0087#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0087#11": [
-      "outcome: Focus Sash: hp"
     ],
     "pr-0087#2": [
       "outcome: critical hits of a multi-hit move: hp"
@@ -3632,9 +3581,6 @@
       "outcome: Mega Evolution of Garchomp: ability",
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0113#10": [
-      "outcome: Endure: hp"
-    ],
     "pr-0113#11": [
       "outcome: Bone Rush: hp"
     ],
@@ -3869,9 +3815,6 @@
     "pr-0124#4": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0124#5": [
-      "outcome: Endure: hp"
-    ],
     "pr-0124#9": [
       "outcome: Focus Blast: hp",
       "probability: only in the engine: Pin Missile: hp"
@@ -3903,7 +3846,6 @@
       "outcome: Nuzzle: hp"
     ],
     "pr-0125#9": [
-      "outcome: Focus Sash: hp",
       "probability: only in the engine: flinch by Snore: action"
     ],
     "pr-0126#1": [
@@ -4067,12 +4009,6 @@
     "pr-0134#11": [
       "probability: faint by the damage roll"
     ],
-    "pr-0134#12": [
-      "outcome: Endure: hp"
-    ],
-    "pr-0134#15": [
-      "outcome: Endure: hp"
-    ],
     "pr-0134#4": [
       "outcome: Kowtow Cleave: hp",
       "outcome: Magic Powder: -TYPECHANGE"
@@ -4157,14 +4093,8 @@
     "pr-0138#7": [
       "engine-error: state: Wonder Room is not represented"
     ],
-    "pr-0139#1": [
-      "outcome: Focus Sash: hp"
-    ],
     "pr-0139#11": [
       "outcome: Smack Down: +SMACKDOWN"
-    ],
-    "pr-0139#13": [
-      "outcome: Endure: hp"
     ],
     "pr-0139#14": [
       "outcome: Smack Down: +SMACKDOWN"
@@ -4346,8 +4276,7 @@
       "outcome: cannot move: flinch: action"
     ],
     "pr-0148#5": [
-      "options: extra target of a charging move",
-      "outcome: Night Shade: hp"
+      "options: extra target of a charging move"
     ],
     "pr-0148#7": [
       "outcome: drain: hp"
@@ -4789,9 +4718,6 @@
     "pr-0167#11": [
       "engine-error: state: added type is not represented"
     ],
-    "pr-0167#3": [
-      "engine-error: state: added type is not represented"
-    ],
     "pr-0167#4": [
       "engine-error: state: added type is not represented"
     ],
@@ -4875,11 +4801,6 @@
     "pr-0170#2": [
       "outcome: Mega Evolution: weight",
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0170#4": [
-      "outcome: Iron Tail: hp",
-      "outcome: Slash: hp",
-      "probability: Iron Tail: unboost"
     ],
     "pr-0170#5": [
       "outcome: Simple Beam: ability"
@@ -4983,9 +4904,6 @@
     "pr-0175#14": [
       "outcome: Recoil: hp"
     ],
-    "pr-0175#4": [
-      "outcome: Sturdy: hp"
-    ],
     "pr-0175#5": [
       "outcome: Mega Evolution: weight"
     ],
@@ -5020,9 +4938,6 @@
     "pr-0176#8": [
       "options: extra target of a charging move",
       "outcome: Stomping Tantrum: toxicspikes"
-    ],
-    "pr-0177#1": [
-      "outcome: Focus Sash: hp"
     ],
     "pr-0177#11": [
       "outcome: Mega Evolution: weight"
@@ -5254,8 +5169,6 @@
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0187#8": [
-      "outcome: Recoil: hp",
-      "outcome: Sturdy: hp",
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0187#9": [
@@ -5275,8 +5188,7 @@
       "options: extra move blocked by Last Resort"
     ],
     "pr-0189#11": [
-      "options: extra target of a charging move",
-      "outcome: Focus Sash: hp"
+      "options: extra target of a charging move"
     ],
     "pr-0189#14": [
       "options: extra target of a charging move"
@@ -5359,9 +5271,6 @@
       "options: extra switch blocked by octolock",
       "outcome: Leaf Storm: action"
     ],
-    "pr-0192#1": [
-      "outcome: Sturdy: hp"
-    ],
     "pr-0192#11": [
       "outcome: Soak: -TYPECHANGE"
     ],
@@ -5415,9 +5324,6 @@
     ],
     "pr-0194#7": [
       "options: extra target of a charging move"
-    ],
-    "pr-0195#14": [
-      "outcome: Focus Sash: hp"
     ],
     "pr-0195#2": [
       "options: extra switch blocked by ingrain",
@@ -5726,9 +5632,6 @@
     "pr-0211#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0211#10": [
-      "outcome: Endure: hp"
-    ],
     "pr-0211#11": [
       "outcome: Sheer Cold: hp",
       "outcome: no visible cause: hp"
@@ -5770,19 +5673,16 @@
       "probability: faint by the damage roll"
     ],
     "pr-0212#5": [
-      "outcome: Electrify: +ELECTRIFY",
-      "outcome: Focus Sash: hp"
+      "outcome: Electrify: +ELECTRIFY"
     ],
     "pr-0212#6": [
       "outcome: Minimize: boosts"
     ],
     "pr-0212#7": [
       "outcome: Fell Stinger: boosts",
-      "outcome: Focus Sash: hp",
       "probability: accuracy of Parabolic Charge"
     ],
     "pr-0212#9": [
-      "outcome: Focus Sash: hp",
       "outcome: Recoil: hp",
       "outcome: Terrain Pulse: hp",
       "outcome: steelbeam: hp"
