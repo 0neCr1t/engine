@@ -11,7 +11,7 @@ import type { StoredResult } from './worker.ts';
 
 export const MAX_LEAF_BUDGET = 1_000_000;
 
-const RUN_FORMAT_VERSION = 3;
+const RUN_FORMAT_VERSION = 4;
 const WORKER_MEMORY_BYTES = 420 * 1024 ** 2;
 const USABLE_MEMORY = 0.8;
 const PROGRESS_INTERVAL_MS = 10_000;

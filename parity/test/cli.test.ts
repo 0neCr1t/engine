@@ -364,6 +364,24 @@ test('a case that the engine did not let compare is not resolved', async () => {
   assert.deepEqual(updated.signatures['outcome: hidden'], { issue: 5 });
 });
 
+test('a probability is not resolved by a decision with an inconclusive check', async () => {
+  const baseline = join(directory, 'inconclusive-baseline.json');
+  const run = join(directory, 'inconclusive-run');
+  const battles = writeSuite('inconclusive', ['b-1']);
+  const update = ['update-baseline', '--battles', battles, '--baseline', baseline];
+  await parity(...update);
+  const content = JSON.parse(readFileSync(baseline, 'utf8'));
+  content.signatures['probability: hidden'] = { issue: 5 };
+  content.cases = { 'b-1#1': ['probability: hidden'], 'b-1#2': ['probability: hidden'] };
+  writeFileSync(baseline, JSON.stringify(content));
+
+  await parity('run', '--battles', battles, '--out', run, '--baseline', baseline);
+  await parity(...update);
+
+  assert.deepEqual(jsonReport(run).resolved, [{ signature: 'probability: hidden', issue: 5, cases: ['b-1#1'] }]);
+  assert.deepEqual(JSON.parse(readFileSync(baseline, 'utf8')).cases, { 'b-1#2': ['probability: hidden'] });
+});
+
 test('only update-baseline accepts the baseline of another Showdown commit', async () => {
   const baseline = join(directory, 'moved.json');
   const quiet = writeSuite('moved-suite', ['b-1']);

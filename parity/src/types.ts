@@ -93,6 +93,7 @@ export interface BattleResult {
   ended: boolean;
   stats: BattleStats;
   divergences: Divergence[];
+  inconclusiveDecisions: number[];
   comparatorErrors: string[];
 }
 

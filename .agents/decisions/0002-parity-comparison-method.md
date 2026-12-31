@@ -48,18 +48,22 @@ reported as a comparator error. It is never sampled.
 The engine is asked twice:
 
 - **Average view**: no critical hits. Every outcome is compared.
-- **Full view**: with critical hits. It is asked when a leaf has a hit, also when
-  Showdown has no critical hit, because the engine could add one.
+- **Full view**: with critical hits. It is asked when a leaf has a hit or uses an
+  attack, also when Showdown has no critical hit or the target is immune, because
+  the engine could add one.
 
 In both views the damage of a hit in Showdown is `trunc(highest roll * 0.925)`,
 the value that the engine uses. The hits of Beat Up before the last one use the
 mean of the 16 rolls, because the engine does it there. HP has no tolerance.
 
 In the full view the engine divides a normal hit that faints its target only with
-some rolls. `splitRolls` does the same with the leaf: one part faints, with the
-share of the 16 rolls that reach the HP, and the other has the mean of the rolls
-that the engine takes as survival. The share is the one of Showdown, so a wrong
-share of the engine is reported as `faint by the damage roll`. The later hits of
+some rolls. `splitRolls` does the same with the leaf: one part faints and the
+other has the mean of the rolls that the engine takes as survival. `rollDamage`
+runs the damage formula of Showdown once for each roll, because the same type
+bonus, the effectiveness and the roundings come after the roll. The share that
+faints counts those 16 values, so a wrong share of the engine is reported as
+`faint by the damage roll`. The engine scales the highest roll instead. When it
+takes no roll as survival, the leaf has the mean of Showdown. The later hits of
 a move on the same target repeat the first one, as in the engine.
 
 ### Comparison
@@ -80,6 +84,8 @@ two outcomes are equal when all their fields are equal.
   probability plus the unexplored mass, with a tolerance of
   `PROBABILITY_TOLERANCE`.
 
+Leaves with equal fields are one leaf, and branches with equal fields one branch.
+
 After an outcome divergence the probabilities are still checked. `compareView`
 pairs each leaf without a branch with its nearest branch and compares the mass of
 the pairs, so the same wrong HP in every branch does not hide a wrong accuracy. A
@@ -88,7 +94,13 @@ class. The pairing proves nothing when a class mixes several leaves with several
 branches, when a class with a wrong mass is not one leaf with one branch, or when
 the missing mass may be in an extra branch. The check then counts as inconclusive
 and only reports what is still wrong when the fields that differ are ignored in
-every outcome.
+every outcome. When two outcomes have the same wrong HP and the engine exchanges
+their probabilities, the state alone cannot tell which one is wrong: the report
+can name the other one.
+
+An inconclusive check does not prove that a known probability divergence is
+solved. `inconclusiveDecisions` lists those decisions, and their `probability:`
+signatures are not resolved and stay in the baseline.
 
 ### Failures of the engine and of the comparator
 
@@ -104,6 +116,9 @@ which makes the run fail. An error message of the engine can be either, and
 - Any other error in the state or in the action is a comparator error. A new
   message of the engine for a refused action also is, until it is added to
   `REFUSED_ACTION`.
+- The bridge gives the same `invalid target` message for a target that the engine
+  refuses and for one that `choices.ts` writes badly. The second would be read as
+  a refused action, and so as a divergence.
 
 A name that the engine defines but that `convert.ts` writes in the wrong field
 does not fail: it appears as an outcome.
@@ -126,6 +141,10 @@ refused actions are replaced by
 in `detail.instead`, and the decision counts as not compared. A panic, a crash, a
 timeout, a state that is not restored and a name that the engine does not define
 keep their own signature. A decision without divergences is not reported.
+
+This has a cost: an independent regression in one of those decisions is only
+visible in `detail.instead`. When the `is not represented` signature is already
+known, the run does not fail for it.
 
 State that only one move or ability reads, such as the hits counted by Rage Fist,
 is not in that list. The divergence already names the move that reads it.

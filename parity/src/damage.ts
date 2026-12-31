@@ -6,31 +6,44 @@ type Method = (...args: any[]) => any;
 
 export interface RolledDamage {
   highest: number;
-  mean: number;
+  rolls(): number[];
 }
 
-export function splitRolls(highest: number, hp: number): { surviving: number; chance: number } {
-  let [fainting, lower, sum] = [0, 0, 0];
-  let rolled = Math.fround(highest * Math.fround(LOWEST_ROLL / 100));
+export const meanRoll = (rolls: number[]): number => Math.floor(rolls.reduce((sum, damage) => sum + damage, 0) / rolls.length);
+
+function engineSurvivors(highest: number, hp: number): number[] {
   const step = Math.fround(highest * Math.fround(0.01));
-  for (let roll = LOWEST_ROLL; roll <= HIGHEST_ROLL; roll++) {
-    if (Math.trunc((highest * roll) / 100) >= hp) fainting++;
-    if (rolled < hp) {
-      sum += Math.trunc(rolled);
-      lower++;
-    }
+  const out: number[] = [];
+  let rolled = Math.fround(highest * Math.fround(LOWEST_ROLL / HIGHEST_ROLL));
+  for (let roll = 0; roll < ROLLS && rolled < hp; roll++) {
+    out.push(Math.trunc(rolled));
     rolled = Math.fround(rolled + step);
   }
-  return fainting < ROLLS ? { surviving: Math.trunc(sum / lower), chance: fainting / ROLLS } : { surviving: 0, chance: 0 };
+  return out;
+}
+
+export function splitRolls(rolls: number[], hp: number): { surviving: number; chance: number } {
+  const survivors = rolls.filter((damage) => damage < hp);
+  if (!survivors.length) return { surviving: 0, chance: 0 };
+  const expected = engineSurvivors(Math.max(...rolls), hp);
+  return { surviving: meanRoll(expected.length ? expected : survivors), chance: 1 - survivors.length / rolls.length };
+}
+
+function withMethods<T>(battle: any, methods: Record<string, Method>, run: () => T): T {
+  const original = Object.fromEntries(Object.keys(methods).map((name) => [name, battle[name]]));
+  Object.assign(battle, methods);
+  try {
+    return run();
+  } finally {
+    Object.assign(battle, original);
+  }
 }
 
 export function rollDamage(battle: any, compute: () => number): RolledDamage {
-  const { randomizer, runEvent, modify, add } = battle;
+  const { runEvent, modify } = battle;
   const events: { result: any; modifier: any }[] = [];
   let depth = 0;
   let last: any = null;
-  let next = 0;
-  let roll = HIGHEST_ROLL;
   const record: Method = (...args) => {
     const outermost = depth++ === 0;
     const result = runEvent.apply(battle, args);
@@ -38,28 +51,19 @@ export function rollDamage(battle: any, compute: () => number): RolledDamage {
     if (outermost) events.push({ result, modifier: args[0] === 'ModifyDamage' ? last : null });
     return result;
   };
-  const replay: Method = (...args) => {
-    const { result, modifier } = events[next++];
-    return modifier === null ? result : modify.call(battle, args[4], modifier);
+  const track: Method = (value, numerator, denominator) => {
+    last = numerator;
+    return modify.call(battle, value, numerator, denominator);
   };
-  Object.assign(battle, {
-    runEvent: record,
-    randomizer: (damage: number) => battle.trunc(battle.trunc(damage * roll) / HIGHEST_ROLL),
-    modify: (value: number, numerator: any, denominator?: number) => {
-      last = numerator;
-      return modify.call(battle, value, numerator, denominator);
-    },
-  });
-  try {
-    const highest = compute();
-    Object.assign(battle, { runEvent: replay, add: () => {} });
-    let sum = highest;
-    for (roll = LOWEST_ROLL; roll < HIGHEST_ROLL; roll++) {
-      next = 0;
-      sum += compute();
-    }
-    return { highest, mean: Math.floor(sum / ROLLS) };
-  } finally {
-    Object.assign(battle, { randomizer, runEvent, modify, add });
-  }
+  const highest = withMethods(battle, { runEvent: record, modify: track }, compute);
+  const computeWith = (roll: number) => {
+    let next = 0;
+    const replay: Method = (...args) => {
+      const { result, modifier } = events[next++];
+      return modifier === null ? result : modify.call(battle, args[4], modifier);
+    };
+    const randomizer = (damage: number) => battle.trunc(battle.trunc(damage * roll) / HIGHEST_ROLL);
+    return withMethods(battle, { runEvent: replay, randomizer, add: () => {} }, compute);
+  };
+  return { highest, rolls: () => [highest, ...Array.from({ length: ROLLS - 1 }, (_, index) => computeWith(LOWEST_ROLL + index))] };
 }

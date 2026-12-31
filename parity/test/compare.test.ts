@@ -125,8 +125,10 @@ test('a wrong damage in every branch does not hide a wrong accuracy', async () =
     const missed = ([, text]: [number, string]) => Number(text.split('/')[1].split(',')[6]) === hp;
     for (const branch of answer.branches) branch[0] *= missed(branch) ? 50 / 20 : 50 / 80;
     hitPoints(-1)(answer);
+    answer.branches = answer.branches.flatMap(([chance, text]): [number, string][] => [[chance / 2, text], [chance / 2, text]]);
   };
   assert.deepEqual(signaturesOf(await compareMirror(input, [], decision, lessAccurate)).filter((name) => name.startsWith('probability')), ['probability: accuracy of Hydro Pump']);
+  assert.deepEqual((await compareMirror(input, [], decision, lessAccurate)).inconclusiveDecisions, []);
   const onlyDamage = await compareMirror(input, [], decision, hitPoints(-1));
   assert.ok(signaturesOf(onlyDamage).every((name) => name.startsWith('outcome')));
 });
@@ -148,6 +150,39 @@ test('a critical branch of the engine is detected when Showdown has no critical 
   });
   assert.equal(asked, 2);
   assert.deepEqual(signaturesOf(result), ['probability: only in the engine: Aerial Ace: hp']);
+});
+
+test('damage that only the engine gives to an immune target is detected in the full view', async () => {
+  const input = battleInput([pokemon('Charizard', ['tackle']), pokemon('Torkoal', ['irondefense'])], [pokemon('Gengar', ['irondefense'])]);
+  let asked = 0;
+  const result = await compareMirror(input, [], ['move 1 1, move 1', quiet], (answer) => {
+    if (asked++) hitPoints(-10)(answer);
+  });
+  assert.equal(asked, 2);
+  assert.deepEqual(result.divergences.map(({ kind }) => kind), ['outcome']);
+});
+
+test('the chance to faint by roll counts the 16 damages of Showdown', () => {
+  const input = battleInput([pokemon('Charizard', ['aerialace'], { level: 20 })], [pokemon('Umbreon', ['irondefense'], { ability: 'Shell Armor' })]);
+  const decision: DecisionPair = ['move 1 1, move 1', quiet];
+  const start = play(input, []);
+  const [target] = start.battle.sides[1].active;
+  const damages = Array.from({ length: 16 }, (_, index) => {
+    const { battle } = play(input, []);
+    battle.randomizer = (damage: number) => battle.trunc(battle.trunc(damage * (100 - index)) / 100);
+    choose(battle, decision);
+    battle.commitChoices();
+    return target.maxhp - battle.sides[1].active[0].hp;
+  });
+  const highest = Math.max(...damages);
+  assert.notEqual(damages.filter((damage) => damage >= highest - 1).length, damages.filter((_, index) => Math.trunc((highest * (100 - index)) / 100) >= highest - 1).length);
+  for (let hp = Math.min(...damages); hp <= highest; hp++) {
+    target.hp = hp;
+    const { leaves } = branchesOf(start, decision);
+    const fainting = leaves.filter(({ value }) => value.log.some((line) => line.startsWith('|faint|p2a'))).reduce((sum, { full }) => sum + full, 0);
+    const total = leaves.reduce((sum, { full }) => sum + full, 0);
+    assert.ok(Math.abs(fainting / total - damages.filter((damage) => damage >= hp).length / 16) < 1e-9, `${hp}: ${fainting}`);
+  }
 });
 
 test('a roll that makes one target faint does not stop the check of the other hits', async () => {

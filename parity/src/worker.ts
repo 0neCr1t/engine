@@ -45,6 +45,7 @@ export function failedResult(battle: BattleInput, comparatorErrors: string[]): B
     ended: false,
     stats: { ...EMPTY_STATS },
     divergences: [],
+    inconclusiveDecisions: [],
     comparatorErrors,
   };
 }
@@ -71,6 +72,8 @@ export function isStoredResult(value: any, suiteBattles: number): value is Store
         typeof divergence.signature === 'string' &&
         isIndex(divergence.decision, result.decisions.length),
     ) &&
+    Array.isArray(result.inconclusiveDecisions) &&
+    result.inconclusiveDecisions.every((decision: unknown) => isIndex(decision, result.decisions.length)) &&
     Array.isArray(result.comparatorErrors) &&
     result.comparatorErrors.every((message: unknown) => typeof message === 'string')
   );
