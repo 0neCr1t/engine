@@ -1440,9 +1440,6 @@
     "probability: only in the engine: unseen effect on SUPERSWEETSYRUP: boosts": {
       "issue": 158
     },
-    "probability: only in the engine: unseen effect on THERMALEXCHANGE: boosts": {
-      "issue": 50
-    },
     "probability: target of Drill Peck": {
       "issue": 53
     }
@@ -1905,10 +1902,6 @@
     ],
     "pr-0035#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0035#3": [
-      "outcome: no visible cause: hp",
-      "outcome: no visible cause: status"
     ],
     "pr-0035#6": [
       "outcome: Thunder: hp",
@@ -5366,8 +5359,7 @@
       "probability: confusion"
     ],
     "pr-0198#6": [
-      "outcome: confusion: hp",
-      "probability: only in the engine: unseen effect on THERMALEXCHANGE: boosts"
+      "outcome: confusion: hp"
     ],
     "pr-0198#9": [
       "outcome: Glaive Rush: -GLAIVERUSH"

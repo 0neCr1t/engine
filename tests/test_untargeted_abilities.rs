@@ -153,7 +153,18 @@ fn dig_charges_and_then_does_nothing_against_wonder_guard() {
 
 #[test]
 fn stench_does_not_make_status_moves_flinch() {
-    for user_move in [Choices::SPIKES, Choices::RAINDANCE, Choices::THUNDERWAVE] {
+    for user_move in [
+        Choices::SPIKES,
+        Choices::RAINDANCE,
+        Choices::SUNNYDAY,
+        Choices::THUNDERWAVE,
+        Choices::GROWL,
+        Choices::TAUNT,
+        Choices::STEALTHROCK,
+        Choices::SPLASH,
+        Choices::SWORDSDANCE,
+        Choices::PROTECT,
+    ] {
         let mut expected_state = damaged_defender(user_move, Abilities::NONE);
         let mut state = damaged_defender(user_move, Abilities::NONE);
         for state in [&mut expected_state, &mut state] {
@@ -169,8 +180,11 @@ fn stench_does_not_make_status_moves_flinch() {
 mod gen4_and_later {
     use super::*;
     use poke_engine::engine::items::Items;
-    use poke_engine::instruction::{BoostInstruction, ChangeSideConditionInstruction};
-    use poke_engine::state::{PokemonBoostableStat, PokemonSideCondition};
+    use poke_engine::instruction::{
+        BoostInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
+    };
+    use poke_engine::pokemon::PokemonName;
+    use poke_engine::state::{LastUsedMove, PokemonBoostableStat, PokemonSideCondition};
 
     fn boost(side_ref: SideReference, stat: PokemonBoostableStat) -> Instruction {
         Instruction::Boost(BoostInstruction {
@@ -306,7 +320,14 @@ mod gen4_and_later {
 
     #[test]
     fn toxic_chain_does_not_poison_with_status_moves() {
-        for user_move in [Choices::TRICKROOM, Choices::SPIKES, Choices::GROWL] {
+        for user_move in [
+            Choices::TRICKROOM,
+            Choices::SPIKES,
+            Choices::STEALTHROCK,
+            Choices::SUNNYDAY,
+            Choices::GROWL,
+            Choices::TAUNT,
+        ] {
             let expected = branches(&mut damaged_defender(user_move, Abilities::NONE));
             let mut state = damaged_defender(user_move, Abilities::NONE);
             state.side_one.get_active().ability = Abilities::TOXICCHAIN;
@@ -318,5 +339,269 @@ mod gen4_and_later {
     #[test]
     fn burning_bulwark_does_not_activate_flash_fire() {
         assert_same_as_without_ability(Choices::BURNINGBULWARK, Abilities::FLASHFIRE);
+    }
+
+    fn holder(user_move: Choices, ability: Abilities, item: Items) -> State {
+        let mut state = damaged_defender(user_move, ability);
+        let defender = state.side_two.get_active();
+        defender.hp = defender.maxhp;
+        defender.item = item;
+        state
+    }
+
+    fn assert_item_stays_unused(user_move: Choices, ability: Abilities, item: Items) {
+        let expected = branches(&mut holder(user_move, ability, Items::NONE));
+
+        let actual = branches(&mut holder(user_move, ability, item));
+
+        assert_eq!(actual, expected, "{:?} against {:?}", user_move, item);
+    }
+
+    fn defender_boost(stat: PokemonBoostableStat, amount: i8) -> Instruction {
+        Instruction::Boost(BoostInstruction {
+            side_ref: SideReference::SideTwo,
+            stat,
+            amount,
+        })
+    }
+
+    fn defender_uses(item: Items) -> Instruction {
+        Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: SideReference::SideTwo,
+            current_item: item,
+            new_item: Items::NONE,
+        })
+    }
+
+    fn with_appended(
+        mut branches: Vec<StateInstructions>,
+        reaction: &[Instruction],
+    ) -> Vec<StateInstructions> {
+        for branch in &mut branches {
+            branch.instruction_list.extend_from_slice(reaction);
+        }
+        branches
+    }
+
+    #[test]
+    fn status_moves_do_not_activate_damage_reactions() {
+        for (user_move, ability) in [
+            (Choices::TAUNT, Abilities::RATTLED),
+            (Choices::CONFUSERAY, Abilities::RATTLED),
+            (Choices::PARTINGSHOT, Abilities::RATTLED),
+            (Choices::TAUNT, Abilities::JUSTIFIED),
+            (Choices::PARTINGSHOT, Abilities::JUSTIFIED),
+            (Choices::FAKETEARS, Abilities::JUSTIFIED),
+            (Choices::WILLOWISP, Abilities::STEAMENGINE),
+            (Choices::SOAK, Abilities::STEAMENGINE),
+            (Choices::SOAK, Abilities::WATERCOMPACTION),
+            (Choices::GROWL, Abilities::SPICYSPRAY),
+            (Choices::THUNDERWAVE, Abilities::SPICYSPRAY),
+            (Choices::LEECHSEED, Abilities::SPICYSPRAY),
+            (Choices::STEALTHROCK, Abilities::SPICYSPRAY),
+        ] {
+            assert_same_as_without_ability(user_move, ability);
+        }
+    }
+
+    #[test]
+    fn will_o_wisp_does_not_activate_thermal_exchange() {
+        let mut state = damaged_defender(Choices::WILLOWISP, Abilities::THERMALEXCHANGE);
+
+        assert_eq!(branches(&mut state), certain(vec![]));
+    }
+
+    #[test]
+    fn will_o_wisp_still_raises_the_defense_of_well_baked_body() {
+        let mut state = damaged_defender(Choices::WILLOWISP, Abilities::WELLBAKEDBODY);
+
+        assert_eq!(
+            branches(&mut state),
+            certain(vec![defender_boost(PokemonBoostableStat::Defense, 2)])
+        );
+    }
+
+    #[test]
+    fn status_moves_do_not_consume_absorb_bulb_or_cell_battery() {
+        for (user_move, item) in [
+            (Choices::THUNDERWAVE, Items::CELLBATTERY),
+            (Choices::ELECTRICTERRAIN, Items::CELLBATTERY),
+            (Choices::SOAK, Items::ABSORBBULB),
+        ] {
+            assert_item_stays_unused(user_move, Abilities::NONE, item);
+        }
+    }
+
+    #[test]
+    #[cfg(not(feature = "gen4"))]
+    fn absorbed_hits_do_not_consume_absorb_bulb_or_cell_battery() {
+        for (user_move, ability, item) in [
+            (
+                Choices::THUNDERBOLT,
+                Abilities::VOLTABSORB,
+                Items::CELLBATTERY,
+            ),
+            (
+                Choices::THUNDERBOLT,
+                Abilities::LIGHTNINGROD,
+                Items::CELLBATTERY,
+            ),
+            (
+                Choices::THUNDERBOLT,
+                Abilities::MOTORDRIVE,
+                Items::CELLBATTERY,
+            ),
+            (Choices::WATERGUN, Abilities::WATERABSORB, Items::ABSORBBULB),
+            (Choices::WATERGUN, Abilities::STORMDRAIN, Items::ABSORBBULB),
+            (Choices::WATERGUN, Abilities::DRYSKIN, Items::ABSORBBULB),
+        ] {
+            assert_item_stays_unused(user_move, ability, item);
+        }
+    }
+
+    #[test]
+    fn damaging_hits_still_activate_damage_reactions() {
+        for (user_move, ability, item, reaction) in [
+            (
+                Choices::FEINTATTACK,
+                Abilities::JUSTIFIED,
+                Items::NONE,
+                vec![defender_boost(PokemonBoostableStat::Attack, 1)],
+            ),
+            (
+                Choices::WATERGUN,
+                Abilities::STEAMENGINE,
+                Items::NONE,
+                vec![defender_boost(PokemonBoostableStat::Speed, 6)],
+            ),
+            (
+                Choices::WATERGUN,
+                Abilities::WATERCOMPACTION,
+                Items::NONE,
+                vec![defender_boost(PokemonBoostableStat::Defense, 2)],
+            ),
+            (
+                Choices::WATERGUN,
+                Abilities::NONE,
+                Items::ABSORBBULB,
+                vec![
+                    defender_boost(PokemonBoostableStat::SpecialAttack, 1),
+                    defender_uses(Items::ABSORBBULB),
+                ],
+            ),
+            (
+                Choices::SHOCKWAVE,
+                Abilities::NONE,
+                Items::CELLBATTERY,
+                vec![
+                    defender_boost(PokemonBoostableStat::Attack, 1),
+                    defender_uses(Items::CELLBATTERY),
+                ],
+            ),
+        ] {
+            let plain = branches(&mut holder(user_move, Abilities::NONE, Items::NONE));
+
+            let actual = branches(&mut holder(user_move, ability, item));
+
+            assert_eq!(actual, with_appended(plain, &reaction), "{:?}", user_move);
+        }
+    }
+
+    #[test]
+    fn a_hit_on_a_substitute_or_a_protect_does_not_activate_damage_reactions() {
+        for (user_move, ability, item) in [
+            (Choices::FEINTATTACK, Abilities::JUSTIFIED, Items::NONE),
+            (Choices::TACKLE, Abilities::SPICYSPRAY, Items::NONE),
+            (Choices::WATERGUN, Abilities::NONE, Items::ABSORBBULB),
+            (Choices::SHOCKWAVE, Abilities::NONE, Items::CELLBATTERY),
+        ] {
+            let behind_substitute = |ability, item| {
+                let mut state = holder(user_move, ability, item);
+                state
+                    .side_two
+                    .volatile_statuses
+                    .insert(PokemonVolatileStatus::SUBSTITUTE);
+                state.side_two.substitute_health = 100;
+                state
+            };
+            let behind_protect = |ability, item| {
+                let mut state = holder(user_move, ability, item);
+                state
+                    .side_two
+                    .get_active()
+                    .replace_move(PokemonMoveIndex::M0, Choices::PROTECT);
+                state
+            };
+
+            assert_eq!(
+                branches(&mut behind_substitute(ability, item)),
+                branches(&mut behind_substitute(Abilities::NONE, Items::NONE))
+            );
+            assert_eq!(
+                branches(&mut behind_protect(ability, item)),
+                branches(&mut behind_protect(Abilities::NONE, Items::NONE))
+            );
+        }
+    }
+
+    #[test]
+    fn a_hit_blocked_by_ice_face_still_consumes_cell_battery() {
+        let eiscue = |item| {
+            let mut state = holder(Choices::WILDCHARGE, Abilities::ICEFACE, item);
+            state.side_two.get_active().id = PokemonName::EISCUE;
+            state
+        };
+        let plain = branches(&mut eiscue(Items::NONE));
+
+        let actual = branches(&mut eiscue(Items::CELLBATTERY));
+
+        assert_eq!(
+            actual,
+            with_appended(
+                plain,
+                &[
+                    defender_boost(PokemonBoostableStat::Attack, 1),
+                    defender_uses(Items::CELLBATTERY),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    #[cfg(not(feature = "gen4"))]
+    fn damaging_moves_still_let_stench_flinch() {
+        let mut state = holder(Choices::TACKLE, Abilities::NONE, Items::NONE);
+        state.side_one.get_active().ability = Abilities::STENCH;
+        state.side_one.get_active().speed = 200;
+        let flinch = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::FLINCH,
+        });
+
+        let chance: f32 = branches(&mut state)
+            .iter()
+            .filter(|branch| branch.instruction_list.contains(&flinch))
+            .map(|branch| branch.percentage)
+            .sum();
+
+        assert_eq!(chance, 10.0);
+    }
+
+    #[test]
+    fn failed_first_turn_moves_do_not_activate_stench_or_toxic_chain() {
+        for user_move in [Choices::FAKEOUT, Choices::FIRSTIMPRESSION] {
+            let after_first_turn = |ability| {
+                let mut state = damaged_defender(user_move, Abilities::NONE);
+                state.side_one.get_active().ability = ability;
+                state.side_one.get_active().speed = 200;
+                state.side_one.last_used_move = LastUsedMove::Move(PokemonMoveIndex::M0);
+                state
+            };
+            let expected = branches(&mut after_first_turn(Abilities::NONE));
+
+            for ability in [Abilities::STENCH, Abilities::TOXICCHAIN] {
+                assert_eq!(branches(&mut after_first_turn(ability)), expected);
+            }
+        }
     }
 }

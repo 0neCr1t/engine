@@ -120,6 +120,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
 | `ability_modify_attack_against`, moves that do not reach the foe in singles | `sim/battle-actions.ts:554-560,900-909`, `data/abilities.ts:2450-2460` |
 | `ability_modify_attack_being_used`, Stench and Toxic Chain | `data/abilities.ts:4613-4627,5102-5110` |
+| `ability_modify_attack_against`, reactions to a damaging hit | `data/abilities.ts:2250-2255,3772-3777,4477-4481,4569-4574,5002-5007,5430-5435`, `sim/battle-actions.ts:1171-1191` |
 
 ## src/genx/choice_effects.rs
 
@@ -193,6 +194,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
 | `activate_terrain_seed` | `data/items.ts:1811-1830`, `sim/pokemon.ts:1857-1866`, `data/abilities.ts:5247-5252` |
+| `item_modify_attack_against`, Absorb Bulb and Cell Battery | `data/items.ts:58-74,756-772`, `data/abilities.ts:1979-1986`, `sim/battle-actions.ts:1171-1191` |
 | `item_end_of_turn` | `data/items.ts:552-558,2163-2165,6377-6379`, `data/abilities.ts:2467-2472`, `sim/pokemon.ts:1691-1692` |
 
 ## src/state.rs
@@ -606,7 +608,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `fling_at_a_commanding_ally_keeps_the_item_only_in_champions` | `data/mods/champions/scripts.ts:199-201`, `sim/battle-actions.ts:688-696` |
 | `champions_make_it_rain_and_rock_slide_exact_bp_accuracy_and_secondaries` | `data/mods/champions/moves.ts:599,836` |
 | `champions_milk_drink_ally_dragon_cheer_sound_and_order_up_live_tatsugiri` | `data/mods/champions/moves.ts:252,642,708` |
-| `stench_and_toxic_chain_ignore_status_moves` | `data/abilities.ts:4613-4627,5102-5110` |
+| `stench_and_toxic_chain_ignore_status_moves`, `stench_ignores_status_moves_aimed_at_the_ally` | `data/abilities.ts:4613-4627,5102-5110` |
+| `stench_and_toxic_chain_ignore_failed_first_turn_moves` | `data/abilities.ts:4613-4627,5102-5110`, `data/moves.ts:5102-5107,5488-5493` |
+| `status_and_absorbed_moves_do_not_activate_damage_reactions_in_doubles`, `damaging_spread_hits_still_activate_damage_reactions` | `data/abilities.ts:2250-2255,4477-4481,5352-5360,5430-5435`, `data/items.ts:58-74,756-772` |
 | `champions_move_data_overrides_bp_accuracy_flags_and_secondaries` | `data/mods/champions/moves.ts:121,145,149,205,240,260,390,402,451,620,625,629,885,929,991,1035` |
 | `destiny_bond_only_faints_an_opposing_attacker` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
 | `sheer_force_leaves_status_moves_unchanged_in_doubles` | `data/abilities.ts:4203-4217` |
@@ -776,6 +780,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `dive_charges_and_is_then_absorbed_by_water_absorb`, `solar_beam_charges_and_is_then_absorbed_by_sap_sipper`, `dig_charges_and_is_then_absorbed_by_earth_eater`, `moves_that_skip_the_charge_are_absorbed_at_once` | `data/moves.ts:3588-3631,3753-3800,17228-17263`, `data/abilities.ts:1133-1146,4024-4033,5375-5388` |
 | `dig_charges_and_then_does_nothing_against_wonder_guard`, `meteor_beam_boosts_and_charges_against_wonder_guard` | `data/moves.ts:3588-3631,11749-11772`, `data/abilities.ts:5566-5584` |
 | `stench_does_not_make_status_moves_flinch`, `toxic_chain_does_not_poison_with_status_moves` | `data/abilities.ts:4613-4627,5102-5110` |
+| `status_moves_do_not_activate_damage_reactions`, `damaging_hits_still_activate_damage_reactions`, `a_hit_on_a_substitute_or_a_protect_does_not_activate_damage_reactions` | `data/abilities.ts:2250-2255,3772-3777,4477-4481,4569-4574,5430-5435`, `data/items.ts:58-74,756-772`, `sim/battle-actions.ts:1171-1191` |
+| `will_o_wisp_does_not_activate_thermal_exchange`, `will_o_wisp_still_raises_the_defense_of_well_baked_body` | `data/abilities.ts:5002-5020,5471-5479` |
+| `status_moves_do_not_consume_absorb_bulb_or_cell_battery`, `absorbed_hits_do_not_consume_absorb_bulb_or_cell_battery` | `data/items.ts:58-74,756-772`, `data/abilities.ts:2344-2352,5375-5388` |
+| `a_hit_blocked_by_ice_face_still_consumes_cell_battery` | `data/abilities.ts:1979-1986`, `data/items.ts:756-772` |
+| `failed_first_turn_moves_do_not_activate_stench_or_toxic_chain` | `data/abilities.ts:4613-4627,5102-5110`, `data/moves.ts:5102-5107,5488-5493` |
 
 ## tests/test_pivot_search.rs
 
