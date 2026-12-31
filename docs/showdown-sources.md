@@ -24,6 +24,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `before_move` | `data/mods/gen2/scripts.ts:199-203`, `data/mods/gen3/scripts.ts:391-401`, `data/mods/gen4/moves.ts:1040-1056`, `sim/battle.ts:1324-1332` |
+| `handle_both_moves`, `State::prepare_end_of_turn` | `sim/battle.ts:2557-2566,2656-2667,2918-2928,3019-3028,3081-3095`, `sim/battle-actions.ts:107-115` |
 
 ## src/gen2/generate_instructions.rs, src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
 
@@ -44,12 +45,6 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `generate_instructions_from_move_pair` | `sim/battle.ts:443-472`, `sim/battle-queue.ts:424-428` |
 
-## src/gen1/generate_instructions.rs, src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
-
-| Function | Sources |
-| --- | --- |
-| `end_of_turn_triggered` | `sim/battle.ts:2652-2667,2922,3019-3022,3081-3095` |
-
 ## src/gen1/damage_calc.rs
 
 | Function | Sources |
@@ -62,6 +57,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `add_after_action_instructions` | `data/mods/gen1/scripts.ts:163-166,193-196,285-294`, `data/mods/gen1/conditions.ts:12-29,108-129`, `data/mods/gen1/moves.ts:436-464`, `data/mods/gen2/conditions.ts:94-115,232-245`, `sim/battle-actions.ts:198-200` |
 | `cannot_use_move`, `generate_instructions_from_move` after a knockout | `sim/battle.ts:2652-2655` |
+| `end_of_turn_triggered` | `sim/battle.ts:2652-2655,2922` |
 | `chance_to_wake_up` | `data/mods/gen1/conditions.ts:62-82` |
 | `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
 
@@ -767,3 +763,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `a_pivot_user_that_faints_to_rocky_helmet_finishes_the_turn_without_switching` | `data/items.ts:5327-5332`, `sim/pokemon.ts:1603-1608`, `sim/battle.ts:2924-2958` |
 | `a_pivot_at_the_horizon_includes_the_pending_foe_action` | `sim/battle-actions.ts:1370-1372`, `sim/battle.ts:2954-2985` |
 | `a_baton_pass_finishes_its_turn_with_the_residuals` | `sim/battle.ts:3019-3022,3081-3095`, `data/mods/gen2/scripts.ts:139` |
+
+## tests/test_faint_replacement_residuals.rs
+
+| Function | Sources |
+| --- | --- |
+| `move_ko_defers_residuals_until_the_replacement` | `sim/battle.ts:2656-2667,2918-2928,3019-3028`, `data/mods/gen2/scripts.ts:139`, `data/mods/gen2/conditions.ts:197-214`, `data/mods/gen4/conditions.ts:55-59,152-155`, `data/mods/gen4/moves.ts:737-744`, `data/mods/gen4/items.ts:233-237`, `data/conditions.ts:659-672`, `data/items.ts:3360-3362` |
+| `double_replacement_after_residual_kos_only_switches`, `double_replacement_after_move_kos_finishes_the_turn_once` | `sim/battle.ts:2656-2667,2869-2875,2918-2928,3019-3028,3081-3095` |
+| `pending_residuals_survive_state_text_and_entry_kos`, `searches_replay_and_finish_the_pending_turn` | `sim/battle.ts:2918-2928,3019-3028,3081-3095`, `sim/battle-actions.ts:195-203`, `data/mods/gen4/moves.ts:1268-1274` |

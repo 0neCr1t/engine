@@ -94,6 +94,8 @@ pub enum Instruction {
     ToggleMegaEvolved(ToggleMegaEvolvedInstruction),
     TeamPreviewFaintIndex(SideReference, PokemonIndex),
     ToggleTeamPreview,
+    #[cfg(any(feature = "gen2", feature = "gen3"))]
+    ToggleEndOfTurnPending,
     #[cfg(feature = "doubles")]
     ChangeSideOneDamageReceived([u16; 2]),
     #[cfg(feature = "doubles")]
@@ -371,6 +373,8 @@ impl fmt::Debug for Instruction {
             Instruction::ToggleTeamPreview => {
                 write!(f, "ToggleTeamPreview")
             }
+            #[cfg(any(feature = "gen2", feature = "gen3"))]
+            Instruction::ToggleEndOfTurnPending => write!(f, "ToggleEndOfTurnPending"),
             #[cfg(feature = "doubles")]
             Instruction::TeamPreviewFaintHp(side_ref, index, hp) => {
                 write!(f, "TeamPreviewFaintHp: {:?}, {:?}, {}", side_ref, index, hp)
