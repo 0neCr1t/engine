@@ -82,6 +82,15 @@ PP" row in
   the same step.
 - In gen1 and gen2, poison, burn and Leech Seed are not part of it: see
   [Gen1 and gen2](#gen1-and-gen2).
+- In gen2 the effects run one after another, each on the faster Pokémon first:
+  Future Sight, weather, partial trapping, Perish Song and Leftovers.
+- In gen3 Wish and then weather come first. After them each Pokémon, the faster
+  one first, takes all its own effects: ability, item, Leech Seed, poison or burn,
+  partial trapping, Taunt and Yawn. Future Sight and Perish Song close the turn.
+  With the same Speed these effects alternate between the two Pokémon.
+- Gen2 and gen3 use the effective Speed at the end of the turn. On a tie the
+  Pokémon that acted first goes first in every effect. The game picks the order
+  at random for each effect; the engine does not branch on it.
 - In gen2 and gen3 the game brings in the replacement of a Pokémon that a move
   knocks out before the end of turn. The engine runs the end of turn first, so a
   single replacement takes none of its effects on that turn.

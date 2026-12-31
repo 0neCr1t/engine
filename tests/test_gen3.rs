@@ -7,15 +7,17 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Weather};
 use poke_engine::instruction::ChangeSideConditionInstruction;
 use poke_engine::instruction::{
-    ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeStatusInstruction,
-    ChangeVolatileStatusDurationInstruction, DamageInstruction, EnableMoveInstruction,
+    ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
+    ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, DamageInstruction,
+    DecrementFutureSightInstruction, DecrementWishInstruction, EnableMoveInstruction,
     HealInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetSecondMoveSwitchOutMoveInstruction, SetSleepTurnsInstruction, StateInstructions,
     SwitchInstruction, ToggleBatonPassingInstruction,
 };
 use poke_engine::state::PokemonSideCondition;
 use poke_engine::state::{
-    Move, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType, SideReference, State,
+    Move, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType, Side,
+    SideReference, State,
 };
 
 pub fn generate_instructions_with_state_assertion(
@@ -1116,4 +1118,293 @@ fn test_replacing_fainted_pokemon_does_not_run_the_end_of_turn() {
             branches
         );
     }
+}
+
+fn damage_side(side_ref: SideReference, damage_amount: i16) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref,
+        damage_amount,
+    })
+}
+
+fn heal_side(side_ref: SideReference, heal_amount: i16) -> Instruction {
+    Instruction::Heal(HealInstruction {
+        side_ref,
+        heal_amount,
+    })
+}
+
+fn single_branch(instruction_list: Vec<Instruction>) -> Vec<StateInstructions> {
+    vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list,
+    }]
+}
+
+fn state_with_speeds(side_one_speed: i16, side_two_speed: i16) -> State {
+    let mut state = State::default();
+    state.side_one.get_active().speed = side_one_speed;
+    state.side_two.get_active().speed = side_two_speed;
+    state
+}
+
+fn set_hp(side: &mut Side, hp: i16, maxhp: i16) {
+    side.get_active().hp = hp;
+    side.get_active().maxhp = maxhp;
+}
+
+fn generate_with_moves(
+    state: &mut State,
+    move_one: Choices,
+    move_two: Choices,
+) -> Vec<StateInstructions> {
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, move_one);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, move_two);
+    generate_reversible_instructions(
+        state,
+        MoveChoice::Move(PokemonMoveIndex::M0),
+        MoveChoice::Move(PokemonMoveIndex::M0),
+    )
+}
+
+#[test]
+fn test_leftovers_heals_before_poison_damage() {
+    let mut state = state_with_speeds(100, 50);
+    set_hp(&mut state.side_one, 30, 320);
+    state.side_one.get_active().item = Items::LEFTOVERS;
+    state.side_one.get_active().status = PokemonStatus::POISON;
+
+    let branches = generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            heal_side(SideReference::SideOne, 20),
+            damage_side(SideReference::SideOne, 40),
+        ]),
+        branches
+    );
+    state.apply_instructions(&branches[0].instruction_list);
+    assert_eq!(10, state.side_one.get_active().hp);
+}
+
+#[test]
+fn test_leech_seed_drains_before_poison_damage() {
+    let mut state = state_with_speeds(100, 50);
+    set_hp(&mut state.side_one, 50, 320);
+    set_hp(&mut state.side_two, 100, 700);
+    state.side_one.get_active().status = PokemonStatus::POISON;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::LEECHSEED);
+
+    let branches = generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            damage_side(SideReference::SideOne, 40),
+            heal_side(SideReference::SideTwo, 40),
+            damage_side(SideReference::SideOne, 10),
+        ]),
+        branches
+    );
+}
+
+#[test]
+fn test_wish_heals_before_sand_damage() {
+    let mut state = state_with_speeds(100, 50);
+    set_hp(&mut state.side_one, 10, 300);
+    state.side_one.wish = (1, 0);
+    state.side_two.get_active().types.0 = PokemonType::ROCK;
+    state.weather.weather_type = Weather::SAND;
+    state.weather.turns_remaining = -1;
+
+    let branches = generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            heal_side(SideReference::SideOne, 150),
+            Instruction::DecrementWish(DecrementWishInstruction {
+                side_ref: SideReference::SideOne,
+            }),
+            damage_side(SideReference::SideOne, 18),
+        ]),
+        branches
+    );
+}
+
+#[test]
+fn test_residuals_start_with_the_faster_side_after_a_priority_move() {
+    let mut state = state_with_speeds(50, 200);
+    for side in [&mut state.side_one, &mut state.side_two] {
+        set_hp(side, 300, 400);
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::LEECHSEED);
+    }
+
+    let branches = generate_with_moves(&mut state, Choices::QUICKATTACK, Choices::SPLASH);
+
+    assert_eq!(1, branches.len());
+    assert_eq!(
+        vec![
+            damage_side(SideReference::SideTwo, 50),
+            heal_side(SideReference::SideOne, 50),
+            damage_side(SideReference::SideOne, 50),
+            heal_side(SideReference::SideTwo, 50),
+        ],
+        branches[0].instruction_list[1..]
+    );
+}
+
+#[test]
+fn test_residuals_follow_the_speed_reached_during_the_turn() {
+    let mut state = state_with_speeds(100, 150);
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.get_active().status = PokemonStatus::POISON;
+    }
+
+    let branches = generate_with_moves(&mut state, Choices::AGILITY, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideOne,
+                stat: PokemonBoostableStat::Speed,
+                amount: 2,
+            }),
+            damage_side(SideReference::SideOne, 12),
+            damage_side(SideReference::SideTwo, 12),
+        ]),
+        branches
+    );
+}
+
+#[test]
+fn test_faster_pokemon_takes_all_its_residuals_before_the_slower_one() {
+    let mut state = state_with_speeds(50, 100);
+    for side in [&mut state.side_one, &mut state.side_two] {
+        set_hp(side, 80, 160);
+        side.get_active().item = Items::LEFTOVERS;
+        side.get_active().status = PokemonStatus::BURN;
+    }
+
+    let branches = generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            heal_side(SideReference::SideTwo, 10),
+            damage_side(SideReference::SideTwo, 20),
+            heal_side(SideReference::SideOne, 10),
+            damage_side(SideReference::SideOne, 20),
+        ]),
+        branches
+    );
+}
+
+#[test]
+fn test_tied_pokemon_take_their_residuals_effect_by_effect() {
+    let mut state = state_with_speeds(100, 100);
+    for side in [&mut state.side_one, &mut state.side_two] {
+        set_hp(side, 80, 160);
+        side.get_active().item = Items::LEFTOVERS;
+        side.get_active().status = PokemonStatus::BURN;
+    }
+
+    let branches = generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+    let expected_branch = |first: SideReference, second: SideReference| StateInstructions {
+        percentage: 50.0,
+        instruction_list: vec![
+            heal_side(first, 10),
+            heal_side(second, 10),
+            damage_side(first, 20),
+            damage_side(second, 20),
+        ],
+    };
+    assert_eq!(
+        vec![
+            expected_branch(SideReference::SideOne, SideReference::SideTwo),
+            expected_branch(SideReference::SideTwo, SideReference::SideOne),
+        ],
+        branches
+    );
+}
+
+#[test]
+fn test_leftovers_heals_before_partial_trap_and_perish_song() {
+    let mut state = state_with_speeds(100, 50);
+    set_hp(&mut state.side_one, 10, 400);
+    state.side_one.get_active().item = Items::LEFTOVERS;
+    for volatile_status in [
+        PokemonVolatileStatus::PARTIALLYTRAPPED,
+        PokemonVolatileStatus::PERISH1,
+    ] {
+        state.side_one.volatile_statuses.insert(volatile_status);
+    }
+
+    let branches = generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            heal_side(SideReference::SideOne, 25),
+            damage_side(SideReference::SideOne, 25),
+            damage_side(SideReference::SideOne, 10),
+        ]),
+        branches
+    );
+}
+
+#[test]
+fn test_rain_dish_and_shed_skin_act_before_poison_damage() {
+    let mut state = state_with_speeds(100, 50);
+    state.weather.weather_type = Weather::RAIN;
+    state.weather.turns_remaining = -1;
+    set_hp(&mut state.side_one, 16, 160);
+    state.side_one.get_active().ability = Abilities::RAINDISH;
+    state.side_one.get_active().status = PokemonStatus::POISON;
+    state.side_two.get_active().ability = Abilities::SHEDSKIN;
+    state.side_two.get_active().status = PokemonStatus::POISON;
+
+    let branches = generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            heal_side(SideReference::SideOne, 10),
+            damage_side(SideReference::SideOne, 20),
+            Instruction::ChangeStatus(ChangeStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                pokemon_index: PokemonIndex::P0,
+                old_status: PokemonStatus::POISON,
+                new_status: PokemonStatus::NONE,
+            }),
+        ]),
+        branches
+    );
+}
+
+#[test]
+fn test_future_sight_hits_after_the_residuals_of_each_pokemon() {
+    let mut state = state_with_speeds(100, 50);
+    set_hp(&mut state.side_two, 13, 100);
+    state.side_one.future_sight = (1, PokemonIndex::P0);
+    state.side_two.get_active().status = PokemonStatus::POISON;
+
+    let branches = generate_with_moves(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+    assert_eq!(
+        single_branch(vec![
+            damage_side(SideReference::SideTwo, 12),
+            damage_side(SideReference::SideTwo, 1),
+            Instruction::DecrementFutureSight(DecrementFutureSightInstruction {
+                side_ref: SideReference::SideOne,
+            }),
+        ]),
+        branches
+    );
 }
