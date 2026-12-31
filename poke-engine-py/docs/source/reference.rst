@@ -133,6 +133,12 @@ and the range of each value.
    :param team_preview: Whether the battle is in team preview
    :type team_preview: bool
 
+   .. attribute:: end_of_turn_pending
+
+      Read-only boolean. In gen2 and gen3 it marks a battle waiting for a
+      replacement before the end of turn. It is carried by the state text and
+      by the results of applying and reversing instructions.
+
 .. autoclass:: Side
 
    Represents a Side

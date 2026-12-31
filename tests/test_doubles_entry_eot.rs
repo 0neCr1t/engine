@@ -9,6 +9,7 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{Instruction, StateInstructions};
+use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
     SideReference, State,
@@ -289,19 +290,137 @@ fn gen4_weather_priority_overrides_intimidate_speed() {
 ))]
 #[test]
 fn terrain_set_on_entry_activates_the_existing_partners_seed() {
-    let mut state = battle();
-    state.side_one.pokemon[PokemonIndex::P1].item = Items::GRASSYSEED;
-    let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
-    entrant.hp = 160;
-    entrant.ability = Abilities::GRASSYSURGE;
-    let branches = turn(
-        &mut state,
-        [switch(PokemonIndex::P2), SlotChoice::NONE],
-        PASS,
-    );
-    let after = apply(&state, &branches[0]);
-    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
-    assert_eq!(after.side_one.slot_b.unwrap().defense_boost, 1);
+    use poke_engine::instruction::{ApplyVolatileStatusInstruction, ChangeItemInstruction};
+    use poke_engine::state::SideReference;
+
+    for (boost, gas, embargo) in [
+        (0, false, false),
+        (6, false, false),
+        (6, true, false),
+        (6, false, true),
+    ] {
+        let mut state = battle();
+        let holder = &mut state.side_one.pokemon[PokemonIndex::P1];
+        holder.item = Items::GRASSYSEED;
+        holder.ability = Abilities::UNBURDEN;
+        let slot = state.side_one.slot_b.as_mut().unwrap();
+        slot.defense_boost = boost;
+        if embargo {
+            slot.volatile_statuses.insert(Volatile::EMBARGO);
+        }
+        if gas {
+            state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        }
+        let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
+        entrant.hp = 160;
+        entrant.ability = Abilities::GRASSYSURGE;
+        let branches = turn(
+            &mut state,
+            [switch(PokemonIndex::P2), SlotChoice::NONE],
+            PASS,
+        );
+        let expected = [
+            Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideOne,
+                current_item: Items::GRASSYSEED,
+                new_item: Items::NONE,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: Volatile::UNBURDEN,
+            }),
+        ];
+        for branch in &branches {
+            assert_eq!(
+                branch
+                    .instruction_list
+                    .windows(2)
+                    .any(|pair| pair == expected),
+                !gas && !embargo
+            );
+            let after = apply(&state, branch);
+            let slot = after.side_one.slot_b.unwrap();
+            assert_eq!(
+                after.side_one.pokemon[PokemonIndex::P1].item,
+                if gas || embargo {
+                    Items::GRASSYSEED
+                } else {
+                    Items::NONE
+                }
+            );
+            assert_eq!(
+                slot.defense_boost,
+                if gas || embargo {
+                    boost
+                } else {
+                    (boost + 1).min(6)
+                }
+            );
+            assert_eq!(
+                slot.volatile_statuses.contains(&Volatile::UNBURDEN),
+                !gas && !embargo
+            );
+        }
+    }
+}
+
+#[test]
+fn ally_knock_off_triggers_unburden_only_without_neutralizing_gas() {
+    use poke_engine::instruction::{ApplyVolatileStatusInstruction, ChangeItemInstruction};
+    use poke_engine::state::SideReference;
+
+    for gas in [false, true] {
+        let mut state = battle();
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::KNOCKOFF);
+        let holder = &mut state.side_one.pokemon[PokemonIndex::P1];
+        holder.item = Items::LEFTOVERS;
+        holder.ability = Abilities::UNBURDEN;
+        if gas {
+            state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        }
+        let branches = turn(
+            &mut state,
+            [action(SlotTarget::Own(1)), SlotChoice::NONE],
+            PASS,
+        );
+        let loss = Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: SideReference::SideOne,
+            current_item: Items::LEFTOVERS,
+            new_item: Items::NONE,
+        });
+        let unburden = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status: Volatile::UNBURDEN,
+        });
+        for branch in &branches {
+            assert!(branch.instruction_list.contains(&loss));
+            assert_eq!(
+                branch
+                    .instruction_list
+                    .windows(2)
+                    .any(|pair| pair == [loss.clone(), unburden.clone()]),
+                !gas
+            );
+            let after = apply(&state, branch);
+            assert_eq!(after.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
+            assert_eq!(
+                after
+                    .side_one
+                    .slot_b
+                    .unwrap()
+                    .volatile_statuses
+                    .contains(&Volatile::UNBURDEN),
+                !gas
+            );
+            assert!(!after
+                .side_one
+                .volatile_statuses
+                .contains(&Volatile::UNBURDEN));
+        }
+    }
 }
 
 #[cfg(feature = "gen9")]
@@ -1037,6 +1156,7 @@ fn preview_drop_of_a_damaged_reserve_is_reversible() {
             side.pokemon[index].hp = 160;
         }
     }
+    state.side_one.pokemon[PokemonIndex::P5].id = PokemonName::SYLVEON;
     state.side_one.pokemon[PokemonIndex::P5].hp = 70;
     let selection = [
         PokemonIndex::P0,
@@ -1047,11 +1167,18 @@ fn preview_drop_of_a_damaged_reserve_is_reversible() {
     let before = format!("{state:?}");
     let branches = generate_instructions_for_vgc_team_preview(&mut state, selection, selection);
     check(&mut state, &branches, &before);
-    let drop = Instruction::TeamPreviewFaintHp(SideReference::SideOne, PokemonIndex::P5, 70);
+    let drop = Instruction::TeamPreviewFaintIndex(
+        SideReference::SideOne,
+        PokemonIndex::P5,
+        PokemonName::SYLVEON,
+        70,
+    );
     assert!(branches[0].instruction_list.contains(&drop));
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P5].hp, 0);
     assert_eq!(
-        apply(&state, &branches[0]).side_one.pokemon[PokemonIndex::P5].hp,
-        0
+        after.side_one.pokemon[PokemonIndex::P5].id,
+        PokemonName::NONE
     );
 }
 

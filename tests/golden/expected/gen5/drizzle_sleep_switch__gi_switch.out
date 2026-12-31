@@ -19,8 +19,8 @@ StateInstruction:
 		ChangeWeather: NONE,-1 -> RAIN,-1
 		Damage SideOne: 29
 		ChangeStatus SideOne-P1: NONE -> BURN
-		Damage SideOne: 27
 		Heal SideTwo: 13
+		Damage SideOne: 27
 
 Index: 2
 StateInstruction: 
@@ -43,6 +43,6 @@ StateInstruction:
 		ChangeWeather: NONE,-1 -> RAIN,-1
 		Damage SideOne: 59
 		ChangeStatus SideOne-P1: NONE -> BURN
-		Damage SideOne: 27
 		Heal SideTwo: 13
+		Damage SideOne: 27
 

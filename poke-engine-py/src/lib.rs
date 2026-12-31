@@ -148,6 +148,7 @@ pub struct PyState {
     pub trick_room: bool,
     pub trick_room_turns_remaining: i8,
     pub team_preview: bool,
+    pub end_of_turn_pending: bool,
 }
 
 impl From<State> for PyState {
@@ -162,6 +163,7 @@ impl From<State> for PyState {
             trick_room: other.trick_room.active,
             trick_room_turns_remaining: other.trick_room.turns_remaining,
             team_preview: other.team_preview,
+            end_of_turn_pending: other.end_of_turn_pending,
         }
     }
 }
@@ -185,6 +187,7 @@ impl Into<State> for PyState {
                 turns_remaining: self.trick_room_turns_remaining,
             },
             team_preview: self.team_preview,
+            end_of_turn_pending: self.end_of_turn_pending,
             use_last_used_move: false,
             use_damage_dealt: false,
         };
@@ -217,6 +220,7 @@ impl PyState {
                 turns_remaining: self.trick_room_turns_remaining,
             },
             team_preview: self.team_preview,
+            end_of_turn_pending: self.end_of_turn_pending,
             use_last_used_move: false,
             use_damage_dealt: false,
             ally_view_foes: [Abilities::NONE; 2],
@@ -263,6 +267,7 @@ impl PyState {
             trick_room,
             trick_room_turns_remaining,
             team_preview,
+            end_of_turn_pending: false,
         }
     }
 
@@ -306,6 +311,7 @@ impl PyState {
             trick_room,
             trick_room_turns_remaining,
             team_preview,
+            end_of_turn_pending: false,
         }
     }
     fn apply_instructions(&self, instructions: PyStateInstructions) -> PyResult<PyState> {

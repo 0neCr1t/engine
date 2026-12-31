@@ -30,18 +30,18 @@ use crate::engine::generate_instructions::{
     generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
     mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
     place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, retry_trace, roster_source_code,
+    push_and_apply, remove_doubles_guards, reset_damage_dealt, retry_trace, roster_source_code,
     set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
     DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
 use crate::engine::items::{
-    activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
-    eject_pack_branches, quick_claw_probability, safety_goggles_applies, update_doubles_item,
-    AfterHitItemBranch, Items,
+    activate_room_service, activate_terrain_seed, after_hit_switch_items, change_held_item,
+    custap_can_activate, eject_pack_branches, quick_claw_probability, safety_goggles_applies,
+    update_doubles_item, AfterHitItemBranch, Items,
 };
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
 use crate::instruction::{
-    ApplyVolatileStatusInstruction, ChangeItemInstruction, ChangeSideConditionInstruction,
+    ApplyVolatileStatusInstruction, ChangeSideConditionInstruction,
     ChangeSubsituteHealthInstruction, ChangeWishInstruction, DecrementFutureSightInstruction,
     DecrementWishInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetFutureSightInstruction, SetSavedMoveTargetInstruction,
@@ -593,15 +593,7 @@ fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
     let position = branch.actor_position(index);
     state.apply_instructions(&branch.ins.instruction_list);
     focused(state, &mut branch.ins, &position, |state, ins| {
-        push_and_apply(
-            state,
-            ins,
-            Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: position.side,
-                current_item: Items::CUSTAPBERRY,
-                new_item: Items::NONE,
-            }),
-        )
+        change_held_item(state, position.side, Items::NONE, ins);
     });
     if is_doubles_state(state) && !cfg!(any(feature = "gen4", feature = "gen5")) {
         ability_on_ally_use_item(state, &position, &mut branch.ins);
@@ -1167,15 +1159,7 @@ fn finalize_move_branch(
                 && item == Items::LIFEORB
                 && doubles_item_active(state, BattlePosition { slot: 0, ..actor });
             if item != Items::NONE {
-                push_and_apply(
-                    state,
-                    ins,
-                    Instruction::ChangeItem(ChangeItemInstruction {
-                        side_ref: actor.side,
-                        current_item: item,
-                        new_item: Items::NONE,
-                    }),
-                );
+                change_held_item(state, actor.side, Items::NONE, ins);
             }
         });
     }
@@ -2692,6 +2676,18 @@ fn finish_legacy(
     out.push(branch.ins);
 }
 
+fn clear_damage_dealt(state: &mut State, ins: &mut StateInstructions) {
+    for pos in (0..4).map(position) {
+        focused(state, ins, &pos, |state, ins| {
+            let start = ins.instruction_list.len();
+            reset_damage_dealt(state.get_side(&pos.side), &pos.side, ins);
+            for instruction in &ins.instruction_list[start..] {
+                state.apply_one_instruction(instruction);
+            }
+        });
+    }
+}
+
 fn clear_received_damage(state: &mut State, ins: &mut StateInstructions) {
     for pos in (0..4).map(position) {
         let side = state.get_side_immutable(&pos.side);
@@ -3115,6 +3111,9 @@ fn resolve_side_actions(
                 amount: -1,
             }),
         );
+    }
+    if kind == Kind::Normal && state.use_damage_dealt {
+        clear_damage_dealt(state, &mut ins);
     }
     let mut actors = [None, None, None, None];
     let mut quashed = 0;

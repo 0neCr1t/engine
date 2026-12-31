@@ -1989,7 +1989,10 @@ pub fn add_end_of_turn_instructions(
     first_move_side: &SideReference,
 ) {
     state.apply_instructions(&incoming_instructions.instruction_list);
-    if state.side_one.force_switch || state.side_two.force_switch {
+    if state.side_one.force_switch
+        || state.side_two.force_switch
+        || !state.prepare_end_of_turn(&mut incoming_instructions.instruction_list)
+    {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         return;
     }
@@ -2262,19 +2265,6 @@ pub fn add_end_of_turn_instructions(
     state.reverse_instructions(&incoming_instructions.instruction_list);
 }
 
-fn end_of_turn_triggered(
-    state: &State,
-    side_one_move: &MoveChoice,
-    side_two_move: &MoveChoice,
-) -> bool {
-    !(matches!(side_one_move, &MoveChoice::Switch(_))
-        && side_two_move == &MoveChoice::None
-        && state.side_one.get_active_immutable().hp == 0)
-        && !(side_one_move == &MoveChoice::None
-            && matches!(side_two_move, &MoveChoice::Switch(_))
-            && state.side_two.get_active_immutable().hp == 0)
-}
-
 fn run_move(
     state: &mut State,
     attacking_side: SideReference,
@@ -2537,7 +2527,7 @@ pub fn generate_instructions_from_move_pair(
 
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
-    let runs_end_of_turn = end_of_turn_triggered(state, side_one_move, side_two_move);
+    let runs_end_of_turn = state.end_of_turn_pending || !state.has_fainted_active();
 
     match moves_first(&state, &side_one_choice, &side_two_choice) {
         SideMovesFirst::SideOne => {
