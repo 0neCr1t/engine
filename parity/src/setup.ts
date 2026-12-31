@@ -5,6 +5,9 @@ import { parseArgs } from 'node:util';
 
 const SHOWDOWN_REPOSITORY = 'https://github.com/smogon/pokemon-showdown.git';
 const MARKER = path.join('.git', 'parity-setup');
+const LOCKED = new Set(['EACCES', 'EBUSY', 'EPERM']);
+const RENAME_ATTEMPTS = 50;
+const RENAME_PAUSE_MS = 200;
 
 function headOf(directory: string): string {
   return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: directory, encoding: 'utf8' }).trim();
@@ -19,13 +22,24 @@ function download(commit: string, directory: string, repository: string): void {
   if (head !== commit) throw new Error(`the checkout is at ${head}, expected ${commit}`);
 }
 
+function renameWhenFree(from: string, to: string): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return renameSync(from, to);
+    } catch (error) {
+      if (attempt === RENAME_ATTEMPTS || !LOCKED.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_PAUSE_MS);
+    }
+  }
+}
+
 function replaceDirectory(target: string, replacement: string, previous: string): void {
   const isReplaced = existsSync(target);
-  if (isReplaced) renameSync(target, previous);
+  if (isReplaced) renameWhenFree(target, previous);
   try {
-    renameSync(replacement, target);
+    renameWhenFree(replacement, target);
   } catch (error) {
-    if (isReplaced) renameSync(previous, target);
+    if (isReplaced) renameWhenFree(previous, target);
     throw error;
   }
 }

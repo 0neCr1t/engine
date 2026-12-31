@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -53,6 +54,29 @@ test('installs the exact commit once and replaces it when the commit changes', {
   assert.equal(afterFirst, 'one');
   assert.equal(builtVersion(out), 'two');
   assert.deepEqual(siblingsOf(out), []);
+});
+
+test('waits for a program that holds the checkout for a moment', { timeout }, async () => {
+  const out = path.join(root, 'held');
+  setupShowdown(first, out, repository);
+  const holder = spawn('node', ['-e', `
+    const { existsSync, readdirSync } = require('node:fs');
+    const [parent, marker] = process.argv.slice(1);
+    const ready = () => readdirSync(parent).some((name) => name.startsWith('held.setup-') && existsSync([parent, name, marker].join('/')));
+    const timer = setInterval(() => ready() && (clearInterval(timer), setTimeout(() => {}, 500)), 10);
+    console.log('holding');
+  `, root, 'checkout/.git/parity-setup'], { cwd: out, stdio: ['ignore', 'pipe', 'inherit'] });
+  const ended = once(holder, 'exit');
+  await once(holder.stdout, 'data');
+
+  try {
+    setupShowdown(second, out, repository);
+  } finally {
+    holder.kill();
+    await ended;
+  }
+
+  assert.equal(builtVersion(out), 'two');
 });
 
 test('keeps the folders beside the checkout that it did not create', { timeout }, () => {
