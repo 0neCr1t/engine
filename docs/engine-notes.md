@@ -196,6 +196,9 @@ Gen2:
   a loss trails, every ongoing battle, and a faster win or a slower loss beats
   any difference in evaluation. The evaluation only orders results reached at
   the same depth, such as the damage dealt before an unavoidable loss.
+- A replacement in the middle of a turn, such as the one of Parting Shot, uses up
+  a level of its own. A win in that turn can therefore score like a win one turn
+  later.
 - The scores are averaged over the branches of a turn, so one percent of chance
   to win or lose is worth about 100 points, the HP of one Pokémon. Larger
   constants would make the search give up any material to avoid a remote loss.
