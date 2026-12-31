@@ -2,6 +2,7 @@
 
 use poke_engine::choices::Choices;
 use poke_engine::decision::SideAction;
+use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::doubles::turn::generate_instructions_from_side_actions;
 use poke_engine::engine::generate_instructions::{
     generate_instructions_from_move_pair, BURN_RESIDUAL_DAMAGE_PCT,
@@ -11,7 +12,8 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
 };
 use poke_engine::instruction::{
-    BoostInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+    BoostInstruction, ChangeStatusInstruction, DamageInstruction, DecrementPPInstruction,
+    HealInstruction, Instruction, StateInstructions,
 };
 use poke_engine::state::{
     ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, Side,
@@ -412,6 +414,68 @@ fn test_end_of_turn_runs_once_per_slot() {
         .contains(&PokemonVolatileStatus::FLINCH));
 }
 
+#[test]
+fn test_replacement_of_a_fainted_protector_starts_without_a_protect_streak() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    set_move(&mut state.side_one, PokemonIndex::P0, Choices::PROTECT);
+    set_move(&mut state.side_one, PokemonIndex::P1, Choices::PROTECT);
+    set_move(&mut state.side_one, PokemonIndex::P2, Choices::PROTECT);
+    state.side_one.pokemon[PokemonIndex::P0].status = PokemonStatus::BURN;
+    state.side_one.pokemon[PokemonIndex::P0].hp = 1;
+    let none = SlotChoice::NONE;
+    let protect = third(SlotTarget::None);
+
+    let knockout = run(&mut state, [protect, protect], [boost(), boost()]);
+    assert_eq!(1, knockout.len());
+    let mut knocked_out = after(&state, &knockout[0]);
+    assert_eq!(0, knocked_out.side_one.pokemon[PokemonIndex::P0].hp);
+
+    let switch = slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None);
+    let replacement = run(&mut knocked_out, [switch, none], [none, none]);
+    assert_eq!(1, replacement.len());
+    let mut replaced = after(&knocked_out, &replacement[0]);
+    assert_eq!(PokemonIndex::P2, replaced.side_one.active_index);
+    assert_eq!(0, replaced.side_one.side_conditions.protect);
+    assert_eq!(1, slot_b(&replaced.side_one).protect);
+
+    let protected = run(&mut replaced, [protect, none], [boost(), boost()]);
+    assert_eq!(1, protected.len());
+    assert_eq!(
+        1,
+        after(&replaced, &protected[0])
+            .side_one
+            .side_conditions
+            .protect
+    );
+}
+
+#[test]
+fn test_double_replacement_clears_the_protect_streak_of_both_slots() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    for index in [PokemonIndex::P0, PokemonIndex::P1] {
+        set_move(&mut state.side_one, index, Choices::PROTECT);
+        state.side_one.pokemon[index].status = PokemonStatus::BURN;
+        state.side_one.pokemon[index].hp = 1;
+    }
+    let protect = third(SlotTarget::None);
+
+    let knockout = run(&mut state, [protect, protect], [boost(), boost()]);
+    assert_eq!(1, knockout.len());
+    let mut knocked_out = after(&state, &knockout[0]);
+    assert_eq!(0, knocked_out.side_one.pokemon[PokemonIndex::P0].hp);
+    assert_eq!(0, knocked_out.side_one.pokemon[PokemonIndex::P1].hp);
+
+    let first = slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None);
+    let second = slot(MoveChoice::Switch(PokemonIndex::P3), SlotTarget::None);
+    let replacement = run(&mut knocked_out, [first, second], [SlotChoice::NONE; 2]);
+    assert_eq!(1, replacement.len());
+    let replaced = after(&knocked_out, &replacement[0]);
+    assert_eq!(PokemonIndex::P2, replaced.side_one.active_index);
+    assert_eq!(PokemonIndex::P3, slot_b(&replaced.side_one).active_index);
+    assert_eq!(0, replaced.side_one.side_conditions.protect);
+    assert_eq!(0, slot_b(&replaced.side_one).protect);
+}
+
 fn assert_oracle(state: &mut State, s1: MoveChoice, s2: MoveChoice, branch_on_damage: bool) {
     let singles = generate_instructions_from_move_pair(state, &s1, &s2, branch_on_damage);
     let wrap = |c| [slot(c, SlotTarget::None), SlotChoice::NONE];
@@ -584,5 +648,120 @@ fn test_invalid_team_preview_changes_nothing() {
     assert_eq!(
         vec![StateInstructions::default()],
         run(&mut state, valid, valid)
+    );
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_slush_rush_acts_first_in_snow_unless_weather_is_suppressed() {
+    let mut state = doubles_state([100, 60, 90, 80]);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::SLUSHRUSH;
+    state.weather.weather_type = Weather::SNOW;
+    state.weather.turns_remaining = 5;
+
+    let branches = run(&mut state, [boost(), boost()], [boost(), boost()]);
+    assert_eq!(1, branches.len());
+    assert_eq!(
+        vec![(S1, 1), (S1, 0), (S2, 0), (S2, 1)],
+        boost_order(&branches[0])
+    );
+
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::CLOUDNINE;
+    let branches = run(&mut state, [boost(), boost()], [boost(), boost()]);
+    assert_eq!(1, branches.len());
+    assert_eq!(
+        vec![(S1, 0), (S2, 0), (S2, 1), (S1, 1)],
+        boost_order(&branches[0])
+    );
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_blizzard_cannot_miss_either_foe_in_snow() {
+    let mut state = doubles_state([120, 110, 100, 90]);
+    set_move(&mut state.side_one, PokemonIndex::P0, Choices::BLIZZARD);
+    state.weather.weather_type = Weather::SNOW;
+    state.weather.turns_remaining = 5;
+
+    let branches = run(
+        &mut state,
+        [third(SlotTarget::None), SlotChoice::NONE],
+        [SlotChoice::NONE; 2],
+    );
+
+    let used = Instruction::DecrementPP(DecrementPPInstruction {
+        side_ref: S1,
+        move_index: PokemonMoveIndex::M2,
+        amount: 1,
+    });
+    let hit = Instruction::Damage(DamageInstruction {
+        side_ref: S2,
+        damage_amount: 64,
+    });
+    let swap = Instruction::SwapSlots(S2);
+    let [freeze_first, freeze_second] = [PokemonIndex::P0, PokemonIndex::P1].map(|pokemon_index| {
+        Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: S2,
+            pokemon_index,
+            old_status: PokemonStatus::NONE,
+            new_status: PokemonStatus::FREEZE,
+        })
+    });
+    let expected = [
+        (81.0, vec![&used, &hit, &swap, &hit, &swap]),
+        (9.0, vec![&used, &hit, &swap, &hit, &freeze_second, &swap]),
+        (9.0, vec![&used, &hit, &swap, &hit, &swap, &freeze_first]),
+        (
+            1.0,
+            vec![
+                &used,
+                &hit,
+                &swap,
+                &hit,
+                &swap,
+                &freeze_first,
+                &swap,
+                &freeze_second,
+                &swap,
+            ],
+        ),
+    ]
+    .map(|(percentage, instructions)| StateInstructions {
+        percentage,
+        instruction_list: instructions
+            .into_iter()
+            .cloned()
+            .chain([Instruction::DecrementWeatherTurnsRemaining])
+            .collect(),
+    });
+    assert_eq!(expected.to_vec(), branches);
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_ice_body_heals_the_second_slot_in_snow() {
+    let mut state = doubles_state([120, 110, 100, 90]);
+    let holder = &mut state.side_one.pokemon[PokemonIndex::P1];
+    holder.ability = Abilities::ICEBODY;
+    holder.maxhp = 300;
+    state.weather.weather_type = Weather::SNOW;
+    state.weather.turns_remaining = 5;
+
+    let branches = run(&mut state, [SlotChoice::NONE; 2], [SlotChoice::NONE; 2]);
+
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::DecrementWeatherTurnsRemaining,
+                Instruction::SwapSlots(S1),
+                Instruction::Heal(HealInstruction {
+                    side_ref: S1,
+                    heal_amount: 18,
+                }),
+                Instruction::SwapSlots(S1),
+            ],
+        }],
+        branches
     );
 }

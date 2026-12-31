@@ -1,10 +1,11 @@
 use super::abilities::{
     ability_after_damage_hit, ability_end_of_turn, ability_modify_attack_against,
-    ability_modify_attack_being_used, ability_on_switch_in, ability_on_switch_out, Abilities,
+    ability_modify_attack_being_used, ability_on_switch_in, ability_on_switch_out,
+    cure_status_with_shed_skin, Abilities,
 };
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
-    choice_special_effect, modify_choice,
+    choice_special_effect, modify_choice, starts_charging,
 };
 use crate::choices::{
     Boost, Choices, Effect, Heal, MoveTarget, MultiHitMove, Secondary, SideCondition, Status,
@@ -963,6 +964,7 @@ fn generate_instructions_from_damage(
         let should_use_damage_dealt = state.use_damage_dealt;
         let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
         let mut damage_dealt;
+        let mut drain = choice.drain;
         if defending_side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
@@ -1014,20 +1016,13 @@ fn generate_instructions_from_damage(
                 .contains(&PokemonVolatileStatus::ENDURE);
             let attacking_pokemon = attacking_side.get_active();
             let defending_pokemon = defending_side.get_active();
-            let mut knocked_out = false;
             damage_dealt = cmp::min(calculated_damage, defending_pokemon.hp);
             if damage_dealt != 0 {
-                if has_endure
-                    || ((defending_pokemon.ability == Abilities::STURDY
-                        || defending_pokemon.item == Items::FOCUSSASH)
-                        && defending_pokemon.maxhp == defending_pokemon.hp)
-                {
+                if has_endure && calculated_damage >= defending_pokemon.hp {
                     damage_dealt -= 1;
                 }
 
-                if damage_dealt >= defending_pokemon.hp {
-                    knocked_out = true;
-                }
+                let knocked_out = damage_dealt >= defending_pokemon.hp;
 
                 let damage_instruction = Instruction::Damage(DamageInstruction {
                     side_ref: attacking_side_ref.get_other_side(),
@@ -1048,6 +1043,7 @@ fn generate_instructions_from_damage(
                         damage_amount: attacking_pokemon.hp,
                     });
                     attacking_pokemon.hp = 0;
+                    drain = None;
                     incoming_instructions
                         .instruction_list
                         .push(damage_instruction);
@@ -1075,10 +1071,14 @@ fn generate_instructions_from_damage(
         }
 
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
-        if let Some(drain_fraction) = choice.drain {
+        let cannot_heal = attacking_pokemon.hp == 0
+            && attacking_pokemon.item == Items::SHELLBELL
+            && !choice.flags.heal;
+        if let Some(drain_fraction) = drain.filter(|_| !cannot_heal) {
             let drain_amount = (damage_dealt as f32 * drain_fraction) as i16;
-            let heal_amount =
-                cmp::min(drain_amount, attacking_pokemon.maxhp - attacking_pokemon.hp);
+            let heal_amount = drain_amount
+                .min(attacking_pokemon.maxhp - attacking_pokemon.hp)
+                .max(-attacking_pokemon.hp);
             if heal_amount != 0 {
                 let drain_instruction = Instruction::Heal(HealInstruction {
                     side_ref: *attacking_side_ref,
@@ -1171,7 +1171,11 @@ fn before_move(
     modify_choice(state, choice, defender_choice, attacking_side);
 
     ability_modify_attack_being_used(state, choice, defender_choice, attacking_side);
-    ability_modify_attack_against(state, choice, defender_choice, attacking_side);
+    if choice.aims_at_opponent()
+        && !starts_charging(choice, state.get_side_immutable(attacking_side))
+    {
+        ability_modify_attack_against(state, choice, defender_choice, attacking_side);
+    }
 
     item_modify_attack_being_used(state, choice, attacking_side);
     item_modify_attack_against(state, choice, attacking_side);
@@ -1188,18 +1192,12 @@ fn before_move(
         choice.flags.drag = false;
     }
 
-    if choice.flags.charge {
-        let charge_volatile_status = charge_choice_to_volatile(&choice.move_id);
-        if !attacking_side
-            .volatile_statuses
-            .contains(&charge_volatile_status)
-        {
-            choice.remove_all_effects();
-            choice.volatile_status = Some(VolatileStatus {
-                target: MoveTarget::User,
-                volatile_status: charge_volatile_status,
-            });
-        }
+    if starts_charging(choice, attacking_side) {
+        choice.remove_all_effects();
+        choice.volatile_status = Some(VolatileStatus {
+            target: MoveTarget::User,
+            volatile_status: charge_choice_to_volatile(&choice.move_id),
+        });
     }
 
     if defending_side
@@ -1221,7 +1219,7 @@ fn generate_instructions_from_existing_status_conditions(
     attacker_choice: &Choice,
     incoming_instructions: &mut StateInstructions,
     final_instructions: &mut Vec<StateInstructions>,
-) {
+) -> Option<StateInstructions> {
     let (attacking_side, _defending_side) = state.get_both_sides(attacking_side_ref);
     let current_active_index = attacking_side.active_index;
     let attacker_active = attacking_side.get_active();
@@ -1394,9 +1392,21 @@ fn generate_instructions_from_existing_status_conditions(
         _ => {}
     }
 
-    if attacking_side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::CONFUSION)
+    let confused = incoming_instructions.percentage > 0.0
+        && (attacking_side.get_active_immutable().status != PokemonStatus::SLEEP
+            || attacker_choice.move_id == Choices::SLEEPTALK)
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::CONFUSION);
+    let mut confusion_ended = None;
+    if confused {
+        confusion_ended = state.count_confused_attempt(*attacking_side_ref, incoming_instructions);
+    }
+    let attacking_side = state.get_side(attacking_side_ref);
+    if confused
+        && attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::CONFUSION)
     {
         let mut hit_yourself_instruction = incoming_instructions.clone();
         hit_yourself_instruction.update_percentage(HIT_SELF_IN_CONFUSION_CHANCE);
@@ -1435,13 +1445,16 @@ fn generate_instructions_from_existing_status_conditions(
             if PROTECT_VOLATILES.contains(&vs.volatile_status) {
                 let protect_success_chance =
                     CONSECUTIVE_PROTECT_CHANCE.powi(attacking_side.side_conditions.protect as i32);
-                let mut protect_fail_instruction = incoming_instructions.clone();
-                protect_fail_instruction.update_percentage(1.0 - protect_success_chance);
-                final_instructions.push(protect_fail_instruction);
-                incoming_instructions.update_percentage(protect_success_chance);
+                for attempt in std::iter::once(incoming_instructions).chain(&mut confusion_ended) {
+                    let mut protect_fail_instruction = attempt.clone();
+                    protect_fail_instruction.update_percentage(1.0 - protect_success_chance);
+                    final_instructions.push(protect_fail_instruction);
+                    attempt.update_percentage(protect_success_chance);
+                }
             }
         }
     }
+    confusion_ended
 }
 
 pub fn generate_instructions_from_move(
@@ -1619,8 +1632,9 @@ pub fn generate_instructions_from_move(
         );
     }
 
+    let mut confusion_ended = None;
     if !choice.sleep_talk_move {
-        generate_instructions_from_existing_status_conditions(
+        confusion_ended = generate_instructions_from_existing_status_conditions(
             state,
             &attacking_side,
             &choice,
@@ -1628,6 +1642,40 @@ pub fn generate_instructions_from_move(
             &mut final_instructions,
         );
     }
+    if let Some(ended) = confusion_ended {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        state.apply_instructions(&ended.instruction_list);
+        generate_instructions_after_status_checks(
+            state,
+            &mut choice.clone(),
+            defender_choice,
+            attacking_side,
+            ended,
+            final_instructions,
+            branch_on_damage,
+        );
+        state.apply_instructions(&incoming_instructions.instruction_list);
+    }
+    generate_instructions_after_status_checks(
+        state,
+        choice,
+        defender_choice,
+        attacking_side,
+        incoming_instructions,
+        final_instructions,
+        branch_on_damage,
+    );
+}
+
+fn generate_instructions_after_status_checks(
+    state: &mut State,
+    choice: &mut Choice,
+    defender_choice: &Choice,
+    attacking_side: SideReference,
+    mut incoming_instructions: StateInstructions,
+    mut final_instructions: &mut Vec<StateInstructions>,
+    branch_on_damage: bool,
+) {
     let attacker = state
         .get_side_immutable(&attacking_side)
         .get_active_immutable();
@@ -1909,9 +1957,306 @@ fn moves_first(
     }
 }
 
+type PokemonResidual = fn(&mut State, &SideReference, &mut StateInstructions);
+
+const POKEMON_RESIDUALS: [PokemonResidual; 8] = [
+    ability_end_of_turn,
+    item_end_of_turn,
+    add_leech_seed_damage,
+    add_status_damage,
+    cure_status_with_shed_skin,
+    add_partial_trap_damage,
+    advance_taunt,
+    advance_yawn,
+];
+
+fn add_pokemon_residual(
+    state: &mut State,
+    residual: PokemonResidual,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    if state.get_side(side_ref).get_active().hp > 0 {
+        residual(state, side_ref, incoming_instructions);
+    }
+}
+
+fn add_leech_seed_damage(
+    state: &mut State,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let (leechseed_side, other_side) = state.get_both_sides(side_ref);
+    if leechseed_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LEECHSEED)
+    {
+        let active_pkmn = leechseed_side.get_active();
+        let other_active_pkmn = other_side.get_active();
+        if active_pkmn.hp == 0 || other_active_pkmn.hp == 0 {
+            return;
+        }
+
+        let health_sapped = cmp::min((active_pkmn.maxhp as f32 * 0.125) as i16, active_pkmn.hp);
+        let damage_ins = Instruction::Damage(DamageInstruction {
+            side_ref: *side_ref,
+            damage_amount: health_sapped,
+        });
+        active_pkmn.hp -= health_sapped;
+        incoming_instructions.instruction_list.push(damage_ins);
+
+        let health_recovered = cmp::min(
+            health_sapped,
+            other_active_pkmn.maxhp - other_active_pkmn.hp,
+        );
+        if health_recovered > 0 {
+            let heal_ins = Instruction::Heal(HealInstruction {
+                side_ref: side_ref.get_other_side(),
+                heal_amount: health_recovered,
+            });
+            other_active_pkmn.hp += health_recovered;
+            incoming_instructions.instruction_list.push(heal_ins);
+        }
+    }
+}
+
+fn add_status_damage(
+    state: &mut State,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let side = state.get_side(side_ref);
+    let toxic_count = side.side_conditions.toxic_count as f32;
+    let active_pkmn = side.get_active();
+
+    match active_pkmn.status {
+        PokemonStatus::BURN => {
+            let damage_factor = 0.125;
+
+            let damage_amount = cmp::max(
+                cmp::min(
+                    (active_pkmn.maxhp as f32 * damage_factor) as i16,
+                    active_pkmn.hp,
+                ),
+                1,
+            );
+            let burn_damage_instruction = Instruction::Damage(DamageInstruction {
+                side_ref: *side_ref,
+                damage_amount,
+            });
+            active_pkmn.hp -= damage_amount;
+            incoming_instructions
+                .instruction_list
+                .push(burn_damage_instruction);
+        }
+        PokemonStatus::POISON => {
+            let damage_amount = cmp::max(
+                1,
+                cmp::min((active_pkmn.maxhp as f32 * 0.125) as i16, active_pkmn.hp),
+            );
+
+            let poison_damage_instruction = Instruction::Damage(DamageInstruction {
+                side_ref: *side_ref,
+                damage_amount,
+            });
+            active_pkmn.hp -= damage_amount;
+            incoming_instructions
+                .instruction_list
+                .push(poison_damage_instruction);
+        }
+        PokemonStatus::TOXIC => {
+            let toxic_multiplier = (1.0 / 16.0) * toxic_count + (1.0 / 16.0);
+            let damage_amount = cmp::max(
+                cmp::min(
+                    (active_pkmn.maxhp as f32 * toxic_multiplier) as i16,
+                    active_pkmn.hp,
+                ),
+                1,
+            );
+            let toxic_damage_instruction = Instruction::Damage(DamageInstruction {
+                side_ref: *side_ref,
+                damage_amount,
+            });
+
+            active_pkmn.hp -= damage_amount;
+            incoming_instructions
+                .instruction_list
+                .push(toxic_damage_instruction);
+
+            let toxic_counter_increment_instruction =
+                Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                    side_ref: *side_ref,
+                    side_condition: PokemonSideCondition::ToxicCount,
+                    amount: 1,
+                });
+            side.side_conditions.toxic_count += 1;
+            incoming_instructions
+                .instruction_list
+                .push(toxic_counter_increment_instruction);
+        }
+        _ => {}
+    }
+}
+
+fn add_partial_trap_damage(
+    state: &mut State,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let side = state.get_side(side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+    {
+        let active_pkmn = side.get_active();
+        let damage_amount = cmp::min((active_pkmn.maxhp as f32 / 16.0) as i16, active_pkmn.hp);
+
+        incoming_instructions
+            .instruction_list
+            .push(Instruction::Damage(DamageInstruction {
+                side_ref: *side_ref,
+                damage_amount,
+            }));
+        active_pkmn.hp -= damage_amount;
+    }
+}
+
+fn advance_taunt(
+    state: &mut State,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let side = state.get_side(side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::TAUNT)
+    {
+        match side.volatile_status_durations.taunt {
+            0 => {
+                incoming_instructions.instruction_list.push(
+                    Instruction::ChangeVolatileStatusDuration(
+                        ChangeVolatileStatusDurationInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::TAUNT,
+                            amount: 1,
+                        },
+                    ),
+                );
+                side.volatile_status_durations.taunt += 1;
+            }
+            1 => {
+                side.volatile_statuses.remove(&PokemonVolatileStatus::TAUNT);
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::TAUNT,
+                        },
+                    ));
+                incoming_instructions.instruction_list.push(
+                    Instruction::ChangeVolatileStatusDuration(
+                        ChangeVolatileStatusDurationInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::TAUNT,
+                            amount: -1,
+                        },
+                    ),
+                );
+                side.volatile_status_durations.taunt -= 1;
+                state.re_enable_disabled_moves(
+                    side_ref,
+                    &mut incoming_instructions.instruction_list,
+                );
+            }
+            _ => panic!(
+                "Taunt duration cannot be {} when taunt volatile is active",
+                side.volatile_status_durations.taunt
+            ),
+        }
+    }
+}
+
+fn advance_yawn(
+    state: &mut State,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    let side = state.get_side(side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::YAWN)
+    {
+        match side.volatile_status_durations.yawn {
+            0 => {
+                incoming_instructions.instruction_list.push(
+                    Instruction::ChangeVolatileStatusDuration(
+                        ChangeVolatileStatusDurationInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::YAWN,
+                            amount: 1,
+                        },
+                    ),
+                );
+                side.volatile_status_durations.yawn += 1;
+            }
+            1 => {
+                side.volatile_statuses.remove(&PokemonVolatileStatus::YAWN);
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::YAWN,
+                        },
+                    ));
+                incoming_instructions.instruction_list.push(
+                    Instruction::ChangeVolatileStatusDuration(
+                        ChangeVolatileStatusDurationInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::YAWN,
+                            amount: -1,
+                        },
+                    ),
+                );
+                side.volatile_status_durations.yawn -= 1;
+
+                let active = side.get_active();
+                if active.status == PokemonStatus::NONE {
+                    active.status = PokemonStatus::SLEEP;
+                    incoming_instructions
+                        .instruction_list
+                        .push(Instruction::ChangeStatus(ChangeStatusInstruction {
+                            side_ref: *side_ref,
+                            pokemon_index: side.active_index,
+                            old_status: PokemonStatus::NONE,
+                            new_status: PokemonStatus::SLEEP,
+                        }));
+                }
+            }
+            _ => {
+                side.volatile_statuses.remove(&PokemonVolatileStatus::YAWN);
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: *side_ref,
+                            volatile_status: PokemonVolatileStatus::YAWN,
+                        },
+                    ));
+                crate::state::reset_yawn_duration(
+                    &mut side.volatile_status_durations.yawn,
+                    *side_ref,
+                    &mut incoming_instructions.instruction_list,
+                );
+            }
+        }
+    }
+}
+
 fn add_end_of_turn_instructions(
     state: &mut State,
-    mut incoming_instructions: &mut StateInstructions,
+    incoming_instructions: &mut StateInstructions,
     first_move_side: &SideReference,
 ) {
     state.apply_instructions(&incoming_instructions.instruction_list);
@@ -1920,7 +2265,15 @@ fn add_end_of_turn_instructions(
         return;
     }
 
-    let sides = [first_move_side, &first_move_side.get_other_side()];
+    let side_one_speed = get_effective_speed(state, &SideReference::SideOne);
+    let side_two_speed = get_effective_speed(state, &SideReference::SideTwo);
+    let speeds_are_tied = side_one_speed == side_two_speed;
+    let first_side = match side_one_speed.cmp(&side_two_speed) {
+        cmp::Ordering::Greater => SideReference::SideOne,
+        cmp::Ordering::Less => SideReference::SideTwo,
+        cmp::Ordering::Equal => *first_move_side,
+    };
+    let sides = [&first_side, &first_side.get_other_side()];
 
     if state.weather.turns_remaining > 0 && state.weather.weather_type != Weather::NONE {
         let weather_dissipate_instruction = Instruction::DecrementWeatherTurnsRemaining;
@@ -1971,6 +2324,35 @@ fn add_end_of_turn_instructions(
     }
 
     for side_ref in sides {
+        let side = state.get_side(side_ref);
+        let side_wish = side.wish;
+        let active_pkmn = side.get_active();
+
+        if side_wish.0 > 0 {
+            let decrement_wish_instruction = Instruction::DecrementWish(DecrementWishInstruction {
+                side_ref: *side_ref,
+            });
+            if side_wish.0 == 1 && 0 < active_pkmn.hp && active_pkmn.hp < active_pkmn.maxhp {
+                let heal_amount =
+                    cmp::min(active_pkmn.maxhp - active_pkmn.hp, active_pkmn.maxhp / 2);
+
+                let wish_heal_instruction = Instruction::Heal(HealInstruction {
+                    side_ref: *side_ref,
+                    heal_amount: heal_amount,
+                });
+                incoming_instructions
+                    .instruction_list
+                    .push(wish_heal_instruction);
+                active_pkmn.hp += heal_amount;
+            }
+            side.wish.0 -= 1;
+            incoming_instructions
+                .instruction_list
+                .push(decrement_wish_instruction);
+        }
+    }
+
+    for side_ref in sides {
         if state.weather_is_active(&Weather::HAIL) {
             let active_pkmn = state.get_side(side_ref).get_active();
             if active_pkmn.hp == 0 || active_pkmn.has_type(&PokemonType::ICE) {
@@ -2010,7 +2392,22 @@ fn add_end_of_turn_instructions(
         }
     }
 
-    for side_ref in sides {
+    if speeds_are_tied {
+        for residual in POKEMON_RESIDUALS {
+            for side_ref in sides {
+                add_pokemon_residual(state, residual, side_ref, incoming_instructions);
+            }
+        }
+    } else {
+        for side_ref in sides {
+            for residual in POKEMON_RESIDUALS {
+                add_pokemon_residual(state, residual, side_ref, incoming_instructions);
+            }
+        }
+    }
+
+    for target_ref in sides {
+        let side_ref = &target_ref.get_other_side();
         let (attacking_side, defending_side) = state.get_both_sides(side_ref);
         if attacking_side.future_sight.0 > 0 {
             let decrement_future_sight_instruction =
@@ -2038,157 +2435,6 @@ fn add_end_of_turn_instructions(
             incoming_instructions
                 .instruction_list
                 .push(decrement_future_sight_instruction);
-        }
-    }
-
-    for side_ref in sides {
-        let side = state.get_side(side_ref);
-        let side_wish = side.wish;
-        let active_pkmn = side.get_active();
-
-        if side_wish.0 > 0 {
-            let decrement_wish_instruction = Instruction::DecrementWish(DecrementWishInstruction {
-                side_ref: *side_ref,
-            });
-            if side_wish.0 == 1 && 0 < active_pkmn.hp && active_pkmn.hp < active_pkmn.maxhp {
-                let heal_amount =
-                    cmp::min(active_pkmn.maxhp - active_pkmn.hp, active_pkmn.maxhp / 2);
-
-                let wish_heal_instruction = Instruction::Heal(HealInstruction {
-                    side_ref: *side_ref,
-                    heal_amount: heal_amount,
-                });
-                incoming_instructions
-                    .instruction_list
-                    .push(wish_heal_instruction);
-                active_pkmn.hp += heal_amount;
-            }
-            side.wish.0 -= 1;
-            incoming_instructions
-                .instruction_list
-                .push(decrement_wish_instruction);
-        }
-    }
-
-    for side_ref in sides {
-        let side = state.get_side(side_ref);
-        let toxic_count = side.side_conditions.toxic_count as f32;
-        let active_pkmn = side.get_active();
-        if active_pkmn.hp == 0 {
-            continue;
-        }
-
-        match active_pkmn.status {
-            PokemonStatus::BURN => {
-                let damage_factor = 0.125;
-
-                let damage_amount = cmp::max(
-                    cmp::min(
-                        (active_pkmn.maxhp as f32 * damage_factor) as i16,
-                        active_pkmn.hp,
-                    ),
-                    1,
-                );
-                let burn_damage_instruction = Instruction::Damage(DamageInstruction {
-                    side_ref: *side_ref,
-                    damage_amount,
-                });
-                active_pkmn.hp -= damage_amount;
-                incoming_instructions
-                    .instruction_list
-                    .push(burn_damage_instruction);
-            }
-            PokemonStatus::POISON => {
-                let damage_amount = cmp::max(
-                    1,
-                    cmp::min((active_pkmn.maxhp as f32 * 0.125) as i16, active_pkmn.hp),
-                );
-
-                let poison_damage_instruction = Instruction::Damage(DamageInstruction {
-                    side_ref: *side_ref,
-                    damage_amount,
-                });
-                active_pkmn.hp -= damage_amount;
-                incoming_instructions
-                    .instruction_list
-                    .push(poison_damage_instruction);
-            }
-            PokemonStatus::TOXIC => {
-                let toxic_multiplier = (1.0 / 16.0) * toxic_count + (1.0 / 16.0);
-                let damage_amount = cmp::max(
-                    cmp::min(
-                        (active_pkmn.maxhp as f32 * toxic_multiplier) as i16,
-                        active_pkmn.hp,
-                    ),
-                    1,
-                );
-                let toxic_damage_instruction = Instruction::Damage(DamageInstruction {
-                    side_ref: *side_ref,
-                    damage_amount,
-                });
-
-                active_pkmn.hp -= damage_amount;
-                incoming_instructions
-                    .instruction_list
-                    .push(toxic_damage_instruction);
-
-                let toxic_counter_increment_instruction =
-                    Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
-                        side_ref: *side_ref,
-                        side_condition: PokemonSideCondition::ToxicCount,
-                        amount: 1,
-                    });
-                side.side_conditions.toxic_count += 1;
-                incoming_instructions
-                    .instruction_list
-                    .push(toxic_counter_increment_instruction);
-            }
-            _ => {}
-        }
-    }
-
-    for side_ref in sides {
-        let side = state.get_side(side_ref);
-        let active_pkmn = side.get_active();
-        if active_pkmn.hp == 0 {
-            continue;
-        }
-        item_end_of_turn(state, side_ref, &mut incoming_instructions);
-        ability_end_of_turn(state, side_ref, &mut incoming_instructions);
-    }
-
-    for side_ref in sides {
-        let (leechseed_side, other_side) = state.get_both_sides(side_ref);
-        if leechseed_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::LEECHSEED)
-        {
-            let active_pkmn = leechseed_side.get_active();
-            let other_active_pkmn = other_side.get_active();
-            if active_pkmn.hp == 0 || other_active_pkmn.hp == 0 {
-                continue;
-            }
-
-            let health_sapped = cmp::min((active_pkmn.maxhp as f32 * 0.125) as i16, active_pkmn.hp);
-            let damage_ins = Instruction::Damage(DamageInstruction {
-                side_ref: *side_ref,
-                damage_amount: health_sapped,
-            });
-            active_pkmn.hp -= health_sapped;
-            incoming_instructions.instruction_list.push(damage_ins);
-
-            let health_recovered = cmp::min(
-                health_sapped,
-                other_active_pkmn.maxhp - other_active_pkmn.hp,
-            );
-            if health_recovered > 0 {
-                let heal_ins = Instruction::Heal(HealInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    heal_amount: health_recovered,
-                });
-                other_active_pkmn.hp += health_recovered;
-                incoming_instructions.instruction_list.push(heal_ins);
-            }
         }
     }
 
@@ -2277,76 +2523,6 @@ fn add_end_of_turn_instructions(
                         },
                     ),
                 );
-            }
-        }
-
-        if side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::YAWN)
-        {
-            match side.volatile_status_durations.yawn {
-                0 => {
-                    incoming_instructions.instruction_list.push(
-                        Instruction::ChangeVolatileStatusDuration(
-                            ChangeVolatileStatusDurationInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::YAWN,
-                                amount: 1,
-                            },
-                        ),
-                    );
-                    side.volatile_status_durations.yawn += 1;
-                }
-                1 => {
-                    side.volatile_statuses.remove(&PokemonVolatileStatus::YAWN);
-                    incoming_instructions
-                        .instruction_list
-                        .push(Instruction::RemoveVolatileStatus(
-                            RemoveVolatileStatusInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::YAWN,
-                            },
-                        ));
-                    incoming_instructions.instruction_list.push(
-                        Instruction::ChangeVolatileStatusDuration(
-                            ChangeVolatileStatusDurationInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::YAWN,
-                                amount: -1,
-                            },
-                        ),
-                    );
-                    side.volatile_status_durations.yawn -= 1;
-
-                    let active = side.get_active();
-                    if active.status == PokemonStatus::NONE {
-                        active.status = PokemonStatus::SLEEP;
-                        incoming_instructions
-                            .instruction_list
-                            .push(Instruction::ChangeStatus(ChangeStatusInstruction {
-                                side_ref: *side_ref,
-                                pokemon_index: side.active_index,
-                                old_status: PokemonStatus::NONE,
-                                new_status: PokemonStatus::SLEEP,
-                            }));
-                    }
-                }
-                _ => {
-                    side.volatile_statuses.remove(&PokemonVolatileStatus::YAWN);
-                    incoming_instructions
-                        .instruction_list
-                        .push(Instruction::RemoveVolatileStatus(
-                            RemoveVolatileStatusInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::YAWN,
-                            },
-                        ));
-                    crate::state::reset_yawn_duration(
-                        &mut side.volatile_status_durations.yawn,
-                        *side_ref,
-                        &mut incoming_instructions.instruction_list,
-                    );
-                }
             }
         }
 
@@ -2456,22 +2632,6 @@ fn add_end_of_turn_instructions(
                 ));
         }
 
-        if side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
-        {
-            let active_pkmn = side.get_active();
-            let damage_amount = cmp::min((active_pkmn.maxhp as f32 / 16.0) as i16, active_pkmn.hp);
-
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::Damage(DamageInstruction {
-                    side_ref: *side_ref,
-                    damage_amount,
-                }));
-            active_pkmn.hp -= damage_amount;
-        }
-
         let possible_statuses = [
             PokemonVolatileStatus::PROTECT,
             PokemonVolatileStatus::ENDURE,
@@ -2517,63 +2677,22 @@ fn add_end_of_turn_instructions(
                 ));
             side.side_conditions.protect -= side.side_conditions.protect;
         }
-
-        if side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::TAUNT)
-        {
-            match side.volatile_status_durations.taunt {
-                0 => {
-                    incoming_instructions.instruction_list.push(
-                        Instruction::ChangeVolatileStatusDuration(
-                            ChangeVolatileStatusDurationInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::TAUNT,
-                                amount: 1,
-                            },
-                        ),
-                    );
-                    side.volatile_status_durations.taunt += 1;
-                }
-                1 => {
-                    side.volatile_statuses.remove(&PokemonVolatileStatus::TAUNT);
-                    incoming_instructions
-                        .instruction_list
-                        .push(Instruction::RemoveVolatileStatus(
-                            RemoveVolatileStatusInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::TAUNT,
-                            },
-                        ));
-                    incoming_instructions.instruction_list.push(
-                        Instruction::ChangeVolatileStatusDuration(
-                            ChangeVolatileStatusDurationInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::TAUNT,
-                                amount: -1,
-                            },
-                        ),
-                    );
-                    side.volatile_status_durations.taunt -= 1;
-                    state.re_enable_disabled_moves(
-                        side_ref,
-                        &mut incoming_instructions.instruction_list,
-                    );
-                }
-                _ => panic!(
-                    "Taunt duration cannot be {} when taunt volatile is active",
-                    side.volatile_status_durations.taunt
-                ),
-            }
-        }
     }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
 }
 
-fn end_of_turn_triggered(side_one_move: &MoveChoice, side_two_move: &MoveChoice) -> bool {
-    !(matches!(side_one_move, &MoveChoice::Switch(_)) && side_two_move == &MoveChoice::None)
-        && !(side_one_move == &MoveChoice::None && matches!(side_two_move, &MoveChoice::Switch(_)))
+fn end_of_turn_triggered(
+    state: &State,
+    side_one_move: &MoveChoice,
+    side_two_move: &MoveChoice,
+) -> bool {
+    !(matches!(side_one_move, &MoveChoice::Switch(_))
+        && side_two_move == &MoveChoice::None
+        && state.side_one.get_active_immutable().hp == 0)
+        && !(side_one_move == &MoveChoice::None
+            && matches!(side_two_move, &MoveChoice::Switch(_))
+            && state.side_two.get_active_immutable().hp == 0)
 }
 
 fn run_move(
@@ -2822,6 +2941,7 @@ pub fn generate_instructions_from_move_pair(
 
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
+    let runs_end_of_turn = end_of_turn_triggered(state, side_one_move, side_two_move);
     match moves_first(&state, &side_one_choice, &side_two_choice) {
         SideMovesFirst::SideOne => {
             handle_both_moves(
@@ -2833,7 +2953,7 @@ pub fn generate_instructions_from_move_pair(
                 &mut state_instructions_vec,
                 branch_on_damage,
             );
-            if end_of_turn_triggered(side_one_move, side_two_move) {
+            if runs_end_of_turn {
                 for state_instruction in state_instructions_vec.iter_mut() {
                     add_end_of_turn_instructions(state, state_instruction, &SideReference::SideOne);
                 }
@@ -2849,7 +2969,7 @@ pub fn generate_instructions_from_move_pair(
                 &mut state_instructions_vec,
                 branch_on_damage,
             );
-            if end_of_turn_triggered(side_one_move, side_two_move) {
+            if runs_end_of_turn {
                 for state_instruction in state_instructions_vec.iter_mut() {
                     add_end_of_turn_instructions(state, state_instruction, &SideReference::SideTwo);
                 }
@@ -2869,7 +2989,7 @@ pub fn generate_instructions_from_move_pair(
                 &mut state_instructions_vec,
                 branch_on_damage,
             );
-            if end_of_turn_triggered(side_one_move, side_two_move) {
+            if runs_end_of_turn {
                 for state_instruction in state_instructions_vec.iter_mut() {
                     add_end_of_turn_instructions(state, state_instruction, &SideReference::SideOne);
                 }
@@ -2885,7 +3005,7 @@ pub fn generate_instructions_from_move_pair(
                 &mut side_two_moves_first_si,
                 branch_on_damage,
             );
-            if end_of_turn_triggered(side_one_move, side_two_move) {
+            if runs_end_of_turn {
                 for state_instruction in side_two_moves_first_si.iter_mut() {
                     add_end_of_turn_instructions(state, state_instruction, &SideReference::SideTwo);
                 }

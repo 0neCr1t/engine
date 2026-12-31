@@ -576,6 +576,14 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             base_power: 120.0,
             category: MoveCategory::Special,
             move_type: PokemonType::FIRE,
+            boost: Some(Boost {
+                target: MoveTarget::User,
+                boosts: StatBoosts {
+                    defense: -1,
+                    special_defense: -1,
+                    ..Default::default()
+                },
+            }),
             flags: Flags {
                 protect: true,
                 ..Default::default()
@@ -2141,6 +2149,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BURNINGBULWARK,
         Choice {
             move_id: Choices::BURNINGBULWARK,
+            target: MoveTarget::User,
             category: MoveCategory::Status,
             move_type: PokemonType::FIRE,
             priority: 4,
@@ -9502,7 +9511,6 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             accuracy: 90.0,
             move_type: PokemonType::GRASS,
             flags: Flags {
-                powder: true,
                 protect: true,
                 reflectable: true,
                 ..Default::default()
@@ -11516,7 +11524,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             },
             volatile_status: Some(VolatileStatus {
                 target: MoveTarget::User,
-                volatile_status: PokemonVolatileStatus::PROTECT,
+                volatile_status: PokemonVolatileStatus::OBSTRUCT,
             }),
             ..Default::default()
         },
@@ -20614,6 +20622,37 @@ impl Choice {
             Choices::TRIPLEAXEL => MultiHitMove::TripleAxel,
             _ => MultiHitMove::None,
         }
+    }
+    pub fn aims_at_opponent(&self) -> bool {
+        self.target == MoveTarget::Opponent
+            && !matches!(
+                self.move_id,
+                Choices::CHILLYRECEPTION
+                    | Choices::COURTCHANGE
+                    | Choices::ELECTRICTERRAIN
+                    | Choices::FAIRYLOCK
+                    | Choices::GRASSYTERRAIN
+                    | Choices::GRAVITY
+                    | Choices::HAIL
+                    | Choices::HAZE
+                    | Choices::IONDELUGE
+                    | Choices::MAGICROOM
+                    | Choices::MISTYTERRAIN
+                    | Choices::MUDSPORT
+                    | Choices::PSYCHICTERRAIN
+                    | Choices::RAINDANCE
+                    | Choices::ROTOTILLER
+                    | Choices::SANDSTORM
+                    | Choices::SNOWSCAPE
+                    | Choices::SPIKES
+                    | Choices::STEALTHROCK
+                    | Choices::STICKYWEB
+                    | Choices::SUNNYDAY
+                    | Choices::TOXICSPIKES
+                    | Choices::TRICKROOM
+                    | Choices::WATERSPORT
+                    | Choices::WONDERROOM
+            )
     }
     pub fn targets_special_defense(&self) -> bool {
         self.category == MoveCategory::Special
