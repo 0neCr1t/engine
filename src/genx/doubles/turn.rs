@@ -6,8 +6,8 @@ use super::ally::run_ally_ability_start_hooks;
 use super::focus::{
     focused, focused_with_live_foe, with_focus, with_move_pair, wrap_actor, wrap_move_pair,
 };
-use super::options::{candidate_targets, effective_target_category};
-use super::targets::MoveTargetCategory;
+use super::options::candidate_targets;
+use super::targets::{effective_target_category, MoveTargetCategory};
 use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileStatus, MOVES};
 use crate::decision::SideAction;
 use crate::engine::abilities::{

@@ -1,24 +1,15 @@
 use std::borrow::Cow;
 
-use super::targets::{move_target_category, MoveTargetCategory};
+use super::targets::{effective_target_category, MoveTargetCategory};
 use crate::choices::Choices;
 use crate::decision::SideAction;
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
-use crate::state::{
-    pokemon_index_iter, LastUsedMove, Pokemon, PokemonIndex, PokemonType, Side, State,
-};
+use crate::state::{pokemon_index_iter, LastUsedMove, Pokemon, PokemonIndex, Side, State};
 
 pub(super) const STRUGGLE: SlotChoice = SlotChoice {
     choice: MoveChoice::Struggle,
     target: SlotTarget::None,
 };
-
-pub(crate) fn effective_target_category(move_id: Choices, user: &Pokemon) -> MoveTargetCategory {
-    if move_id == Choices::CURSE && !user.has_type(&PokemonType::GHOST) {
-        return MoveTargetCategory::SelfTarget;
-    }
-    move_target_category(move_id)
-}
 
 pub(crate) fn candidate_targets(
     category: MoveTargetCategory,

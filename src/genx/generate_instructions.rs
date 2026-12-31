@@ -1,8 +1,8 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, focused_abilities, ignores_target_ability_with, usable_ability,
-    Abilities,
+    ability_on_switch_out, dark_type_blocks_prankster, focused_abilities,
+    ignores_target_ability_with, usable_ability, Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
@@ -3735,6 +3735,10 @@ fn move_has_no_effect(
 ) -> bool {
     let (_attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let defender = defending_side.get_active_immutable();
+
+    if dark_type_blocks_prankster(state, choice, attacking_side_ref) {
+        return true;
+    }
 
     if choice.move_id == Choices::TRANSFORM {
         let (user_ability, _, target_ability) = focused_abilities(state, attacking_side_ref);

@@ -78,6 +78,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
+| `dark_type_blocks_prankster` | `sim/battle-actions.ts:474-477,571-588,731-754`, `data/abilities.ts:2438-2449,3426-3432` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
 
 ## src/genx/choice_effects.rs
@@ -87,7 +88,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `choice_special_effect` | `data/moves.ts:13142-13149` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
 
-## src/genx/doubles/targets.rs
+## src/genx/targets.rs
 
 | Function | Sources |
 | --- | --- |
@@ -533,6 +534,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `seismic_toss_equal_to_the_confusion_damage_hits_once_per_turn` | `data/mods/gen1/conditions.ts:37-50,145-164`, `data/mods/gen1/moves.ts:716-720` |
 | `trick_room_from_both_sides_stays_active_when_the_first_is_fully_paralyzed` | `data/moves.ts:19956-19975`, `data/conditions.ts:40-45`, `data/mods/gen4/conditions.ts:15-20`, `data/mods/champions/conditions.ts:4-9` |
 | `charge_beam_keeps_its_boost_chance_when_the_foe_triggers_the_ability_of_its_user` | `data/moves.ts:2321-2341`, `data/abilities.ts:2344-2352,4647-4655` |
+
+## tests/test_prankster_dark.rs
+
+| Function | Sources |
+| --- | --- |
+| File level | `sim/battle-actions.ts:474-477,571-588,731-754`, `data/abilities.ts:2438-2449,3426-3432` |
 
 ## tests/test_sleep_talk.rs
 

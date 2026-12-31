@@ -13,6 +13,9 @@ use super::generate_instructions::{
 use super::items::{ability_shield_active, activate_mirror_herb, has_ability_shield};
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
+#[cfg(feature = "doubles")]
+use super::targets::move_target_category;
+use super::targets::{effective_target_category, MoveTargetCategory};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
     VolatileStatus,
@@ -4509,8 +4512,6 @@ fn is_priority_blocked_by_foe_ability(
     attacking_ability: Abilities,
     choice: &Choice,
 ) -> bool {
-    use super::doubles::targets::{move_target_category, MoveTargetCategory};
-
     if choice.priority <= 0 {
         return false;
     }
@@ -4569,8 +4570,6 @@ pub(crate) fn foe_side_magic_bounce_active(
     attacking_ability: Abilities,
     choice: &Choice,
 ) -> bool {
-    use super::doubles::targets::{move_target_category, MoveTargetCategory};
-
     if !choice.flags.reflectable
         || move_target_category(choice.move_id) != MoveTargetCategory::FoeSide
     {
@@ -4583,6 +4582,54 @@ pub(crate) fn foe_side_magic_bounce_active(
                 || slot_volatiles(defending_side, slot)
                     .is_some_and(|vs| !is_semi_invulnerable_for_bounce(vs)))
     })
+}
+
+pub(crate) fn dark_type_blocks_prankster(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> bool {
+    let called_by_sleep_talk = choice.sleep_talk_move && choice.move_id != Choices::SNORE;
+    if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"))
+        || choice.target != MoveTarget::Opponent
+        || (choice.category != MoveCategory::Status && !called_by_sleep_talk)
+    {
+        return false;
+    }
+    #[cfg(feature = "doubles")]
+    if choice.ally_target {
+        return false;
+    }
+    let Some((user_ability, target_ability)) = move_modifier_abilities(state, attacking_side_ref)
+    else {
+        return false;
+    };
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
+    user_ability == Abilities::PRANKSTER
+        && defending_side
+            .get_active_immutable()
+            .has_type(&PokemonType::DARK)
+        && !matches!(
+            effective_target_category(choice.move_id, attacking_side.get_active_immutable()),
+            MoveTargetCategory::SelfTarget | MoveTargetCategory::FoeSide | MoveTargetCategory::All
+        )
+        && !absorbs_move(target_ability, choice)
+}
+
+fn absorbs_move(ability: Abilities, choice: &Choice) -> bool {
+    match ability {
+        Abilities::LIGHTNINGROD | Abilities::MOTORDRIVE | Abilities::VOLTABSORB => {
+            choice.move_type == PokemonType::ELECTRIC
+        }
+        Abilities::STORMDRAIN | Abilities::WATERABSORB | Abilities::DRYSKIN => {
+            choice.move_type == PokemonType::WATER
+        }
+        Abilities::FLASHFIRE | Abilities::WELLBAKEDBODY => choice.move_type == PokemonType::FIRE,
+        Abilities::SAPSIPPER => choice.move_type == PokemonType::GRASS,
+        Abilities::EARTHEATER => choice.move_type == PokemonType::GROUND,
+        Abilities::WINDRIDER => choice.move_id == Choices::WHIRLWIND,
+        _ => false,
+    }
 }
 
 pub fn ability_modify_attack_being_used(
@@ -4602,21 +4649,6 @@ pub fn ability_modify_attack_being_used(
         return;
     };
     match attacking_ability {
-        #[cfg(any(
-            feature = "champions",
-            feature = "gen9",
-            feature = "gen8",
-            feature = "gen7"
-        ))]
-        Abilities::PRANKSTER => {
-            if attacker_choice.category == MoveCategory::Status
-                && defending_side
-                    .get_active_immutable()
-                    .has_type(&PokemonType::DARK)
-            {
-                attacker_choice.remove_all_effects();
-            }
-        }
         Abilities::BEADSOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Special
                 && defending_side.get_active_immutable().ability != Abilities::BEADSOFRUIN

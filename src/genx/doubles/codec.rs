@@ -1,8 +1,8 @@
 use super::options::{
-    candidate_targets, category_requires_target, effective_target_category, focused_side,
-    is_joint_conflict, team_preview_options,
+    candidate_targets, category_requires_target, focused_side, is_joint_conflict,
+    team_preview_options,
 };
-use super::targets::MoveTargetCategory;
+use super::targets::{effective_target_category, MoveTargetCategory};
 use crate::choices::Choices;
 use crate::decision::SideAction;
 use crate::engine::state::{MoveChoice, SlotChoice, SlotTarget};
