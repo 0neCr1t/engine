@@ -25,6 +25,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
 
+## src/gen3/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `generate_instructions_from_switch` | `data/mods/gen4/moves.ts:1268-1274`, `sim/battle-actions.ts:195-197` |
+
 ## src/genx/abilities.rs
 
 | Function | Sources |
@@ -429,3 +435,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_crit_keeps_stat_stages_only_when_attack_stage_is_higher` | `data/mods/gen2/scripts.ts:586-600` |
 | `test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages` | `data/mods/gen2/scripts.ts:35-40,46-54,586-600` |
+
+## tests/test_gen3.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_spikes_damage_by_layers` | `data/mods/gen4/moves.ts:1270-1274` |
+| `test_spikes_spare_flying_and_levitate_pokemon` | `data/mods/gen4/moves.ts:1271`, `sim/pokemon.ts:2170-2182` |
