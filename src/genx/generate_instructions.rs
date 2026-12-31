@@ -3852,16 +3852,7 @@ pub(crate) fn finish_doubles_move(
         && user.item == Items::LIFEORB
         && user.ability != Abilities::MAGICGUARD
         && (!cfg!(feature = "gen4") || !substitute_only)
-        && !(user.ability == Abilities::SHEERFORCE
-            && (choice.secondaries.is_some()
-                || choice.volatile_status.as_ref().is_some_and(|v| {
-                    !matches!(
-                        v.volatile_status,
-                        PokemonVolatileStatus::PARTIALLYTRAPPED
-                            | PokemonVolatileStatus::LOCKEDMOVE
-                            | PokemonVolatileStatus::SMACKDOWN
-                    )
-                })));
+        && !(user.ability == Abilities::SHEERFORCE && sheer_force_eligible(choice));
     if drain > 0 {
         let heal_amount = drain.min(user.maxhp - user.hp);
         if heal_amount > 0 {
