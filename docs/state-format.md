@@ -40,7 +40,7 @@ side_one/side_two/weather/terrain/trick_room/team_preview
 | 6 | `active_index` | 0–5. |
 | 7 | side conditions | See below. |
 | 8 | volatile statuses | Names separated by `:`. Empty when there are none. |
-| 9 | volatile durations | `confusion;encore;lockedmove;slowstart;taunt;yawn`, then optional parts described in [State text](doubles.md#state-text). |
+| 9 | volatile durations | `confusion;encore;lockedmove;slowstart;taunt;yawn`, then optional parts described in [State text](doubles.md#state-text). `confusion` counts the attempts to move made while confused. |
 | 10 | `substitute_health` | |
 | 11–17 | boosts | Attack, Defense, Special Attack, Special Defense, Speed, accuracy, evasion. |
 | 18, 19 | Wish | Turns, then HP to heal. |

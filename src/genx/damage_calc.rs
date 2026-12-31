@@ -156,7 +156,7 @@ fn strong_winds_type_effectiveness_modifier(
     modifier
 }
 
-fn weather_modifier(attacking_move_type: &PokemonType, weather: &Weather) -> f32 {
+pub(crate) fn weather_modifier(attacking_move_type: &PokemonType, weather: &Weather) -> f32 {
     match weather {
         Weather::SUN => match attacking_move_type {
             PokemonType::FIRE => 1.5,
@@ -373,6 +373,20 @@ fn get_defending_types(
         }
     }
     defender_types
+}
+
+pub(crate) fn type_chart_immunity(
+    attacking_side: &Side,
+    defending_side: &Side,
+    choice: &Choice,
+) -> bool {
+    let defending_types = get_defending_types(
+        defending_side,
+        defending_side.get_active_immutable(),
+        attacking_side.get_active_immutable().ability,
+        choice,
+    );
+    _type_effectiveness_modifier(&choice.move_type, &defending_types) == 0.0
 }
 
 #[cfg(feature = "doubles")]
@@ -966,10 +980,9 @@ fn doubles_base_power(
         let sf_boosted = if choice.move_id == Choices::NONE {
             super::abilities::sheer_force_eligible(choice)
         } else {
-            choice.move_id == Choices::DIRECLAW
-                || MOVES
-                    .get(&choice.move_id)
-                    .is_some_and(super::abilities::sheer_force_eligible)
+            MOVES
+                .get(&choice.move_id)
+                .is_some_and(super::abilities::sheer_force_eligible)
         };
         if sf_boosted {
             bp_mod = chain_mod(bp_mod, 5325);
@@ -1491,6 +1504,7 @@ fn champions_bypass_protect(
         || vs.contains(&PokemonVolatileStatus::SPIKYSHIELD)
         || vs.contains(&PokemonVolatileStatus::BANEFULBUNKER)
         || vs.contains(&PokemonVolatileStatus::KINGSSHIELD)
+        || vs.contains(&PokemonVolatileStatus::OBSTRUCT)
         || vs.contains(&PokemonVolatileStatus::BURNINGBULWARK)
         || vs.contains(&PokemonVolatileStatus::SILKTRAP);
     let sc = &defending_side.side_conditions;
