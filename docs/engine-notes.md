@@ -304,6 +304,10 @@ types, would change the damage.
   that number in the [`FALLEN` volatiles](doubles.md#state-text). A suppressed
   start records zero. Singles and doubles recalculate the count when
   Neutralizing Gas ends and the ability starts again.
+- In singles the state stores the user of a delayed strike but not its move. The
+  strike lands as Doom Desire when the user knows Doom Desire and not Future
+  Sight, and as Future Sight otherwise. A user that knows both, or that called
+  the move with another move, can therefore land the wrong one.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.

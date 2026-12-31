@@ -3,9 +3,7 @@ use super::abilities::{
     aura_base_power_modifier, effective_ability_focused, effective_move_user_ability,
     effective_partner_ability,
 };
-use super::abilities::{
-    ignores_target_ability_with, move_modifier_abilities, singles_field_ability, Abilities,
-};
+use super::abilities::{ignores_target_ability_with, move_modifier_abilities, Abilities};
 #[cfg(all(feature = "doubles", feature = "champions"))]
 use super::doubles::targets::{move_target_category, MoveTargetCategory};
 #[cfg(feature = "champions")]
@@ -13,15 +11,15 @@ use super::generate_instructions::active_shield;
 #[cfg(feature = "doubles")]
 use super::items::Items;
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
-use crate::choices::{Choice, MoveCategory};
-use crate::choices::{Choices, MOVES};
+#[cfg(any(feature = "doubles", feature = "champions"))]
+use crate::choices::MOVES;
+use crate::choices::{Choice, Choices, MoveCategory};
 #[cfg(feature = "doubles")]
 use crate::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
 use crate::state::is_doubles_state;
 use crate::state::{
-    Pokemon, PokemonBoostableStat, PokemonIndex, PokemonStatus, PokemonType, Side, SideReference,
-    State,
+    Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType, Side, SideReference, State,
 };
 
 #[rustfmt::skip]
@@ -803,95 +801,6 @@ pub fn calculate_damage(
     }
 
     Some((damage as i16, crit_damage as i16))
-}
-
-pub fn calculate_futuresight_damage(
-    attacking_side: &Side,
-    defending_side: &Side,
-    attacking_side_pokemon_index: &PokemonIndex,
-) -> i16 {
-    future_strike_damage(
-        attacking_side,
-        defending_side,
-        attacking_side_pokemon_index,
-        false,
-    )
-}
-
-#[cfg(feature = "doubles")]
-pub fn calculate_future_strike_damage(
-    attacking_side: &Side,
-    defending_side: &Side,
-    attacking_side_pokemon_index: &PokemonIndex,
-    doom_desire: bool,
-) -> i16 {
-    future_strike_damage(
-        attacking_side,
-        defending_side,
-        attacking_side_pokemon_index,
-        doom_desire,
-    )
-}
-
-fn future_strike_damage(
-    attacking_side: &Side,
-    defending_side: &Side,
-    attacking_side_pokemon_index: &PokemonIndex,
-    doom_desire: bool,
-) -> i16 {
-    let attacking_stat = attacking_side.pokemon[attacking_side_pokemon_index].special_attack;
-    let defending_stat = defending_side.get_active_immutable().special_defense;
-    let attacker = attacking_side.get_active_immutable();
-    let defender = defending_side.get_active_immutable();
-    #[cfg(feature = "doubles")]
-    let singles = defending_side.slot_b.is_none();
-    #[cfg(not(feature = "doubles"))]
-    let singles = true;
-    let (attacker_ability, defender_ability) = if singles {
-        (
-            singles_field_ability(attacking_side, defending_side),
-            singles_field_ability(defending_side, attacking_side),
-        )
-    } else {
-        (attacker.ability, defender.ability)
-    };
-    let (mut damage, _) = common_pkmn_damage_calc(
-        attacking_side,
-        attacker,
-        attacker_ability,
-        attacking_stat,
-        attacking_stat,
-        defending_side,
-        defender,
-        defender_ability,
-        defending_stat,
-        defending_stat,
-        &Weather::NONE,
-        &Terrain::NONE,
-        MOVES
-            .get(&if doom_desire {
-                Choices::DOOMDESIRE
-            } else {
-                Choices::FUTURESIGHT
-            })
-            .unwrap(),
-    );
-    if attacker_ability != Abilities::INFILTRATOR {
-        #[cfg(feature = "doubles")]
-        if defending_side.slot_b.is_some() {
-            if defending_side.side_conditions.light_screen > 0
-                || defending_side.side_conditions.aurora_veil > 0
-            {
-                damage *= doubles_screen_mod(defending_side) as f32 / 4096.0;
-            }
-            return (damage * 0.925) as i16;
-        }
-        if defending_side.side_conditions.light_screen > 0 {
-            damage *= 0.5
-        }
-    }
-
-    (damage * 0.925) as i16
 }
 
 #[cfg(feature = "doubles")]
@@ -2035,7 +1944,7 @@ mod tests {
     #[cfg(all(feature = "champions", feature = "doubles"))]
     #[test]
     fn aura_guard_doubles_rolls_and_suppression() {
-        use crate::state::ActiveSlot;
+        use crate::state::{ActiveSlot, PokemonIndex};
         let mut state = State::default();
         state.side_two.slot_b = Some(ActiveSlot::default());
         state.side_two.get_active().ability = Abilities::AURAGUARD;

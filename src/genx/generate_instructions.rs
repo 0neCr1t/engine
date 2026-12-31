@@ -13,8 +13,8 @@ use super::abilities::{
 use super::abilities::{
     ability_before_doubles_move, ability_before_doubles_recipient, ability_end_of_turn_branches,
     ability_on_faint, ability_on_switch_in_at_branches, ability_opportunist_on_boosts,
-    effective_ability_at, effective_move_user_ability, foe_has_unnerve, sheer_force_eligible,
-    slot_volatiles, trace_candidates,
+    any_active_has_ability, effective_ability_at, effective_move_user_ability, foe_has_unnerve,
+    sheer_force_eligible, slot_volatiles, trace_candidates,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -24,6 +24,10 @@ use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
     choice_special_effect, modify_choice, starts_charging, CHOICE_THAWS_USER,
 };
+#[cfg(feature = "doubles")]
+use super::damage_calc::poke_round;
+#[cfg(feature = "doubles")]
+use super::doubles::ally::with_ally_pair;
 #[cfg(feature = "doubles")]
 use super::doubles::focus::{focused, with_focus, wrap_actor};
 #[cfg(feature = "doubles")]
@@ -47,7 +51,6 @@ use crate::instruction::{DecrementFutureSightInstruction, FormeChangeInstruction
 use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
 use crate::pokemon::PokemonName;
 
-use super::damage_calc::calculate_futuresight_damage;
 use super::damage_calc::{
     calculate_damage, is_semi_invulnerable, type_chart_immunity, type_effectiveness_modifier,
     weather_modifier, DamageRolls,
@@ -55,13 +58,12 @@ use super::damage_calc::{
 #[cfg(feature = "doubles")]
 use super::items::{
     ability_shield_active, activate_room_service, covert_cloak_filters, eject_pack_branches,
-    item_before_move_against, item_before_move_user, item_blocks_move, item_consumed,
-    safety_goggles_applies,
+    item_blocks_move, item_consumed, safety_goggles_applies,
 };
 use super::items::{
-    activate_focused_terrain_seed, change_held_item, item_before_move, item_end_of_turn,
-    item_modify_attack_against, item_modify_attack_being_used, item_on_switch_in,
-    unburden_activation, Items,
+    activate_focused_terrain_seed, change_held_item, item_before_move, item_before_move_against,
+    item_before_move_user, item_end_of_turn, item_modify_attack_against,
+    item_modify_attack_being_used, item_on_switch_in, unburden_activation, Items,
 };
 use super::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{Choice, MoveCategory};
@@ -2828,6 +2830,7 @@ pub(crate) fn prepare_doubles_move(
             | Choices::MISTYEXPLOSION
             | Choices::MINDBLOWN
             | Choices::FUTURESIGHT
+            | Choices::DOOMDESIRE
     ) {
         choice.move_id = Choices::NONE;
     }
@@ -6983,6 +6986,301 @@ fn singles_residual(
     }
 }
 
+struct FutureStrike {
+    move_id: Choices,
+    side_ref: SideReference,
+    pokemon_index: PokemonIndex,
+}
+
+impl FutureStrike {
+    fn scheduled_by(side: &Side, side_ref: SideReference) -> FutureStrike {
+        let pokemon_index = side.future_sight.1;
+        let knows = |move_id| {
+            side.pokemon[pokemon_index]
+                .moves
+                .into_iter()
+                .any(|known| known.id == move_id)
+        };
+        FutureStrike {
+            move_id: if knows(Choices::DOOMDESIRE) && !knows(Choices::FUTURESIGHT) {
+                Choices::DOOMDESIRE
+            } else {
+                Choices::FUTURESIGHT
+            },
+            side_ref,
+            pokemon_index,
+        }
+    }
+
+    fn active_slot(&self, state: &State) -> Option<usize> {
+        let side = state.get_side_immutable(&self.side_ref);
+        if side.pokemon[self.pokemon_index].hp <= 0 {
+            return None;
+        }
+        #[cfg(feature = "doubles")]
+        if side.active_index_of(1) == Some(self.pokemon_index) {
+            return Some(1);
+        }
+        (side.active_index == self.pokemon_index).then_some(0)
+    }
+
+    fn reaches(&self, state: &State, target: SideReference) -> bool {
+        let side = state.get_side_immutable(&target);
+        side.get_active_immutable().hp > 0
+            && (target != self.side_ref || side.active_index != self.pokemon_index)
+    }
+}
+
+fn revert_fainted_user(user: &mut Pokemon) {
+    user.terastallized = false;
+    if !(cfg!(feature = "champions") && user.mega_evolved) {
+        user.types = user.base_types;
+    }
+    if let Some(original) = user.transform_original.take() {
+        user.types = original.types;
+        user.special_attack = original.special_attack;
+        return;
+    }
+    #[cfg(any(feature = "gen6", feature = "gen7"))]
+    if let Some(special_attack) = user.special_attack_before_mega() {
+        user.special_attack = special_attack;
+    }
+}
+
+fn focus_future_striker(view: &mut State, strike: &FutureStrike) {
+    let slot = strike.active_slot(view);
+    #[cfg(feature = "doubles")]
+    if slot == Some(1) {
+        view.get_side(&strike.side_ref).swap_slots();
+    }
+    #[cfg(feature = "doubles")]
+    let item_active = !is_doubles_state(view)
+        || doubles_item_active(
+            view,
+            BattlePosition {
+                side: strike.side_ref,
+                slot: 0,
+            },
+        );
+    #[cfg(not(feature = "doubles"))]
+    let item_active = true;
+
+    let side = view.get_side(&strike.side_ref);
+    if slot.is_none() {
+        side.active_index = strike.pokemon_index;
+        side.special_attack_boost = 0;
+        side.volatile_statuses = VolatileStatusBitset::default();
+    }
+    let user = side.get_active();
+    if user.hp <= 0 {
+        revert_fainted_user(user);
+    }
+    if cfg!(feature = "gen4") {
+        if user.item == Items::LIFEORB {
+            user.item = Items::NONE;
+        }
+        return;
+    }
+    if slot.is_none() || !item_active {
+        user.item = Items::NONE;
+    }
+    if slot.is_none()
+        || matches!(
+            user.ability,
+            Abilities::MOLDBREAKER | Abilities::TERAVOLT | Abilities::TURBOBLAZE
+        )
+        || (cfg!(feature = "gen5")
+            && matches!(user.ability, Abilities::INFILTRATOR | Abilities::NORMALIZE))
+    {
+        user.ability = Abilities::NONE;
+    }
+}
+
+fn apply_replacement_ability(
+    state: &State,
+    view: &mut State,
+    strike: &FutureStrike,
+    choice: &mut Choice,
+) {
+    let replacement = state
+        .get_side_immutable(&strike.side_ref)
+        .get_active_immutable();
+    if replacement.hp <= 0 {
+        return;
+    }
+    let (ability, target_ability) = move_modifier_abilities(state, &strike.side_ref);
+    match ability {
+        Abilities::BATTERY | Abilities::POWERSPOT => choice.base_power *= 1.3,
+        Abilities::STEELYSPIRIT if choice.move_type == PokemonType::STEEL => {
+            choice.base_power *= 1.5
+        }
+        Abilities::NEUTRALIZINGGAS
+        | Abilities::AIRLOCK
+        | Abilities::CLOUDNINE
+        | Abilities::BEADSOFRUIN => {
+            let user = view.get_side(&strike.side_ref).get_active();
+            user.ability = ability;
+            user.hp = user.hp.max(1);
+        }
+        #[cfg(feature = "doubles")]
+        Abilities::VESSELOFRUIN if is_doubles_state(state) => {
+            if !any_active_has_ability(view, Abilities::VESSELOFRUIN) {
+                let user = view.get_side(&strike.side_ref).get_active();
+                user.special_attack = poke_round(user.special_attack as i32, 3072) as i16;
+            }
+        }
+        Abilities::VESSELOFRUIN if target_ability != Abilities::VESSELOFRUIN => {
+            choice.base_power *= 0.75
+        }
+        _ => {}
+    }
+}
+
+fn on_future_striker(
+    state: &mut State,
+    strike: &FutureStrike,
+    ins: &mut StateInstructions,
+    f: impl FnOnce(&mut State, &mut StateInstructions),
+) {
+    #[cfg(feature = "doubles")]
+    {
+        let position = BattlePosition {
+            side: strike.side_ref,
+            slot: strike.active_slot(state).unwrap_or(0),
+        };
+        focused(state, ins, &position, f);
+    }
+    #[cfg(not(feature = "doubles"))]
+    {
+        let _ = strike;
+        f(state, ins);
+    }
+}
+
+fn resolve_future_strike(
+    state: &mut State,
+    view: &mut State,
+    target: SideReference,
+    strike: &FutureStrike,
+    ins: &mut StateInstructions,
+) -> (i16, bool) {
+    focus_future_striker(view, strike);
+    let mut choice = MOVES[&strike.move_id].clone();
+    choice.first_move = false;
+    if !cfg!(feature = "gen4") && strike.side_ref != target && strike.active_slot(state).is_none() {
+        apply_replacement_ability(state, view, strike, &mut choice);
+    }
+    modify_hit_choice::<false>(
+        view,
+        &mut choice,
+        &MOVES[&Choices::NONE],
+        &strike.side_ref,
+        Abilities::NONE,
+        true,
+        !cfg!(feature = "gen4"),
+    );
+    let user_item = view
+        .get_side_immutable(&strike.side_ref)
+        .get_active_immutable()
+        .item;
+    let max_damage = |choice: &Choice| {
+        calculate_damage(view, &strike.side_ref, choice, DamageRolls::Max)
+            .map_or(0, |(damage, _)| damage)
+    };
+    #[cfg(feature = "doubles")]
+    let commanding = state
+        .get_side_immutable(&target)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::COMMANDING);
+    #[cfg(not(feature = "doubles"))]
+    let commanding = false;
+    let mut damage = if commanding { 0 } else { max_damage(&choice) };
+    if damage > 0 && !cfg!(feature = "gen4") {
+        item_before_move_against(state, &mut choice, &target.get_other_side(), ins);
+        if matches!(
+            user_item,
+            Items::PSYCHICGEM | Items::STEELGEM | Items::NORMALGEM
+        ) {
+            on_future_striker(state, strike, ins, |state, ins| {
+                item_before_move_user(state, &mut choice, &strike.side_ref, ins)
+            });
+        }
+        damage = max_damage(&choice);
+    }
+    let magic_guard = matches!(
+        move_modifier_abilities(view, &strike.side_ref),
+        (Abilities::MAGICGUARD, _)
+    );
+    (
+        (damage as f32 * 0.925) as i16,
+        user_item == Items::LIFEORB && !magic_guard,
+    )
+}
+
+fn land_future_strike(
+    state: &mut State,
+    target: SideReference,
+    strike: &FutureStrike,
+    ins: &mut StateInstructions,
+) {
+    let (damage, life_orb) = if strike.reaches(state, target) {
+        let mut view = state.clone();
+        view.get_side(&target).get_active().ability = survival_ability(state, target);
+        #[cfg(feature = "doubles")]
+        if strike.side_ref == target {
+            let attacker = BattlePosition {
+                side: target,
+                slot: strike.active_slot(state).unwrap_or(0),
+            };
+            let defender = BattlePosition {
+                side: target,
+                slot: 0,
+            };
+            with_ally_pair(&mut view, attacker, defender, |view| {
+                resolve_future_strike(state, view, target, strike, ins)
+            })
+        } else {
+            resolve_future_strike(state, &mut view, target, strike, ins)
+        }
+        #[cfg(not(feature = "doubles"))]
+        resolve_future_strike(state, &mut view, target, strike, ins)
+    } else {
+        (0, false)
+    };
+    let hp = state.get_side_immutable(&target).get_active_immutable().hp;
+    let damage_amount = damage.min(hp);
+    #[cfg(feature = "doubles")]
+    let records_no_damage = !is_doubles_state(state);
+    #[cfg(not(feature = "doubles"))]
+    let records_no_damage = true;
+    if damage_amount > 0 || records_no_damage {
+        push_and_apply(
+            state,
+            ins,
+            Instruction::Damage(DamageInstruction {
+                side_ref: target,
+                damage_amount,
+            }),
+        );
+    }
+    if life_orb {
+        on_future_striker(state, strike, ins, |state, ins| {
+            let user = state
+                .get_side_immutable(&strike.side_ref)
+                .get_active_immutable();
+            let damage_amount = (user.maxhp / 10).max(1).min(user.hp);
+            push_and_apply(
+                state,
+                ins,
+                Instruction::Damage(DamageInstruction {
+                    side_ref: strike.side_ref,
+                    damage_amount,
+                }),
+            );
+        });
+    }
+}
+
 fn residual_truant(state: &mut State, side_ref: SideReference, ins: &mut StateInstructions) {
     let side = state.get_side_immutable(&side_ref);
     let active = side.get_active_immutable();
@@ -7041,26 +7339,20 @@ fn switched_or_transformed(ins: &StateInstructions, side_ref: SideReference) -> 
 
 fn singles_future_sight(state: &mut State, target: SideReference, ins: &mut StateInstructions) {
     let source = target.get_other_side();
-    let (attacker, defender) = state.get_both_sides(&source);
-    let (turns, source_index) = attacker.future_sight;
+    let attacker = state.get_side_immutable(&source);
+    let turns = attacker.future_sight.0;
     if turns == 0 {
         return;
     }
     if turns == 1 {
-        let damage = calculate_futuresight_damage(attacker, defender, &source_index);
-        let defender = defender.get_active();
-        let damage_amount = cmp::min(damage, defender.hp);
-        ins.instruction_list
-            .push(Instruction::Damage(DamageInstruction {
-                side_ref: target,
-                damage_amount,
-            }));
-        defender.hp -= damage_amount;
+        let strike = FutureStrike::scheduled_by(attacker, source);
+        land_future_strike(state, target, &strike, ins);
     }
-    attacker.future_sight.0 -= 1;
-    ins.instruction_list.push(Instruction::DecrementFutureSight(
-        DecrementFutureSightInstruction { side_ref: source },
-    ));
+    push_and_apply(
+        state,
+        ins,
+        Instruction::DecrementFutureSight(DecrementFutureSightInstruction { side_ref: source }),
+    );
 }
 
 fn singles_status_residual(
@@ -9078,30 +9370,16 @@ fn doubles_future_sight(state: &mut State, pos: &BattlePosition, ins: &mut State
                 let source_index = crate::state::pokemon_index_iter()
                     .nth((source as usize - 1) % 6)
                     .unwrap();
-                let mut attacker = state.get_side_immutable(&source_side).clone();
-                if attacker.active_index_of(1) == Some(source_index) {
-                    attacker.swap_slots();
-                }
-                attacker.active_index = source_index;
-                let defending = state.get_side_immutable(&pos.side);
-                let hp = defending.get_active_immutable().hp;
-                let damage_amount = super::damage_calc::calculate_future_strike_damage(
-                    &attacker,
-                    defending,
-                    &source_index,
-                    doom_desire,
-                )
-                .min(hp);
-                if damage_amount > 0 {
-                    push_and_apply(
-                        state,
-                        ins,
-                        Instruction::Damage(DamageInstruction {
-                            side_ref: pos.side,
-                            damage_amount,
-                        }),
-                    );
-                }
+                let strike = FutureStrike {
+                    move_id: if doom_desire {
+                        Choices::DOOMDESIRE
+                    } else {
+                        Choices::FUTURESIGHT
+                    },
+                    side_ref: source_side,
+                    pokemon_index: source_index,
+                };
+                land_future_strike(state, pos.side, &strike, ins);
                 set_doubles_condition(
                     state,
                     pos.side,
@@ -9134,22 +9412,9 @@ fn doubles_future_sight(state: &mut State, pos: &BattlePosition, ins: &mut State
     focused(state, ins, pos, |state, ins| {
         focused(state, ins, &target, |state, ins| {
             let source = state.get_side_immutable(&pos.side);
-            let (turns, source_index) = source.future_sight;
-            let defending = state.get_side_immutable(&target.side);
-            let hp = defending.get_active_immutable().hp;
-            if turns == 1 && hp > 0 {
-                let damage_amount =
-                    calculate_futuresight_damage(source, defending, &source_index).min(hp);
-                if damage_amount > 0 {
-                    push_and_apply(
-                        state,
-                        ins,
-                        Instruction::Damage(DamageInstruction {
-                            side_ref: target.side,
-                            damage_amount,
-                        }),
-                    );
-                }
+            if source.future_sight.0 == 1 {
+                let strike = FutureStrike::scheduled_by(source, pos.side);
+                land_future_strike(state, target.side, &strike, ins);
             }
             push_and_apply(
                 state,
@@ -10386,6 +10651,10 @@ pub fn calculate_damage_rolls(
         _ => {}
     }
 
+    let move_id = choice.move_id;
+    if matches!(move_id, Choices::FUTURESIGHT | Choices::DOOMDESIRE) {
+        choice.move_id = Choices::NONE;
+    }
     before_move::<false>(
         &mut state,
         &mut choice,
@@ -10393,10 +10662,8 @@ pub fn calculate_damage_rolls(
         attacking_side_ref,
         &mut incoming_instructions,
     );
+    choice.move_id = move_id;
 
-    if choice.move_id == Choices::FUTURESIGHT {
-        choice = MOVES.get(&Choices::FUTURESIGHT)?.clone();
-    }
     if forme_absorbs_hit(&state, &choice, attacking_side_ref) {
         let defender = state
             .get_side_immutable(&attacking_side_ref.get_other_side())
