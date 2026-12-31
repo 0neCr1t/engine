@@ -1,0 +1,5 @@
+/.showdown/
+/.showdown.setup-*/
+/bridge/target/
+/dist/
+/runs/
