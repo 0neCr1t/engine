@@ -87,6 +87,10 @@ PP" row in
   possible leads each. The order of the reserves does not matter.
 - `State::default()` gives side two's active Pokémon one more point of Speed.
   Many tests depend on this to have a fixed turn order.
+- The Protect streak belongs to the Pokémon, but the state keeps it in the side
+  conditions (per slot in doubles). It is reset at the end of a turn without a
+  stalling move. From gen4, it is also reset when the replacement of a fainted
+  Pokémon comes in; until then the state can still carry the old count.
 
 ## Damage and hits
 

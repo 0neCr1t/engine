@@ -444,6 +444,10 @@ pub(crate) fn install_switch(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
     );
+    let side = state.get_side(&switching_side_ref);
+    if side.get_active_immutable().hp == 0 {
+        reset_protect_streak(side, &switching_side_ref, incoming_instructions);
+    }
     if !baton_passing {
         state.reset_boosts(
             &switching_side_ref,
@@ -2191,6 +2195,7 @@ fn generate_instructions_from_damage(
         let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
         let attacking_pokemon = attacking_side.get_active_immutable();
         let damage_dealt;
+        let mut drain = choice.drain;
         if defending_side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
@@ -2278,6 +2283,7 @@ fn generate_instructions_from_damage(
                         damage_amount: attacking_pokemon.hp,
                     });
                     attacking_pokemon.hp = 0;
+                    drain = None;
                     incoming_instructions
                         .instruction_list
                         .push(damage_instruction);
@@ -2314,10 +2320,14 @@ fn generate_instructions_from_damage(
             return result;
         }
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
-        if let Some(drain_fraction) = choice.drain {
+        let cannot_heal = attacking_pokemon.hp == 0
+            && attacking_pokemon.item == Items::SHELLBELL
+            && !choice.flags.heal;
+        if let Some(drain_fraction) = drain.filter(|_| !cannot_heal) {
             let drain_amount = (damage_dealt as f32 * drain_fraction) as i16;
-            let heal_amount =
-                cmp::min(drain_amount, attacking_pokemon.maxhp - attacking_pokemon.hp);
+            let heal_amount = drain_amount
+                .min(attacking_pokemon.maxhp - attacking_pokemon.hp)
+                .max(-attacking_pokemon.hp);
             if heal_amount != 0 {
                 let drain_instruction = Instruction::Heal(HealInstruction {
                     side_ref: *attacking_side_ref,
@@ -2887,7 +2897,8 @@ pub(crate) fn generate_doubles_hit(
         && defender
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && !choice.flags.sound
+        && (!choice.flags.sound
+            || (choice.move_id == Choices::HOWL && !cfg!(feature = "champions")))
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
         && !champions_stalwart(state, &side_ref)
@@ -6219,8 +6230,25 @@ fn add_per_active_end_of_turn_instructions(
             continue;
         }
 
-        item_end_of_turn(state, side_ref, &mut incoming_instructions);
-        ability_end_of_turn(state, side_ref, &mut incoming_instructions);
+        let eats_berry_first =
+            active_pkmn.item == Items::SITRUSBERRY && active_pkmn.hp <= active_pkmn.maxhp / 2;
+        let weather_ability_first = !eats_berry_first
+            && matches!(
+                active_pkmn.ability,
+                Abilities::SOLARPOWER
+                    | Abilities::DRYSKIN
+                    | Abilities::RAINDISH
+                    | Abilities::ICEBODY
+            );
+        if weather_ability_first {
+            ability_end_of_turn(state, side_ref, &mut incoming_instructions);
+        }
+        if state.get_side(side_ref).get_active().hp > 0 {
+            item_end_of_turn(state, side_ref, &mut incoming_instructions);
+        }
+        if !weather_ability_first && state.get_side(side_ref).get_active().hp > 0 {
+            ability_end_of_turn(state, side_ref, &mut incoming_instructions);
+        }
     }
 
     for &side_ref in sides {
@@ -6763,17 +6791,27 @@ fn residual_protect(
                 },
             ));
         side.side_conditions.protect += 1;
-    } else if side.side_conditions.protect > 0 {
+    } else {
+        reset_protect_streak(side, side_ref, incoming_instructions);
+    }
+}
+
+fn reset_protect_streak(
+    side: &mut Side,
+    side_ref: &SideReference,
+    incoming_instructions: &mut StateInstructions,
+) {
+    if side.side_conditions.protect > 0 {
         incoming_instructions
             .instruction_list
             .push(Instruction::ChangeSideCondition(
                 ChangeSideConditionInstruction {
                     side_ref: *side_ref,
                     side_condition: PokemonSideCondition::Protect,
-                    amount: -1 * side.side_conditions.protect,
+                    amount: -side.side_conditions.protect,
                 },
             ));
-        side.side_conditions.protect -= side.side_conditions.protect;
+        side.side_conditions.protect = 0;
     }
 }
 
@@ -15314,7 +15352,7 @@ mod tests {
             percentage: 100.0,
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
-                damage_amount: 6,
+                damage_amount: 12,
             })],
         };
 

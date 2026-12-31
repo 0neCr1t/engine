@@ -965,7 +965,7 @@ fn generate_instructions_from_damage(
         }
 
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
-        if let Some(drain_fraction) = choice.drain {
+        if let Some(drain_fraction) = choice.drain.filter(|_| attacking_pokemon.hp > 0) {
             let drain_amount = (damage_dealt as f32 * drain_fraction) as i16;
             let heal_amount =
                 cmp::min(drain_amount, attacking_pokemon.maxhp - attacking_pokemon.hp);
