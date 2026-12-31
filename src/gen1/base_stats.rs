@@ -158,8 +158,8 @@ impl PokemonName {
             _ => panic!("Invalid PokemonName for Gen1: {:?}", self),
         }
     }
-    pub fn base_speed(&self) -> i16 {
-        match self {
+    pub fn try_base_speed(&self) -> Option<i16> {
+        Some(match self {
             PokemonName::NONE => 0,
             PokemonName::BULBASAUR => 45,
             PokemonName::IVYSAUR => 60,
@@ -312,7 +312,11 @@ impl PokemonName {
             PokemonName::DRAGONITE => 80,
             PokemonName::MEWTWO => 130,
             PokemonName::MEW => 100,
-            _ => panic!("Invalid PokemonName for Gen1: {:?}", self),
-        }
+            _ => return None,
+        })
+    }
+    pub fn base_speed(&self) -> i16 {
+        self.try_base_speed()
+            .unwrap_or_else(|| panic!("Invalid PokemonName for Gen1: {:?}", self))
     }
 }

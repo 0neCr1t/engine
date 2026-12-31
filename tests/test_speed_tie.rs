@@ -73,11 +73,14 @@ fn final_sides(state: &mut State) -> Vec<(String, String, String)> {
 }
 
 fn tied_states() -> Vec<State> {
-    let mut states = vec![
+    let states = vec![
         tied_state(Choices::TACKLE, Choices::BITE),
         tied_state(Choices::BITE, Choices::TACKLE),
         tied_state(Choices::BITE, Choices::BITE),
     ];
+
+    #[cfg(not(feature = "gen1"))]
+    let mut states = states;
 
     #[cfg(not(feature = "gen1"))]
     states.push(tied_state(Choices::PROTECT, Choices::PROTECT));

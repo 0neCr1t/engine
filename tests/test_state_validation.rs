@@ -1,10 +1,19 @@
 use poke_engine::choices::Choices;
 use poke_engine::decision::root_get_all_side_options;
-use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain};
+#[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
+use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
+#[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+use poke_engine::instruction::{
+    ChangeTerrain, ChangeWeather, Instruction, ToggleTrickRoomInstruction,
+};
 use poke_engine::mcts::perform_mcts;
+use poke_engine::mcts_threaded::perform_mcts_shared_tree;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::search::{expectiminimax_search, iterative_deepen_expectiminimax};
 use poke_engine::state::{LastUsedMove, PokemonMoveIndex, State};
+#[cfg(any(feature = "gen1", feature = "gen2"))]
+use poke_engine::state::{PokemonType, SideReference};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -248,5 +257,272 @@ fn a_pending_move_the_active_lacks_still_leaves_an_option() {
             "{:?}",
             deepened
         );
+    }
+}
+
+#[test]
+fn active_field_effects_with_zero_turns_are_errors() {
+    let mut weather = State::default();
+    weather.weather.weather_type = Weather::RAIN;
+    weather.weather.turns_remaining = 0;
+    assert_rejected(&weather, "weather turns_remaining");
+    assert_eq!(
+        State::deserialize(&weather.serialize()).weather,
+        weather.weather
+    );
+
+    weather.weather.turns_remaining = -1;
+    assert!(State::try_load(&weather.serialize()).is_ok());
+    weather.weather.turns_remaining = 5;
+    assert!(State::try_load(&weather.serialize()).is_ok());
+
+    let mut trick_room = State::default();
+    trick_room.trick_room.active = true;
+    trick_room.trick_room.turns_remaining = 0;
+    assert_rejected(&trick_room, "trick_room turns_remaining");
+    assert_eq!(
+        State::deserialize(&trick_room.serialize()).trick_room,
+        trick_room.trick_room
+    );
+
+    trick_room.trick_room.turns_remaining = 5;
+    assert!(State::try_load(&trick_room.serialize()).is_ok());
+
+    #[cfg(not(feature = "gen3"))]
+    {
+        let mut terrain = State::default();
+        terrain.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
+        terrain.terrain.turns_remaining = 0;
+        assert_rejected(&terrain, "terrain turns_remaining");
+        assert_eq!(
+            State::deserialize(&terrain.serialize()).terrain,
+            terrain.terrain
+        );
+
+        terrain.terrain.turns_remaining = 5;
+        assert!(State::try_load(&terrain.serialize()).is_ok());
+    }
+}
+
+#[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
+#[test]
+fn five_turn_field_effects_end_after_five_turns() {
+    let mut state = State::default();
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    }
+    state.weather.weather_type = Weather::RAIN;
+    state.weather.turns_remaining = 5;
+    state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
+    state.terrain.turns_remaining = 5;
+    state.trick_room.active = true;
+    state.trick_room.turns_remaining = 5;
+
+    let action = MoveChoice::Move(PokemonMoveIndex::M0);
+    for turn in 1..=5 {
+        let before = state.serialize();
+        let branches = generate_instructions_from_move_pair(&mut state, &action, &action, false);
+        assert_eq!(branches.len(), 1);
+        let instructions = &branches[0].instruction_list;
+        let mut expected = vec![Instruction::DecrementWeatherTurnsRemaining];
+        if turn == 5 {
+            expected.push(Instruction::ChangeWeather(ChangeWeather {
+                new_weather: Weather::NONE,
+                new_weather_turns_remaining: 0,
+                previous_weather: Weather::RAIN,
+                previous_weather_turns_remaining: 0,
+            }));
+        }
+        expected.push(Instruction::DecrementTrickRoomTurnsRemaining);
+        if turn == 5 {
+            expected.push(Instruction::ToggleTrickRoom(ToggleTrickRoomInstruction {
+                currently_active: true,
+                new_trickroom_turns_remaining: 0,
+                previous_trickroom_turns_remaining: 0,
+            }));
+        }
+        expected.push(Instruction::DecrementTerrainTurnsRemaining);
+        if turn == 5 {
+            expected.push(Instruction::ChangeTerrain(ChangeTerrain {
+                new_terrain: Terrain::NONE,
+                new_terrain_turns_remaining: 0,
+                previous_terrain: Terrain::ELECTRICTERRAIN,
+                previous_terrain_turns_remaining: 0,
+            }));
+        }
+        assert_eq!(instructions, &expected);
+
+        state.apply_instructions(instructions);
+        state.reverse_instructions(instructions);
+        assert_eq!(state.serialize(), before);
+        state.apply_instructions(instructions);
+        assert!(state.validate().is_ok());
+    }
+
+    assert_eq!(state.weather.weather_type, Weather::NONE);
+    assert_eq!(state.weather.turns_remaining, 0);
+    assert_eq!(state.terrain.terrain_type, Terrain::NONE);
+    assert_eq!(state.terrain.turns_remaining, 0);
+    assert!(!state.trick_room.active);
+    assert_eq!(state.trick_room.turns_remaining, 0);
+}
+
+#[test]
+fn team_preview_without_living_pokemon_is_an_error() {
+    let mut valid = State::default();
+    valid.team_preview = true;
+    assert!(valid.validate().is_ok());
+    assert!(State::try_load(&valid.serialize()).is_ok());
+
+    for empty_side_one in [true, false] {
+        let mut state = valid.clone();
+        let side = if empty_side_one {
+            &mut state.side_one
+        } else {
+            &mut state.side_two
+        };
+        for pkmn in side.pokemon.pkmn.iter_mut() {
+            pkmn.hp = 0;
+        }
+        assert_rejected(&state, "team_preview");
+    }
+}
+
+#[test]
+fn unvalidated_team_preview_without_living_pokemon_does_not_panic_search() {
+    for empty_side_one in [true, false] {
+        let mut state = State::default();
+        state.team_preview = true;
+        let side = if empty_side_one {
+            &mut state.side_one
+        } else {
+            &mut state.side_two
+        };
+        for pkmn in side.pokemon.pkmn.iter_mut() {
+            pkmn.hp = 0;
+        }
+
+        let (side_one, side_two) = root_get_all_side_options(&state);
+        assert!(!side_one.is_empty());
+        assert!(!side_two.is_empty());
+
+        let searched = perform_mcts(
+            &mut state,
+            side_one.clone(),
+            side_two.clone(),
+            Duration::ZERO,
+            20,
+        );
+        assert_eq!(searched.iteration_count, 20);
+
+        let threaded = perform_mcts_shared_tree(
+            &mut state,
+            side_one.clone(),
+            side_two.clone(),
+            Duration::ZERO,
+            20,
+            2,
+        );
+        assert_eq!(threaded.iteration_count, 20);
+
+        let matrix = expectiminimax_search(
+            &mut state,
+            2,
+            side_one.clone(),
+            side_two.clone(),
+            false,
+            &Arc::new(Mutex::new(true)),
+        );
+        assert!(matrix.iter().all(|score| score.is_finite()), "{:?}", matrix);
+
+        let (_, _, deepened, _) = iterative_deepen_expectiminimax(
+            &mut state,
+            side_one,
+            side_two,
+            Duration::from_millis(20),
+        );
+        assert!(
+            deepened.iter().all(|score| score.is_finite()),
+            "{:?}",
+            deepened
+        );
+    }
+}
+
+#[cfg(feature = "gen1")]
+#[test]
+fn gen1_rejects_species_types_and_moves_the_engine_cannot_use() {
+    let mut valid = State::default();
+    valid.side_one.pokemon.pkmn[0].id = PokemonName::TAUROS;
+    valid.side_one.pokemon.pkmn[1].id = PokemonName::NONE;
+    valid.side_one.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M0, Choices::AMNESIA);
+    valid.side_one.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M1, Choices::PSYCHIC);
+    valid.side_one.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M2, Choices::ACID);
+    valid.side_one.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M3, Choices::FLY);
+    valid.side_two.pokemon.pkmn[0].id = PokemonName::CHANSEY;
+    valid.side_two.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M0, Choices::SOLARBEAM);
+    assert!(valid.validate().is_ok());
+    assert!(State::try_load(&valid.serialize()).is_ok());
+
+    for slot in [0, 1] {
+        for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+            let mut bad_species = valid.clone();
+            bad_species.get_side(&side_ref).pokemon.pkmn[slot].id = PokemonName::GARCHOMP;
+            assert_rejected(&bad_species, "species");
+
+            let mut bad_type = valid.clone();
+            bad_type.get_side(&side_ref).pokemon.pkmn[slot].types.0 = PokemonType::STELLAR;
+            assert_rejected(&bad_type, "types");
+
+            let mut bad_base_type = valid.clone();
+            bad_base_type.get_side(&side_ref).pokemon.pkmn[slot]
+                .base_types
+                .1 = PokemonType::STELLAR;
+            assert_rejected(&bad_base_type, "types");
+
+            for bad_move in [Choices::CALMMIND, Choices::ENERGYBALL, Choices::BOUNCE] {
+                let mut state = valid.clone();
+                state.get_side(&side_ref).pokemon.pkmn[slot]
+                    .replace_move(PokemonMoveIndex::M0, bad_move);
+                assert_rejected(&state, "move");
+            }
+        }
+    }
+}
+
+#[cfg(feature = "gen2")]
+#[test]
+fn gen2_rejects_types_and_charge_moves_the_engine_cannot_use() {
+    let mut valid = State::default();
+    valid.side_one.pokemon.pkmn[0].id = PokemonName::TYRANITAR;
+    valid.side_one.pokemon.pkmn[0].types = (PokemonType::ROCK, PokemonType::DARK);
+    valid.side_one.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M0, Choices::FLY);
+    valid.side_one.pokemon.pkmn[1].id = PokemonName::NONE;
+    valid.side_two.pokemon.pkmn[0].id = PokemonName::SKARMORY;
+    valid.side_two.pokemon.pkmn[0].types = (PokemonType::STEEL, PokemonType::FLYING);
+    valid.side_two.pokemon.pkmn[0].replace_move(PokemonMoveIndex::M0, Choices::SOLARBEAM);
+    assert!(valid.validate().is_ok());
+    assert!(State::try_load(&valid.serialize()).is_ok());
+
+    for slot in [0, 1] {
+        for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+            let mut bad_type = valid.clone();
+            bad_type.get_side(&side_ref).pokemon.pkmn[slot].types.0 = PokemonType::STELLAR;
+            assert_rejected(&bad_type, "types");
+
+            let mut bad_base_type = valid.clone();
+            bad_base_type.get_side(&side_ref).pokemon.pkmn[slot]
+                .base_types
+                .1 = PokemonType::STELLAR;
+            assert_rejected(&bad_base_type, "types");
+
+            for bad_move in [Choices::BOUNCE, Choices::DIVE, Choices::GEOMANCY] {
+                let mut state = valid.clone();
+                state.get_side(&side_ref).pokemon.pkmn[slot]
+                    .replace_move(PokemonMoveIndex::M0, bad_move);
+                assert_rejected(&state, "move");
+            }
+        }
     }
 }
