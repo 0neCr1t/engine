@@ -338,6 +338,38 @@ mod budget_tests {
     }
 
     #[test]
+    fn fixed_iterations_run_exactly_with_any_number_of_threads() {
+        let mut state = State::default();
+        let before = state.serialize();
+        let (one, two) = get_all_side_options(&state);
+        for iterations in [1, 128, 1000, 1001] {
+            let mut results = vec![perform_mcts(
+                &mut state,
+                one.clone(),
+                two.clone(),
+                Duration::ZERO,
+                iterations,
+            )];
+            for threads in [1, 2, 4] {
+                results.push(perform_mcts_shared_tree(
+                    &mut state,
+                    one.clone(),
+                    two.clone(),
+                    Duration::ZERO,
+                    iterations,
+                    threads,
+                ));
+            }
+            for result in results {
+                assert_eq!(result.iteration_count, iterations);
+                assert_eq!(result.s1.iter().map(|r| r.visits).sum::<u32>(), iterations);
+                assert_eq!(result.s2.iter().map(|r| r.visits).sum::<u32>(), iterations);
+            }
+            assert_eq!(state.serialize(), before);
+        }
+    }
+
+    #[test]
     fn zero_time_mcts_preserves_options_and_state() {
         let mut state = State::default();
         let before = state.serialize();

@@ -19,6 +19,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `before_move` | `data/mods/gen2/scripts.ts:199-203`, `data/mods/gen3/scripts.ts:391-401`, `data/mods/gen4/moves.ts:1040-1056`, `sim/battle.ts:1324-1332` |
 
+## src/gen1/damage_calc.rs
+
+| Function | Sources |
+| --- | --- |
+| `calculate_damage` | `data/mods/gen1/moves.ts:561-565,716-720,898-902`, `data/mods/gen1/scripts.ts:775-787`, `data/moves.ts:18472-18474` |
+
 ## src/genx/abilities.rs
 
 | Function | Sources |
@@ -413,3 +419,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_end_of_turn_runs_once_per_slot` | `data/moves.ts:13978`, `sim/battle-queue.ts:315-322` |
 | `test_choice_without_move_ignores_ally_target` | `sim/battle.ts:2830`, `sim/battle-actions.ts:334-348` |
+
+## tests/test_gen1.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_night_shade_deals_user_level_to_a_normal_type` | `data/mods/gen1/moves.ts:561-565`, `data/mods/gen1/scripts.ts:780-782` |
+| `test_super_fang_halves_the_current_hp_of_a_ghost_type` | `data/mods/gen1/moves.ts:898-902`, `data/moves.ts:18472-18474` |
+| `test_seismic_toss_breaks_a_weak_substitute_without_hurting_its_owner` | `data/mods/gen1/moves.ts:716-720,835-895` |
+| `test_fixed_damage_misses_a_digging_target` | `data/mods/gen1/conditions.ts:318-327` |
+| `test_counter_returns_twice_the_seismic_toss_damage` | `data/mods/gen1/moves.ts:146-230`, `sim/battle.ts:2164-2169` |

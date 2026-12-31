@@ -75,7 +75,7 @@ PP" row in
   knockout.
 - If no normal roll can knock out, the branches are average and critical damage.
 - Gen1 always branches on the critical hit, unless normal damage already knocks
-  the target out.
+  the target out or the move deals fixed damage.
 
 ### Multi-hit moves
 
@@ -168,8 +168,10 @@ Gen1:
 - A secondary paralysis does not affect a target that shares the move's type.
 - Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.
   The volatiles `GEN1BURNNULLIFY` and `GEN1PARALYSISNULLIFY` record it.
-- Seismic Toss, Night Shade and Super Fang ignore type effectiveness in
-  `calculate_damage_rolls`.
+- Seismic Toss, Night Shade and Super Fang deal fixed damage in
+  `calculate_damage`, so type effectiveness and screens do not change it. A
+  Substitute takes it first, and Super Fang still halves the HP of the Pokémon
+  behind the Substitute.
 
 Gen2:
 
