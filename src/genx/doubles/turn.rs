@@ -24,14 +24,15 @@ use crate::engine::generate_instructions::{
     break_doubles_protection, charge_doubles_move, clear_linked_residuals,
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
-    doubles_entry_hazards, doubles_hit_secondaries, doubles_move_is_locked, doubles_move_type,
-    finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
+    doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active, doubles_move_is_locked,
+    doubles_move_type, finish_doubles_move, generate_doubles_hit, generate_doubles_switch_in,
     generate_instructions_from_move, generate_instructions_from_move_impl,
     generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
     mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
     place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, roster_source_code, set_doubles_side_condition,
-    spend_doubles_pp, white_herb_after_move, DoublesImpact, DoublesRecipient,
+    push_and_apply, remove_doubles_guards, retry_trace, roster_source_code,
+    set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
+    DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
@@ -52,11 +53,6 @@ use crate::state::{
     SideReference, State,
 };
 
-const DYNAMIC_ORDER: bool = cfg!(any(
-    feature = "gen8",
-    feature = "gen9",
-    feature = "champions"
-));
 const PURSUIT_INTERCEPTS: bool = cfg!(any(
     feature = "gen4",
     feature = "gen5",
@@ -562,6 +558,7 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
     };
     state.apply_instructions(&branch.ins.instruction_list);
     if acts(state, &position, actor) {
+        let previous_terrain = state.terrain.terrain_type;
         let mut mega_evolved = false;
         focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
             if actor.mega && can_mega(state, &position.side) {
@@ -578,6 +575,11 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
                 );
             }
         });
+        if mega_evolved && state.terrain.terrain_type != previous_terrain {
+            for holder in state.live_active_positions() {
+                activate_terrain_seed(state, &holder, &mut branch.ins);
+            }
+        }
         if cfg!(feature = "gen7") && mega_evolved {
             let updated = key(state, position, actor);
             branch.keys[index].priority = updated.priority;
@@ -1114,6 +1116,7 @@ fn finalize_move_branch(
             });
         }
     }
+    let destiny_bond = state.active_at(&actor).is_none();
     for (target, hit) in impacts {
         if choice.move_id == Choices::FEINT {
             let break_guards =
@@ -1150,11 +1153,38 @@ fn finalize_move_branch(
         ins.instruction_list.extend(effects.instruction_list);
     }
 
+    let mut flung_life_orb = false;
+    if choice.move_id == Choices::FLING
+        && choice.base_power > 0.0
+        && (destiny_bond || state.active_at(&actor).is_some())
+    {
+        focused(state, &mut ins, &actor, |state, ins| {
+            let item = state
+                .get_side_immutable(&actor.side)
+                .get_active_immutable()
+                .item;
+            flung_life_orb = cfg!(feature = "gen4")
+                && item == Items::LIFEORB
+                && doubles_item_active(state, BattlePosition { slot: 0, ..actor });
+            if item != Items::NONE {
+                push_and_apply(
+                    state,
+                    ins,
+                    Instruction::ChangeItem(ChangeItemInstruction {
+                        side_ref: actor.side,
+                        current_item: item,
+                        new_item: Items::NONE,
+                    }),
+                );
+            }
+        });
+    }
+
     for recipient in (0..4).map(position) {
         update_doubles_item(state, &recipient, &mut ins);
     }
     focused(state, &mut ins, &actor, |state, ins| {
-        finish_doubles_move(state, actor.side, choice, impacts, ins);
+        finish_doubles_move(state, actor.side, choice, impacts, flung_life_orb, ins);
     });
     for recipient in (0..4).map(position) {
         if state
@@ -1225,14 +1255,24 @@ fn finalize_move_branch(
                 for effect in &mut effects {
                     wrap_move_pair(dragger, dragged, effect);
                 }
-                results.extend(join(&base.instruction_list, base.percentage, effects, &[]));
+                results.push((
+                    Some(dragged),
+                    join(&base.instruction_list, base.percentage, effects, &[]),
+                ));
             }
-            None => results.push(base),
+            None => results.push((None, vec![base])),
         }
         state.reverse_instructions(&item.instructions.instruction_list);
     }
     state.reverse_instructions(&ins.instruction_list);
+    let positions = state.live_active_positions();
     results
+        .into_iter()
+        .flat_map(|(dragged, branches)| {
+            let branches = retry_trace(state, dragged.as_slice(), branches);
+            settle_trace(state, &positions, branches)
+        })
+        .collect()
 }
 
 fn apply_field_move(
@@ -1497,7 +1537,13 @@ fn run_target_set(
                 .get_side_immutable(&actor.side)
                 .move_blocked_by_volatile(&choice)
         });
-    if damp || charging || blocked_call || choice.move_id == Choices::SLEEPTALK {
+    let fling_without_target = choice.move_id == Choices::FLING && targets.apparent.is_empty();
+    if damp
+        || charging
+        || blocked_call
+        || fling_without_target
+        || choice.move_id == Choices::SLEEPTALK
+    {
         state.reverse_instructions(&ins.instruction_list);
         return vec![ins.into()];
     }
@@ -1833,18 +1879,52 @@ fn execute_move(
     for stopped in &mut attempt.stopped {
         wrap_actor(actor, stopped);
     }
-    let Some(mut ready) = attempt.ready else {
-        return attempt.stopped.into_iter().map(MoveOutcome::from).collect();
-    };
-    wrap_actor(actor, &mut ready);
+    let mut outcomes = attempt
+        .stopped
+        .into_iter()
+        .map(MoveOutcome::from)
+        .collect::<Vec<_>>();
+    for mut ready in attempt.ready {
+        wrap_actor(actor, &mut ready);
+        outcomes.extend(execute_ready_move(
+            state,
+            actor,
+            choice.clone(),
+            selected,
+            original_target,
+            forced_target,
+            branch_on_damage,
+            external,
+            track_last_target,
+            first_action,
+            ready,
+            &queued,
+        ));
+    }
+    outcomes
+}
+
+fn execute_ready_move(
+    state: &mut State,
+    actor: BattlePosition,
+    choice: Choice,
+    selected: SlotTarget,
+    original_target: Option<(SideReference, PokemonIndex)>,
+    forced_target: Option<usize>,
+    branch_on_damage: bool,
+    external: bool,
+    track_last_target: bool,
+    first_action: bool,
+    mut ready: StateInstructions,
+    queued: &impl Fn(&State, BattlePosition) -> QueueTarget,
+) -> Vec<MoveOutcome> {
     state.apply_instructions(&ready.instruction_list);
     let locked = with_focus(state, &actor, |state| {
         doubles_move_is_locked(state, actor.side, &choice)
     });
     let Some(user) = state.active_at(&actor) else {
         state.reverse_instructions(&ready.instruction_list);
-        attempt.stopped.push(ready);
-        return attempt.stopped.into_iter().map(MoveOutcome::from).collect();
+        return vec![MoveOutcome::from(ready)];
     };
     let struggle = choice.move_id == Choices::STRUGGLE;
     let sleeping = user.status == PokemonStatus::SLEEP;
@@ -1900,6 +1980,7 @@ fn execute_move(
     }
     let move_chance = 1.0 / choices.len() as f32;
     let mut executions = Vec::new();
+    let mut outcomes = Vec::new();
     for mut choice in choices {
         choice.sleep_talk_move = sleeping && choice.move_id != Choices::SLEEPTALK;
         let selected = if bypasses_redirection(state, actor, &choice) {
@@ -1927,7 +2008,7 @@ fn execute_move(
         if targets.is_empty() {
             let mut stopped = ready.clone();
             stopped.update_percentage(move_chance);
-            attempt.stopped.push(stopped);
+            outcomes.push(MoveOutcome::from(stopped));
             continue;
         }
         let category = targets[0].category;
@@ -1962,11 +2043,6 @@ fn execute_move(
         }
     }
     state.reverse_instructions(&ready.instruction_list);
-    let mut outcomes = attempt
-        .stopped
-        .into_iter()
-        .map(MoveOutcome::from)
-        .collect::<Vec<_>>();
     for (choice, targets, chance) in executions {
         let mut start = ready.clone();
         start.update_percentage(chance);
@@ -1981,7 +2057,7 @@ fn execute_move(
             forced_target.is_some(),
             external,
             first_action,
-            &queued,
+            queued,
         ));
     }
     outcomes
@@ -2662,9 +2738,6 @@ fn finish_switch_phase(
             out.push(next.ins);
         } else {
             next.phase = Phase::Transformations;
-            if DYNAMIC_ORDER {
-                compute_keys(turn, state, &mut next);
-            }
             resolve(turn, state, next, out);
         }
     }

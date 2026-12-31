@@ -120,25 +120,27 @@ fn a_pivot_at_the_horizon_includes_the_pending_foe_action() {
 }
 
 #[test]
-fn a_slow_baton_pass_finishes_its_turn_with_the_residuals() {
-    let mut state = State::default();
-    set_team(&mut state.side_one, 3, 10, &[Choices::BATONPASS]);
-    set_team(&mut state.side_two, 1, 50, &[Choices::SPLASH]);
-    let foe = state.side_two.get_active();
-    foe.hp = 1;
-    foe.status = PokemonStatus::POISON;
+fn a_baton_pass_finishes_its_turn_with_the_residuals() {
+    for speed in [10, 100] {
+        let mut state = State::default();
+        set_team(&mut state.side_one, 3, speed, &[Choices::BATONPASS]);
+        set_team(&mut state.side_two, 1, 50, &[Choices::SPLASH]);
+        let foe = state.side_two.get_active();
+        foe.hp = 1;
+        foe.status = PokemonStatus::POISON;
 
-    let (rows, names) = search(&mut state, 1);
+        let (rows, names) = search(&mut state, 1);
 
-    assert_eq!("batonpass", names[0]);
-    assert!(rows[0][0] > 9_000.0, "{:?}", rows);
+        assert_eq!("batonpass", names[0]);
+        assert!(rows[0][0] > 9_000.0, "{:?}", rows);
 
-    let before = state.serialize();
-    let (one, two) = root_get_all_side_options(&state);
-    let result = perform_mcts(&mut state, one, two, Duration::ZERO, 2_000);
+        let before = state.serialize();
+        let (one, two) = root_get_all_side_options(&state);
+        let result = perform_mcts(&mut state, one, two, Duration::ZERO, 2_000);
 
-    assert!(result.s1[0].average_score() > 0.9);
-    assert_eq!(before, state.serialize());
+        assert!(result.s1[0].average_score() > 0.9);
+        assert_eq!(before, state.serialize());
+    }
 }
 
 #[test]
@@ -233,6 +235,35 @@ fn a_pivot_user_that_faints_to_pursuit_does_not_stall_the_search() {
 
         assert!(rows[0][0].is_finite());
     }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn a_pivot_user_that_faints_to_rocky_helmet_finishes_the_turn_without_switching() {
+    use poke_engine::engine::items::Items;
+
+    let mut state = pivot_state(Choices::UTURN, &[Choices::TACKLE, Choices::SPLASH]);
+    state.side_one.get_active().hp = 1;
+    let foe = state.side_two.get_active();
+    foe.item = Items::ROCKYHELMET;
+    foe.status = PokemonStatus::POISON;
+    let (one, two) = root_get_all_side_options(&state);
+    let branches = generate_instructions_from_side_actions(&mut state, &one[0], &two[0], false);
+    assert_eq!(1, branches.len());
+    state.apply_instructions(&branches[0].instruction_list);
+    assert!(state.side_two.get_active_immutable().hp < 45);
+    let finished_turn = evaluate(&state);
+    state.reverse_instructions(&branches[0].instruction_list);
+
+    let (rows, _) = search(&mut state, 1);
+
+    assert_eq!(vec![finished_turn, finished_turn], rows[0]);
+
+    let before = state.serialize();
+    let result = perform_mcts(&mut state, one, two, Duration::ZERO, 2_000);
+
+    assert_eq!(2_000, result.iteration_count);
+    assert_eq!(before, state.serialize());
 }
 
 #[test]

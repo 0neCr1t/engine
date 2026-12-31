@@ -464,6 +464,10 @@ fn test_one_active_oracle() {
     let mut compared = 0usize;
 
     for (name, serialized) in ONE_ACTIVE_ORACLE_STATES {
+        #[cfg(feature = "champions")]
+        let champions_state = serialized.replace(",85;85;85;85;85;85,", ",11;11;11;11;11;11,");
+        #[cfg(feature = "champions")]
+        let serialized = champions_state.as_str();
         let mut state = State::try_deserialize(serialized)
             .unwrap_or_else(|e| panic!("oracle state {} failed to load: {}", name, e));
         let (s1_opts, s2_opts) = state.get_all_options();
