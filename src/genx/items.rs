@@ -1915,9 +1915,8 @@ pub fn item_end_of_turn(
                     active_pkmn.hp += heal_amount;
                     instructions.instruction_list.push(ins);
                 }
-            } else {
-                let damage_amount =
-                    cmp::min(active_pkmn.maxhp / 16, active_pkmn.maxhp - active_pkmn.hp);
+            } else if active_pkmn.ability != Abilities::MAGICGUARD {
+                let damage_amount = cmp::min(active_pkmn.maxhp / 8, active_pkmn.hp);
                 let ins = Instruction::Damage(DamageInstruction {
                     side_ref: side_ref.clone(),
                     damage_amount: damage_amount,
@@ -1933,7 +1932,7 @@ pub fn item_end_of_turn(
                     side_ref: side_ref.clone(),
                     pokemon_index: side.active_index,
                     new_status: PokemonStatus::BURN,
-                    old_status: PokemonStatus::NONE,
+                    old_status: side.get_active_immutable().status,
                 });
                 side.get_active().status = PokemonStatus::BURN;
                 instructions.instruction_list.push(ins);
@@ -1958,7 +1957,7 @@ pub fn item_end_of_turn(
                     side_ref: side_ref.clone(),
                     pokemon_index: side.active_index,
                     new_status: PokemonStatus::TOXIC,
-                    old_status: PokemonStatus::NONE,
+                    old_status: side.get_active_immutable().status,
                 });
                 side.get_active().status = PokemonStatus::TOXIC;
                 instructions.instruction_list.push(ins);

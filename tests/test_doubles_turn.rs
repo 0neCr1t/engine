@@ -412,6 +412,68 @@ fn test_end_of_turn_runs_once_per_slot() {
         .contains(&PokemonVolatileStatus::FLINCH));
 }
 
+#[test]
+fn test_replacement_of_a_fainted_protector_starts_without_a_protect_streak() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    set_move(&mut state.side_one, PokemonIndex::P0, Choices::PROTECT);
+    set_move(&mut state.side_one, PokemonIndex::P1, Choices::PROTECT);
+    set_move(&mut state.side_one, PokemonIndex::P2, Choices::PROTECT);
+    state.side_one.pokemon[PokemonIndex::P0].status = PokemonStatus::BURN;
+    state.side_one.pokemon[PokemonIndex::P0].hp = 1;
+    let none = SlotChoice::NONE;
+    let protect = third(SlotTarget::None);
+
+    let knockout = run(&mut state, [protect, protect], [boost(), boost()]);
+    assert_eq!(1, knockout.len());
+    let mut knocked_out = after(&state, &knockout[0]);
+    assert_eq!(0, knocked_out.side_one.pokemon[PokemonIndex::P0].hp);
+
+    let switch = slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None);
+    let replacement = run(&mut knocked_out, [switch, none], [none, none]);
+    assert_eq!(1, replacement.len());
+    let mut replaced = after(&knocked_out, &replacement[0]);
+    assert_eq!(PokemonIndex::P2, replaced.side_one.active_index);
+    assert_eq!(0, replaced.side_one.side_conditions.protect);
+    assert_eq!(1, slot_b(&replaced.side_one).protect);
+
+    let protected = run(&mut replaced, [protect, none], [boost(), boost()]);
+    assert_eq!(1, protected.len());
+    assert_eq!(
+        1,
+        after(&replaced, &protected[0])
+            .side_one
+            .side_conditions
+            .protect
+    );
+}
+
+#[test]
+fn test_double_replacement_clears_the_protect_streak_of_both_slots() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    for index in [PokemonIndex::P0, PokemonIndex::P1] {
+        set_move(&mut state.side_one, index, Choices::PROTECT);
+        state.side_one.pokemon[index].status = PokemonStatus::BURN;
+        state.side_one.pokemon[index].hp = 1;
+    }
+    let protect = third(SlotTarget::None);
+
+    let knockout = run(&mut state, [protect, protect], [boost(), boost()]);
+    assert_eq!(1, knockout.len());
+    let mut knocked_out = after(&state, &knockout[0]);
+    assert_eq!(0, knocked_out.side_one.pokemon[PokemonIndex::P0].hp);
+    assert_eq!(0, knocked_out.side_one.pokemon[PokemonIndex::P1].hp);
+
+    let first = slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None);
+    let second = slot(MoveChoice::Switch(PokemonIndex::P3), SlotTarget::None);
+    let replacement = run(&mut knocked_out, [first, second], [SlotChoice::NONE; 2]);
+    assert_eq!(1, replacement.len());
+    let replaced = after(&knocked_out, &replacement[0]);
+    assert_eq!(PokemonIndex::P2, replaced.side_one.active_index);
+    assert_eq!(PokemonIndex::P3, slot_b(&replaced.side_one).active_index);
+    assert_eq!(0, replaced.side_one.side_conditions.protect);
+    assert_eq!(0, slot_b(&replaced.side_one).protect);
+}
+
 fn assert_oracle(state: &mut State, s1: MoveChoice, s2: MoveChoice, branch_on_damage: bool) {
     let singles = generate_instructions_from_move_pair(state, &s1, &s2, branch_on_damage);
     let wrap = |c| [slot(c, SlotTarget::None), SlotChoice::NONE];

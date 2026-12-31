@@ -1,0 +1,38 @@
+Index: 0
+StateInstruction: 
+	Percentage: 10.000002
+	Instructions:
+		Switch SideTwo: P0 -> P1
+		Heal SideTwo: 20
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo Reflect: -1
+		Damage SideTwo: 305
+		DecrementFutureSight SideOne
+		Heal SideTwo: 25
+
+Index: 1
+StateInstruction: 
+	Percentage: 84.375
+	Instructions:
+		Switch SideTwo: P0 -> P1
+		Damage SideTwo: 246
+		Boost SideOne SpecialAttack: -2
+		Heal SideTwo: 25
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo Reflect: -1
+		Damage SideTwo: 169
+		DecrementFutureSight SideOne
+
+Index: 2
+StateInstruction: 
+	Percentage: 5.625
+	Instructions:
+		Switch SideTwo: P0 -> P1
+		Damage SideTwo: 370
+		Boost SideOne SpecialAttack: -2
+		Heal SideTwo: 25
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo Reflect: -1
+		Damage SideTwo: 45
+		DecrementFutureSight SideOne
+
