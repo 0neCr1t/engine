@@ -50,6 +50,11 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+  A Pokémon that Pursuit knocks out while it leaves with a pivot move does not
+  switch: the turn ends, and then its side chooses a replacement. Pursuit does not
+  intercept Baton Pass or Shed Tail: it hits the replacement with its normal power.
+  In singles, a move sees the action of its target as a switch only after the target
+  has come in. This is why Stakeout does not act when Pursuit intercepts a switch.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
