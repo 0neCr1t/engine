@@ -50,6 +50,11 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+  A Pokémon that Pursuit knocks out while it leaves with a pivot move does not
+  switch: the turn ends, and then its side chooses a replacement. Pursuit does not
+  intercept Baton Pass or Shed Tail: it hits the replacement with its normal power.
+  In singles, a move sees the action of its target as a switch only after the target
+  has come in. This is why Stakeout does not act when Pursuit intercepts a switch.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
@@ -96,6 +101,16 @@ The number of hits is fixed instead of branching:
 
 Accuracy is checked once per move, not once per hit. `Choice::multi_accuracy`
 only excludes moves from the minimum power of Terastallized moves.
+
+### Lethal hits
+
+Survival effects check the incoming damage against the target's current HP.
+From gen5, a lethal hit checks Endure first, then effective Sturdy at full HP,
+then an active Focus Sash at full HP. Focus Sash is consumed before applying
+the reduced damage, including a hit that deals 0 HP to Shedinja. Gen4 prepares
+Focus Sash at full HP and consumes it after the move if any hit needed it.
+The gen3 damage path applies Endure to lethal hits. Sturdy's immunity to
+one-hit knockout moves depends on support for those moves.
 
 ### Defense stat selection
 
@@ -183,6 +198,9 @@ Gen1:
 Gen2:
 
 - A second Protect in a row always fails.
+- The state does not record who used Mean Look or Spider Web. The target stays
+  trapped until the foe's active Pokémon leaves the field other than by Baton
+  Pass, which hands the trap on as in Showdown.
 
 ## Evaluation
 

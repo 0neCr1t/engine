@@ -1540,3 +1540,118 @@ fn an_aborted_move_that_cannot_repeat_stays_available() {
         }
     }
 }
+
+#[test]
+fn protect_counts_a_recharging_ally_as_pending() {
+    let protections: &[Choices] = if cfg!(feature = "gen4") {
+        &[Choices::PROTECT, Choices::ENDURE]
+    } else {
+        &[Choices::PROTECT, Choices::ENDURE, Choices::WIDEGUARD]
+    };
+
+    for &protection in protections {
+        for recharging in [false, true] {
+            let mut state = battle();
+            for index in [PokemonIndex::P2, PokemonIndex::P3] {
+                let mon = &mut state.side_two.pokemon[index];
+                mon.level = 50;
+                mon.hp = 200;
+                mon.maxhp = 200;
+                mon.speed = 100;
+            }
+            moves(&mut state, [protection, Choices::NONE], [Choices::NONE; 2]);
+            if recharging {
+                state.side_one.swap_slots();
+                state
+                    .side_one
+                    .volatile_statuses
+                    .insert(PokemonVolatileStatus::MUSTRECHARGE);
+                state.side_one.swap_slots();
+            }
+            let foe_switches = [
+                SlotChoice {
+                    choice: MoveChoice::Switch(PokemonIndex::P2),
+                    target: SlotTarget::None,
+                },
+                SlotChoice {
+                    choice: MoveChoice::Switch(PokemonIndex::P3),
+                    target: SlotTarget::None,
+                },
+            ];
+            let branches = simulate(&state, [SELF, PASS], foe_switches);
+            assert!(!branches.is_empty());
+            for (_, after) in branches {
+                assert_eq!(after.side_one.side_conditions.protect, i8::from(recharging));
+            }
+        }
+    }
+
+    for recharging in [false, true] {
+        let mut state = battle();
+        moves(
+            &mut state,
+            [Choices::PROTECT, Choices::NONE],
+            [Choices::NONE; 2],
+        );
+        if recharging {
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::MUSTRECHARGE);
+        }
+        let branches = simulate(&state, [SELF, PASS], [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            assert_eq!(after.side_one.side_conditions.protect, i8::from(recharging));
+        }
+    }
+}
+
+#[test]
+fn legacy_cotton_spore_and_poison_gas_select_one_foe() {
+    use poke_engine::decision::side_action_from_string;
+    use poke_engine::state::PokemonStatus;
+
+    for (attack, name, single) in [
+        (
+            Choices::COTTONSPORE,
+            "cottonspore",
+            cfg!(any(feature = "gen4", feature = "gen5")),
+        ),
+        (Choices::POISONGAS, "poisongas", cfg!(feature = "gen4")),
+    ] {
+        let mut state = battle();
+        moves(&mut state, [attack, Choices::NONE], [Choices::NONE; 2]);
+        let targeted = format!("{},0;none", name);
+        let untargeted = format!("{};none", name);
+        let selected_targeted = side_action_from_string(&targeted, &state.side_one);
+        let selected_untargeted = side_action_from_string(&untargeted, &state.side_one);
+        assert_eq!(selected_targeted.is_ok(), single);
+        assert_eq!(selected_untargeted.is_ok(), !single);
+        if let Ok(selected) = selected_targeted {
+            let branches = simulate(&state, selected, [PASS; 2]);
+            assert!(branches.iter().any(|(_, after)| {
+                if attack == Choices::COTTONSPORE {
+                    after.side_two.speed_boost == -2
+                } else {
+                    after.side_two.pokemon[P0].status == PokemonStatus::POISON
+                }
+            }));
+            for (_, after) in branches {
+                assert_eq!(after.side_two.slot_b.as_ref().unwrap().speed_boost, 0);
+                assert_eq!(after.side_two.pokemon[P1].status, PokemonStatus::NONE);
+            }
+        } else if let Ok(selected) = selected_untargeted {
+            let branches = simulate(&state, selected, [PASS; 2]);
+            assert!(branches.iter().any(|(_, after)| {
+                if attack == Choices::COTTONSPORE {
+                    after.side_two.speed_boost == -2
+                        && after.side_two.slot_b.as_ref().unwrap().speed_boost == -2
+                } else {
+                    after.side_two.pokemon[P0].status == PokemonStatus::POISON
+                        && after.side_two.pokemon[P1].status == PokemonStatus::POISON
+                }
+            }));
+        }
+    }
+}
