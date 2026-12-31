@@ -1207,34 +1207,65 @@ mod doubles {
 }
 
 #[test]
-fn encored_move_keeps_the_prankster_boost_of_the_chosen_move() {
-    for (chosen, foe_type, paralyzes) in [
-        (Choices::CALMMIND, PokemonType::DARK, false),
-        (Choices::CALMMIND, PokemonType::NORMAL, true),
-        (Choices::TACKLE, PokemonType::DARK, true),
+fn encored_move_boost_comes_from_the_new_move_only_in_champions() {
+    let champions = cfg!(feature = "champions");
+    for (chosen, encored, foe_type, hits) in [
+        (
+            Choices::CALMMIND,
+            Choices::THUNDERWAVE,
+            PokemonType::DARK,
+            false,
+        ),
+        (
+            Choices::CALMMIND,
+            Choices::THUNDERWAVE,
+            PokemonType::NORMAL,
+            true,
+        ),
+        (
+            Choices::TACKLE,
+            Choices::THUNDERWAVE,
+            PokemonType::DARK,
+            !champions,
+        ),
+        (
+            Choices::CALMMIND,
+            Choices::TACKLE,
+            PokemonType::DARK,
+            champions,
+        ),
+        (
+            Choices::CALMMIND,
+            Choices::TACKLE,
+            PokemonType::NORMAL,
+            true,
+        ),
     ] {
         let mut state = singles(chosen, foe_type);
-        state
-            .side_one
-            .get_active()
-            .replace_move(M1, Choices::THUNDERWAVE);
+        state.side_one.get_active().replace_move(M1, encored);
         state.side_one.last_used_move = LastUsedMove::Move(M1);
         let foe = state.side_two.get_active();
         foe.ability = Abilities::PRANKSTER;
         foe.speed = 200;
         foe.replace_move(M0, Choices::ENCORE);
-        let paralyzed = play(&mut state).iter().any(|branch| {
+        let foe_was_hit = play(&mut state).iter().any(|branch| {
             branch.instruction_list.iter().any(|instruction| {
                 matches!(
                     instruction,
                     Instruction::ChangeStatus(ChangeStatusInstruction {
                         side_ref: SideReference::SideTwo,
-                        new_status: PokemonStatus::PARALYZE,
+                        ..
+                    }) | Instruction::Damage(DamageInstruction {
+                        side_ref: SideReference::SideTwo,
                         ..
                     })
                 )
             })
         });
-        assert_eq!(paralyzed, paralyzes, "{:?} against {:?}", chosen, foe_type);
+        assert_eq!(
+            foe_was_hit, hits,
+            "{:?} replaced by {:?} against {:?}",
+            chosen, encored, foe_type
+        );
     }
 }

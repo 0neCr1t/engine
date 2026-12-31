@@ -4884,6 +4884,33 @@ pub(crate) fn decrement_pp(
     }
 }
 
+fn encored_choice(state: &State, side_ref: &SideReference, choice: &Choice) -> Option<Choice> {
+    let side = state.get_side_immutable(side_ref);
+    if !side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::ENCORE)
+    {
+        return None;
+    }
+    let LastUsedMove::Move(last_used_move) = side.last_used_move else {
+        panic!("Encore should not be active when last used move is not a move");
+    };
+    if choice.move_index == last_used_move {
+        return None;
+    }
+    let mut encored = MOVES
+        .get(&side.get_active_immutable().moves[&last_used_move].id)
+        .unwrap()
+        .clone();
+    encored.move_index = last_used_move;
+    encored.prankster_boosted = if cfg!(feature = "champions") {
+        move_priority(state, side_ref, &encored).1
+    } else {
+        choice.prankster_boosted
+    };
+    Some(encored)
+}
+
 #[cfg_attr(feature = "gen4", allow(unused_variables))]
 pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     state: &mut State,
@@ -4891,28 +4918,16 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     attacking_side: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    if !STRUGGLE {
+        if let Some(encored) = encored_choice(state, &attacking_side, choice) {
+            *choice = encored;
+        }
+    }
     let side = state.get_side(&attacking_side);
     if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::ENCORE)
     {
-        if !STRUGGLE {
-            match side.last_used_move {
-                LastUsedMove::Move(last_used_move) => {
-                    if choice.move_index != last_used_move {
-                        let prankster_boosted = choice.prankster_boosted;
-                        *choice = MOVES
-                            .get(&side.get_active_immutable().moves[&last_used_move].id)
-                            .unwrap()
-                            .clone();
-                        choice.move_index = last_used_move;
-                        choice.prankster_boosted = prankster_boosted;
-                    }
-                }
-                _ => panic!("Encore should not be active when last used move is not a move"),
-            }
-        }
-
         #[cfg(not(feature = "gen4"))]
         if side.volatile_status_durations.encore == 2 {
             incoming_instructions
