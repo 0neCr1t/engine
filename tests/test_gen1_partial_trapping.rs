@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const TRAP: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M0);
-const TACKLE: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M0);
+const POUND: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M0);
 const AGILITY: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M1);
 const SWITCH: MoveChoice = MoveChoice::Switch(PokemonIndex::P1);
 const NONE: MoveChoice = MoveChoice::None;
@@ -50,7 +50,7 @@ fn battle(trapping_move: Choices) -> State {
     state
         .side_two
         .get_active()
-        .replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M0, Choices::POUND);
     state
 }
 
@@ -174,7 +174,7 @@ fn a_hit_locks_the_user_and_cancels_the_action_of_a_slower_target() {
     ] {
         let mut state = battle(trapping_move);
 
-        let branches = resolve(&mut state, TRAP, TACKLE);
+        let branches = resolve(&mut state, TRAP, POUND);
 
         assert!((branches[0].percentage - (100.0 - accuracy)).abs() < 0.001);
         assert!(matches!(
@@ -198,7 +198,7 @@ fn a_faster_target_still_acts_on_the_first_turn_only() {
     let mut state = battle(Choices::WRAP);
     state.side_two.get_active().speed = 300;
 
-    let branches = resolve(&mut state, TRAP, TACKLE);
+    let branches = resolve(&mut state, TRAP, POUND);
     assert!(branches.iter().all(|branch| matches!(
         branch.instruction_list[0],
         Instruction::Damage(DamageInstruction {
@@ -209,7 +209,7 @@ fn a_faster_target_still_acts_on_the_first_turn_only() {
     apply_branch(&mut state, &branches, is_locked);
     let hp = state.side_one.get_active_immutable().hp;
 
-    let branches = resolve(&mut state, TRAP, TACKLE);
+    let branches = resolve(&mut state, TRAP, POUND);
     assert_eq!(branches.len(), 2);
     apply_branch(&mut state, &branches, is_locked);
     assert_eq!(state.side_one.get_active_immutable().hp, hp);
@@ -234,9 +234,9 @@ fn a_sleeping_target_keeps_its_moves_and_loses_a_sleep_turn() {
     state.side_two.get_active().status = PokemonStatus::SLEEP;
 
     let options = state.get_all_options().1;
-    assert!(options.contains(&TACKLE) && options.contains(&SWITCH));
+    assert!(options.contains(&POUND) && options.contains(&SWITCH));
 
-    let branches = resolve(&mut state, TRAP, TACKLE);
+    let branches = resolve(&mut state, TRAP, POUND);
     apply_branch(&mut state, &branches, |after| {
         after.side_two.get_active_immutable().sleep_turns == 1
     });
@@ -280,7 +280,7 @@ fn the_trap_lasts_two_to_five_uses_with_the_odds_of_showdown() {
     let mut odds = vec![];
 
     for _ in 0..4 {
-        let branches = resolve(&mut state, TRAP, TACKLE);
+        let branches = resolve(&mut state, TRAP, POUND);
         let ends: f32 = branches
             .iter()
             .filter(|branch| {
@@ -305,7 +305,7 @@ fn the_trap_lasts_two_to_five_uses_with_the_odds_of_showdown() {
     assert_eq!(still_locked, 0.0);
     let (user_options, target_options) = state.get_all_options();
     assert!(user_options.contains(&AGILITY));
-    assert!(target_options.contains(&TACKLE));
+    assert!(target_options.contains(&POUND));
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn normal_trapping_moves_hold_a_ghost_without_damage() {
             .get_active()
             .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
 
-        let branches = resolve(&mut state, TRAP, TACKLE);
+        let branches = resolve(&mut state, TRAP, POUND);
         assert_branches(
             &branches,
             &[
@@ -413,7 +413,7 @@ fn a_new_target_after_the_last_pp_wraps_the_pp_to_63() {
 fn a_user_that_leaves_holds_the_target_until_the_end_of_the_turn() {
     let mut state = trapped_battle(1);
 
-    let branches = resolve(&mut state, SWITCH, TACKLE);
+    let branches = resolve(&mut state, SWITCH, POUND);
 
     assert_branches(
         &branches,
@@ -436,8 +436,8 @@ fn full_paralysis_and_confusion_break_the_lock() {
     let mut confused = trapped_battle(1);
     confused.side_one.volatile_statuses.insert(V::CONFUSION);
 
-    let paralyzed = resolve(&mut paralyzed, TRAP, TACKLE);
-    let confused = resolve(&mut confused, TRAP, TACKLE);
+    let paralyzed = resolve(&mut paralyzed, TRAP, POUND);
+    let confused = resolve(&mut confused, TRAP, POUND);
 
     let broken = [
         change_lock(lock(1, DAMAGE), None),
@@ -621,8 +621,8 @@ fn a_locked_user_repeats_the_move_whatever_the_caller_sends() {
         state.side_two.get_active().status = PokemonStatus::SLEEP;
         state.side_two.get_active().speed = 300;
 
-        let expected = resolve(&mut state, TRAP, TACKLE);
-        assert_eq!(resolve(&mut state, AGILITY, TACKLE), expected);
+        let expected = resolve(&mut state, TRAP, POUND);
+        assert_eq!(resolve(&mut state, AGILITY, POUND), expected);
     }
 }
 
@@ -651,13 +651,13 @@ fn a_charged_move_waits_until_the_trap_ends() {
         .get_active()
         .replace_move(PokemonMoveIndex::M0, Choices::SOLARBEAM);
     state.side_two.volatile_statuses.insert(V::SOLARBEAM);
-    assert_eq!(state.get_all_options().1, vec![TACKLE]);
+    assert_eq!(state.get_all_options().1, vec![POUND]);
 
-    let branches = resolve(&mut state, TRAP, TACKLE);
+    let branches = resolve(&mut state, TRAP, POUND);
     apply_branch(&mut state, &branches, |after| !is_locked(after));
 
     assert!(state.side_two.volatile_statuses.contains(&V::SOLARBEAM));
-    assert_eq!(state.get_all_options().1, vec![TACKLE]);
+    assert_eq!(state.get_all_options().1, vec![POUND]);
 }
 
 #[test]

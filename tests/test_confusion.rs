@@ -2,15 +2,51 @@ use poke_engine::choices::Choices;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus};
 use poke_engine::instruction::{
-    ChangeVolatileStatusDurationInstruction, DamageInstruction, Instruction,
-    RemoveVolatileStatusInstruction, StateInstructions,
+    BoostInstruction, ChangeVolatileStatusDurationInstruction, DamageInstruction,
+    DecrementRestTurnsInstruction, Instruction, RemoveVolatileStatusInstruction, StateInstructions,
 };
-use poke_engine::state::{PokemonIndex, PokemonMoveIndex, PokemonStatus, SideReference, State};
+#[cfg(not(feature = "gen1"))]
+use poke_engine::instruction::{ChangeStatusInstruction, SetSleepTurnsInstruction};
+use poke_engine::state::{
+    PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, SideReference, State,
+};
 
 #[cfg(any(feature = "gen1", feature = "gen2"))]
 const HIT_SELF_IN_CONFUSION_CHANCE: f32 = 0.5;
 #[cfg(not(any(feature = "gen1", feature = "gen2")))]
 use poke_engine::engine::generate_instructions::HIT_SELF_IN_CONFUSION_CHANCE;
+
+#[cfg(any(feature = "gen1", feature = "gen2"))]
+const SELF_HIT_DAMAGE: i16 = 35;
+#[cfg(not(any(feature = "gen1", feature = "gen2")))]
+const SELF_HIT_DAMAGE: i16 = 32;
+
+#[cfg(any(feature = "gen1", feature = "gen2"))]
+const BURNED_SELF_HIT_DAMAGE: i16 = 17;
+#[cfg(any(feature = "gen3", feature = "gen4"))]
+const BURNED_SELF_HIT_DAMAGE: i16 = 16;
+#[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3", feature = "gen4")))]
+const BURNED_SELF_HIT_DAMAGE: i16 = SELF_HIT_DAMAGE;
+
+#[cfg(feature = "champions")]
+const FULLY_PARALYZED_CHANCE: f32 = 0.125;
+#[cfg(not(feature = "champions"))]
+const FULLY_PARALYZED_CHANCE: f32 = 0.25;
+
+#[cfg(feature = "gen2")]
+const CHANCE_TO_WAKE: f32 = 1.0 / 6.0;
+#[cfg(any(feature = "gen3", feature = "gen4"))]
+const CHANCE_TO_WAKE: f32 = 0.25;
+#[cfg(feature = "champions")]
+const CHANCE_TO_WAKE: f32 = 0.333;
+#[cfg(not(any(
+    feature = "gen1",
+    feature = "gen2",
+    feature = "gen3",
+    feature = "gen4",
+    feature = "champions"
+)))]
+const CHANCE_TO_WAKE: f32 = 1.0 / 3.0;
 
 const CHANCE_TO_END: [f32; 5] = [0.0, 0.25, 1.0 / 3.0, 0.5, 1.0];
 const MOVE: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M0);
@@ -64,26 +100,35 @@ fn remove_confusion() -> Instruction {
     })
 }
 
+fn self_hit(damage_amount: i16) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideOne,
+        damage_amount,
+    })
+}
+
 fn assert_attempt(attempts: i8, branches: &[StateInstructions]) {
     let chance_to_end = CHANCE_TO_END[attempts as usize];
-    let hit_itself = Instruction::Damage(DamageInstruction {
-        side_ref: SideReference::SideOne,
-        damage_amount: 35,
-    });
-    let mut expected = vec![
-        (
-            (1.0 - chance_to_end) * HIT_SELF_IN_CONFUSION_CHANCE,
-            vec![change_attempts(1), hit_itself],
-        ),
-        (
-            (1.0 - chance_to_end) * (1.0 - HIT_SELF_IN_CONFUSION_CHANCE),
-            vec![change_attempts(1)],
-        ),
-        (
-            chance_to_end,
-            vec![change_attempts(-attempts), remove_confusion()],
-        ),
-    ];
+    assert_branches(
+        vec![
+            (
+                (1.0 - chance_to_end) * HIT_SELF_IN_CONFUSION_CHANCE,
+                vec![change_attempts(1), self_hit(SELF_HIT_DAMAGE)],
+            ),
+            (
+                (1.0 - chance_to_end) * (1.0 - HIT_SELF_IN_CONFUSION_CHANCE),
+                vec![change_attempts(1)],
+            ),
+            (
+                chance_to_end,
+                vec![change_attempts(-attempts), remove_confusion()],
+            ),
+        ],
+        branches,
+    );
+}
+
+fn assert_branches(mut expected: Vec<(f32, Vec<Instruction>)>, branches: &[StateInstructions]) {
     expected.retain(|(chance, _)| *chance > 0.0);
 
     assert_eq!(expected.len(), branches.len(), "{branches:?}");
@@ -209,6 +254,209 @@ fn switching_out_clears_the_counter() {
     );
 }
 
+fn paralyzed_state(attempts: i8) -> State {
+    let mut state = confused_state(attempts, Choices::SWORDSDANCE);
+    state.side_one.get_active().status = PokemonStatus::PARALYZE;
+    state
+}
+
+fn assert_confusion_before_paralysis(attempts: i8, branches: &[StateInstructions]) {
+    let ends = CHANCE_TO_END[attempts as usize];
+    let goes_on = 1.0 - ends;
+    let acts = 1.0 - HIT_SELF_IN_CONFUSION_CHANCE;
+    let boost = Instruction::Boost(BoostInstruction {
+        side_ref: SideReference::SideOne,
+        stat: PokemonBoostableStat::Attack,
+        amount: 2,
+    });
+    let ended = vec![change_attempts(-attempts), remove_confusion()];
+    let counted = vec![change_attempts(1)];
+    assert_branches(
+        vec![
+            (
+                goes_on * HIT_SELF_IN_CONFUSION_CHANCE,
+                vec![change_attempts(1), self_hit(SELF_HIT_DAMAGE)],
+            ),
+            (goes_on * acts * FULLY_PARALYZED_CHANCE, counted.clone()),
+            (
+                goes_on * acts * (1.0 - FULLY_PARALYZED_CHANCE),
+                [counted, vec![boost.clone()]].concat(),
+            ),
+            (ends * FULLY_PARALYZED_CHANCE, ended.clone()),
+            (
+                ends * (1.0 - FULLY_PARALYZED_CHANCE),
+                [ended, vec![boost]].concat(),
+            ),
+        ],
+        branches,
+    );
+}
+
+#[test]
+fn confusion_is_checked_before_paralysis() {
+    for attempts in [0, 2] {
+        let mut state = paralyzed_state(attempts);
+
+        let branches = run_turn(&mut state, MOVE);
+
+        assert_confusion_before_paralysis(attempts, &branches);
+    }
+}
+
+fn burned_states() -> Vec<(State, i16)> {
+    let mut burned = confused_state(0, Choices::SPLASH);
+    burned.side_one.get_active().status = PokemonStatus::BURN;
+    #[cfg(not(any(feature = "gen1", feature = "gen2")))]
+    {
+        let mut guts = burned.clone();
+        guts.side_one.get_active().ability = poke_engine::engine::abilities::Abilities::GUTS;
+        vec![(burned, BURNED_SELF_HIT_DAMAGE), (guts, SELF_HIT_DAMAGE)]
+    }
+    #[cfg(any(feature = "gen1", feature = "gen2"))]
+    vec![(burned, BURNED_SELF_HIT_DAMAGE)]
+}
+
+fn assert_self_hit(damage: i16, prefix: &[Instruction], branches: &[StateInstructions]) {
+    let expected = [prefix, &[change_attempts(1), self_hit(damage)]].concat();
+    let branch = branches
+        .iter()
+        .find(|branch| branch.instruction_list.starts_with(&expected))
+        .unwrap_or_else(|| panic!("{:?} not in {:?}", expected, branches));
+    assert!((branch.percentage - 100.0 * HIT_SELF_IN_CONFUSION_CHANCE).abs() < 0.001);
+}
+
+#[test]
+fn burn_halves_the_confusion_damage_only_up_to_gen4() {
+    for (mut state, damage) in burned_states() {
+        let branches = run_turn(&mut state, MOVE);
+
+        assert_self_hit(damage, &[], &branches);
+    }
+}
+
+fn resting_state(rest_turns: i8, choice: Choices) -> State {
+    let mut state = confused_state(0, choice);
+    let sleeper = state.side_one.get_active();
+    sleeper.status = PokemonStatus::SLEEP;
+    sleeper.rest_turns = rest_turns;
+    state
+}
+
+fn count_down_rest() -> Instruction {
+    Instruction::DecrementRestTurns(DecrementRestTurnsInstruction {
+        side_ref: SideReference::SideOne,
+    })
+}
+
+#[test]
+fn rest_sleepers_do_not_hit_themselves_without_a_sleep_usable_move() {
+    for rest_turns in [2, 3] {
+        let mut state = resting_state(rest_turns, Choices::TACKLE);
+
+        let branches = run_turn(&mut state, MOVE);
+
+        assert_branches(vec![(1.0, vec![count_down_rest()])], &branches);
+    }
+}
+
+#[cfg(not(feature = "gen1"))]
+#[test]
+fn rest_sleepers_can_hit_themselves_on_the_waking_turn() {
+    let mut state = resting_state(1, Choices::TACKLE);
+
+    let branches = run_turn(&mut state, MOVE);
+
+    let wake_up = Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref: SideReference::SideOne,
+        pokemon_index: PokemonIndex::P0,
+        old_status: PokemonStatus::SLEEP,
+        new_status: PokemonStatus::NONE,
+    });
+    assert_self_hit(SELF_HIT_DAMAGE, &[wake_up, count_down_rest()], &branches);
+}
+
+#[cfg(not(feature = "gen1"))]
+#[test]
+fn rest_sleepers_can_hit_themselves_with_sleep_talk_and_snore() {
+    for choice in [Choices::SLEEPTALK, Choices::SNORE] {
+        for rest_turns in [2, 3] {
+            let mut state = resting_state(rest_turns, choice);
+
+            let branches = run_turn(&mut state, MOVE);
+
+            assert_self_hit(SELF_HIT_DAMAGE, &[count_down_rest()], &branches);
+        }
+    }
+}
+
+#[cfg(not(feature = "gen1"))]
+fn waking_sleep_talk_state(attempts: i8) -> State {
+    let mut state = confused_state(attempts, Choices::SLEEPTALK);
+    let sleeper = state.side_one.get_active();
+    sleeper.status = PokemonStatus::SLEEP;
+    sleeper.sleep_turns = 1;
+    state
+}
+
+#[cfg(not(feature = "gen1"))]
+fn assert_confusion_on_the_waking_turn(attempts: i8, branches: &[StateInstructions]) {
+    let wake_up = vec![
+        Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideOne,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::SLEEP,
+            new_status: PokemonStatus::NONE,
+        }),
+        Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+            side_ref: SideReference::SideOne,
+            pokemon_index: PokemonIndex::P0,
+            new_turns: 0,
+            previous_turns: 1,
+        }),
+    ];
+    let stay_asleep = vec![Instruction::SetSleepTurns(SetSleepTurnsInstruction {
+        side_ref: SideReference::SideOne,
+        pokemon_index: PokemonIndex::P0,
+        new_turns: 2,
+        previous_turns: 1,
+    })];
+    let ends = CHANCE_TO_END[attempts as usize];
+    let mut expected = Vec::new();
+    for (chance, prefix) in [
+        (CHANCE_TO_WAKE, wake_up),
+        (1.0 - CHANCE_TO_WAKE, stay_asleep),
+    ] {
+        let attempt = |chance: f32, instructions: Vec<Instruction>| {
+            (chance, [prefix.clone(), instructions].concat())
+        };
+        expected.push(attempt(
+            chance * (1.0 - ends) * HIT_SELF_IN_CONFUSION_CHANCE,
+            vec![change_attempts(1), self_hit(SELF_HIT_DAMAGE)],
+        ));
+        expected.push(attempt(
+            chance * (1.0 - ends) * (1.0 - HIT_SELF_IN_CONFUSION_CHANCE),
+            vec![change_attempts(1)],
+        ));
+        expected.push(attempt(
+            chance * ends,
+            vec![change_attempts(-attempts), remove_confusion()],
+        ));
+    }
+    assert_branches(expected, branches);
+}
+
+#[cfg(not(feature = "gen1"))]
+#[test]
+fn sleep_talk_checks_confusion_on_the_waking_turn() {
+    for attempts in [0, 2] {
+        let mut state = waking_sleep_talk_state(attempts);
+
+        let branches = run_turn(&mut state, MOVE);
+
+        assert_confusion_on_the_waking_turn(attempts, &branches);
+    }
+}
+
 #[cfg(not(any(feature = "gen1", feature = "gen2")))]
 #[test]
 fn consecutive_protect_can_fail_on_the_attempt_that_ends_confusion() {
@@ -268,22 +516,82 @@ mod doubles {
         branches
     }
 
+    fn run_doubles_turn_without_slot_bookkeeping(
+        state: &mut State,
+        slot: usize,
+    ) -> Vec<StateInstructions> {
+        let mut branches = run_doubles_turn(state, slot, MOVE);
+        for branch in &mut branches {
+            branch.instruction_list.retain(|instruction| {
+                !matches!(
+                    instruction,
+                    Instruction::SwapSlots(_) | Instruction::DecrementPP(_)
+                )
+            });
+        }
+        branches
+    }
+
+    #[test]
+    fn confusion_is_checked_before_paralysis_in_either_slot() {
+        for slot in 0..2 {
+            for attempts in [0, 2] {
+                let mut state = doubles_state(paralyzed_state(attempts), slot);
+
+                let branches = run_doubles_turn_without_slot_bookkeeping(&mut state, slot);
+
+                assert_confusion_before_paralysis(attempts, &branches);
+            }
+        }
+    }
+
+    #[test]
+    fn burn_halves_the_confusion_damage_only_up_to_gen4_in_either_slot() {
+        for slot in 0..2 {
+            for (state, damage) in burned_states() {
+                let mut state = doubles_state(state, slot);
+
+                let branches = run_doubles_turn_without_slot_bookkeeping(&mut state, slot);
+
+                assert_self_hit(damage, &[], &branches);
+            }
+        }
+    }
+
+    #[test]
+    fn rest_sleepers_can_hit_themselves_with_sleep_talk_and_snore_in_either_slot() {
+        for slot in 0..2 {
+            for choice in [Choices::SLEEPTALK, Choices::SNORE] {
+                let mut state = doubles_state(resting_state(2, choice), slot);
+
+                let branches = run_doubles_turn_without_slot_bookkeeping(&mut state, slot);
+
+                assert_self_hit(SELF_HIT_DAMAGE, &[count_down_rest()], &branches);
+            }
+        }
+    }
+
+    #[test]
+    fn sleep_talk_checks_confusion_on_the_waking_turn_in_either_slot() {
+        for slot in 0..2 {
+            for attempts in [0, 2] {
+                let mut state = doubles_state(waking_sleep_talk_state(attempts), slot);
+
+                let branches = run_doubles_turn_without_slot_bookkeeping(&mut state, slot);
+
+                assert_confusion_on_the_waking_turn(attempts, &branches);
+            }
+        }
+    }
+
     #[test]
     fn confusion_ends_on_the_second_to_fifth_attempt_in_either_slot() {
         for slot in 0..2 {
             for attempts in 0..5 {
                 let mut state = doubles_state(confused_state(attempts, Choices::SPLASH), slot);
 
-                let mut branches = run_doubles_turn(&mut state, slot, MOVE);
+                let branches = run_doubles_turn_without_slot_bookkeeping(&mut state, slot);
 
-                for branch in &mut branches {
-                    branch.instruction_list.retain(|instruction| {
-                        !matches!(
-                            instruction,
-                            Instruction::SwapSlots(_) | Instruction::DecrementPP(_)
-                        )
-                    });
-                }
                 assert_attempt(attempts, &branches);
             }
         }

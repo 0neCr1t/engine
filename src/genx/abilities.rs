@@ -574,6 +574,57 @@ pub(super) fn remove_unburden(
     }
 }
 
+pub(crate) fn supreme_overlord_fallen(side: &Side) -> usize {
+    PokemonVolatileStatus::FALLEN
+        .iter()
+        .position(|status| side.volatile_statuses.contains(status))
+        .unwrap_or_else(|| fainted_teammates(side))
+}
+
+fn fainted_teammates(side: &Side) -> usize {
+    let active = side.get_active_immutable();
+    let own = i8::from(active.hp == 0 && active.id != PokemonName::NONE);
+    (side.num_fainted_pkmn() - own).clamp(0, 5) as usize
+}
+
+pub(crate) fn record_supreme_overlord_fallen(
+    side: &mut Side,
+    side_ref: SideReference,
+    started: bool,
+    ins: &mut StateInstructions,
+) {
+    let fallen = if started { fainted_teammates(side) } else { 0 };
+    let status = PokemonVolatileStatus::FALLEN[fallen];
+    if side.volatile_statuses.contains(&status) {
+        return;
+    }
+    forget_supreme_overlord_fallen(side, side_ref, ins);
+    side.volatile_statuses.insert(status);
+    ins.instruction_list.push(Instruction::ApplyVolatileStatus(
+        ApplyVolatileStatusInstruction {
+            side_ref,
+            volatile_status: status,
+        },
+    ));
+}
+
+pub(crate) fn forget_supreme_overlord_fallen(
+    side: &mut Side,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    for status in PokemonVolatileStatus::FALLEN {
+        if side.volatile_statuses.remove_with_check(&status) {
+            ins.instruction_list.push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status: status,
+                },
+            ));
+        }
+    }
+}
+
 pub(crate) fn usable_ability(pkmn: &Pokemon) -> Abilities {
     if pkmn.transform_original.is_some() && ability_no_transform(pkmn.ability) {
         Abilities::NONE
@@ -1518,24 +1569,10 @@ pub fn ability_on_ally_use_item(
         _ => return,
     };
     run_focused_pos(state, &partner_pos, instructions, |state, ins| {
-        let p = state.get_side(&partner_pos.side).get_active();
-        p.item = Items::NONE;
-        ins.instruction_list
-            .push(Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: partner_pos.side,
-                current_item: transfer_item,
-                new_item: Items::NONE,
-            }));
+        change_held_item(state, partner_pos.side, Items::NONE, ins);
     });
     run_focused_pos(state, consumer, instructions, |state, ins| {
-        let c = state.get_side(&consumer.side).get_active();
-        c.item = transfer_item;
-        ins.instruction_list
-            .push(Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: consumer.side,
-                current_item: Items::NONE,
-                new_item: transfer_item,
-            }));
+        change_held_item(state, consumer.side, transfer_item, ins);
     });
 }
 
@@ -1840,7 +1877,34 @@ fn end_strong_weather(
     {
         return;
     }
+    let rival = state
+        .get_side_immutable(&side_ref.get_other_side())
+        .get_active_immutable();
+    if rival.hp > 0 && rival.ability == ability {
+        return;
+    }
     set_weather(state, Weather::NONE, -1, instructions);
+}
+
+#[inline]
+pub(crate) fn end_fainted_strong_weather(state: &mut State, instructions: &mut StateInstructions) {
+    if !matches!(
+        state.weather.weather_type,
+        Weather::HARSHSUN | Weather::HEAVYRAIN | Weather::DELTASTREAM
+    ) {
+        return;
+    }
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return;
+    }
+    for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+        let holder = state.get_side_immutable(&side_ref).get_active_immutable();
+        let ability = holder.ability;
+        if holder.hp == 0 {
+            end_strong_weather(state, &side_ref, 0, ability, instructions);
+        }
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -2346,6 +2410,7 @@ fn transform_into(
     if had_unburden {
         remove_unburden(side, *side_ref, instructions);
     }
+    forget_supreme_overlord_fallen(side, *side_ref, instructions);
     copy_boosts(side, side_ref, target_boosts, instructions);
     if !cfg!(any(feature = "gen4", feature = "gen5")) {
         copy_crit_volatiles(side, side_ref, target_volatiles, instructions);
@@ -2516,6 +2581,12 @@ fn ability_on_switch_in_doubles(
         },
         excluded_gas,
     );
+    if active_ability == Abilities::NONE && excluded_gas.is_none() {
+        let side = state.get_side(side_ref);
+        if side.get_active_immutable().ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(side, *side_ref, false, instructions);
+        }
+    }
     ability_on_switch_in_doubles_dispatch(
         state,
         side_ref,
@@ -3155,6 +3226,9 @@ fn ability_on_switch_in_common(
                 set_weather(state, Weather::RAIN, WEATHER_ABILITY_TURNS, instructions);
             }
         }
+        Abilities::SUPREMEOVERLORD => {
+            record_supreme_overlord_fallen(attacking_side, *side_ref, true, instructions);
+        }
         _ => {}
     }
 }
@@ -3203,14 +3277,7 @@ fn ability_before_move_impl(
         abilities
     };
     if !actor_only {
-        ability_before_move_against(
-            state,
-            choice,
-            side_ref,
-            instructions,
-            atk_ability,
-            def_ability,
-        );
+        ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
     }
 
     let attacking_side = state.get_side(side_ref);
@@ -3307,10 +3374,9 @@ fn ability_before_move_impl(
 
 #[cfg(feature = "doubles")]
 pub(crate) fn ability_before_doubles_recipient(
-    state: &mut State,
+    state: &State,
     choice: &mut Choice,
     side_ref: &SideReference,
-    instructions: &mut StateInstructions,
 ) {
     let defending_side = state.get_side_immutable(&side_ref.get_other_side());
     if !matches!(
@@ -3320,89 +3386,71 @@ pub(crate) fn ability_before_doubles_recipient(
         return;
     }
     if let Some((atk_ability, def_ability)) = move_modifier_abilities(state, side_ref) {
-        ability_before_move_against(
-            state,
-            choice,
-            side_ref,
-            instructions,
-            atk_ability,
-            def_ability,
-        );
+        ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
     }
 }
 
 fn ability_before_move_against(
-    state: &mut State,
+    state: &State,
     choice: &mut Choice,
     side_ref: &SideReference,
-    instructions: &mut StateInstructions,
     atk_ability: Abilities,
     def_ability: Abilities,
 ) {
-    let defending_side = state.get_side(&side_ref.get_other_side());
-    let defending_pkmn = defending_side.get_active();
+    let defending_pkmn = state
+        .get_side_immutable(&side_ref.get_other_side())
+        .get_active_immutable();
+    if matches!(
+        (def_ability, defending_pkmn.id),
+        (Abilities::ICEFACE, PokemonName::EISCUE)
+            | (
+                Abilities::DISGUISE,
+                PokemonName::MIMIKYU | PokemonName::MIMIKYUTOTEM
+            )
+    ) && matches!(
+        choice.category,
+        MoveCategory::Physical | MoveCategory::Special
+    ) && !ignores_target_ability_with(atk_ability, choice, &def_ability)
+    {
+        choice.blocked_by_forme = true;
+    }
+}
 
-    match def_ability {
-        Abilities::NEUTRALIZINGGAS => {}
-        Abilities::ICEFACE => {
-            if defending_pkmn.id == PokemonName::EISCUE
-                && choice.category == MoveCategory::Physical
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability)
-            {
-                choice.category = MoveCategory::Status;
-                instructions.instruction_list.push(Instruction::FormeChange(
-                    FormeChangeInstruction {
-                        side_ref: side_ref.get_other_side(),
-                        name_change: PokemonName::EISCUENOICE as i16 - defending_pkmn.id as i16,
-                    },
-                ));
-                defending_pkmn.id = PokemonName::EISCUENOICE;
-                defending_pkmn.recalculate_stats(&side_ref.get_other_side(), instructions);
-            }
-        }
-        #[cfg(not(any(feature = "gen8", feature = "gen9", feature = "champions")))]
-        Abilities::DISGUISE
-            if (choice.category == MoveCategory::Physical
-                || choice.category == MoveCategory::Special)
-                && (defending_pkmn.id == PokemonName::MIMIKYU
-                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability) =>
-        {
-            choice.base_power = 0.0;
-            instructions
-                .instruction_list
-                .push(Instruction::FormeChange(FormeChangeInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
-                }));
-            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
-        }
-        #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
-        Abilities::DISGUISE
-            if (choice.category == MoveCategory::Physical
-                || choice.category == MoveCategory::Special)
-                && (defending_pkmn.id == PokemonName::MIMIKYU
-                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability) =>
-        {
-            choice.base_power = 0.0;
-            instructions
-                .instruction_list
-                .push(Instruction::FormeChange(FormeChangeInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
-                }));
-            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
-            let dmg = cmp::min(defending_pkmn.hp, defending_pkmn.maxhp / 8);
-            instructions
-                .instruction_list
-                .push(Instruction::Damage(DamageInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    damage_amount: dmg,
-                }));
-            defending_pkmn.hp -= dmg;
-        }
-        _ => {}
+pub(crate) fn break_blocking_forme(
+    state: &mut State,
+    attacking_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let target_ref = attacking_side_ref.get_other_side();
+    let target = state.get_side(&target_ref).get_active();
+    let eiscue = target.id == PokemonName::EISCUE;
+    let broken = match target.id {
+        PokemonName::EISCUE => PokemonName::EISCUENOICE,
+        PokemonName::MIMIKYUTOTEM => PokemonName::MIMIKYUBUSTEDTOTEM,
+        _ => PokemonName::MIMIKYUBUSTED,
+    };
+    instructions
+        .instruction_list
+        .push(Instruction::FormeChange(FormeChangeInstruction {
+            side_ref: target_ref,
+            name_change: broken as i16 - target.id as i16,
+        }));
+    target.id = broken;
+    if eiscue {
+        target.recalculate_stats(&target_ref, instructions);
+    } else if cfg!(any(
+        feature = "gen8",
+        feature = "gen9",
+        feature = "champions"
+    )) {
+        let damage_amount = cmp::min(target.hp, target.maxhp / 8);
+        instructions
+            .instruction_list
+            .push(Instruction::Damage(DamageInstruction {
+                side_ref: target_ref,
+                damage_amount,
+            }));
+        target.hp -= damage_amount;
     }
 }
 
@@ -3474,6 +3522,12 @@ pub fn ability_after_damage_hit(
     let doubles_mode = is_doubles_state(state);
     let Some((atk_ability, def_ability)) = hook_abilities(state, side_ref, true) else {
         return;
+    };
+    #[cfg(feature = "doubles")]
+    let atk_ability = if choice.user_destiny_bonded {
+        Abilities::NONE
+    } else {
+        atk_ability
     };
 
     let (attacking_side, defending_side) = state.get_both_sides(side_ref);
@@ -3574,6 +3628,7 @@ pub fn ability_after_damage_hit(
                 if had_unburden {
                     remove_unburden(attacking_side, *side_ref, instructions);
                 }
+                forget_supreme_overlord_fallen(attacking_side, *side_ref, instructions);
             }
         }
         Abilities::GULPMISSILE => {
@@ -4161,7 +4216,7 @@ pub fn ability_end_of_turn(
                 }
             }
         }
-        Abilities::SOLARPOWER => {
+        Abilities::SOLARPOWER | Abilities::DRYSKIN => {
             if state.weather_is_active(&Weather::HARSHSUN) || state.weather_is_active(&Weather::SUN)
             {
                 let active_pkmn = state.get_side(side_ref).get_active();
@@ -4174,6 +4229,21 @@ pub fn ability_end_of_turn(
                             damage_amount: damage_dealt,
                         }));
                     active_pkmn.hp -= damage_dealt;
+                }
+            } else if eff_ability == Abilities::DRYSKIN
+                && (state.weather_is_active(&Weather::RAIN)
+                    || state.weather_is_active(&Weather::HEAVYRAIN))
+            {
+                let active_pkmn = state.get_side(side_ref).get_active();
+                if active_pkmn.hp < active_pkmn.maxhp {
+                    let heal_amount =
+                        cmp::min(active_pkmn.maxhp / 8, active_pkmn.maxhp - active_pkmn.hp);
+                    let ins = Instruction::Heal(HealInstruction {
+                        side_ref: side_ref.clone(),
+                        heal_amount: heal_amount,
+                    });
+                    active_pkmn.hp += heal_amount;
+                    instructions.instruction_list.push(ins);
                 }
             }
         }
@@ -4237,21 +4307,6 @@ pub fn ability_end_of_turn(
                 }
             }
         }
-        Abilities::DRYSKIN => {
-            if state.weather_is_active(&Weather::RAIN) {
-                let active_pkmn = state.get_side(side_ref).get_active();
-                if active_pkmn.hp < active_pkmn.maxhp {
-                    let heal_amount =
-                        cmp::min(active_pkmn.maxhp / 8, active_pkmn.maxhp - active_pkmn.hp);
-                    let ins = Instruction::Heal(HealInstruction {
-                        side_ref: side_ref.clone(),
-                        heal_amount: heal_amount,
-                    });
-                    active_pkmn.hp += heal_amount;
-                    instructions.instruction_list.push(ins);
-                }
-            }
-        }
         Abilities::HYDRATION => {
             if active_pkmn.status != PokemonStatus::NONE
                 && (state.weather_is_active(&Weather::RAIN)
@@ -4303,6 +4358,9 @@ pub fn ability_on_switch_in(
     let active_pkmn = attacking_side.get_active();
     let defending_pkmn = defending_side.get_active_immutable();
     if usable_ability(defending_pkmn) == Abilities::NEUTRALIZINGGAS {
+        if active_pkmn.ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(attacking_side, *side_ref, false, instructions);
+        }
         return;
     }
 
@@ -4552,6 +4610,7 @@ fn is_priority_blocked_by_foe_ability(
 
 pub(crate) fn magic_bounce_reflect(attacker_choice: &mut Choice) {
     attacker_choice.target = MoveTarget::User;
+    attacker_choice.prankster_boosted = false;
     if let Some(side_condition) = &mut attacker_choice.side_condition {
         if side_condition.target == MoveTarget::Opponent {
             side_condition.target = MoveTarget::User;
@@ -4590,6 +4649,44 @@ pub(crate) fn foe_side_magic_bounce_active(
                 || slot_volatiles(defending_side, slot)
                     .is_some_and(|vs| !is_semi_invulnerable_for_bounce(vs)))
     })
+}
+
+pub(crate) fn dark_type_blocks_prankster(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> bool {
+    if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"))
+        || !choice.prankster_boosted
+        || !choice.aims_at_opponent()
+        || matches!(
+            choice.move_id,
+            Choices::PERISHSONG | Choices::FLOWERSHIELD | Choices::TEATIME
+        )
+    {
+        return false;
+    }
+    #[cfg(feature = "doubles")]
+    if choice.ally_target {
+        return false;
+    }
+    let Some((user_ability, _)) = move_modifier_abilities(state, attacking_side_ref) else {
+        return false;
+    };
+    let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
+    user_ability == Abilities::PRANKSTER
+        && defending_side
+            .get_active_immutable()
+            .has_type(&PokemonType::DARK)
+        && !(choice.move_id == Choices::CURSE
+            && !attacking_side
+                .get_active_immutable()
+                .has_type(&PokemonType::GHOST))
+}
+
+fn absorb_attack(choice: &mut Choice) {
+    choice.remove_all_effects();
+    choice.prankster_boosted = false;
 }
 
 fn targets_defense(choice: &Choice) -> bool {
@@ -4653,21 +4750,6 @@ pub fn ability_modify_attack_being_used(
         return;
     };
     match attacking_ability {
-        #[cfg(any(
-            feature = "champions",
-            feature = "gen9",
-            feature = "gen8",
-            feature = "gen7"
-        ))]
-        Abilities::PRANKSTER => {
-            if attacker_choice.category == MoveCategory::Status
-                && defending_side
-                    .get_active_immutable()
-                    .has_type(&PokemonType::DARK)
-            {
-                attacker_choice.remove_all_effects();
-            }
-        }
         Abilities::BEADSOFRUIN if !is_doubles => {
             if attacking_pkmn.hp > 0
                 && attacker_choice.targets_special_defense()
@@ -4788,10 +4870,8 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::SUPREMEOVERLORD if !is_doubles => {
-            let fainted = attacking_side.num_fainted_pkmn()
-                - i8::from(attacking_pkmn.hp == 0 && attacking_pkmn.id != PokemonName::NONE);
             let mut boost_amount = 1.0;
-            boost_amount += 0.1 * fainted as f32;
+            boost_amount += 0.1 * supreme_overlord_fallen(attacking_side) as f32;
             attacker_choice.base_power *= boost_amount;
         }
         Abilities::ADAPTABILITY if !is_doubles => {
@@ -5188,6 +5268,13 @@ pub fn ability_modify_attack_against(
     }
 
     match target_ability {
+        Abilities::STEAMENGINE
+        | Abilities::THERMALEXCHANGE
+        | Abilities::SPICYSPRAY
+        | Abilities::WATERCOMPACTION
+        | Abilities::JUSTIFIED
+        | Abilities::RATTLED
+            if attacker_choice.category == MoveCategory::Status => {}
         Abilities::TABLETSOFRUIN if !is_doubles => {
             if attacker_choice.category == MoveCategory::Physical
                 && attacking_ability != Abilities::TABLETSOFRUIN
@@ -5236,7 +5323,7 @@ pub fn ability_modify_attack_against(
         #[cfg(not(feature = "gen4"))]
         Abilities::LIGHTNINGROD => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5255,7 +5342,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::EARTHEATER => {
             if attacker_choice.move_type == PokemonType::GROUND {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,
@@ -5345,7 +5432,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::SAPSIPPER => {
             if attacker_choice.move_type == PokemonType::GRASS {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5428,7 +5515,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::MOTORDRIVE => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5447,7 +5534,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::WINDRIDER => {
             if attacker_choice.flags.wind {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5507,7 +5594,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::FLASHFIRE => {
             if attacker_choice.move_type == PokemonType::FIRE {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.volatile_status = Some(VolatileStatus {
                     target: MoveTarget::Opponent,
                     volatile_status: PokemonVolatileStatus::FLASHFIRE,
@@ -5516,7 +5603,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::WELLBAKEDBODY => {
             if attacker_choice.move_type == PokemonType::FIRE {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.boost = Some(Boost {
                     boosts: StatBoosts {
                         attack: 0,
@@ -5604,7 +5691,7 @@ pub fn ability_modify_attack_against(
         #[cfg(not(feature = "gen4"))]
         Abilities::STORMDRAIN => {
             if attacker_choice.move_type == PokemonType::WATER {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
@@ -5660,7 +5747,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::WATERABSORB => {
             if attacker_choice.move_type == PokemonType::WATER {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,
@@ -5671,7 +5758,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::DRYSKIN => {
             if attacker_choice.move_type == PokemonType::WATER {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,
@@ -5710,7 +5797,7 @@ pub fn ability_modify_attack_against(
         }
         Abilities::VOLTABSORB => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
-                attacker_choice.remove_all_effects();
+                absorb_attack(attacker_choice);
                 attacker_choice.accuracy = 100.0;
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {

@@ -8,8 +8,20 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::LazyLock;
 
+struct MoveTable(HashMap<Choices, Choice>);
+
+impl MoveTable {
+    fn insert(&mut self, move_id: Choices, choice: Choice) {
+        assert!(
+            self.0.insert(move_id, choice).is_none(),
+            "{:?} is inserted twice",
+            move_id
+        );
+    }
+}
+
 pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
-    let mut moves: HashMap<Choices, Choice> = HashMap::new();
+    let mut moves = MoveTable(HashMap::new());
     moves.insert(
         Choices::NONE,
         Choice {
@@ -6679,6 +6691,12 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 protect: true,
                 ..Default::default()
             },
+            volatile_status: (cfg!(feature = "gen9") || cfg!(feature = "champions")).then_some(
+                VolatileStatus {
+                    target: MoveTarget::User,
+                    volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+                },
+            ),
             ..Default::default()
         },
     );
@@ -11963,8 +11981,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 ..Default::default()
             },
         );
-    }
-    if cfg!(feature = "gen4") {
+    } else if cfg!(feature = "gen4") {
         moves.insert(
             Choices::PETALDANCE,
             Choice {
@@ -13621,6 +13638,13 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 drag: true,
+                protect: cfg!(any(
+                    feature = "gen1",
+                    feature = "gen2",
+                    feature = "gen3",
+                    feature = "gen4",
+                    feature = "gen5"
+                )),
                 reflectable: true,
                 sound: true,
                 ..Default::default()
@@ -18847,6 +18871,13 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 drag: true,
+                protect: cfg!(any(
+                    feature = "gen1",
+                    feature = "gen2",
+                    feature = "gen3",
+                    feature = "gen4",
+                    feature = "gen5"
+                )),
                 reflectable: true,
                 wind: true,
                 ..Default::default()
@@ -19350,12 +19381,15 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
     );
 
     #[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
-    undo_physical_special_split(&mut moves);
+    undo_physical_special_split(&mut moves.0);
+
+    #[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
+    apply_gen1_to_gen3_modifiers(&mut moves.0);
 
     #[cfg(feature = "champions")]
-    apply_champions_modifiers(&mut moves);
+    apply_champions_modifiers(&mut moves.0);
 
-    moves
+    moves.0
 });
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -20568,12 +20602,16 @@ pub struct Choice {
 
     pub first_move: bool,
     pub sleep_talk_move: bool,
+    pub prankster_boosted: bool,
+    pub blocked_by_forme: bool,
     #[cfg(feature = "champions")]
     pub pads_contact: bool,
     #[cfg(feature = "doubles")]
     pub spread_hit: bool,
     #[cfg(feature = "doubles")]
     pub ally_target: bool,
+    #[cfg(feature = "doubles")]
+    pub user_destiny_bonded: bool,
     #[cfg(feature = "doubles")]
     pub fling_effect: FlingEffect,
 }
@@ -20666,6 +20704,18 @@ impl Choice {
                 || self.move_id == Choices::SECRETSWORD
                 || self.move_id == Choices::PSYSTRIKE)
     }
+    #[cfg(any(feature = "gen2", feature = "gen3"))]
+    pub(crate) fn add_charge_turn_boost(&mut self) {
+        if self.move_id == Choices::SKULLBASH {
+            self.boost = Some(Boost {
+                target: MoveTarget::User,
+                boosts: StatBoosts {
+                    defense: 1,
+                    ..Default::default()
+                },
+            });
+        }
+    }
     pub fn add_or_create_secondaries(&mut self, secondary: Secondary) {
         if let Some(secondaries) = &mut self.secondaries {
             secondaries.push(secondary);
@@ -20707,6 +20757,7 @@ impl Choice {
         self.volatile_status = None;
         self.side_condition = None;
         self.secondaries = None;
+        self.blocked_by_forme = false;
         #[cfg(feature = "doubles")]
         {
             self.fling_effect = FlingEffect::None;
@@ -20742,12 +20793,16 @@ impl Default for Choice {
             target: MoveTarget::Opponent,
             first_move: true,
             sleep_talk_move: false,
+            prankster_boosted: false,
+            blocked_by_forme: false,
             #[cfg(feature = "champions")]
             pads_contact: false,
             #[cfg(feature = "doubles")]
             spread_hit: false,
             #[cfg(feature = "doubles")]
             ally_target: false,
+            #[cfg(feature = "doubles")]
+            user_destiny_bonded: false,
             #[cfg(feature = "doubles")]
             fling_effect: FlingEffect::None,
         }
@@ -20775,6 +20830,70 @@ pub fn undo_physical_special_split(moves: &mut HashMap<Choices, Choice>) {
                 choice.category = MoveCategory::Special;
             }
         }
+    }
+}
+
+#[cfg(any(feature = "gen1", feature = "gen2", feature = "gen3"))]
+fn apply_gen1_to_gen3_modifiers(moves: &mut HashMap<Choices, Choice>) {
+    moves.get_mut(&Choices::BIDE).unwrap().priority = 0;
+    moves.get_mut(&Choices::DISABLE).unwrap().accuracy = 55.0;
+    moves.get_mut(&Choices::FLASH).unwrap().accuracy = 70.0;
+    moves.get_mut(&Choices::FLY).unwrap().base_power = 70.0;
+    moves.get_mut(&Choices::PSYWAVE).unwrap().accuracy = 80.0;
+    let string_shot = moves.get_mut(&Choices::STRINGSHOT).unwrap();
+    string_shot.boost.as_mut().unwrap().boosts.speed = -1;
+    moves.get_mut(&Choices::STRUGGLE).unwrap().recoil =
+        Some(if cfg!(feature = "gen1") { 0.5 } else { 0.25 });
+    moves.get_mut(&Choices::TACKLE).unwrap().base_power = 35.0;
+    moves.get_mut(&Choices::TACKLE).unwrap().accuracy = 95.0;
+    moves.get_mut(&Choices::WATERFALL).unwrap().secondaries = None;
+
+    if cfg!(feature = "gen1") {
+        for move_id in [Choices::ROAR, Choices::WHIRLWIND] {
+            let choice = moves.get_mut(&move_id).unwrap();
+            choice.priority = 0;
+            choice.flags.drag = false;
+        }
+        moves.get_mut(&Choices::WHIRLWIND).unwrap().accuracy = 85.0;
+    }
+
+    if cfg!(any(feature = "gen1", feature = "gen2")) {
+        moves.get_mut(&Choices::COUNTER).unwrap().priority = -1;
+        moves.get_mut(&Choices::DOUBLEEDGE).unwrap().recoil = Some(0.25);
+        moves.get_mut(&Choices::RAZORWIND).unwrap().accuracy = 75.0;
+        moves.get_mut(&Choices::SKYATTACK).unwrap().secondaries = None;
+    }
+
+    if cfg!(feature = "gen2") {
+        moves.get_mut(&Choices::DETECT).unwrap().priority = 2;
+        moves.get_mut(&Choices::ENDURE).unwrap().priority = 2;
+        moves.get_mut(&Choices::MIRRORCOAT).unwrap().priority = -1;
+        moves.get_mut(&Choices::PROTECT).unwrap().priority = 2;
+        moves.get_mut(&Choices::ROAR).unwrap().priority = -1;
+        moves.get_mut(&Choices::SPIDERWEB).unwrap().flags.protect = false;
+        moves.get_mut(&Choices::WHIRLWIND).unwrap().priority = -1;
+    }
+
+    if cfg!(any(feature = "gen2", feature = "gen3")) {
+        moves.get_mut(&Choices::ANCIENTPOWER).unwrap().flags.contact = true;
+        moves.get_mut(&Choices::EXTREMESPEED).unwrap().priority = 1;
+        moves.get_mut(&Choices::FEINTATTACK).unwrap().flags.contact = false;
+    }
+
+    if cfg!(feature = "gen3") {
+        moves.get_mut(&Choices::BLOCK).unwrap().flags.protect = true;
+        moves.get_mut(&Choices::CHARGE).unwrap().boost = None;
+        moves.get_mut(&Choices::COVET).unwrap().flags.contact = false;
+        moves.get_mut(&Choices::DETECT).unwrap().priority = 3;
+        moves.get_mut(&Choices::FAKEOUT).unwrap().priority = 1;
+        moves.get_mut(&Choices::FAKEOUT).unwrap().flags.contact = false;
+        moves.get_mut(&Choices::FOLLOWME).unwrap().priority = 3;
+        moves.get_mut(&Choices::HOWL).unwrap().flags.sound = false;
+        moves.get_mut(&Choices::MEANLOOK).unwrap().flags.protect = true;
+        moves.get_mut(&Choices::NATUREPOWER).unwrap().accuracy = 95.0;
+        moves.get_mut(&Choices::OVERHEAT).unwrap().flags.contact = true;
+        moves.get_mut(&Choices::PROTECT).unwrap().priority = 3;
+        moves.get_mut(&Choices::VOLTTACKLE).unwrap().secondaries = None;
     }
 }
 

@@ -2,8 +2,8 @@
 use super::abilities::Abilities;
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
-    apply_boost_focused, apply_boost_instruction, immune_to_status, push_and_apply,
-    survival_ability, unburden_ability_active,
+    apply_boost_focused, apply_boost_instruction, forme_absorbs_move, immune_to_status,
+    push_and_apply, survival_ability, unburden_ability_active,
 };
 use super::state::Terrain;
 use crate::choices::{Choice, Choices, Effect, MoveCategory, MoveTarget, Secondary, StatBoosts};
@@ -354,6 +354,15 @@ macro_rules! define_items {
 }
 
 define_items!();
+
+impl Items {
+    pub(crate) fn is_choice(self) -> bool {
+        matches!(
+            self,
+            Items::CHOICEBAND | Items::CHOICESPECS | Items::CHOICESCARF
+        )
+    }
+}
 
 #[cfg(feature = "doubles")]
 pub use doubles::*;
@@ -1139,6 +1148,7 @@ pub(super) fn change_held_item(
     if let Some(instruction) = unburden {
         push_and_apply(state, ins, instruction);
     }
+    release_choice_lock(state, &side, current_item, ins);
 }
 
 pub(super) fn activate_focused_terrain_seed(
@@ -1200,6 +1210,64 @@ pub fn get_choice_move_disable_instructions(
         }
     }
     moves_to_disable
+}
+
+fn apply_choice_lock(
+    state: &mut State,
+    side_ref: &SideReference,
+    move_id: Choices,
+    instructions: &mut StateInstructions,
+) {
+    let side = state.get_side_immutable(side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::EMBARGO)
+    {
+        return;
+    }
+    let lock =
+        get_choice_move_disable_instructions(side.get_active_immutable(), side_ref, &move_id);
+    for instruction in lock {
+        state.apply_one_instruction(&instruction);
+        instructions.instruction_list.push(instruction);
+    }
+}
+
+pub(crate) fn release_choice_lock(
+    state: &mut State,
+    side_ref: &SideReference,
+    lost_item: Items,
+    instructions: &mut StateInstructions,
+) {
+    let side = state.get_side_immutable(side_ref);
+    if !lost_item.is_choice()
+        || side.has_rampage_or_gorilla_lock()
+        || cfg!(feature = "gen4") && side.get_active_immutable().item.is_choice()
+    {
+        return;
+    }
+    state.re_enable_disabled_moves(side_ref, &mut instructions.instruction_list);
+}
+
+pub(crate) fn lock_received_choice_item(
+    state: &mut State,
+    side_ref: &SideReference,
+    choice: &Choice,
+    instructions: &mut StateInstructions,
+) {
+    let move_id = if choice.sleep_talk_move {
+        Choices::SLEEPTALK
+    } else {
+        choice.move_id
+    };
+    let active = state.get_side_immutable(side_ref).get_active_immutable();
+    if cfg!(feature = "gen4")
+        && active.item.is_choice()
+        && active.ability != Abilities::KLUTZ
+        && active.moves.into_iter().any(|known| known.id == move_id)
+    {
+        apply_choice_lock(state, side_ref, move_id, instructions);
+    }
 }
 
 fn damage_reduction_berry(
@@ -1473,11 +1541,7 @@ pub(crate) fn item_before_move_user(
             boost_berry(side_ref, state, PokemonBoostableStat::Speed, instructions)
         }
         Items::CHOICESPECS | Items::CHOICEBAND | Items::CHOICESCARF => {
-            let ins = get_choice_move_disable_instructions(active_pkmn, side_ref, &choice.move_id);
-            for i in ins {
-                state.apply_one_instruction(&i);
-                instructions.instruction_list.push(i);
-            }
+            apply_choice_lock(state, side_ref, choice.move_id, instructions)
         }
         Items::PROTECTIVEPADS => {
             #[cfg(feature = "champions")]
@@ -1657,6 +1721,8 @@ pub fn item_modify_attack_against(
     #[cfg(not(feature = "doubles"))]
     let is_doubles = false;
     match defending_side.get_active_immutable().item {
+        Items::ABSORBBULB | Items::CELLBATTERY
+            if attacking_choice.category == MoveCategory::Status => {}
         Items::ABSORBBULB => {
             if attacking_choice.move_type == PokemonType::WATER {
                 attacking_choice.add_or_create_secondaries(Secondary {
@@ -1742,6 +1808,7 @@ pub fn item_modify_attack_against(
                     &attacking_choice.move_type,
                     &defending_side.get_active_immutable(),
                 ) > 1.0
+                && !forme_absorbs_move(state, attacking_choice, attacking_side_ref)
             {
                 attacking_choice.add_or_create_secondaries(Secondary {
                     chance: 100.0,
