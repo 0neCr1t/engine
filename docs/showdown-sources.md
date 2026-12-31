@@ -421,6 +421,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `feint_clears_an_ally_shield_in_gen5_and_its_side_guard_from_gen6` | `sim/battle-actions.ts:821-845` |
 | `quick_guard_does_not_block_quick_draw_or_custap_on_a_zero_priority_move` | `data/moves.ts:14494`, `data/abilities.ts:3736` |
 | `snipe_shot_tracks_its_original_occupant_through_ally_switch` | `sim/battle.ts:2470-2487`, `data/moves.ts:17142` |
+| `tidy_up_clears_substitutes_in_all_four_positions` | `data/moves.ts:19632-19643` |
 | `legacy_cotton_spore_and_poison_gas_select_one_foe` | `data/mods/gen4/moves.ts:248,1031-1035`, `data/mods/gen5/moves.ts:153-157,625`, `data/moves.ts:2973-2985,13485-13495` |
 
 ## tests/test_doubles_kernel.rs
