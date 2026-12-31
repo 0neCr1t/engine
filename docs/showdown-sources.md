@@ -839,6 +839,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_replacement_of_a_fainted_protector_starts_without_a_protect_streak`, `test_double_replacement_clears_the_protect_streak_of_both_slots` | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 | `test_focus_punch_and_avalanche_ignore_damage_from_the_previous_turn` | `data/moves.ts:912-915,6018-6036`, `sim/battle.ts:1737-1744` |
 | `test_pivot_pause_keeps_the_damage_but_avalanche_ignores_the_replacement`, `test_a_copied_dance_keeps_the_damage_the_dancer_dealt` | `data/moves.ts:912-915,6018-6036` |
+| `test_ejected_pokemon_drops_its_pending_action_when_replaced`, `test_pivot_after_an_ejection_resumes_only_the_partner` | `sim/battle.ts:3081-3095`, `sim/battle-actions.ts:123-124`, `sim/battle-queue.ts:334-343` |
 
 ## tests/test_gen1.rs
 

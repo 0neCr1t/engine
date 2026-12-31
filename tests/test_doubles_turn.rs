@@ -15,6 +15,10 @@ use poke_engine::instruction::{
     BoostInstruction, ChangeDamageDealtDamageInstruction, ChangeStatusInstruction,
     DamageInstruction, DecrementPPInstruction, HealInstruction, Instruction, StateInstructions,
 };
+#[cfg(not(feature = "gen4"))]
+use poke_engine::instruction::{
+    SetSavedMoveTargetInstruction, SetSecondMoveSwitchOutMoveInstruction, SwitchInstruction,
+};
 use poke_engine::state::{
     ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, Side,
     SideReference, State,
@@ -346,6 +350,154 @@ fn test_pivot_suspends_and_resumes_pending_actions() {
             slot_b(side).switch_out_move_second_saved_move
         );
         assert_eq!(SlotTarget::None, slot_b(side).saved_move_target);
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+fn in_slot(index: usize, chosen: SlotChoice, other: SlotChoice) -> SideAction {
+    if index == 0 {
+        [chosen, other]
+    } else {
+        [other, chosen]
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+fn eject_state(speeds: [i16; 4], ejected: usize) -> State {
+    let mut state = doubles_state(speeds);
+    set_move(&mut state.side_one, PokemonIndex::P1, Choices::UTURN);
+    let holder = [PokemonIndex::P0, PokemonIndex::P1][ejected];
+    state.side_two.pokemon[holder].item = Items::EJECTBUTTON;
+    let reserve = &mut state.side_two.pokemon[PokemonIndex::P2];
+    reserve.replace_move(PokemonMoveIndex::M1, Choices::TACKLE);
+    reserve.speed = 130;
+    state
+}
+
+#[cfg(not(feature = "gen4"))]
+fn saved_action(side: &Side, slot: usize) -> (Choices, SlotTarget) {
+    if slot == 0 {
+        (
+            side.switch_out_move_second_saved_move,
+            side.saved_move_target,
+        )
+    } else {
+        let slot = slot_b(side);
+        (
+            slot.switch_out_move_second_saved_move,
+            slot.saved_move_target,
+        )
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn test_ejected_pokemon_drops_its_pending_action_when_replaced() {
+    for ejected in [0, 1] {
+        let mut speeds = [60, 110, 105, 105];
+        speeds[2 + ejected] = 50;
+        let mut state = eject_state(speeds, ejected);
+        let reserve = slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None);
+        let pass = [SlotChoice::NONE; 2];
+        let paused = run(
+            &mut state,
+            [tackle(ejected), SlotChoice::NONE],
+            in_slot(ejected, tackle(0), boost()),
+        );
+        let mut paused = after(&state, &paused[0]);
+        assert_eq!(
+            (Choices::TACKLE, SlotTarget::Foe(0)),
+            saved_action(&paused.side_two, ejected)
+        );
+
+        let replaced = run(
+            &mut paused,
+            pass,
+            in_slot(ejected, reserve, SlotChoice::NONE),
+        );
+
+        let mut expected = vec![
+            Instruction::SetSideTwoMoveSecondSwitchOutMove(SetSecondMoveSwitchOutMoveInstruction {
+                previous_choice: Choices::TACKLE,
+                new_choice: Choices::NONE,
+            }),
+            Instruction::SetSavedMoveTarget(SetSavedMoveTargetInstruction {
+                side_ref: S2,
+                last_used: false,
+                new_target: SlotTarget::None.code(),
+                previous_target: SlotTarget::Foe(0).code(),
+            }),
+            Instruction::ToggleSideTwoForceSwitch,
+            Instruction::Switch(SwitchInstruction {
+                side_ref: S2,
+                previous_index: [PokemonIndex::P0, PokemonIndex::P1][ejected],
+                next_index: PokemonIndex::P2,
+            }),
+        ];
+        if ejected == 1 {
+            expected.insert(0, Instruction::SwapSlots(S2));
+            expected.push(Instruction::SwapSlots(S2));
+        }
+        assert_eq!(1, replaced.len());
+        assert_eq!(expected, replaced[0].instruction_list);
+
+        let mut next_turn = after(&paused, &replaced[0]);
+        let pivoted = run(
+            &mut next_turn,
+            [boost(), third(SlotTarget::Foe(1 - ejected))],
+            in_slot(ejected, tackle(0), boost()),
+        );
+        let mut pivoted = after(&next_turn, &pivoted[0]);
+        let resumed = run(&mut pivoted, [SlotChoice::NONE, reserve], pass);
+        assert_eq!(vec![(S2, 1 - ejected), (S1, 0)], boost_order(&resumed[0]));
+        assert!(!resumed[0]
+            .instruction_list
+            .iter()
+            .any(|i| matches!(i, Instruction::Damage(d) if d.side_ref == S1)));
+    }
+}
+
+#[cfg(not(feature = "gen4"))]
+#[test]
+fn test_pivot_after_an_ejection_resumes_only_the_partner() {
+    for ejected in [0, 1] {
+        let partner = 1 - ejected;
+        let mut state = eject_state([120, 110, 105, 95], ejected);
+        let reserve = slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None);
+        let pass = [SlotChoice::NONE; 2];
+        let paused = run(
+            &mut state,
+            [tackle(ejected), third(SlotTarget::Foe(partner))],
+            in_slot(ejected, tackle(0), boost()),
+        );
+        let mut paused = after(&state, &paused[0]);
+
+        let replaced = run(
+            &mut paused,
+            pass,
+            in_slot(ejected, reserve, SlotChoice::NONE),
+        );
+
+        let mut pivoted = after(&paused, &replaced[0]);
+        assert!(slot_b(&pivoted.side_one).force_switch);
+        assert_eq!(
+            (Choices::NONE, SlotTarget::None),
+            saved_action(&pivoted.side_two, ejected)
+        );
+        assert_eq!(
+            (
+                [Choices::SWORDSDANCE, Choices::IRONDEFENSE][partner],
+                SlotTarget::None
+            ),
+            saved_action(&pivoted.side_two, partner)
+        );
+
+        let resumed = run(&mut pivoted, [SlotChoice::NONE, reserve], pass);
+        assert_eq!(vec![(S2, partner)], boost_order(&resumed[0]));
+        assert!(!resumed[0]
+            .instruction_list
+            .iter()
+            .any(|i| matches!(i, Instruction::Damage(d) if d.side_ref == S1)));
     }
 }
 
