@@ -9,8 +9,8 @@ use poke_engine::instruction::ChangeSideConditionInstruction;
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
     ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, DamageInstruction,
-    DecrementFutureSightInstruction, DecrementWishInstruction, EnableMoveInstruction,
-    HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    DecrementFutureSightInstruction, DecrementWishInstruction, DisableMoveInstruction,
+    EnableMoveInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetSecondMoveSwitchOutMoveInstruction, SetSleepTurnsInstruction, StateInstructions,
     SwitchInstruction, ToggleBatonPassingInstruction,
 };
@@ -1408,4 +1408,144 @@ fn test_future_sight_hits_after_the_residuals_of_each_pokemon() {
         ]),
         branches
     );
+}
+
+fn state_with_four_moves() -> State {
+    let mut state = state_with_speeds(200, 100);
+    for side in [&mut state.side_one, &mut state.side_two] {
+        set_hp(side, 500, 500);
+        for (slot, id) in [
+            (PokemonMoveIndex::M0, Choices::SPLASH),
+            (PokemonMoveIndex::M1, Choices::TACKLE),
+            (PokemonMoveIndex::M2, Choices::POUND),
+            (PokemonMoveIndex::M3, Choices::WATERGUN),
+        ] {
+            side.get_active().replace_move(slot, id);
+        }
+    }
+    state
+}
+
+const LOCKABLE_MOVES: [PokemonMoveIndex; 3] = [
+    PokemonMoveIndex::M1,
+    PokemonMoveIndex::M2,
+    PokemonMoveIndex::M3,
+];
+
+fn disable_lockable_moves(side_ref: SideReference) -> [Instruction; 3] {
+    LOCKABLE_MOVES.map(|move_index| {
+        Instruction::DisableMove(DisableMoveInstruction {
+            side_ref,
+            move_index,
+        })
+    })
+}
+
+fn enable_lockable_moves(side_ref: SideReference) -> [Instruction; 3] {
+    LOCKABLE_MOVES.map(|move_index| {
+        Instruction::EnableMove(EnableMoveInstruction {
+            side_ref,
+            move_index,
+        })
+    })
+}
+
+fn move_changes(state: &mut State, branches: &[StateInstructions]) -> Vec<Instruction> {
+    assert_eq!(branches.len(), 1);
+    let before = format!("{:?}", state);
+    state.apply_instructions(&branches[0].instruction_list);
+    state.reverse_instructions(&branches[0].instruction_list);
+    assert_eq!(format!("{:?}", state), before);
+    state.apply_instructions(&branches[0].instruction_list);
+    branches[0]
+        .instruction_list
+        .iter()
+        .filter(|instruction| {
+            matches!(
+                instruction,
+                Instruction::ChangeItem(_)
+                    | Instruction::DisableMove(_)
+                    | Instruction::EnableMove(_)
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+fn usable_moves(state: &State) -> [usize; 2] {
+    let (one, two) = state.get_all_options();
+    [one, two].map(|options| {
+        options
+            .iter()
+            .filter(|option| matches!(option, MoveChoice::Move(_)))
+            .count()
+    })
+}
+
+#[test]
+fn test_gen3_choice_band_lock_follows_the_item() {
+    let change = |side_ref, current_item, new_item| {
+        Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref,
+            current_item,
+            new_item,
+        })
+    };
+    let (band, none) = (Items::CHOICEBAND, Items::NONE);
+    let (one, two) = (SideReference::SideOne, SideReference::SideTwo);
+    for taker in [Choices::KNOCKOFF, Choices::THIEF, Choices::TRICK] {
+        let mut state = state_with_four_moves();
+        state.side_one.get_active().item = band;
+        for slot in LOCKABLE_MOVES {
+            state.side_one.get_active().moves[&slot].disabled = true;
+        }
+
+        let branches = generate_with_moves(&mut state, Choices::SPLASH, taker);
+
+        let mut expected = match taker {
+            Choices::KNOCKOFF => vec![change(one, band, none)],
+            Choices::THIEF => vec![change(one, band, none), change(two, none, band)],
+            _ => vec![change(two, none, band), change(one, band, none)],
+        };
+        expected.extend(enable_lockable_moves(one));
+        let receiver_locks = taker != Choices::KNOCKOFF;
+        if receiver_locks {
+            expected.extend(disable_lockable_moves(two));
+        }
+        assert_eq!(move_changes(&mut state, &branches), expected, "{taker:?}");
+        let receiver = if receiver_locks { 1 } else { 4 };
+        assert_eq!(usable_moves(&state), [4, receiver], "{taker:?}");
+    }
+
+    let mut state = state_with_four_moves();
+    state.side_one.get_active().item = band;
+
+    let branches = generate_with_moves(&mut state, Choices::TRICK, Choices::SPLASH);
+
+    let mut expected = disable_lockable_moves(one).to_vec();
+    expected.extend([change(one, band, none), change(two, none, band)]);
+    expected.extend(enable_lockable_moves(one));
+    expected.extend(disable_lockable_moves(two));
+    assert_eq!(move_changes(&mut state, &branches), expected);
+    assert_eq!(usable_moves(&state), [4, 1]);
+
+    let mut state = state_with_four_moves();
+    state.side_two.get_active().item = band;
+    let sleeper = state.side_one.get_active();
+    sleeper.status = PokemonStatus::SLEEP;
+    sleeper.rest_turns = 2;
+    for (slot, id) in [
+        (PokemonMoveIndex::M1, Choices::TRICK),
+        (PokemonMoveIndex::M2, Choices::NONE),
+        (PokemonMoveIndex::M3, Choices::NONE),
+    ] {
+        sleeper.replace_move(slot, id);
+    }
+
+    let branches = generate_with_moves(&mut state, Choices::SLEEPTALK, Choices::SPLASH);
+
+    let mut expected = vec![change(one, none, band), change(two, band, none)];
+    expected.extend(disable_lockable_moves(one));
+    assert_eq!(move_changes(&mut state, &branches), expected);
+    assert_eq!(usable_moves(&state), [1, 4]);
 }

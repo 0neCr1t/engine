@@ -36,8 +36,8 @@ use crate::engine::generate_instructions::{
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, custap_can_activate,
-    eject_pack_branches, quick_claw_probability, safety_goggles_applies, update_doubles_item,
-    AfterHitItemBranch, Items,
+    eject_pack_branches, quick_claw_probability, release_choice_lock, safety_goggles_applies,
+    update_doubles_item, AfterHitItemBranch, Items,
 };
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain};
 use crate::instruction::{
@@ -1176,6 +1176,7 @@ fn finalize_move_branch(
                         new_item: Items::NONE,
                     }),
                 );
+                release_choice_lock(state, &actor.side, item, ins);
             }
         });
     }

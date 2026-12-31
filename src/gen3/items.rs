@@ -1,5 +1,6 @@
 #![allow(unused_variables)]
 use super::generate_instructions::{add_remove_status_instructions, apply_boost_instruction};
+use super::state::PokemonVolatileStatus;
 use crate::choices::{Choice, Choices, MoveCategory};
 use crate::define_enum_with_from_str;
 use crate::instruction::{
@@ -198,6 +199,56 @@ pub fn get_choice_move_disable_instructions(
     moves_to_disable
 }
 
+fn apply_choice_lock(
+    state: &mut State,
+    side_ref: &SideReference,
+    move_id: Choices,
+    instructions: &mut StateInstructions,
+) {
+    let active = state.get_side_immutable(side_ref).get_active_immutable();
+    let lock = get_choice_move_disable_instructions(active, side_ref, &move_id);
+    for instruction in lock {
+        state.apply_one_instruction(&instruction);
+        instructions.instruction_list.push(instruction);
+    }
+}
+
+pub fn release_choice_lock(
+    state: &mut State,
+    side_ref: &SideReference,
+    lost_item: Items,
+    instructions: &mut StateInstructions,
+) {
+    let side = state.get_side_immutable(side_ref);
+    if lost_item != Items::CHOICEBAND
+        || side.get_active_immutable().item == Items::CHOICEBAND
+        || side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+    {
+        return;
+    }
+    state.re_enable_disabled_moves(side_ref, &mut instructions.instruction_list);
+}
+
+pub fn lock_received_choice_item(
+    state: &mut State,
+    side_ref: &SideReference,
+    choice: &Choice,
+    instructions: &mut StateInstructions,
+) {
+    let move_id = if choice.sleep_talk_move {
+        Choices::SLEEPTALK
+    } else {
+        choice.move_id
+    };
+    let active = state.get_side_immutable(side_ref).get_active_immutable();
+    if active.item == Items::CHOICEBAND && active.moves.into_iter().any(|known| known.id == move_id)
+    {
+        apply_choice_lock(state, side_ref, move_id, instructions);
+    }
+}
+
 fn lum_berry(
     side_ref: &SideReference,
     attacking_side: &mut Side,
@@ -302,13 +353,7 @@ pub fn item_before_move(
     let active_pkmn = attacking_side.get_active();
     let defending_pkmn = defending_side.get_active();
     match active_pkmn.item {
-        Items::CHOICEBAND => {
-            let ins = get_choice_move_disable_instructions(active_pkmn, side_ref, &choice.move_id);
-            for i in ins {
-                state.apply_one_instruction(&i);
-                instructions.instruction_list.push(i);
-            }
-        }
+        Items::CHOICEBAND => apply_choice_lock(state, side_ref, choice.move_id, instructions),
         _ => {}
     }
 }

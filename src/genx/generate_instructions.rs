@@ -6542,14 +6542,8 @@ fn release_disabled_rampage(
     let side = state.get_side_immutable(side_ref);
     let active = side.get_active_immutable();
     if side.volatile_status_durations.timed[DISABLE_TIMER] != 0
-        && !side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
-        && active.ability != Abilities::GORILLATACTICS
-        && !matches!(
-            active.item,
-            Items::CHOICEBAND | Items::CHOICESPECS | Items::CHOICESCARF
-        )
+        && !side.has_rampage_or_gorilla_lock()
+        && !active.item.is_choice()
     {
         state.re_enable_disabled_moves(side_ref, &mut incoming_instructions.instruction_list);
     }

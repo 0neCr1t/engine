@@ -20,7 +20,9 @@ use super::generate_instructions::{
 use super::generate_instructions::{
     apply_boost_focused, damage_after_survival, doubles_active_is_grounded, Gen4FocusSash,
 };
-use super::items::{get_choice_move_disable_instructions, Items};
+use super::items::{
+    get_choice_move_disable_instructions, lock_received_choice_item, release_choice_lock, Items,
+};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
@@ -882,13 +884,20 @@ pub fn choice_after_damage_hit(
                 && defender_active.item != Items::NONE
                 && !hit_sub
             {
+                let defender_item = defender_active.item;
                 let instruction = Instruction::ChangeItem(ChangeItemInstruction {
                     side_ref: attacking_side_ref.get_other_side(),
-                    current_item: defender_active.item,
+                    current_item: defender_item,
                     new_item: Items::NONE,
                 });
                 instructions.instruction_list.push(instruction);
                 defender_active.item = Items::NONE;
+                release_choice_lock(
+                    state,
+                    &attacking_side_ref.get_other_side(),
+                    defender_item,
+                    instructions,
+                );
             }
         }
         Choices::THIEF => {
@@ -916,6 +925,14 @@ pub fn choice_after_damage_hit(
                 });
                 instructions.instruction_list.push(instruction);
                 attacker_active.item = defender_item;
+
+                release_choice_lock(
+                    state,
+                    &attacking_side_ref.get_other_side(),
+                    defender_item,
+                    instructions,
+                );
+                lock_received_choice_item(state, attacking_side_ref, choice, instructions);
             }
         }
         Choices::CLEARSMOG => {
@@ -1649,27 +1666,39 @@ pub fn choice_special_effect(
             };
             #[cfg(not(feature = "doubles"))]
             let removable = defender.item_can_be_removed();
-            if attacker_item == defender_item || !removable || defender_has_sub {
+            if !removable || defender_has_sub {
                 return;
             }
-            let change_attacker_item_instruction = Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: *attacking_side_ref,
-                current_item: attacker_item,
-                new_item: defender_item,
-            });
-            let change_defender_item_instruction = Instruction::ChangeItem(ChangeItemInstruction {
-                side_ref: attacking_side_ref.get_other_side(),
-                current_item: defender_item,
-                new_item: attacker_item,
-            });
-            attacker.item = defender_item;
-            defender.item = attacker_item;
-            instructions
-                .instruction_list
-                .push(change_attacker_item_instruction);
-            instructions
-                .instruction_list
-                .push(change_defender_item_instruction);
+            if attacker_item != defender_item {
+                let change_attacker_item_instruction =
+                    Instruction::ChangeItem(ChangeItemInstruction {
+                        side_ref: *attacking_side_ref,
+                        current_item: attacker_item,
+                        new_item: defender_item,
+                    });
+                let change_defender_item_instruction =
+                    Instruction::ChangeItem(ChangeItemInstruction {
+                        side_ref: attacking_side_ref.get_other_side(),
+                        current_item: defender_item,
+                        new_item: attacker_item,
+                    });
+                attacker.item = defender_item;
+                defender.item = attacker_item;
+                instructions
+                    .instruction_list
+                    .push(change_attacker_item_instruction);
+                instructions
+                    .instruction_list
+                    .push(change_defender_item_instruction);
+            }
+            release_choice_lock(state, attacking_side_ref, attacker_item, instructions);
+            release_choice_lock(
+                state,
+                &attacking_side_ref.get_other_side(),
+                defender_item,
+                instructions,
+            );
+            lock_received_choice_item(state, attacking_side_ref, choice, instructions);
         }
         Choices::SUNNYDAY => {
             if state.weather.weather_type != Weather::SUN
@@ -2985,6 +3014,7 @@ fn choice_special_effect_doubles(
                     current_item: Items::NONE,
                     new_item: item,
                 }));
+            release_choice_lock(state, attacking_side_ref, item, instructions);
             true
         }
         Choices::HEALBELL | Choices::AROMATHERAPY => {

@@ -12,7 +12,7 @@ use super::generate_instructions::{
 };
 #[cfg(feature = "doubles")]
 use super::items::{ability_shield_active, activate_mirror_herb, has_ability_shield};
-use super::items::{get_choice_move_disable_instructions, Items};
+use super::items::{get_choice_move_disable_instructions, release_choice_lock, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
@@ -1506,6 +1506,7 @@ pub fn ability_on_ally_use_item(
                 current_item: transfer_item,
                 new_item: Items::NONE,
             }));
+        release_choice_lock(state, &partner_pos.side, transfer_item, ins);
     });
     run_focused_pos(state, consumer, instructions, |state, ins| {
         let c = state.get_side(&consumer.side).get_active();
@@ -3495,22 +3496,24 @@ pub fn ability_after_damage_hit(
                 && defending_pkmn.item_can_be_removed()
                 && active_pkmn.item == Items::NONE
             {
+                let stolen_item = defending_pkmn.item;
                 instructions.instruction_list.push(Instruction::ChangeItem(
                     ChangeItemInstruction {
                         side_ref: *side_ref,
                         current_item: active_pkmn.item,
-                        new_item: defending_pkmn.item,
+                        new_item: stolen_item,
                     },
                 ));
-                active_pkmn.item = defending_pkmn.item;
+                active_pkmn.item = stolen_item;
                 instructions.instruction_list.push(Instruction::ChangeItem(
                     ChangeItemInstruction {
                         side_ref: side_ref.get_other_side(),
-                        current_item: defending_pkmn.item,
+                        current_item: stolen_item,
                         new_item: Items::NONE,
                     },
                 ));
                 defending_pkmn.item = Items::NONE;
+                release_choice_lock(state, &side_ref.get_other_side(), stolen_item, instructions);
             }
         }
         Abilities::MOXIE | Abilities::CHILLINGNEIGH | Abilities::ASONEGLASTRIER => {
