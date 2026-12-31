@@ -6,7 +6,7 @@ use super::damage_calc::{calculate_damage, has_fixed_damage, DamageRolls};
 use super::state::{MoveChoice, PokemonVolatileStatus};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, MultiHitMove, Secondary,
-    Status, VolatileStatus,
+    Status, VolatileStatus, MOVES,
 };
 use crate::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeDamageDealtDamageInstruction,
@@ -14,7 +14,6 @@ use crate::instruction::{
     ChangeStatusInstruction, DamageInstruction, DecrementPPInstruction,
     DecrementRestTurnsInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetSleepTurnsInstruction, StateInstructions, SwitchInstruction,
-    ToggleDamageDealtHitSubstituteInstruction,
 };
 use crate::state::{
     PartialTrapLock, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
@@ -30,86 +29,155 @@ fn chance_to_wake_up(turns_asleep: i8) -> f32 {
     1.0 / cmp::max(MAX_SLEEP_TURNS - turns_asleep, 1) as f32
 }
 
-fn reset_damage_dealt(
-    side: &Side,
-    side_reference: &SideReference,
+fn last_damage_changes(state: &State, owner: SideReference, damage: i16) -> Vec<Instruction> {
+    if !state.use_damage_dealt {
+        return Vec::new();
+    }
+    [(owner, damage), (owner.get_other_side(), 0)]
+        .iter()
+        .filter_map(|&(side_ref, damage)| {
+            let previous = state.get_side_immutable(&side_ref).damage_dealt.damage;
+            (previous != damage).then(|| {
+                Instruction::ChangeDamageDealtDamage(ChangeDamageDealtDamageInstruction {
+                    side_ref,
+                    damage_change: damage - previous,
+                })
+            })
+        })
+        .collect()
+}
+
+fn set_last_damage(
+    state: &mut State,
+    owner: SideReference,
+    damage: i16,
     incoming_instructions: &mut StateInstructions,
 ) {
-    if side.damage_dealt.damage != 0 {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::ChangeDamageDealtDamage(
-                ChangeDamageDealtDamageInstruction {
-                    side_ref: *side_reference,
-                    damage_change: 0 - side.damage_dealt.damage,
-                },
-            ));
-    }
-    if side.damage_dealt.move_category != MoveCategory::Physical {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::ChangeDamageDealtMoveCatagory(
-                ChangeDamageDealtMoveCategoryInstruction {
-                    side_ref: *side_reference,
-                    move_category: MoveCategory::Physical,
-                    previous_move_category: side.damage_dealt.move_category,
-                },
-            ));
-    }
-    if side.damage_dealt.hit_substitute {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::ToggleDamageDealtHitSubstitute(
-                ToggleDamageDealtHitSubstituteInstruction {
-                    side_ref: *side_reference,
-                },
-            ));
+    for instruction in last_damage_changes(state, owner, damage) {
+        state.apply_one_instruction(&instruction);
+        incoming_instructions.instruction_list.push(instruction);
     }
 }
 
-fn set_damage_dealt(
-    attacking_side: &mut Side,
-    attacking_side_ref: &SideReference,
-    damage_dealt: i16,
+fn keeps_last_damage(move_id: Choices) -> bool {
+    matches!(
+        move_id,
+        Choices::CONFUSERAY
+            | Choices::CONVERSION
+            | Choices::COUNTER
+            | Choices::FOCUSENERGY
+            | Choices::GLARE
+            | Choices::HAZE
+            | Choices::LEECHSEED
+            | Choices::LIGHTSCREEN
+            | Choices::MIMIC
+            | Choices::MIST
+            | Choices::POISONGAS
+            | Choices::POISONPOWDER
+            | Choices::RECOVER
+            | Choices::REFLECT
+            | Choices::REST
+            | Choices::SOFTBOILED
+            | Choices::SPLASH
+            | Choices::STUNSPORE
+            | Choices::SUBSTITUTE
+            | Choices::SUPERSONIC
+            | Choices::TELEPORT
+            | Choices::THUNDERWAVE
+            | Choices::TOXIC
+            | Choices::TRANSFORM
+    )
+}
+
+fn is_counterable(move_data: &Choice) -> bool {
+    matches!(
+        move_data.move_type,
+        PokemonType::NORMAL | PokemonType::FIGHTING
+    ) && move_data.move_id != Choices::COUNTER
+        && (move_data.base_power > 0.0
+            || matches!(
+                move_data.move_id,
+                Choices::SEISMICTOSS | Choices::SONICBOOM | Choices::SUPERFANG
+            ))
+}
+
+fn record_used_move(
+    state: &mut State,
     choice: &Choice,
-    hit_substitute: bool,
+    attacking_side_ref: &SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
-    if attacking_side.damage_dealt.damage != damage_dealt {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::ChangeDamageDealtDamage(
-                ChangeDamageDealtDamageInstruction {
-                    side_ref: *attacking_side_ref,
-                    damage_change: damage_dealt - attacking_side.damage_dealt.damage,
-                },
-            ));
-        attacking_side.damage_dealt.damage = damage_dealt;
+    if !state.use_damage_dealt {
+        return;
+    }
+    let move_data = &MOVES[&choice.move_id];
+    let charging = move_data.flags.charge && choice.category == MoveCategory::Status;
+    if !charging && !keeps_last_damage(choice.move_id) {
+        set_last_damage(state, *attacking_side_ref, 0, incoming_instructions);
     }
 
-    if attacking_side.damage_dealt.move_category != choice.category {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::ChangeDamageDealtMoveCatagory(
-                ChangeDamageDealtMoveCategoryInstruction {
-                    side_ref: *attacking_side_ref,
-                    move_category: choice.category,
-                    previous_move_category: attacking_side.damage_dealt.move_category,
-                },
-            ));
-        attacking_side.damage_dealt.move_category = choice.category;
+    let move_category = if is_counterable(move_data) {
+        MoveCategory::Physical
+    } else {
+        MoveCategory::Status
+    };
+    let previous_move_category = state
+        .get_side_immutable(attacking_side_ref)
+        .damage_dealt
+        .move_category;
+    if previous_move_category != move_category {
+        let instruction =
+            Instruction::ChangeDamageDealtMoveCatagory(ChangeDamageDealtMoveCategoryInstruction {
+                side_ref: *attacking_side_ref,
+                move_category,
+                previous_move_category,
+            });
+        state.apply_one_instruction(&instruction);
+        incoming_instructions.instruction_list.push(instruction);
     }
+}
 
-    if attacking_side.damage_dealt.hit_substitute != hit_substitute {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::ToggleDamageDealtHitSubstitute(
-                ToggleDamageDealtHitSubstituteInstruction {
-                    side_ref: *attacking_side_ref,
-                },
-            ));
-        attacking_side.damage_dealt.hit_substitute = hit_substitute;
+fn counter_damage(
+    state: &State,
+    attacking_side_ref: &SideReference,
+    defender_choice: &Choice,
+) -> (i16, i16) {
+    let defending_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    if defender_choice.move_id == Choices::COUNTER
+        || defending_side.damage_dealt.move_category != MoveCategory::Physical
+        || defending_side.is_semi_invulnerable()
+    {
+        return (0, 0);
     }
+    let last_damage = state.side_one.damage_dealt.damage + state.side_two.damage_dealt.damage;
+    let damage = last_damage.saturating_mul(2);
+    (damage, damage)
+}
+
+fn self_destruct(
+    state: &State,
+    choice: &Choice,
+    attacking_side_ref: &SideReference,
+) -> Option<Instruction> {
+    let damage_amount = state
+        .get_side_immutable(attacking_side_ref)
+        .get_active_immutable()
+        .hp;
+    (matches!(choice.move_id, Choices::EXPLOSION | Choices::SELFDESTRUCT) && damage_amount > 0)
+        .then(|| {
+            Instruction::Damage(DamageInstruction {
+                side_ref: *attacking_side_ref,
+                damage_amount,
+            })
+        })
+}
+
+fn substitute_broke(state: &State, attacking_side_ref: &SideReference, hit_sub: bool) -> bool {
+    hit_sub
+        && !state
+            .get_side_immutable(&attacking_side_ref.get_other_side())
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
 }
 
 pub fn generate_instructions_from_switch(
@@ -218,7 +286,6 @@ fn repeat_partial_trap(
         choice,
         lock.damage,
         &attacking_side_ref,
-        false,
         &mut incoming_instructions,
     );
     let (attacking_side, target_side) = state.get_both_sides_immutable(&attacking_side_ref);
@@ -265,9 +332,15 @@ fn get_instructions_from_volatile_statuses(
 
     let side = state.get_side(&target_side);
     let affected_pkmn = side.get_active_immutable();
+    let mut blocking_volatiles = side.volatile_statuses.clone();
+    if volatile_status.volatile_status == PokemonVolatileStatus::CONFUSION
+        && attacker_choice.category != MoveCategory::Status
+    {
+        blocking_volatiles.remove(&PokemonVolatileStatus::SUBSTITUTE);
+    }
     if affected_pkmn.volatile_status_can_be_applied(
         &volatile_status.volatile_status,
-        &side.volatile_statuses,
+        &blocking_volatiles,
         attacker_choice.first_move,
     ) {
         let ins = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
@@ -572,12 +645,17 @@ fn get_instructions_from_secondaries(
     side_reference: &SideReference,
     incoming_instructions: StateInstructions,
     hit_sub: bool,
+    sub_broke: bool,
 ) -> Vec<StateInstructions> {
     let mut return_instruction_list = Vec::with_capacity(4);
     return_instruction_list.push(incoming_instructions);
 
     for secondary in secondaries {
-        if secondary.target == MoveTarget::Opponent && hit_sub {
+        if secondary.target == MoveTarget::Opponent
+            && hit_sub
+            && (sub_broke
+                || secondary.effect != Effect::VolatileStatus(PokemonVolatileStatus::CONFUSION))
+        {
             continue;
         }
         let secondary_percent_hit = (secondary.chance / 100.0).min(1.0);
@@ -725,6 +803,14 @@ fn check_move_hit_or_miss(
     if percent_hit < 1.0 {
         let mut move_missed_instruction = incoming_instructions.clone();
         move_missed_instruction.update_percentage(1.0 - percent_hit);
+        if percent_hit > 0.0 {
+            move_missed_instruction
+                .instruction_list
+                .extend(last_damage_changes(state, *attacking_side_ref, 0));
+        }
+        move_missed_instruction
+            .instruction_list
+            .extend(self_destruct(state, choice, attacking_side_ref));
         if let Some(crash_fraction) = choice.crash {
             let crash_amount = (attacking_pokemon.maxhp as f32 * crash_fraction) as i16;
             let crash_instruction = Instruction::Damage(DamageInstruction {
@@ -747,7 +833,6 @@ fn generate_instructions_from_damage(
     choice: &Choice,
     calculated_damage: i16,
     attacking_side_ref: &SideReference,
-    should_use_damage_dealt: bool,
     mut incoming_instructions: &mut StateInstructions,
 ) -> bool {
     let mut hit_sub = false;
@@ -772,12 +857,14 @@ fn generate_instructions_from_damage(
 
     let percent_hit = (choice.accuracy / 100.0).min(1.0);
     if percent_hit > 0.0 {
-        let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
+        let defending_side = state.get_side(&attacking_side_ref.get_other_side());
         let damage_dealt;
+        let last_damage;
         if defending_side
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
         {
+            last_damage = calculated_damage;
             damage_dealt = cmp::min(calculated_damage, defending_side.substitute_health);
             let substitute_damage_dealt = cmp::min(calculated_damage, damage_dealt);
             let substitute_instruction = Instruction::DamageSubstitute(DamageInstruction {
@@ -788,17 +875,6 @@ fn generate_instructions_from_damage(
             incoming_instructions
                 .instruction_list
                 .push(substitute_instruction);
-
-            if should_use_damage_dealt {
-                set_damage_dealt(
-                    attacking_side,
-                    attacking_side_ref,
-                    damage_dealt,
-                    choice,
-                    true,
-                    &mut incoming_instructions,
-                );
-            }
 
             if defending_side
                 .volatile_statuses
@@ -822,6 +898,7 @@ fn generate_instructions_from_damage(
         } else {
             let defending_pokemon = defending_side.get_active();
             damage_dealt = cmp::min(calculated_damage, defending_pokemon.hp);
+            last_damage = damage_dealt;
             if damage_dealt != 0 {
                 let damage_instruction = Instruction::Damage(DamageInstruction {
                     side_ref: attacking_side_ref.get_other_side(),
@@ -831,22 +908,27 @@ fn generate_instructions_from_damage(
                 incoming_instructions
                     .instruction_list
                     .push(damage_instruction);
-                if should_use_damage_dealt {
-                    set_damage_dealt(
-                        attacking_side,
-                        attacking_side_ref,
-                        damage_dealt,
-                        choice,
-                        false,
-                        &mut incoming_instructions,
-                    );
-                }
             }
         }
+        set_last_damage(
+            state,
+            *attacking_side_ref,
+            last_damage,
+            incoming_instructions,
+        );
+        if substitute_broke(state, attacking_side_ref, hit_sub) {
+            return hit_sub;
+        }
 
-        let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
         if let Some(drain_fraction) = choice.drain {
             let drain_amount = (damage_dealt as f32 * drain_fraction) as i16;
+            set_last_damage(
+                state,
+                *attacking_side_ref,
+                cmp::max(drain_amount, 1),
+                incoming_instructions,
+            );
+            let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
             let heal_amount =
                 cmp::min(drain_amount, attacking_pokemon.maxhp - attacking_pokemon.hp);
             if heal_amount != 0 {
@@ -1107,14 +1189,47 @@ fn generate_instructions_from_existing_status_conditions(
             damage_dealt /= 2.0;
         }
 
-        let damage_dealt = cmp::min(damage_dealt as i16, attacker_active.hp);
-        let damage_instruction = Instruction::Damage(DamageInstruction {
-            side_ref: *attacking_side_ref,
-            damage_amount: damage_dealt,
-        });
+        let damage_dealt = damage_dealt as i16;
+        let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
+        if !attacking_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+        {
+            hit_yourself_instruction
+                .instruction_list
+                .push(Instruction::Damage(DamageInstruction {
+                    side_ref: *attacking_side_ref,
+                    damage_amount: cmp::min(damage_dealt, attacking_side.get_active_immutable().hp),
+                }));
+        } else if defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+        {
+            let substitute_damage = cmp::min(damage_dealt, defending_side.substitute_health);
+            hit_yourself_instruction
+                .instruction_list
+                .push(Instruction::DamageSubstitute(DamageInstruction {
+                    side_ref: attacking_side_ref.get_other_side(),
+                    damage_amount: substitute_damage,
+                }));
+            if substitute_damage == defending_side.substitute_health {
+                hit_yourself_instruction
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: attacking_side_ref.get_other_side(),
+                            volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+                        },
+                    ));
+            }
+        }
         hit_yourself_instruction
             .instruction_list
-            .push(damage_instruction);
+            .extend(last_damage_changes(
+                state,
+                *attacking_side_ref,
+                damage_dealt,
+            ));
         hit_yourself_instruction
             .instruction_list
             .extend(attacking_side.partial_trap_lock_change(*attacking_side_ref, None));
@@ -1124,6 +1239,7 @@ fn generate_instructions_from_existing_status_conditions(
         incoming_instructions.update_percentage(0.50);
     }
 
+    let attacking_side = state.get_side_immutable(attacking_side_ref);
     if attacking_side.get_active_immutable().status == PokemonStatus::PARALYZE {
         for attempt in std::iter::once(&mut *incoming_instructions).chain(&mut confusion_ended) {
             let mut fully_paralyzed_instruction = attempt.clone();
@@ -1168,13 +1284,6 @@ pub fn generate_instructions_from_move(
     mut final_instructions: &mut Vec<StateInstructions>,
     _branch_if_roll_kills: bool,
 ) {
-    if state.use_damage_dealt {
-        reset_damage_dealt(
-            state.get_side(&attacking_side),
-            &attacking_side,
-            &mut incoming_instructions,
-        );
-    }
     if choice.category == MoveCategory::Switch {
         if choice.first_move || !foe_has_fainted(state, &attacking_side, &incoming_instructions) {
             generate_instructions_from_switch(
@@ -1352,6 +1461,7 @@ fn generate_instructions_after_status_checks(
     mut incoming_instructions: StateInstructions,
     mut final_instructions: &mut Vec<StateInstructions>,
 ) {
+    record_used_move(state, choice, &attacking_side, &mut incoming_instructions);
     if let Some(lock) = state.partial_trap_lock(&attacking_side) {
         repeat_partial_trap(
             state,
@@ -1375,7 +1485,11 @@ fn generate_instructions_after_status_checks(
         &attacking_side,
         &mut incoming_instructions,
     );
-    let damage = calculate_damage(state, &attacking_side, &choice, DamageRolls::Average);
+    let damage = if choice.move_id == Choices::COUNTER {
+        Some(counter_damage(state, &attacking_side, defender_choice))
+    } else {
+        calculate_damage(state, &attacking_side, &choice, DamageRolls::Average)
+    };
     check_move_hit_or_miss(
         state,
         &choice,
@@ -1409,8 +1523,6 @@ fn generate_instructions_after_status_checks(
         }
     }
     let mut hit_sub: bool = false;
-    let set_damage_dealt = defender_choice.move_id == Choices::COUNTER
-        && (choice.move_type == PokemonType::NORMAL || choice.move_type == PokemonType::FIGHTING);
 
     let (mut average_damage, mut average_crit_damage) = (0, 0);
     let does_damage;
@@ -1425,7 +1537,10 @@ fn generate_instructions_after_status_checks(
     let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
     let crit_instructions: Option<StateInstructions>;
 
-    if average_damage < defender_side.get_active().hp && !has_fixed_damage(choice.move_id) {
+    if average_damage < defender_side.get_active().hp
+        && !has_fixed_damage(choice.move_id)
+        && choice.move_id != Choices::COUNTER
+    {
         let crit_rate = attacker_side.get_active().crit_rate(&choice.move_id);
         let mut crit = incoming_instructions.clone();
         crit.update_percentage(crit_rate);
@@ -1443,7 +1558,6 @@ fn generate_instructions_after_status_checks(
                     &choice,
                     average_damage,
                     &attacking_side,
-                    set_damage_dealt,
                     &mut incoming_instructions,
                 );
             }
@@ -1482,6 +1596,16 @@ fn generate_instructions_after_status_checks(
                     &mut incoming_instructions,
                 );
             }
+            if substitute_broke(state, &attacking_side, hit_sub) {
+                break;
+            }
+        }
+        let sub_broke = substitute_broke(state, &attacking_side, hit_sub);
+        if !sub_broke {
+            if let Some(instruction) = self_destruct(state, choice, &attacking_side) {
+                state.apply_one_instruction(&instruction);
+                incoming_instructions.instruction_list.push(instruction);
+            }
         }
         if let Some(boost) = &choice.boost {
             get_instructions_from_boosts(state, boost, &attacking_side, &mut incoming_instructions);
@@ -1496,6 +1620,7 @@ fn generate_instructions_after_status_checks(
                 &attacking_side,
                 incoming_instructions,
                 hit_sub,
+                sub_broke,
             );
             final_instructions.extend(instructions_vec_after_secondaries);
         } else {
@@ -1516,7 +1641,6 @@ fn generate_instructions_after_status_checks(
                         &choice,
                         average_crit_damage,
                         &attacking_side,
-                        set_damage_dealt,
                         &mut crit_instructions,
                     );
                 }
@@ -1555,8 +1679,18 @@ fn generate_instructions_after_status_checks(
                         &mut crit_instructions,
                     );
                 }
+                if substitute_broke(state, &attacking_side, hit_sub) {
+                    break;
+                }
             }
 
+            let sub_broke = substitute_broke(state, &attacking_side, hit_sub);
+            if !sub_broke {
+                if let Some(instruction) = self_destruct(state, choice, &attacking_side) {
+                    state.apply_one_instruction(&instruction);
+                    crit_instructions.instruction_list.push(instruction);
+                }
+            }
             if let Some(boost) = &choice.boost {
                 get_instructions_from_boosts(state, boost, &attacking_side, &mut crit_instructions);
             }
@@ -1569,6 +1703,7 @@ fn generate_instructions_after_status_checks(
                     &attacking_side,
                     crit_instructions,
                     hit_sub,
+                    sub_broke,
                 );
                 final_instructions.extend(instructions_vec_after_secondaries);
             } else {

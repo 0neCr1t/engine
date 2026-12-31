@@ -1,16 +1,16 @@
 #![cfg(feature = "gen1")]
 
-use poke_engine::choices::{Choices, MOVES};
+use poke_engine::choices::{Choices, MoveCategory, MOVES};
 use poke_engine::engine::generate_instructions::{
     calculate_damage_rolls, generate_instructions_from_move_pair, moves_first, MAX_SLEEP_TURNS,
 };
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus};
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeDamageDealtDamageInstruction,
-    ChangeSideConditionInstruction, ChangeStatusInstruction,
-    ChangeVolatileStatusDurationInstruction, DamageInstruction, DecrementRestTurnsInstruction,
-    HealInstruction, Instruction, RemoveVolatileStatusInstruction, SetSleepTurnsInstruction,
-    StateInstructions, SwitchInstruction,
+    ChangeDamageDealtMoveCategoryInstruction, ChangeSideConditionInstruction,
+    ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, DamageInstruction,
+    DecrementRestTurnsInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    SetSleepTurnsInstruction, StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -723,10 +723,13 @@ fn test_counter_into_normal_move() {
                 side_ref: SideReference::SideOne,
                 damage_change: 48,
             }),
+            record_uncounterable_move(SideReference::SideTwo),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 damage_amount: 96,
             }),
+            record_damage(SideReference::SideTwo, 96),
+            record_damage(SideReference::SideOne, -48),
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -754,17 +757,20 @@ fn test_counter_into_fighting_move() {
                 side_ref: SideReference::SideOne,
                 damage_change: 61,
             }),
+            record_uncounterable_move(SideReference::SideTwo),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 damage_amount: 100,
             }),
+            record_damage(SideReference::SideTwo, 100),
+            record_damage(SideReference::SideOne, -61),
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
 #[test]
-fn test_counter_into_flying_move_does_not_set_damage_dealt() {
+fn test_counter_into_flying_move_fails() {
     let mut state = State::default();
     state.use_damage_dealt = true;
 
@@ -776,10 +782,15 @@ fn test_counter_into_flying_move_does_not_set_damage_dealt() {
 
     let expected_instructions = vec![StateInstructions {
         percentage: 100.0,
-        instruction_list: vec![Instruction::Damage(DamageInstruction {
-            side_ref: SideReference::SideTwo,
-            damage_amount: 63,
-        })],
+        instruction_list: vec![
+            record_uncounterable_move(SideReference::SideOne),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 63,
+            }),
+            record_damage(SideReference::SideOne, 63),
+            record_uncounterable_move(SideReference::SideTwo),
+        ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
@@ -817,6 +828,7 @@ fn test_toxic_turns_into_poison_when_switching() {
 #[test]
 fn test_gen1_bite_flinch_with_counter() {
     let mut state = State::default();
+    state.use_damage_dealt = true;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -836,10 +848,13 @@ fn test_gen1_bite_flinch_with_counter() {
                     side_ref: SideReference::SideOne,
                     damage_change: 72,
                 }),
+                record_uncounterable_move(SideReference::SideTwo),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     damage_amount: 100,
                 }),
+                record_damage(SideReference::SideTwo, 100),
+                record_damage(SideReference::SideOne, -72),
             ],
         },
         StateInstructions {
@@ -1309,10 +1324,13 @@ fn test_counter_hits_ghost_type() {
                 side_ref: SideReference::SideTwo,
                 damage_change: 32,
             }),
+            record_uncounterable_move(SideReference::SideOne),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 64,
             }),
+            record_damage(SideReference::SideOne, 64),
+            record_damage(SideReference::SideTwo, -32),
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -1818,10 +1836,13 @@ fn test_counter_returns_twice_the_seismic_toss_damage() {
                 side_ref: SideReference::SideOne,
                 damage_change: 100,
             }),
+            record_uncounterable_move(SideReference::SideTwo),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 damage_amount: 200,
             }),
+            record_damage(SideReference::SideTwo, 200),
+            record_damage(SideReference::SideOne, -100),
         ]),
         vec_of_instructions
     );
@@ -2390,4 +2411,476 @@ fn test_flinch_cancels_the_recharge_even_if_the_foe_faints_afterwards() {
             branch
         );
     }
+}
+
+fn record_damage(side_ref: SideReference, damage_change: i16) -> Instruction {
+    Instruction::ChangeDamageDealtDamage(ChangeDamageDealtDamageInstruction {
+        side_ref,
+        damage_change,
+    })
+}
+
+fn record_uncounterable_move(side_ref: SideReference) -> Instruction {
+    Instruction::ChangeDamageDealtMoveCatagory(ChangeDamageDealtMoveCategoryInstruction {
+        side_ref,
+        move_category: MoveCategory::Status,
+        previous_move_category: MoveCategory::Physical,
+    })
+}
+
+fn damage_side_one_substitute(damage_amount: i16) -> Instruction {
+    Instruction::DamageSubstitute(DamageInstruction {
+        side_ref: SideReference::SideOne,
+        damage_amount,
+    })
+}
+
+fn remove_side_one_substitute() -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::SUBSTITUTE,
+    })
+}
+
+fn side_one_confusion_attempt() -> Instruction {
+    Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::CONFUSION,
+        amount: 1,
+    })
+}
+
+fn accuracy_branches(
+    miss_chance: f32,
+    miss: Vec<Instruction>,
+    hit_chance: f32,
+    hit: Vec<Instruction>,
+) -> Vec<StateInstructions> {
+    vec![
+        StateInstructions {
+            percentage: miss_chance,
+            instruction_list: miss,
+        },
+        StateInstructions {
+            percentage: hit_chance,
+            instruction_list: hit,
+        },
+    ]
+}
+
+fn break_side_two_substitute(substitute_health: i16) -> Vec<Instruction> {
+    vec![
+        damage_side_two_substitute(substitute_health),
+        remove_side_two_substitute(),
+    ]
+}
+
+fn state_attacking_a_substitute(substitute_health: i16) -> State {
+    let mut state = state_with_substituted_target(substitute_health);
+    state.side_one.get_active().speed = 200;
+    state.side_one.get_active().hp = 50;
+    state
+}
+
+#[test]
+fn test_confusion_damage_behind_a_substitute_goes_to_the_foes_substitute() {
+    for (foe_substitute, self_hit) in [
+        (0, vec![]),
+        (500, vec![damage_side_two_substitute(35)]),
+        (20, break_side_two_substitute(20)),
+    ] {
+        let mut state = state_with_faster_side_one();
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::CONFUSION);
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        state.side_one.substitute_health = 60;
+        if foe_substitute > 0 {
+            state
+                .side_two
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::SUBSTITUTE);
+            state.side_two.substitute_health = foe_substitute;
+        }
+
+        let branches = generate_with_round_trip(&mut state, Choices::SWORDSDANCE, Choices::SPLASH);
+
+        assert_eq!(
+            vec![
+                StateInstructions {
+                    percentage: 50.0,
+                    instruction_list: [vec![side_one_confusion_attempt()], self_hit].concat(),
+                },
+                StateInstructions {
+                    percentage: 50.0,
+                    instruction_list: vec![
+                        side_one_confusion_attempt(),
+                        Instruction::Boost(BoostInstruction {
+                            side_ref: SideReference::SideOne,
+                            stat: PokemonBoostableStat::Attack,
+                            amount: 2,
+                        }),
+                    ],
+                },
+            ],
+            branches
+        );
+    }
+}
+
+#[test]
+fn test_explosion_breaking_a_substitute_leaves_the_user_standing() {
+    for choice in [Choices::EXPLOSION, Choices::SELFDESTRUCT] {
+        let mut state = state_attacking_a_substitute(20);
+
+        let branches = generate_with_round_trip(&mut state, choice, Choices::SPLASH);
+
+        assert_eq!(single_branch(break_side_two_substitute(20)), branches);
+    }
+}
+
+#[test]
+fn test_explosion_faints_the_user_unless_it_breaks_a_substitute() {
+    let mut surviving = state_attacking_a_substitute(1000);
+    let mut absent = state_with_bulky_target();
+    absent.side_one.get_active().speed = 200;
+    absent.side_one.get_active().hp = 50;
+    let mut immune = state_attacking_a_substitute(20);
+    immune.side_two.get_active().types.0 = PokemonType::GHOST;
+
+    for (state, expected) in [
+        (
+            &mut surviving,
+            vec![damage_side_two_substitute(397), damage_side_one(50)],
+        ),
+        (&mut absent, vec![damage_side_one(50), damage_side_two(397)]),
+        (&mut immune, vec![damage_side_one(50)]),
+    ] {
+        let branches = generate_with_round_trip(state, Choices::EXPLOSION, Choices::SPLASH);
+
+        assert_eq!(single_branch(expected), branches);
+    }
+}
+
+#[test]
+fn test_missed_explosion_faints_the_user() {
+    let mut state = state_attacking_a_substitute(20);
+    state.side_two.evasion_boost = 6;
+
+    let branches = generate_with_round_trip(&mut state, Choices::EXPLOSION, Choices::SPLASH);
+
+    assert_eq!(
+        accuracy_branches(
+            75.390625,
+            vec![damage_side_one(50)],
+            24.609375,
+            break_side_two_substitute(20),
+        ),
+        branches
+    );
+}
+
+#[test]
+fn test_hyper_beam_breaking_a_substitute_does_not_recharge() {
+    for (substitute_health, hit) in [
+        (20, break_side_two_substitute(20)),
+        (
+            1000,
+            vec![
+                damage_side_two_substitute(177),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+                }),
+            ],
+        ),
+    ] {
+        let mut state = state_attacking_a_substitute(substitute_health);
+
+        let branches = generate_with_round_trip(&mut state, Choices::HYPERBEAM, Choices::SPLASH);
+
+        assert_eq!(accuracy_branches(10.000002, vec![], 90.0, hit), branches);
+    }
+}
+
+#[test]
+fn test_multi_hit_move_stops_once_the_substitute_breaks() {
+    for (substitute_health, hit) in [
+        (1, break_side_two_substitute(1)),
+        (
+            20,
+            vec![
+                damage_side_two_substitute(12),
+                damage_side_two_substitute(8),
+                remove_side_two_substitute(),
+            ],
+        ),
+        (1000, vec![damage_side_two_substitute(12); 3]),
+    ] {
+        let mut state = state_attacking_a_substitute(substitute_health);
+
+        let branches = generate_with_round_trip(&mut state, Choices::PINMISSILE, Choices::SPLASH);
+
+        assert_eq!(accuracy_branches(14.999998, vec![], 85.0, hit), branches);
+    }
+}
+
+#[test]
+fn test_recoil_is_skipped_when_the_substitute_breaks() {
+    for (substitute_health, expected) in [
+        (20, break_side_two_substitute(20)),
+        (
+            1000,
+            vec![damage_side_two_substitute(119), damage_side_one(29)],
+        ),
+    ] {
+        let mut state = state_attacking_a_substitute(substitute_health);
+
+        let branches = generate_with_round_trip(&mut state, Choices::DOUBLEEDGE, Choices::SPLASH);
+
+        assert_eq!(single_branch(expected), branches);
+    }
+}
+
+#[test]
+fn test_drain_is_skipped_when_the_substitute_breaks() {
+    for (substitute_health, expected) in [
+        (20, break_side_two_substitute(20)),
+        (
+            1000,
+            vec![
+                damage_side_two_substitute(32),
+                Instruction::Heal(HealInstruction {
+                    side_ref: SideReference::SideOne,
+                    heal_amount: 16,
+                }),
+            ],
+        ),
+    ] {
+        let mut state = state_attacking_a_substitute(substitute_health);
+
+        let branches = generate_with_round_trip(&mut state, Choices::MEGADRAIN, Choices::SPLASH);
+
+        assert_eq!(single_branch(expected), branches);
+    }
+}
+
+#[test]
+fn test_confusion_secondary_passes_only_a_surviving_substitute() {
+    for (choice, damage_dealt) in [(Choices::PSYBEAM, 51), (Choices::CONFUSION, 40)] {
+        let mut broken = state_attacking_a_substitute(20);
+        let branches = generate_with_round_trip(&mut broken, choice, Choices::SPLASH);
+        assert_eq!(single_branch(break_side_two_substitute(20)), branches);
+
+        let mut surviving = state_attacking_a_substitute(1000);
+        let branches = generate_with_round_trip(&mut surviving, choice, Choices::SPLASH);
+        assert_eq!(
+            vec![
+                StateInstructions {
+                    percentage: 90.0,
+                    instruction_list: vec![damage_side_two_substitute(damage_dealt)],
+                },
+                StateInstructions {
+                    percentage: 10.0,
+                    instruction_list: vec![
+                        damage_side_two_substitute(damage_dealt),
+                        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                            side_ref: SideReference::SideTwo,
+                            volatile_status: PokemonVolatileStatus::CONFUSION,
+                        }),
+                        Instruction::ChangeVolatileStatusDuration(
+                            ChangeVolatileStatusDurationInstruction {
+                                side_ref: SideReference::SideTwo,
+                                volatile_status: PokemonVolatileStatus::CONFUSION,
+                                amount: 1,
+                            }
+                        ),
+                    ],
+                },
+            ],
+            branches
+        );
+    }
+}
+
+#[test]
+fn test_counter_damages_the_substitute_of_the_foe() {
+    for (substitute_health, removal) in [(500, vec![]), (20, vec![remove_side_one_substitute()])] {
+        let mut state = state_with_bulky_target();
+        state.use_damage_dealt = true;
+        state.side_one.get_active().speed = 200;
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        state.side_one.substitute_health = substitute_health;
+
+        let branches = generate_with_round_trip(&mut state, Choices::POUND, Choices::COUNTER);
+
+        let mut expected = vec![
+            damage_side_two(48),
+            record_damage(SideReference::SideOne, 48),
+            record_uncounterable_move(SideReference::SideTwo),
+            damage_side_one_substitute(substitute_health.min(96)),
+        ];
+        expected.extend(removal);
+        expected.push(record_damage(SideReference::SideTwo, 96));
+        expected.push(record_damage(SideReference::SideOne, -48));
+        assert_eq!(single_branch(expected), branches);
+    }
+}
+
+fn counter_state_after_pound() -> State {
+    let mut state = state_with_bulky_target();
+    state.use_damage_dealt = true;
+    state.side_one.get_active().speed = 200;
+    state.side_one.get_active().hp = 400;
+    state.side_one.get_active().maxhp = 400;
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::POUND);
+    state
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M1, Choices::COUNTER);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M2, Choices::SWORDSDANCE);
+
+    let first_turn = generate_with_choices(&mut state, &use_move_one(), &use_move_one());
+    state.apply_instructions(&first_turn[0].instruction_list);
+    state
+}
+
+fn use_move_one() -> MoveChoice {
+    MoveChoice::Move(PokemonMoveIndex::M0)
+}
+
+#[test]
+fn test_counter_uses_the_damage_of_an_earlier_turn_until_another_move_is_used() {
+    let switch_back = Instruction::Switch(SwitchInstruction {
+        side_ref: SideReference::SideOne,
+        previous_index: PokemonIndex::P1,
+        next_index: PokemonIndex::P0,
+    });
+    for (filler, expected) in [
+        (
+            PokemonMoveIndex::M0,
+            vec![
+                switch_back.clone(),
+                damage_side_one(96),
+                record_damage(SideReference::SideTwo, 96),
+                record_damage(SideReference::SideOne, -48),
+            ],
+        ),
+        (PokemonMoveIndex::M2, vec![switch_back.clone()]),
+    ] {
+        let mut state = counter_state_after_pound();
+        let second_turn = generate_with_choices(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &MoveChoice::Move(filler),
+        );
+        state.apply_instructions(&second_turn[0].instruction_list);
+
+        let branches = generate_with_choices(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P0),
+            &MoveChoice::Move(PokemonMoveIndex::M1),
+        );
+
+        assert_eq!(single_branch(expected), branches);
+    }
+}
+
+#[test]
+fn test_counter_doubles_the_confusion_damage_after_a_counterable_move() {
+    let mut state = counter_state_after_pound();
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::CONFUSION);
+
+    let branches = generate_with_choices(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M1),
+        &MoveChoice::Move(PokemonMoveIndex::M1),
+    );
+
+    assert_eq!(
+        vec![
+            StateInstructions {
+                percentage: 50.0,
+                instruction_list: vec![
+                    side_one_confusion_attempt(),
+                    damage_side_one(35),
+                    record_damage(SideReference::SideOne, -13),
+                    damage_side_one(70),
+                    record_damage(SideReference::SideTwo, 70),
+                    record_damage(SideReference::SideOne, -35),
+                ],
+            },
+            StateInstructions {
+                percentage: 50.0,
+                instruction_list: vec![
+                    side_one_confusion_attempt(),
+                    record_uncounterable_move(SideReference::SideOne),
+                ],
+            },
+        ],
+        branches
+    );
+}
+
+#[test]
+fn test_counter_fails_against_a_foe_that_has_not_moved_since_the_state_was_built() {
+    let mut state = State::default();
+    state.side_one.get_active().speed = 200;
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::COUNTER);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M1, Choices::POUND);
+    state.set_conditional_mechanics();
+    let first_turn = generate_with_choices(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M1),
+    );
+    state.apply_instructions(&first_turn[0].instruction_list);
+
+    let branches = generate_with_choices(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    assert_eq!(
+        single_branch(vec![
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P1,
+                next_index: PokemonIndex::P0,
+            }),
+            record_uncounterable_move(SideReference::SideTwo),
+        ]),
+        branches
+    );
 }

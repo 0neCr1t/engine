@@ -6,8 +6,7 @@ use crate::instruction::{
     DamageInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetSleepTurnsInstruction, StateInstructions,
 };
-use crate::state::{PokemonStatus, PokemonType, SideReference, State};
-use std::cmp;
+use crate::state::{PokemonStatus, SideReference, State};
 
 pub fn is_partial_trapping_move(move_id: Choices) -> bool {
     matches!(
@@ -47,11 +46,15 @@ pub fn choice_before_move(
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
-    let attacking_side = state.get_side(attacking_side_ref);
+    let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
     let attacker = attacking_side.get_active();
 
     match choice.move_id {
-        Choices::EXPLOSION | Choices::SELFDESTRUCT => {
+        Choices::EXPLOSION | Choices::SELFDESTRUCT
+            if !defending_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SUBSTITUTE) =>
+        {
             let damage_amount = attacker.hp;
             instructions
                 .instruction_list
@@ -82,32 +85,12 @@ pub fn choice_before_move(
 pub fn choice_special_effect(
     state: &mut State,
     choice: &Choice,
-    defender_choice: &Choice,
+    _defender_choice: &Choice,
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
     match choice.move_id {
-        Choices::COUNTER => {
-            if defending_side.damage_dealt.damage > 0
-                && (defender_choice.move_type == PokemonType::FIGHTING
-                    || defender_choice.move_type == PokemonType::NORMAL)
-            {
-                let damage_amount = cmp::min(
-                    defending_side.damage_dealt.damage * 2,
-                    defending_side.get_active_immutable().hp,
-                );
-                if damage_amount > 0 {
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Damage(DamageInstruction {
-                            side_ref: attacking_side_ref.get_other_side(),
-                            damage_amount: damage_amount,
-                        }));
-                    defending_side.get_active().hp -= damage_amount;
-                }
-            }
-        }
         Choices::HAZE => {
             state.reset_boosts(&SideReference::SideOne, &mut instructions.instruction_list);
             state.reset_boosts(&SideReference::SideTwo, &mut instructions.instruction_list);

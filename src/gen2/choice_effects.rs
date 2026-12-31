@@ -10,8 +10,8 @@ use crate::instruction::{
     StateInstructions,
 };
 use crate::state::{
-    pokemon_index_iter, PokemonBoostableStat, PokemonSideCondition, PokemonStatus, PokemonType,
-    Side, SideReference, State,
+    pokemon_index_iter, PokemonBoostableStat, PokemonSideCondition, PokemonStatus, Side,
+    SideReference, State,
 };
 use std::cmp;
 
@@ -289,7 +289,7 @@ pub fn choice_hazard_clear(
 pub fn choice_special_effect(
     state: &mut State,
     choice: &Choice,
-    defender_choice: &Choice,
+    _defender_choice: &Choice,
     attacking_side_ref: &SideReference,
     instructions: &mut StateInstructions,
 ) {
@@ -330,50 +330,6 @@ pub fn choice_special_effect(
                         amount: boost_amount,
                     }));
                 attacking_side.attack_boost += boost_amount;
-            }
-        }
-        Choices::COUNTER => {
-            if (defending_side.damage_dealt.move_category == MoveCategory::Physical
-                || defender_choice.move_id.is_hiddenpower())
-                && !defending_side
-                    .get_active_immutable()
-                    .has_type(&PokemonType::GHOST)
-            {
-                let damage_amount = cmp::min(
-                    defending_side.damage_dealt.damage * 2,
-                    defending_side.get_active_immutable().hp,
-                );
-                if damage_amount > 0 {
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Damage(DamageInstruction {
-                            side_ref: attacking_side_ref.get_other_side(),
-                            damage_amount: damage_amount,
-                        }));
-                    defending_side.get_active().hp -= damage_amount;
-                }
-            }
-        }
-        Choices::MIRRORCOAT => {
-            if defending_side.damage_dealt.move_category == MoveCategory::Special
-                && !defending_side
-                    .get_active_immutable()
-                    .has_type(&PokemonType::DARK)
-                && !defender_choice.move_id.is_hiddenpower()
-            {
-                let damage_amount = cmp::min(
-                    defending_side.damage_dealt.damage * 2,
-                    defending_side.get_active_immutable().hp,
-                );
-                if damage_amount > 0 {
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Damage(DamageInstruction {
-                            side_ref: attacking_side_ref.get_other_side(),
-                            damage_amount: damage_amount,
-                        }));
-                    defending_side.get_active().hp -= damage_amount;
-                }
             }
         }
         Choices::HEALBELL => {
