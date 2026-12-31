@@ -78,6 +78,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `PP_AFTER_UNDERFLOW` | `data/mods/gen1/scripts.ts:28-51` |
 | `generate_instructions_from_existing_status_conditions` | `data/mods/gen1/conditions.ts:37-50,145-164` |
 | `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
+| `generate_instructions_from_move`, recharge when the foe faints first | `sim/battle.ts:2652-2655`, `data/mods/gen1/conditions.ts:169-171,275-287` |
 | `get_boost_amount` | `data/mods/gen1/scripts.ts:65-133` |
 | `check_move_hit_or_miss` | `data/mods/gen1/scripts.ts:417-463` |
 
@@ -113,6 +114,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `cannot_use_move` after a knockout | `sim/battle.ts:2656-2662` |
 | `cancel_pivot_after_fainting` | `sim/battle.ts:2656-2662`, `sim/battle-actions.ts:89-96,130-132` |
 | `generate_instructions_from_switch` | `sim/pokemon.ts:1267-1288,1548-1552,2070-2080`, `data/mods/gen4/conditions.ts:102-105` |
+| `generate_instructions_from_move`, recharge while the foe is replaced | `data/conditions.ts:364-378`, `sim/battle.ts:2656-2662,3019-3028` |
 
 ## src/gen2/state.rs
 
@@ -141,6 +143,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `run_move`, volatiles of a hit on a Substitute | `sim/battle-actions.ts:1122-1127`, `data/mods/gen4/moves.ts:1310` |
 | `add_end_of_turn_instructions` | `data/mods/gen4/moves.ts:1019-1025,1518-1533`, `data/mods/gen4/conditions.ts:134-160`, `sim/battle.ts:408-427,480-491,2869-2875` |
 | `POKEMON_RESIDUALS` | `data/mods/gen3/abilities.ts:189-199`, `data/mods/gen4/abilities.ts:417-421,451-455`, `data/mods/gen4/items.ts:233-237`, `data/mods/gen4/moves.ts:737-744,1401-1414,1550-1556`, `data/mods/gen4/conditions.ts:2-6,55-64,105-114` |
+| `generate_instructions_from_move`, recharge while the foe is replaced | `data/conditions.ts:364-378`, `sim/battle.ts:2656-2667,3019-3028` |
+| `start_truant`, `generate_instructions_from_move` and `add_end_of_turn_instructions`, Truant | `data/mods/gen3/abilities.ts:244-265`, `data/mods/gen3/conditions.ts:24-41`, `data/mods/gen4/conditions.ts:87-98`, `data/conditions.ts:320-322` |
 
 ## src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
 
@@ -152,6 +156,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `rampage_nullified` | `data/abilities.ts:1342-1382,4024-4044,5471-5484,5566-5584` |
 | `end_rampage`, Own Tempo and Choice lock | `data/abilities.ts:3145-3154`, `data/conditions.ts:278-281,324-360` |
 | PP of a locked turn | `sim/battle-actions.ts:336-349,540-551` |
+| `get_instructions_from_status_effects` and the end of Yawn, Sleep Clause | `data/rulesets.ts:1361-1384`, `data/moves.ts:21154-21169` |
+| `generate_instructions_from_switch`, no entry ability after the hazards knock out the entrant | `sim/battle-actions.ts:195-212`, `sim/battle.ts:523-528` |
 
 ## tests/test_early_stat_mechanics.rs
 
@@ -292,13 +298,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `run_mega_evolutions`, priority and Speed of the moves on a Mega Evolution turn | `sim/battle-queue.ts:258,275`, `sim/battle.ts:2929-2941,2996-3001`, `data/mods/champions/scripts.ts:2` |
 | `run_move`, pivot after the damage to its user | `sim/battle-actions.ts:1370-1372`, `sim/pokemon.ts:1603-1608`, `sim/battle.ts:2924-2958` |
 | `team_preview_faint_unselected` | `sim/side.ts:1042`, `sim/battle.ts:2618,2821-2828` |
-
-## src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
-
-| Function | Sources |
-| --- | --- |
-| `get_instructions_from_status_effects` and the end of Yawn, Sleep Clause | `data/rulesets.ts:1361-1384`, `data/moves.ts:21154-21169` |
-| `generate_instructions_from_switch`, no entry ability after the hazards knock out the entrant | `sim/battle-actions.ts:195-212`, `sim/battle.ts:523-528` |
+| `generate_instructions_from_move`, recharge while the foe is replaced | `data/conditions.ts:364-378`, `data/mods/gen4/conditions.ts:126-133` |
+| `loaf_from_truant`, `start_truant_rest`, Truant from gen5 | `data/abilities.ts:5193-5213`, `data/conditions.ts:320-322,364-378`, `sim/pokemon.ts:879-901`, `sim/battle.ts:896-904` |
+| `generate_instructions_from_move`, `residual_truant`, `mark_arriving_truant`, Truant in gen4 | `data/mods/gen4/abilities.ts:568-581`, `data/mods/gen4/conditions.ts:38-53,87-98`, `data/abilities.ts:5194-5199`, `sim/battle.ts:629,1799`, `sim/battle-actions.ts:157`, `sim/pokemon.ts:879-901,1373,1963-1966` |
 
 ## src/genx/items.rs
 
@@ -383,6 +385,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `armor_cannon_lowers_the_users_defenses_only_on_a_hit` | `data/moves.ts:524-541` |
 | `test_glaiverush_user_takes_double_damage_later_in_the_turn`, `test_glaiverush_exposure_makes_attacks_certain_and_doubled_until_the_user_acts`, `test_glaiverush_leaves_the_user_exposed_only_when_it_hits`, `test_glaiverush_exposure_ends_on_a_lost_action_but_not_while_waiting`, `test_glaiverush_exposure_does_not_make_a_bounced_move_certain` | `data/moves.ts:6653-6684`, `sim/battle-actions.ts:312,802` |
 | `test_unseenfist`, `test_champions_protect_breakers_deal_full_damage_without_protection`, `test_champions_protect_breakers_deal_a_quarter_through_a_shield`, `test_champions_protect_breakers_leave_moves_without_contact_unchanged`, `test_champions_protect_breakers_damage_rolls_match_showdown` | `data/mods/champions/abilities.ts:83,126-133`, `data/abilities.ts:3283-3290`, `data/mods/champions/scripts.ts:471-478`, `sim/battle.ts:1324-1333` |
+| `test_recharge_waits_while_the_knocked_out_target_is_replaced`, `test_recharge_waits_for_the_replacement_of_a_slower_pivot_user` | `data/conditions.ts:364-378`, `data/mods/gen4/conditions.ts:126-133` |
+| `test_truant_still_loafs_after_waiting_for_a_faster_pivot_user`, `test_truant_alternates_after_a_status_move`, `test_truant_loafs_after_hitting_an_immunity_or_protect`, `test_truant_loafs_after_a_miss`, `test_truant_loafs_after_full_paralysis`, `test_truant_loafs_after_a_flinch`, `test_truant_does_not_loaf_after_sleeping_through_the_turn`, `test_truant_loafs_after_sleep_talk` | `data/abilities.ts:5193-5213`, `data/mods/gen4/abilities.ts:568-581` |
+| `test_truant_rest_turn_aborts_a_two_turn_move` | `data/abilities.ts:5193-5213`, `data/mods/gen4/abilities.ts:568-581`, `data/conditions.ts:320-322` |
+| `test_truant_keeps_alternating_while_the_holder_sleeps`, `test_truant_alternates_while_the_holder_keeps_using_sleep_talk`, `test_truant_rest_turn_lets_a_sleeping_holder_wake_up`, `test_truant_rest_turn_still_rolls_to_thaw_a_frozen_holder` | `data/mods/gen4/abilities.ts:568-581`, `data/mods/gen4/conditions.ts:38-53,87-98` |
+| `test_truant_copied_by_transform_acts_before_it_loafs` | `data/mods/gen4/abilities.ts:568-581`, `data/abilities.ts:5194-5199`, `sim/pokemon.ts:1373,1963-1966` |
+| `test_truant_holder_that_switches_in_acts_before_it_loafs`, `test_truant_holder_that_switches_in_before_a_pivot_acts_before_it_loafs` | `data/abilities.ts:5193-5213`, `data/mods/gen4/abilities.ts:568-581`, `sim/battle.ts:1799`, `sim/battle-actions.ts:157` |
+| `test_truant_is_not_started_while_the_ability_is_suppressed` | `data/abilities.ts:5193-5213`, `sim/pokemon.ts:879-901`, `sim/battle.ts:896-904` |
+| `test_gigaimpact_with_truant_only_sets_mustrecharge` | `data/conditions.ts:364-378`, `data/abilities.ts:5193-5213` |
 | `test_disguise_block_keeps_the_effects_of_the_hit`, `test_disguise_block_lets_the_attacker_pivot`, `test_knock_off_removes_the_item_through_disguise_and_ice_face`, `test_fixed_damage_is_blocked_by_disguise_and_ice_face`, `test_counter_moves_are_blocked_by_disguise`, `test_blocked_hit_still_forces_recharge` | `data/abilities.ts:970-1016,1970-2026`, `sim/battle-actions.ts:1084-1196` |
 | `test_multi_hit_move_only_loses_the_hit_on_the_disguise`, `test_multi_hit_move_after_ice_face_uses_the_noice_defense`, `test_substitute_takes_the_hit_without_breaking_disguise_or_ice_face`, `test_disguise_breaks_on_the_hit_following_a_broken_substitute` | `data/abilities.ts:970-1016,1970-2026`, `sim/battle-actions.ts:1030,1084-1196` |
 | `test_immune_moves_leave_disguise_intact`, `test_protect_leaves_disguise_and_ice_face_intact`, `test_damage_rolls_against_disguise_and_ice_face`, `test_physical_tera_blast_is_blocked_by_ice_face` | `data/abilities.ts:970-1016,1970-2026`, `sim/battle-actions.ts:720-727` |
@@ -933,6 +943,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_knocking_out_the_foe_avoids_the_residuals`, `test_residuals_follow_each_action_and_keep_their_total`, `test_toxic_and_leech_seed_follow_the_action_in_that_order`, `test_status_from_the_slower_side_waits_until_the_next_action`, `test_two_turn_move_takes_the_residual_on_both_turns` | `data/mods/gen1/scripts.ts:285-294`, `data/mods/gen1/conditions.ts:12-29,108-129`, `data/mods/gen1/moves.ts:436-464` |
 | `test_residuals_reach_a_pokemon_that_cannot_act` | `data/mods/gen1/scripts.ts:163-166,193-196` |
 | `test_switching_in_takes_the_status_damage_before_the_foe_acts` | `data/mods/gen1/conditions.ts:26-28,122-124`, `sim/battle-actions.ts:198-200` |
+| `test_recharge_waits_when_the_foe_faints_before_it` | `sim/battle.ts:2652-2655`, `data/mods/gen1/conditions.ts:275-287` |
+| `test_flinch_cancels_the_recharge_even_if_the_foe_faints_afterwards` | `data/mods/gen1/conditions.ts:169-171` |
 
 ## tests/test_gen2.rs
 
@@ -960,6 +972,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_partial_trap_damage_comes_before_leftovers_and_perish_song`, `test_perish_song_comes_before_leftovers` | `data/mods/gen2/conditions.ts:157-164`, `data/mods/gen2/moves.ts:474-480`, `data/mods/gen2/items.ts:104-108` |
 | `test_future_sight_hits_before_sand_damage` | `data/mods/gen2/conditions.ts:197-214` |
 | `test_leftovers_start_with_the_faster_side_after_a_priority_move` | `sim/battle.ts:408-427,2869-2875` |
+| `test_recharge_waits_while_the_knocked_out_target_is_replaced`, `test_recharge_waits_for_the_recipient_of_a_slower_baton_pass` | `data/conditions.ts:364-378`, `sim/battle.ts:2656-2662,3019-3028` |
 | `test_knockout_on_switch_in_keeps_the_pending_switch` | `sim/battle.ts:2656-2662` |
 | `test_roar_and_whirlwind_only_work_as_the_last_action`, `test_sleep_talk_roar_only_works_as_the_last_action` | `data/mods/gen2/moves.ts:600-609,817-826` |
 
@@ -1052,6 +1065,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_wish_heals_before_sand_damage` | `data/mods/gen4/moves.ts:1518-1533`, `data/mods/gen4/conditions.ts:152-155` |
 | `test_leftovers_heals_before_partial_trap_and_perish_song`, `test_future_sight_hits_after_the_residuals_of_each_pokemon` | `data/mods/gen4/items.ts:233-237`, `data/mods/gen4/conditions.ts:105-114,134-137`, `data/mods/gen4/moves.ts:1019-1025` |
 | `test_residuals_start_with_the_faster_side_after_a_priority_move`, `test_residuals_follow_the_speed_reached_during_the_turn`, `test_faster_pokemon_takes_all_its_residuals_before_the_slower_one`, `test_tied_pokemon_take_their_residuals_effect_by_effect` | `sim/battle.ts:408-427,2869-2875` |
+| `test_recharge_waits_while_the_knocked_out_target_is_replaced`, `test_recharge_waits_for_the_recipient_of_a_slower_baton_pass` | `data/conditions.ts:364-378`, `sim/battle.ts:2656-2667,3019-3028` |
+| `test_truant_alternates_after_a_move_without_damage`, `test_truant_holder_that_switches_in_acts_before_it_loafs`, `test_truant_holder_replacing_after_the_end_of_turn_loafs_first`, `test_truant_still_loafs_after_waiting_for_a_faster_baton_pass` | `data/mods/gen3/abilities.ts:244-265` |
+| `test_truant_rest_turn_aborts_a_two_turn_move` | `data/mods/gen3/abilities.ts:244-265`, `data/conditions.ts:320-322` |
+| `test_truant_keeps_alternating_while_the_holder_sleeps`, `test_truant_alternates_while_the_holder_keeps_using_sleep_talk`, `test_truant_rest_turn_lets_a_sleeping_holder_wake_up`, `test_truant_rest_turn_still_rolls_to_thaw_a_frozen_holder` | `data/mods/gen3/abilities.ts:244-265`, `data/mods/gen3/conditions.ts:24-41`, `data/mods/gen4/abilities.ts:568-574`, `data/mods/gen4/conditions.ts:87-98` |
 | `test_gen3_choice_band_lock_follows_the_item` | `data/conditions.ts:349-363`, `data/mods/gen4/items.ts:33-56`, `data/mods/gen4/conditions.ts:119-125` |
 
 ## tests/test_substitute_effects.rs

@@ -1844,6 +1844,9 @@ impl Side {
         }
         self.visible_alive_pkmn() > 1
     }
+    pub(crate) fn must_switch(&self) -> bool {
+        self.force_switch || self.get_active_immutable().hp == 0
+    }
     pub fn get_active(&mut self) -> &mut Pokemon {
         &mut self.pokemon[self.active_index]
     }

@@ -9,9 +9,9 @@ use poke_engine::instruction::ChangeSideConditionInstruction;
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
     ChangeStatusInstruction, ChangeVolatileStatusDurationInstruction, ChangeWeather,
-    DamageInstruction, DecrementFutureSightInstruction, DecrementWishInstruction,
-    DisableMoveInstruction, EnableMoveInstruction, HealInstruction, Instruction,
-    RemoveVolatileStatusInstruction, SetSecondMoveSwitchOutMoveInstruction,
+    DamageInstruction, DecrementFutureSightInstruction, DecrementRestTurnsInstruction,
+    DecrementWishInstruction, DisableMoveInstruction, EnableMoveInstruction, HealInstruction,
+    Instruction, RemoveVolatileStatusInstruction, SetSecondMoveSwitchOutMoveInstruction,
     SetSleepTurnsInstruction, StateInstructions, SwitchInstruction, ToggleBatonPassingInstruction,
 };
 use poke_engine::state::PokemonSideCondition;
@@ -2079,4 +2079,432 @@ fn test_rain_dish_heals_once_air_lock_faints_to_poison() {
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+const FIRST_MOVE: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M0);
+const FIRST_RESERVE: MoveChoice = MoveChoice::Switch(PokemonIndex::P1);
+
+fn state_with_first_moves(move_one: Choices, move_two: Choices) -> State {
+    let mut state = State::default();
+    for (side, choice) in [
+        (&mut state.side_one, move_one),
+        (&mut state.side_two, move_two),
+    ] {
+        for index in [PokemonIndex::P0, PokemonIndex::P1] {
+            side.pokemon[index].replace_move(PokemonMoveIndex::M0, choice);
+        }
+    }
+    state
+}
+
+fn truant_state(move_one: Choices, move_two: Choices) -> State {
+    let mut state = state_with_first_moves(move_one, move_two);
+    state.side_one.get_active().ability = Abilities::TRUANT;
+    state
+}
+
+fn play_turn(
+    state: &mut State,
+    side_one_move: MoveChoice,
+    side_two_move: MoveChoice,
+) -> Vec<Instruction> {
+    let mut branches = generate_reversible_instructions(state, side_one_move, side_two_move);
+    assert_eq!(1, branches.len());
+    let instructions = branches.remove(0).instruction_list;
+    state.apply_instructions(&instructions);
+    instructions
+}
+
+fn apply_volatile(side_ref: SideReference, volatile_status: PokemonVolatileStatus) -> Instruction {
+    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref,
+        volatile_status,
+    })
+}
+
+fn remove_volatile(side_ref: SideReference, volatile_status: PokemonVolatileStatus) -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref,
+        volatile_status,
+    })
+}
+
+fn switch_to_first_reserve(side_ref: SideReference) -> Instruction {
+    Instruction::Switch(SwitchInstruction {
+        side_ref,
+        previous_index: PokemonIndex::P0,
+        next_index: PokemonIndex::P1,
+    })
+}
+
+fn bulk_up_then_loaf_next_turn() -> Vec<Instruction> {
+    let boost = |stat| {
+        Instruction::Boost(BoostInstruction {
+            side_ref: SideReference::SideOne,
+            stat,
+            amount: 1,
+        })
+    };
+    vec![
+        boost(PokemonBoostableStat::Attack),
+        boost(PokemonBoostableStat::Defense),
+        apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+    ]
+}
+
+#[test]
+fn test_recharge_waits_while_the_knocked_out_target_is_replaced() {
+    let mut state = state_with_first_moves(Choices::HYPERBEAM, Choices::SPLASH);
+    state.side_one.get_active().speed = 200;
+
+    let branches = generate_reversible_instructions(&mut state, FIRST_MOVE, FIRST_MOVE);
+    assert_eq!(
+        vec![
+            damage_side(SideReference::SideTwo, 100),
+            apply_volatile(SideReference::SideOne, PokemonVolatileStatus::MUSTRECHARGE),
+            Instruction::ToggleEndOfTurnPending,
+        ],
+        branches[1].instruction_list
+    );
+    state.apply_instructions(&branches[1].instruction_list);
+
+    assert_eq!(
+        vec![
+            switch_to_first_reserve(SideReference::SideTwo),
+            Instruction::ToggleEndOfTurnPending,
+        ],
+        play_turn(&mut state, MoveChoice::None, FIRST_RESERVE)
+    );
+    assert_eq!(
+        vec![remove_volatile(
+            SideReference::SideOne,
+            PokemonVolatileStatus::MUSTRECHARGE
+        )],
+        play_turn(&mut state, MoveChoice::None, FIRST_MOVE)
+    );
+}
+
+#[test]
+fn test_recharge_waits_for_the_recipient_of_a_slower_baton_pass() {
+    let mut state = state_with_first_moves(Choices::HYPERBEAM, Choices::BATONPASS);
+    state.side_one.get_active().speed = 200;
+    set_hp(&mut state.side_two, 500, 500);
+
+    let branches = generate_reversible_instructions(&mut state, FIRST_MOVE, FIRST_MOVE);
+    state.apply_instructions(&branches[1].instruction_list);
+    assert!(state.side_two.force_switch);
+
+    assert!(
+        !play_turn(&mut state, MoveChoice::None, FIRST_RESERVE).contains(&remove_volatile(
+            SideReference::SideOne,
+            PokemonVolatileStatus::MUSTRECHARGE
+        ))
+    );
+    assert_eq!(
+        vec![remove_volatile(
+            SideReference::SideOne,
+            PokemonVolatileStatus::MUSTRECHARGE
+        )],
+        play_turn(&mut state, MoveChoice::None, MoveChoice::None)
+    );
+}
+
+#[test]
+fn test_truant_alternates_after_a_move_without_damage() {
+    for (move_one, foe_type, mut expected) in [
+        (
+            Choices::BULKUP,
+            PokemonType::NORMAL,
+            bulk_up_then_loaf_next_turn(),
+        ),
+        (
+            Choices::TACKLE,
+            PokemonType::GHOST,
+            vec![apply_volatile(
+                SideReference::SideOne,
+                PokemonVolatileStatus::TRUANT,
+            )],
+        ),
+    ] {
+        let mut state = truant_state(move_one, Choices::SPLASH);
+        state.side_two.get_active().types.0 = foe_type;
+
+        assert_eq!(expected, play_turn(&mut state, FIRST_MOVE, FIRST_MOVE));
+        assert_eq!(
+            vec![remove_volatile(
+                SideReference::SideOne,
+                PokemonVolatileStatus::TRUANT
+            )],
+            play_turn(&mut state, FIRST_MOVE, FIRST_MOVE),
+            "{move_one:?}"
+        );
+        assert_eq!(
+            std::mem::take(&mut expected),
+            play_turn(&mut state, FIRST_MOVE, FIRST_MOVE),
+            "{move_one:?}"
+        );
+    }
+}
+
+#[test]
+fn test_truant_holder_that_switches_in_acts_before_it_loafs() {
+    for replaces_mid_turn_knockout in [false, true] {
+        let mut state = state_with_first_moves(Choices::BULKUP, Choices::SPLASH);
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRUANT;
+        let mut expected = vec![
+            switch_to_first_reserve(SideReference::SideOne),
+            apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ];
+        let foe_move = if replaces_mid_turn_knockout {
+            state.side_one.get_active().hp = 0;
+            state.end_of_turn_pending = true;
+            expected.push(Instruction::ToggleEndOfTurnPending);
+            MoveChoice::None
+        } else {
+            FIRST_MOVE
+        };
+        expected.push(remove_volatile(
+            SideReference::SideOne,
+            PokemonVolatileStatus::TRUANT,
+        ));
+
+        assert_eq!(expected, play_turn(&mut state, FIRST_RESERVE, foe_move));
+        assert_eq!(
+            bulk_up_then_loaf_next_turn(),
+            play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+        );
+    }
+}
+
+#[test]
+fn test_truant_holder_replacing_after_the_end_of_turn_loafs_first() {
+    let mut state = state_with_first_moves(Choices::BULKUP, Choices::SPLASH);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRUANT;
+    state.side_one.get_active().hp = 0;
+
+    assert_eq!(
+        vec![
+            switch_to_first_reserve(SideReference::SideOne),
+            apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_RESERVE, MoveChoice::None)
+    );
+    assert_eq!(
+        vec![remove_volatile(
+            SideReference::SideOne,
+            PokemonVolatileStatus::TRUANT
+        )],
+        play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+    assert_eq!(
+        bulk_up_then_loaf_next_turn(),
+        play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+}
+
+#[test]
+fn test_truant_still_loafs_after_waiting_for_a_faster_baton_pass() {
+    let mut state = truant_state(Choices::TACKLE, Choices::BATONPASS);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    let loaf = remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT);
+
+    assert!(!play_turn(&mut state, FIRST_MOVE, FIRST_MOVE).contains(&loaf));
+    assert_eq!(
+        vec![
+            Instruction::ToggleSideTwoForceSwitch,
+            Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+                side_ref: SideReference::SideTwo,
+            }),
+            switch_to_first_reserve(SideReference::SideTwo),
+            loaf,
+        ],
+        play_turn(&mut state, FIRST_MOVE, FIRST_RESERVE)
+    );
+}
+
+#[test]
+fn test_truant_rest_turn_aborts_a_two_turn_move() {
+    let mut state = truant_state(Choices::DIG, Choices::SPLASH);
+    let charge = vec![
+        apply_volatile(SideReference::SideOne, PokemonVolatileStatus::DIG),
+        apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+    ];
+
+    assert_eq!(charge, play_turn(&mut state, FIRST_MOVE, FIRST_MOVE));
+    assert_eq!(
+        vec![
+            remove_volatile(SideReference::SideOne, PokemonVolatileStatus::DIG),
+            remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+    assert_eq!(charge, play_turn(&mut state, FIRST_MOVE, FIRST_MOVE));
+}
+
+fn rest_turn_passes() -> Instruction {
+    Instruction::DecrementRestTurns(DecrementRestTurnsInstruction {
+        side_ref: SideReference::SideOne,
+    })
+}
+
+fn status_ends(old_status: PokemonStatus) -> Instruction {
+    Instruction::ChangeStatus(ChangeStatusInstruction {
+        side_ref: SideReference::SideOne,
+        pokemon_index: PokemonIndex::P0,
+        old_status,
+        new_status: PokemonStatus::NONE,
+    })
+}
+
+#[test]
+fn test_truant_keeps_alternating_while_the_holder_sleeps() {
+    let mut state = state_with_first_moves(Choices::SPLASH, Choices::SPLASH);
+    state.side_one.get_active().hp = 0;
+    let holder = &mut state.side_one.pokemon[PokemonIndex::P1];
+    holder.ability = Abilities::TRUANT;
+    holder.status = PokemonStatus::SLEEP;
+    holder.rest_turns = 3;
+
+    assert_eq!(
+        vec![
+            switch_to_first_reserve(SideReference::SideOne),
+            apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_RESERVE, MoveChoice::None)
+    );
+    assert_eq!(
+        vec![
+            rest_turn_passes(),
+            remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+    assert_eq!(
+        vec![
+            rest_turn_passes(),
+            apply_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+}
+
+#[test]
+fn test_truant_alternates_while_the_holder_keeps_using_sleep_talk() {
+    let mut state = truant_state(Choices::SLEEPTALK, Choices::SPLASH);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::SLEEP;
+    holder.replace_move(PokemonMoveIndex::M1, Choices::BULKUP);
+
+    let mut acted = vec![rest_turn_passes()];
+    acted.extend(bulk_up_then_loaf_next_turn());
+    let rested = vec![
+        rest_turn_passes(),
+        remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+    ];
+    for expected in [&acted, &rested, &acted] {
+        state.side_one.get_active().rest_turns = 3;
+        assert_eq!(*expected, play_turn(&mut state, FIRST_MOVE, FIRST_MOVE));
+    }
+}
+
+#[test]
+fn test_truant_rest_turn_lets_a_sleeping_holder_wake_up() {
+    let mut state = truant_state(Choices::BULKUP, Choices::SPLASH);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::SLEEP;
+    holder.rest_turns = 1;
+
+    assert_eq!(
+        vec![
+            status_ends(PokemonStatus::SLEEP),
+            rest_turn_passes(),
+            remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT),
+        ],
+        play_turn(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+}
+
+#[test]
+fn test_truant_rest_turn_still_rolls_to_thaw_a_frozen_holder() {
+    for move_one in [Choices::BULKUP, Choices::FLAMEWHEEL] {
+        let mut state = truant_state(move_one, Choices::SPLASH);
+        state
+            .side_one
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::TRUANT);
+        state.side_one.get_active().status = PokemonStatus::FREEZE;
+        let rested = remove_volatile(SideReference::SideOne, PokemonVolatileStatus::TRUANT);
+
+        assert_eq!(
+            vec![
+                StateInstructions {
+                    percentage: 80.0,
+                    instruction_list: vec![rested.clone()],
+                },
+                StateInstructions {
+                    percentage: 20.0,
+                    instruction_list: vec![status_ends(PokemonStatus::FREEZE), rested],
+                },
+            ],
+            generate_reversible_instructions(&mut state, FIRST_MOVE, FIRST_MOVE),
+            "{move_one:?}"
+        );
+    }
+}
+
+#[test]
+fn test_fainted_truant_holder_does_not_roll_to_thaw() {
+    let mut state = truant_state(Choices::BULKUP, Choices::POUND);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    let holder = state.side_one.get_active();
+    holder.status = PokemonStatus::FREEZE;
+    holder.hp = 1;
+    state.side_two.get_active().speed = 200;
+
+    assert_eq!(
+        vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 1,
+                }),
+                Instruction::ToggleEndOfTurnPending,
+            ],
+        }],
+        generate_reversible_instructions(&mut state, FIRST_MOVE, FIRST_MOVE)
+    );
+}
+
+#[test]
+fn test_pokemon_dragged_in_before_a_truant_rest_does_not_roll_to_thaw() {
+    let mut state = truant_state(Choices::ROAR, Choices::ROAR);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::FREEZE;
+    state.side_two.get_active().speed = 200;
+
+    let branches = generate_reversible_instructions(&mut state, FIRST_MOVE, FIRST_MOVE);
+
+    assert!(branches
+        .iter()
+        .all(|branch| branch.instruction_list.contains(&remove_volatile(
+            SideReference::SideOne,
+            PokemonVolatileStatus::TRUANT
+        ))));
+    assert!(!branches.iter().any(|branch| branch
+        .instruction_list
+        .contains(&status_ends(PokemonStatus::FREEZE))));
 }
