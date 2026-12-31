@@ -538,7 +538,7 @@ fn test_reflect_and_lightscreen_set_volatiles_instead_of_sideconditions() {
 }
 
 #[test]
-fn test_lightscreen_halves_special_damage_as_volatile() {
+fn test_light_screen_doubles_special_defense_as_volatile() {
     let mut state = State::default();
     state
         .side_two
@@ -555,7 +555,7 @@ fn test_lightscreen_halves_special_damage_as_volatile() {
         percentage: 100.0,
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
-            damage_amount: 15,
+            damage_amount: 16,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
