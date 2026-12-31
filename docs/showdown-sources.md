@@ -131,6 +131,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_stakeout_doubles_pursuit_against_the_baton_pass_replacement` | `data/abilities.ts:4487-4506`, `data/moves.ts:1108-1112,14378-14385`, `sim/battle-actions.ts:157` |
 | `test_shed_tail_completes_before_pursuit_hits_the_replacement_substitute` | `data/moves.ts:16192-16196`, `sim/battle-actions.ts:62-77` |
 | `test_stakeout_does_not_double_pursuit_against_a_leaving_pokemon` | `data/abilities.ts:4487-4506`, `sim/battle.ts:1799` |
+| `test_terastallized_pursuit_against_a_leaving_pokemon_doubles_before_the_minimum_power` | `data/moves.ts:14378-14385`, `sim/battle-actions.ts:1717-1725` |
 | `test_pursuit_called_by_sleep_talk_hits_the_entering_pokemon_with_normal_power` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506` |
 
 ## tests/test_gen2_gen3_protect.rs

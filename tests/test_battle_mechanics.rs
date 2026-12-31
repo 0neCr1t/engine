@@ -16572,6 +16572,43 @@ fn test_stakeout_does_not_double_pursuit_against_a_leaving_pokemon() {
     }
 }
 
+#[test]
+#[cfg(feature = "terastallization")]
+fn test_terastallized_pursuit_against_a_leaving_pokemon_doubles_before_the_minimum_power() {
+    let mut state = State::default();
+    let attacker = state.side_two.get_active();
+    attacker.terastallized = true;
+    attacker.tera_type = PokemonType::DARK;
+    attacker.replace_move(PokemonMoveIndex::M0, Choices::PURSUIT);
+    let pursuit = MOVES.get(&Choices::PURSUIT).unwrap();
+    let crunch = MOVES.get(&Choices::CRUNCH).unwrap();
+    let mut switch = MOVES.get(&Choices::NONE).unwrap().to_owned();
+    switch.category = MoveCategory::Switch;
+    let splash = MOVES.get(&Choices::SPLASH).unwrap();
+    assert_eq!(pursuit.base_power * 2.0, crunch.base_power);
+    let same_power =
+        calculate_both_damage_rolls(&state, splash.to_owned(), crunch.to_owned(), true).1;
+    assert!(same_power.is_some());
+
+    assert_eq!(
+        same_power,
+        calculate_both_damage_rolls(&state, switch, pursuit.to_owned(), false).1
+    );
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+    assert_eq!(
+        Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideOne,
+            damage_amount: 95,
+        }),
+        vec_of_instructions[0].instruction_list[0]
+    );
+}
+
 fn state_with_sleep_talk_calling(called_move: Choices) -> State {
     let mut state = State::default();
     state.side_one.get_active().speed = 150;
