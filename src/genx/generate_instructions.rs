@@ -1,9 +1,10 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, break_blocking_forme, end_fainted_strong_weather, focused_abilities,
-    forget_supreme_overlord_fallen, ignores_target_ability_with, move_modifier_abilities,
-    remove_unburden, usable_ability, Abilities,
+    ability_on_switch_out, break_blocking_forme, dark_type_blocks_prankster,
+    end_fainted_strong_weather, focused_abilities, forget_supreme_overlord_fallen,
+    ignores_target_ability_with, move_modifier_abilities, remove_unburden, usable_ability,
+    Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
@@ -69,7 +70,7 @@ use crate::state::{is_doubles_state, BattlePosition, TRAP_SOURCE};
 use crate::state::{
     LastUsedMove, Pokemon, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
     PokemonSideCondition, PokemonStatus, PokemonType, Side, SideMovesFirst, SideReference, State,
-    VolatileStatusBitset, DISABLE_TIMER,
+    VolatileStatusBitset,
 };
 use std::cmp;
 
@@ -1356,10 +1357,27 @@ pub(crate) fn get_instructions_from_volatile_statuses(
             volatile_status: volatile_status.volatile_status,
         });
 
+        use PokemonVolatileStatus as V;
+        let record_move = volatile_status.volatile_status == V::LOCKEDMOVE
+            && !attacker_choice.sleep_talk_move
+            && affected_pkmn.moves[&attacker_choice.move_index].id == attacker_choice.move_id
+            && affected_pkmn
+                .moves
+                .into_iter()
+                .filter(|mv| mv.id.is_rampage())
+                .count()
+                > 1;
         side.volatile_statuses
             .insert(volatile_status.volatile_status);
         incoming_instructions.instruction_list.push(ins);
-        use PokemonVolatileStatus as V;
+        if record_move {
+            set_last_used_move_as_move(
+                side,
+                attacker_choice.move_index,
+                target_side,
+                incoming_instructions,
+            );
+        }
         let duration = match volatile_status.volatile_status {
             V::DISABLE => {
                 let turns = if cfg!(feature = "gen4") {
@@ -2016,6 +2034,12 @@ pub(crate) fn check_move_hit_or_miss(
                 .extend(unburden_activation(state, *attacking_side_ref));
         }
 
+        append_rampage_interruption(
+            state,
+            *attacking_side_ref,
+            &incoming_instructions.instruction_list,
+            &mut move_missed_instruction,
+        );
         frozen_instructions.push(move_missed_instruction);
     }
     incoming_instructions.update_percentage(percent_hit);
@@ -2785,16 +2809,16 @@ pub(crate) fn prepare_doubles_move(
     } else {
         existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped)
     };
+    state.reverse_instructions(&ins.instruction_list);
     for attempt in &mut stopped {
         if !external {
             mark_attempted_action(state, choice, side_ref, attempt);
         }
-        let start = attempt.instruction_list.len();
+        state.apply_instructions(&attempt.instruction_list);
         abort_forced_move(state, choice, side_ref, attempt);
-        for instruction in attempt.instruction_list[start..].iter().rev() {
-            state.reverse_one_instruction(instruction);
-        }
+        state.reverse_instructions(&attempt.instruction_list);
     }
+    state.apply_instructions(&ins.instruction_list);
     let actor = state.get_side_immutable(&side_ref).get_active_immutable();
     if choice.move_id == Choices::SLEEPTALK && actor.status == PokemonStatus::SLEEP {
         if let [instruction @ Instruction::SetSleepTurns(change), ..] =
@@ -3224,8 +3248,9 @@ pub(crate) fn generate_doubles_hit(
                 true,
                 &mut Gen4FocusSash::Inactive,
             );
-            state.reverse_instructions(&ins.instruction_list);
         }
+        state.reverse_instructions(&ins.instruction_list);
+        append_rampage_interruption(state, side_ref, &Vec::new(), &mut ins);
         out.push(DoublesHit::no_impact(ins));
         return out;
     }
@@ -3236,6 +3261,9 @@ pub(crate) fn generate_doubles_hit(
     }
     if ins.percentage <= 0.0 {
         return out;
+    }
+    if recipient.targeted && rampage_nullified(&choice) {
+        end_interrupted_rampage(state, side_ref, &mut ins);
     }
     if choice.move_id == Choices::FEINT
         && cfg!(feature = "gen4")
@@ -3334,6 +3362,7 @@ pub(crate) fn generate_doubles_hit(
             &mut gen4_sash,
         );
         state.reverse_instructions(&ins.instruction_list);
+        append_rampage_interruption(state, side_ref, &Vec::new(), &mut ins);
         out.push(DoublesHit {
             ins,
             impact: None,
@@ -4171,6 +4200,10 @@ fn move_has_no_effect(
     let (_attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let defender = defending_side.get_active_immutable();
 
+    if dark_type_blocks_prankster(state, choice, attacking_side_ref) {
+        return true;
+    }
+
     if choice.move_id == Choices::TRANSFORM {
         let (user_ability, _, target_ability) = focused_abilities(state, attacking_side_ref);
         if is_semi_invulnerable(&defending_side.volatile_statuses)
@@ -4225,12 +4258,6 @@ fn abort_forced_move(
     ins: &mut StateInstructions,
 ) {
     let side = state.get_side_immutable(&side_ref);
-    let rampage_turns = side.volatile_status_durations.lockedmove;
-    let rampage_ends = rampage_turns < 2
-        && side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
-        && side.move_blocked_by_volatile(choice);
     if choice.flags.charge {
         let volatile_status = charge_choice_to_volatile(&choice.move_id);
         if side.volatile_statuses.contains(&volatile_status) {
@@ -4244,25 +4271,59 @@ fn abort_forced_move(
             );
         }
     }
-    if rampage_ends {
-        push_and_apply(
-            state,
-            ins,
-            Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
-                side_ref,
-                volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
-                amount: -rampage_turns,
-            }),
-        );
-        push_and_apply(
-            state,
-            ins,
-            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
-                side_ref,
-                volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
-            }),
-        );
+    end_interrupted_rampage(state, side_ref, ins);
+}
+
+fn rampage_nullified(choice: &Choice) -> bool {
+    choice.move_id.is_rampage() && choice.category == MoveCategory::Status
+}
+
+pub(crate) fn end_interrupted_rampage(
+    state: &mut State,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    let side = state.get_side_immutable(&side_ref);
+    if side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+    {
+        let fatigue = side.volatile_status_durations.lockedmove >= 2;
+        end_rampage(state, side_ref, ins, fatigue);
     }
+}
+
+fn append_rampage_interruption(
+    state: &mut State,
+    side_ref: SideReference,
+    applied: &Vec<Instruction>,
+    branch: &mut StateInstructions,
+) {
+    if !state
+        .get_side_immutable(&side_ref)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+    {
+        return;
+    }
+    state.reverse_instructions(applied);
+    state.apply_instructions(&branch.instruction_list);
+    end_interrupted_rampage(state, side_ref, branch);
+    state.reverse_instructions(&branch.instruction_list);
+    state.apply_instructions(applied);
+}
+
+fn end_rampage(
+    state: &mut State,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+    fatigue: bool,
+) {
+    let ability = survival_ability(state, side_ref);
+    let active = state.get_side_immutable(&side_ref).get_active_immutable();
+    let keep_move_disables = ability == Abilities::GORILLATACTICS || active.item.is_choice();
+    let fatigue = fatigue && active.hp > 0 && ability != Abilities::OWNTEMPO;
+    state.end_rampage(side_ref, ins, keep_move_disables, fatigue);
 }
 
 fn abort_blocked_move(
@@ -4471,6 +4532,9 @@ fn finish_protected_move(
     mut instructions: StateInstructions,
     final_instructions: &mut Vec<StateInstructions>,
 ) {
+    if !cfg!(feature = "gen4") {
+        end_interrupted_rampage(state, *attacking_side, &mut instructions);
+    }
     if let Some(status) = &choice.status {
         get_instructions_from_status_effects(
             state,
@@ -4866,6 +4930,12 @@ pub(crate) fn decrement_pp(
     pressure: bool,
     incoming_instructions: &mut StateInstructions,
 ) {
+    if attacker_side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+    {
+        return;
+    }
     let active = attacker_side.get_active();
     if active.moves[&choice.move_index].pp < 10 || choice.move_id == Choices::TRANSFORM {
         let pp_decrement_amount = if pressure { 2 } else { 1 };
@@ -4880,6 +4950,33 @@ pub(crate) fn decrement_pp(
     }
 }
 
+fn encored_choice(state: &State, side_ref: &SideReference, choice: &Choice) -> Option<Choice> {
+    let side = state.get_side_immutable(side_ref);
+    if !side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::ENCORE)
+    {
+        return None;
+    }
+    let LastUsedMove::Move(last_used_move) = side.last_used_move else {
+        panic!("Encore should not be active when last used move is not a move");
+    };
+    if choice.move_index == last_used_move {
+        return None;
+    }
+    let mut encored = MOVES
+        .get(&side.get_active_immutable().moves[&last_used_move].id)
+        .unwrap()
+        .clone();
+    encored.move_index = last_used_move;
+    encored.prankster_boosted = if cfg!(feature = "champions") {
+        move_priority(state, side_ref, &encored).1
+    } else {
+        choice.prankster_boosted
+    };
+    Some(encored)
+}
+
 #[cfg_attr(feature = "gen4", allow(unused_variables))]
 pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     state: &mut State,
@@ -4887,26 +4984,16 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     attacking_side: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    if !STRUGGLE {
+        if let Some(encored) = encored_choice(state, &attacking_side, choice) {
+            *choice = encored;
+        }
+    }
     let side = state.get_side(&attacking_side);
     if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::ENCORE)
     {
-        if !STRUGGLE {
-            match side.last_used_move {
-                LastUsedMove::Move(last_used_move) => {
-                    if choice.move_index != last_used_move {
-                        *choice = MOVES
-                            .get(&side.get_active_immutable().moves[&last_used_move].id)
-                            .unwrap()
-                            .clone();
-                        choice.move_index = last_used_move;
-                    }
-                }
-                _ => panic!("Encore should not be active when last used move is not a move"),
-            }
-        }
-
         #[cfg(not(feature = "gen4"))]
         if side.volatile_status_durations.encore == 2 {
             incoming_instructions
@@ -5084,6 +5171,12 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
                     volatile_status: PokemonVolatileStatus::TRUANT,
                 },
             ));
+        append_rampage_interruption(
+            state,
+            attacking_side,
+            &Vec::new(),
+            &mut incoming_instructions,
+        );
         final_instructions.push(incoming_instructions);
         return;
     }
@@ -5197,6 +5290,7 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
     }
 
     if cannot_use_move(state, &choice, &attacking_side) {
+        end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
         return;
@@ -5217,6 +5311,7 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
 
     let mut confusion_ended = None;
     if !choice.sleep_talk_move {
+        let first_stopped = final_instructions.len();
         confusion_ended = generate_instructions_from_existing_status_conditions(
             state,
             &attacking_side,
@@ -5224,6 +5319,14 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
             &mut incoming_instructions,
             &mut final_instructions,
         );
+        for stopped in &mut final_instructions[first_stopped..] {
+            append_rampage_interruption(
+                state,
+                attacking_side,
+                &incoming_instructions.instruction_list,
+                stopped,
+            );
+        }
     }
     if let Some(ended) = confusion_ended {
         state.reverse_instructions(&incoming_instructions.instruction_list);
@@ -5275,6 +5378,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
         let num_choices = new_choices.len() as f32;
         for mut new_choice in new_choices {
             new_choice.sleep_talk_move = true;
+            new_choice.prankster_boosted = choice.prankster_boosted;
             let mut sleep_talk_instructions = incoming_instructions.clone();
             sleep_talk_instructions.update_percentage(1.0 / num_choices);
             generate_instructions_from_move(
@@ -5305,6 +5409,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
         move_has_no_effect(state, &choice, &attacking_side, true)
     };
     if no_effect {
+        end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
         return;
@@ -5319,6 +5424,9 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
         );
         combine_duplicate_instructions(final_instructions);
         return;
+    }
+    if rampage_nullified(choice) {
+        end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
     }
     choice_special_effect(state, choice, &attacking_side, &mut incoming_instructions);
     let (attacker_side, defender_side) = state.get_both_sides_immutable(&attacking_side);
@@ -5736,13 +5844,20 @@ pub(crate) fn modify_choice_priority(
     side_reference: &SideReference,
     choice: &mut Choice,
 ) {
-    choice.priority = move_priority(state, side_reference, choice);
+    let (priority, prankster_boosted) = move_priority(state, side_reference, choice);
+    choice.priority = priority;
+    choice.prankster_boosted = prankster_boosted;
 }
 
-pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choice: &Choice) -> i8 {
+pub(crate) fn move_priority(
+    state: &State,
+    side_reference: &SideReference,
+    choice: &Choice,
+) -> (i8, bool) {
     let side = state.get_side_immutable(side_reference);
     let active_pkmn = side.get_active_immutable();
     let mut priority = choice.priority;
+    let mut prankster_boosted = false;
 
     if choice.move_id == Choices::GRASSYGLIDE && state.terrain_is_active(&Terrain::GRASSYTERRAIN) {
         #[cfg(not(feature = "doubles"))]
@@ -5774,7 +5889,10 @@ pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choic
     #[cfg(not(feature = "doubles"))]
     let ability = active_pkmn.ability;
     match ability {
-        Abilities::PRANKSTER if choice.category == MoveCategory::Status => priority += 1,
+        Abilities::PRANKSTER if choice.category == MoveCategory::Status => {
+            priority += 1;
+            prankster_boosted = true;
+        }
         Abilities::GALEWINGS
             if choice.move_type == PokemonType::FLYING && active_pkmn.hp == active_pkmn.maxhp =>
         {
@@ -5783,7 +5901,7 @@ pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choic
         Abilities::TRIAGE if choice.flags.heal => priority += 3,
         _ => {}
     }
-    priority
+    (priority, prankster_boosted)
 }
 
 fn pursuit_intercepts(switching_side: &Side, switching_choice: &Choice) -> bool {
@@ -6619,10 +6737,9 @@ fn singles_residual(
             ability_end_of_turn(state, &side_ref, ins);
         }
         Cleanup => {
-            residual_locked_move(state.get_side(&side_ref), &side_ref, ins);
+            residual_locked_move(state, side_ref, ins);
             remove_residual_volatile(state, side_ref, V::FLINCH, ins);
             residual_protect(state.get_side(&side_ref), &side_ref, ins);
-            release_disabled_rampage(state, &side_ref, ins);
         }
         _ => {}
     }
@@ -6979,21 +7096,6 @@ fn singles_leech_seed(state: &mut State, side_ref: SideReference, ins: &mut Stat
     }
 }
 
-fn release_disabled_rampage(
-    state: &mut State,
-    side_ref: &SideReference,
-    incoming_instructions: &mut StateInstructions,
-) {
-    let side = state.get_side_immutable(side_ref);
-    let active = side.get_active_immutable();
-    if side.volatile_status_durations.timed[DISABLE_TIMER] != 0
-        && !side.has_rampage_or_gorilla_lock()
-        && !active.item.is_choice()
-    {
-        state.re_enable_disabled_moves(side_ref, &mut incoming_instructions.instruction_list);
-    }
-}
-
 fn residual_wish(
     side: &mut Side,
     side_ref: &SideReference,
@@ -7137,61 +7239,20 @@ fn residual_slow_start(
 }
 
 fn residual_locked_move(
-    side: &mut Side,
-    side_ref: &SideReference,
+    state: &mut State,
+    side_ref: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    let side = state.get_side(&side_ref);
     if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::LOCKEDMOVE)
     {
-        if side.volatile_status_durations.lockedmove == 2 {
-            side.volatile_status_durations.lockedmove = 0;
-            side.volatile_statuses
-                .remove(&PokemonVolatileStatus::LOCKEDMOVE);
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::ChangeVolatileStatusDuration(
-                    ChangeVolatileStatusDurationInstruction {
-                        side_ref: *side_ref,
-                        volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
-                        amount: -2,
-                    },
-                ));
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::RemoveVolatileStatus(
-                    RemoveVolatileStatusInstruction {
-                        side_ref: *side_ref,
-                        volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
-                    },
-                ));
-            if !side
-                .volatile_statuses
-                .contains(&PokemonVolatileStatus::CONFUSION)
-            {
-                incoming_instructions
-                    .instruction_list
-                    .push(Instruction::ApplyVolatileStatus(
-                        ApplyVolatileStatusInstruction {
-                            side_ref: *side_ref,
-                            volatile_status: PokemonVolatileStatus::CONFUSION,
-                        },
-                    ));
-                side.volatile_statuses
-                    .insert(PokemonVolatileStatus::CONFUSION);
-            }
+        let fatigue = side.volatile_status_durations.lockedmove >= 2;
+        if fatigue || side.get_active_immutable().status == PokemonStatus::SLEEP {
+            end_rampage(state, side_ref, incoming_instructions, fatigue);
         } else {
-            side.volatile_status_durations.lockedmove += 1;
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::ChangeVolatileStatusDuration(
-                    ChangeVolatileStatusDurationInstruction {
-                        side_ref: *side_ref,
-                        volatile_status: PokemonVolatileStatus::LOCKEDMOVE,
-                        amount: 1,
-                    },
-                ));
+            side.advance_rampage(side_ref, incoming_instructions);
         }
     }
 }
@@ -8916,11 +8977,10 @@ fn residual_on_focused_slot(
         BadDreams => ability_end_of_turn(state, &side_ref, ins),
         Cleanup => {
             tick_timed_volatiles(state.get_side(&side_ref), side_ref, ins);
-            residual_locked_move(state.get_side(&side_ref), &side_ref, ins);
+            residual_locked_move(state, side_ref, ins);
             remove_residual_volatile(state, side_ref, V::FLINCH, ins);
             remove_residual_volatile(state, side_ref, V::HELPINGHAND, ins);
             residual_protect(state.get_side(&side_ref), &side_ref, ins);
-            release_disabled_rampage(state, &side_ref, ins);
         }
         FutureSight | LeechSeed | Moody | Harvest | ShedSkin | Sitrus | Timers => {
             unreachable!()

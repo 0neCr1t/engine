@@ -84,7 +84,7 @@ pub fn modify_choice(
             if state.weather_is_active(&Weather::RAIN)
                 || state.weather_is_active(&Weather::HEAVYRAIN)
             {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             } else if state.weather_is_active(&Weather::SUN)
                 || state.weather_is_active(&Weather::HARSHSUN)
             {
@@ -296,37 +296,40 @@ pub fn choice_special_effect(
     let (attacking_side, defending_side) = state.get_both_sides(attacking_side_ref);
     match choice.move_id {
         Choices::BELLYDRUM => {
-            let boost_amount = 6 - attacking_side.attack_boost;
             let attacker = attacking_side.get_active();
-            if attacker.hp > attacker.maxhp / 2 {
+            let hp_cost = attacker.maxhp / 2;
+            let attack = PokemonBoostableStat::Attack;
+            let boost_amount = if attacker.hp > hp_cost {
                 instructions
                     .instruction_list
                     .push(Instruction::Damage(DamageInstruction {
                         side_ref: *attacking_side_ref,
-                        damage_amount: attacker.maxhp / 2,
+                        damage_amount: hp_cost,
                     }));
+                attacker.hp -= hp_cost;
+                let initial_stage = attacking_side.attack_boost;
+                let mut stage = initial_stage;
+                while stage < 6 {
+                    let next = (stage + 2).min(6);
+                    if attacking_side.calculate_modified_stat(attack, stage, false, true) >= 999 {
+                        stage = next - 1;
+                        break;
+                    }
+                    stage = next;
+                }
+                get_boost_amount(attacking_side, &attack, stage - initial_stage)
+            } else {
+                get_boost_amount(attacking_side, &attack, 2)
+            };
+            if boost_amount != 0 {
                 instructions
                     .instruction_list
                     .push(Instruction::Boost(BoostInstruction {
                         side_ref: *attacking_side_ref,
-                        stat: PokemonBoostableStat::Attack,
+                        stat: attack,
                         amount: boost_amount,
                     }));
-                attacker.hp -= attacker.maxhp / 2;
-                attacking_side.attack_boost = 6;
-            } else {
-                let boost_amount =
-                    get_boost_amount(attacking_side, &PokemonBoostableStat::Attack, 2);
-                if boost_amount != 0 {
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Boost(BoostInstruction {
-                            side_ref: *attacking_side_ref,
-                            stat: PokemonBoostableStat::Attack,
-                            amount: boost_amount,
-                        }));
-                    attacking_side.attack_boost += boost_amount;
-                }
+                attacking_side.attack_boost += boost_amount;
             }
         }
         Choices::COUNTER => {

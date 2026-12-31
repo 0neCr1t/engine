@@ -310,6 +310,10 @@ fn embargo_suspends_the_choice_lock_until_it_ends() {
 #[test]
 fn embargo_keeps_rampage_and_gorilla_tactics_locks() {
     let mut rampaging = battle();
+    rampaging
+        .side_one
+        .get_active()
+        .replace_move(M0, Choices::OUTRAGE);
     lock(rampaging.side_one.get_active(), Items::CHOICEBAND);
     rampaging.side_one.volatile_statuses.insert(V::LOCKEDMOVE);
 
