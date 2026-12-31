@@ -1944,14 +1944,6 @@ impl State {
     }
 
     #[cfg(any(feature = "gen2", feature = "gen3"))]
-    pub(crate) fn fainted_before_second_action(&mut self, instructions: &Vec<Instruction>) -> bool {
-        self.apply_instructions(instructions);
-        let fainted = self.has_fainted_active();
-        self.reverse_instructions(instructions);
-        fainted
-    }
-
-    #[cfg(any(feature = "gen2", feature = "gen3"))]
     pub(crate) fn prepare_end_of_turn(&mut self, instructions: &mut Vec<Instruction>) -> bool {
         let battle_ongoing = self.battle_is_over() == 0.0;
         let waiting_for_replacement = battle_ongoing && self.has_fainted_active();

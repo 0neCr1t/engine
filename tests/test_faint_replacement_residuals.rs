@@ -1,6 +1,8 @@
 #![cfg(any(feature = "gen2", feature = "gen3"))]
 
 use poke_engine::choices::Choices;
+#[cfg(feature = "gen3")]
+use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::evaluate::evaluate;
 use poke_engine::engine::generate_instructions::generate_instructions_from_move_pair;
 use poke_engine::engine::items::Items;
@@ -68,6 +70,11 @@ fn resolve(state: &mut State, one: MoveChoice, two: MoveChoice) -> Vec<Instructi
     assert_eq!(format!("{state:?}"), before);
     state.apply_instructions(&branch.instruction_list);
     branch.instruction_list
+}
+
+fn resolve_first_branch(state: &mut State) {
+    let branches = generate_instructions_from_move_pair(state, &MOVE, &MOVE, false);
+    state.apply_instructions(&branches[0].instruction_list);
 }
 
 #[test]
@@ -274,4 +281,58 @@ fn searches_replay_and_finish_the_pending_turn() {
     let result = perform_mcts_shared_tree(&mut state, vec![MOVE], vec![MOVE], Duration::ZERO, 4, 2);
     assert_eq!(result.iteration_count, 4);
     assert_eq!(format!("{state:?}"), initial);
+}
+
+#[test]
+fn an_action_cancelled_by_a_self_ko_still_finishes_a_charge() {
+    for (charge, volatile) in [
+        (Choices::SOLARBEAM, PokemonVolatileStatus::SOLARBEAM),
+        (Choices::DIG, PokemonVolatileStatus::DIG),
+    ] {
+        let mut state = State::default();
+        let survivor = state.side_one.get_active();
+        survivor.hp = 3000;
+        survivor.maxhp = 3000;
+        survivor.replace_move(PokemonMoveIndex::M0, charge);
+        state.side_one.volatile_statuses.insert(volatile);
+        state
+            .side_two
+            .get_active()
+            .replace_move(PokemonMoveIndex::M0, Choices::EXPLOSION);
+
+        resolve_first_branch(&mut state);
+
+        assert!(state.end_of_turn_pending);
+        assert_eq!(state.side_two.get_active_immutable().hp, 0);
+        assert!(!state.side_one.volatile_statuses.contains(&volatile));
+    }
+}
+
+#[cfg(feature = "gen3")]
+#[test]
+fn an_action_cancelled_by_a_self_ko_still_spends_the_truant_turn() {
+    let mut state = State::default();
+    let survivor = state.side_one.get_active();
+    survivor.hp = 3000;
+    survivor.maxhp = 3000;
+    survivor.ability = Abilities::TRUANT;
+    survivor.replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::TRUANT);
+    state
+        .side_two
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::EXPLOSION);
+
+    resolve_first_branch(&mut state);
+    assert!(state.end_of_turn_pending);
+    resolve(&mut state, MoveChoice::None, SWITCH);
+
+    assert!(!state.end_of_turn_pending);
+    assert!(!state
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::TRUANT));
 }

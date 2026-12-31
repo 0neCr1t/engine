@@ -2426,16 +2426,7 @@ fn handle_both_moves(
     }
 
     second_move_side_choice.first_move = false;
-    let cancel_move_on_faint =
-        second_move_side_choice.category != MoveCategory::Switch && !state.has_fainted_active();
     for state_instruction in std::mem::take(state_instructions_vec) {
-        if cancel_move_on_faint
-            && state.fainted_before_second_action(&state_instruction.instruction_list)
-        {
-            state_instructions_vec.push(state_instruction);
-            continue;
-        }
-        let first_result = state_instructions_vec.len();
         generate_instructions_from_move(
             state,
             &mut second_move_side_choice.clone(),
@@ -2445,14 +2436,14 @@ fn handle_both_moves(
             state_instructions_vec,
             branch_on_damage,
         );
-        for state_instruction in &mut state_instructions_vec[first_result..] {
-            add_after_action_instructions(
-                state,
-                second_move_side_choice,
-                &first_move_side_ref.get_other_side(),
-                state_instruction,
-            );
-        }
+    }
+    for state_instruction in state_instructions_vec.iter_mut() {
+        add_after_action_instructions(
+            state,
+            second_move_side_choice,
+            &first_move_side_ref.get_other_side(),
+            state_instruction,
+        );
     }
 }
 

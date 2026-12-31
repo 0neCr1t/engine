@@ -88,8 +88,9 @@ PP" row in
   partial trapping, Taunt and Yawn. Future Sight and Perish Song close the turn.
   With the same Speed these effects alternate between the two Pokémon.
 - Gen2 and gen3 use the effective Speed at the end of the turn. On a tie the
-  Pokémon that acted first goes first in every effect. The game picks the order
-  at random for each effect; the engine does not branch on it.
+  Pokémon that acted first goes first in every effect, or the one that switched
+  first if the phase was waiting for a replacement. The game picks the order at
+  random for each effect; the engine does not branch on it.
 - In gen2 and gen3 a mid-turn KO cancels pending moves and delays the end of
   turn until all fainted actives have been replaced. The battle state records
   the interruption, including when a replacement faints to entry hazards.

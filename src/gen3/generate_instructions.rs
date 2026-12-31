@@ -2878,15 +2878,7 @@ fn handle_both_moves(
     );
 
     second_move_side_choice.first_move = false;
-    let cancel_move_on_faint =
-        second_move_side_choice.category != MoveCategory::Switch && !state.has_fainted_active();
     for state_instruction in std::mem::take(state_instructions_vec) {
-        if cancel_move_on_faint
-            && state.fainted_before_second_action(&state_instruction.instruction_list)
-        {
-            state_instructions_vec.push(state_instruction);
-            continue;
-        }
         generate_instructions_from_move(
             state,
             &mut second_move_side_choice.clone(),
