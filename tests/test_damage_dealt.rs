@@ -905,3 +905,21 @@ fn sleep_talk_clears_the_damage_record_once() {
         apply_turn(&mut state, M0, M0)
     );
 }
+
+#[test]
+fn test_simultaneous_switches_reset_the_damage_dealt() {
+    let mut state = State::default();
+    state.use_damage_dealt = true;
+    state.side_one.get_active().speed = 200;
+    state.side_two.damage_dealt.damage = 48;
+    let change = MoveChoice::Switch(PokemonIndex::P1);
+
+    assert_eq!(
+        apply_turn(&mut state, change, change),
+        [
+            damage_dealt(SideReference::SideTwo, -48),
+            switch(SideReference::SideOne),
+            switch(SideReference::SideTwo),
+        ]
+    );
+}
