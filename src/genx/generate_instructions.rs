@@ -2893,7 +2893,8 @@ pub(crate) fn generate_doubles_hit(
         && defender
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && !choice.flags.sound
+        && (!choice.flags.sound
+            || (choice.move_id == Choices::HOWL && !cfg!(feature = "champions")))
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
         && !champions_stalwart(state, &side_ref)

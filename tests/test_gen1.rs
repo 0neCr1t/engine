@@ -1821,3 +1821,93 @@ fn test_counter_returns_twice_the_seismic_toss_damage() {
         vec_of_instructions
     );
 }
+
+#[test]
+fn test_recharge_turn_runs_the_end_of_turn_when_the_foe_switches() {
+    for (recharging_side, side_one_move, side_two_move) in [
+        (
+            SideReference::SideOne,
+            MoveChoice::None,
+            MoveChoice::Switch(PokemonIndex::P1),
+        ),
+        (
+            SideReference::SideTwo,
+            MoveChoice::Switch(PokemonIndex::P1),
+            MoveChoice::None,
+        ),
+    ] {
+        let mut state = State::default();
+        let side = state.get_side(&recharging_side);
+        side.get_active().status = PokemonStatus::POISON;
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::MUSTRECHARGE);
+        let before = format!("{:?}", state);
+
+        let branches =
+            generate_instructions_with_state_assertion(&mut state, &side_one_move, &side_two_move);
+
+        assert_eq!(
+            single_branch(vec![
+                Instruction::Switch(SwitchInstruction {
+                    side_ref: recharging_side.get_other_side(),
+                    previous_index: PokemonIndex::P0,
+                    next_index: PokemonIndex::P1,
+                }),
+                Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                    side_ref: recharging_side,
+                    volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: recharging_side,
+                    damage_amount: 6,
+                }),
+            ]),
+            branches
+        );
+        state.apply_instructions(&branches[0].instruction_list);
+        assert_eq!(state.get_side(&recharging_side).get_active().hp, 94);
+        state.reverse_instructions(&branches[0].instruction_list);
+        assert_eq!(before, format!("{:?}", state));
+    }
+}
+
+#[test]
+fn test_replacing_fainted_pokemon_does_not_run_the_end_of_turn() {
+    for (fainted_side, side_one_move, side_two_move) in [
+        (
+            SideReference::SideOne,
+            MoveChoice::Switch(PokemonIndex::P1),
+            MoveChoice::None,
+        ),
+        (
+            SideReference::SideTwo,
+            MoveChoice::None,
+            MoveChoice::Switch(PokemonIndex::P1),
+        ),
+    ] {
+        let mut state = State::default();
+        state
+            .get_side(&fainted_side.get_other_side())
+            .get_active()
+            .status = PokemonStatus::POISON;
+        let side = state.get_side(&fainted_side);
+        side.get_active().hp = 0;
+        side.pokemon[PokemonIndex::P1].status = PokemonStatus::POISON;
+        let before = format!("{:?}", state);
+
+        let branches =
+            generate_instructions_with_state_assertion(&mut state, &side_one_move, &side_two_move);
+
+        assert_eq!(
+            single_branch(vec![Instruction::Switch(SwitchInstruction {
+                side_ref: fainted_side,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            })]),
+            branches
+        );
+        state.apply_instructions(&branches[0].instruction_list);
+        state.reverse_instructions(&branches[0].instruction_list);
+        assert_eq!(before, format!("{:?}", state));
+    }
+}
