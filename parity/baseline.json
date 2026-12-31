@@ -118,7 +118,7 @@
       "issue": 109
     },
     "outcome: Aerial Ace: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Anger Point: boosts": {
       "issue": 170
@@ -160,7 +160,7 @@
       "issue": 153
     },
     "outcome: Bone Rush: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Bounce: hp": {
       "issue": null
@@ -351,9 +351,6 @@
     "outcome: Fling: hp": {
       "issue": 268
     },
-    "outcome: Fling: item": {
-      "issue": 416
-    },
     "outcome: Flip Turn: hp": {
       "issue": null
     },
@@ -496,13 +493,13 @@
       "issue": 136
     },
     "outcome: Kowtow Cleave: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Lash Out: hp": {
       "issue": 162
     },
     "outcome: Last Respects: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Leaf Blade: hp": {
       "issue": 170
@@ -739,7 +736,7 @@
       "issue": 70
     },
     "outcome: Shadow Claw: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Shadow Sneak: species": {
       "issue": 57
@@ -847,7 +844,7 @@
       "issue": 109
     },
     "outcome: Syrup Bomb: hp": {
-      "issue": 65
+      "issue": 730
     },
     "outcome: Tearful Look: boosts": {
       "issue": null
@@ -959,9 +956,6 @@
     },
     "outcome: cannot move: recharge: action": {
       "issue": 347
-    },
-    "outcome: cannot move: sleep by Rest: action": {
-      "issue": 64
     },
     "outcome: charge: +CHARGE": {
       "issue": 292
@@ -1287,6 +1281,9 @@
     "probability: critical hit of Magma Storm": {
       "issue": null
     },
+    "probability: critical hit of Megahorn": {
+      "issue": 116
+    },
     "probability: critical hit of Power Whip": {
       "issue": 116
     },
@@ -1297,7 +1294,7 @@
       "issue": 116
     },
     "probability: critical hit of Shadow Claw": {
-      "issue": 65
+      "issue": 730
     },
     "probability: critical hit of Sparkling Aria": {
       "issue": 194
@@ -1672,9 +1669,6 @@
       "options: extra move blocked by Torment",
       "outcome: Anger Point: boosts"
     ],
-    "pr-0025#11": [
-      "probability: accuracy of Swagger"
-    ],
     "pr-0025#12": [
       "options: extra move blocked by Torment",
       "options: extra target of a charging move",
@@ -1705,9 +1699,6 @@
       "outcome: Anger Point: boosts",
       "outcome: Energy Ball: hp",
       "outcome: Skill Swap without the move: ability"
-    ],
-    "pr-0025#6": [
-      "probability: accuracy of Swagger"
     ],
     "pr-0025#7": [
       "options: extra target of a charging move",
@@ -1991,12 +1982,8 @@
     "pr-0039#11": [
       "engine-error: state: Gravity is not represented"
     ],
-    "pr-0039#12": [
-      "outcome: cannot move: sleep by Rest: action"
-    ],
     "pr-0039#14": [
-      "outcome: cannot move: sleep by Rest: action",
-      "outcome: poison: hp"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0039#15": [
       "options: extra target of a charging move"
@@ -2584,7 +2571,6 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0068#10": [
-      "outcome: Fling: item",
       "outcome: Sparkling Aria: +SPARKLINGARIA"
     ],
     "pr-0068#12": [
@@ -3088,10 +3074,7 @@
       "outcome: trapped: -TRAPPED"
     ],
     "pr-0091#6": [
-      "outcome: cannot move: sleep by Rest: action"
-    ],
-    "pr-0091#7": [
-      "outcome: cannot move: sleep by Rest: action"
+      "probability: critical hit of Megahorn"
     ],
     "pr-0091#9": [
       "outcome: Mega Evolution of Absol: ability",
@@ -3853,13 +3836,11 @@
       "outcome: Toxic Orb: status"
     ],
     "pr-0129#12": [
-      "outcome: Mountain Gale: action",
-      "probability: accuracy of Swagger"
+      "outcome: Mountain Gale: action"
     ],
     "pr-0129#13": [
       "outcome: Iron Defense: action",
-      "outcome: confusion: hp",
-      "probability: accuracy of Swagger"
+      "outcome: confusion: hp"
     ],
     "pr-0129#15": [
       "probability: critical hits of a multi-hit move"
@@ -4525,15 +4506,13 @@
     "pr-0160#1": [
       "outcome: Mega Evolution: weight",
       "outcome: Simple Beam: ability",
-      "outcome: Tearful Look: boosts",
-      "probability: accuracy of Swagger"
+      "outcome: Tearful Look: boosts"
     ],
     "pr-0160#10": [
       "outcome: confusion: hp"
     ],
     "pr-0160#3": [
-      "outcome: confusion: hp",
-      "probability: accuracy of Swagger"
+      "outcome: confusion: hp"
     ],
     "pr-0160#4": [
       "outcome: confusion: hp",
@@ -4787,7 +4766,6 @@
       "probability: only in the engine: cannot move: paralysis: action"
     ],
     "pr-0172#1": [
-      "outcome: Fling: item",
       "outcome: Mega Evolution: weight",
       "outcome: Soak: -TYPECHANGE"
     ],
@@ -5018,9 +4996,6 @@
     ],
     "pr-0184#11": [
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0184#12": [
-      "outcome: cannot move: sleep by Rest: action"
     ],
     "pr-0184#2": [
       "outcome: Bitter Blade: hp",
@@ -5310,9 +5285,6 @@
     "pr-0197#7": [
       "engine-error: state: added type is not represented"
     ],
-    "pr-0198#1": [
-      "probability: accuracy of Swagger"
-    ],
     "pr-0198#11": [
       "outcome: Power Swap: boosts"
     ],
@@ -5349,9 +5321,6 @@
     "pr-0199#5": [
       "outcome: Covet: hp",
       "probability: target of Drill Peck"
-    ],
-    "pr-0199#9": [
-      "outcome: Fling: item"
     ],
     "pr-0200#1": [
       "outcome: Mega Evolution: weight",
@@ -5656,9 +5625,6 @@
     ],
     "pr-0214#14": [
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0214#7": [
-      "probability: accuracy of Swagger"
     ],
     "pr-0214#8": [
       "outcome: confusion: CONFUSION turns",
