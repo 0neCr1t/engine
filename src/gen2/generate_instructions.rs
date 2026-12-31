@@ -20,7 +20,9 @@ use crate::instruction::{
 use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
 
 use super::damage_calc::calculate_futuresight_damage;
-use super::damage_calc::{calculate_damage, type_effectiveness_modifier, DamageRolls};
+use super::damage_calc::{
+    calculate_damage, confusion_self_hit_damage, type_effectiveness_modifier, DamageRolls,
+};
 use super::items::{item_before_move, item_end_of_turn, item_modify_attack_being_used, Items};
 use super::state::{MoveChoice, PokemonVolatileStatus, Weather};
 use crate::state::{
@@ -468,6 +470,7 @@ pub fn apply_boost_instruction(
 
     if boost != &0
         && !(target_side_ref != attacking_side_ref
+            && *boost < 0
             && target_pkmn
                 .immune_to_stats_lowered_by_opponent(&stat, &target_side.volatile_statuses))
         && target_pkmn.hp != 0
@@ -1010,7 +1013,11 @@ fn generate_instructions_from_damage(
 
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
         if let Some(recoil_fraction) = choice.recoil {
-            let recoil_amount = (damage_dealt as f32 * recoil_fraction) as i16;
+            let recoil_amount = if hit_sub {
+                1
+            } else {
+                (damage_dealt as f32 * recoil_fraction) as i16
+            };
             let damage_amount = cmp::min(recoil_amount, attacking_pokemon.hp);
             let recoil_instruction = Instruction::Damage(DamageInstruction {
                 side_ref: *attacking_side_ref,
@@ -1032,9 +1039,33 @@ fn generate_instructions_from_damage(
     hit_sub
 }
 
+fn reflected_damage(defending_side: &Side, move_id: Choices, defender_choice: &Choice) -> i16 {
+    let damage_dealt = &defending_side.damage_dealt;
+    let reflects = if move_id == Choices::COUNTER {
+        damage_dealt.move_category == MoveCategory::Physical
+            || defender_choice.move_id.is_hiddenpower()
+    } else {
+        damage_dealt.move_category == MoveCategory::Special
+            && !defender_choice.move_id.is_hiddenpower()
+    };
+    if reflects && !damage_dealt.hit_substitute {
+        damage_dealt.damage * 2
+    } else {
+        0
+    }
+}
+
 fn move_has_no_effect(state: &State, choice: &Choice, attacking_side_ref: &SideReference) -> bool {
     let (_attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let defender = defending_side.get_active_immutable();
+    if choice.drain.is_some()
+        && choice.target == MoveTarget::Opponent
+        && defending_side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE)
+    {
+        return true;
+    }
     if choice.move_type == PokemonType::ELECTRIC
         && choice.target == MoveTarget::Opponent
         && defender.has_type(&PokemonType::GROUND)
@@ -1136,22 +1167,10 @@ fn confusion_before_move(
         let mut hit_yourself_instruction = incoming_instructions.clone();
         hit_yourself_instruction.update_percentage(0.50);
 
-        let attacking_stat = attacking_side.calculate_boosted_stat(PokemonBoostableStat::Attack);
-        let defending_stat = attacking_side.calculate_boosted_stat(PokemonBoostableStat::Defense);
-
-        let attacker_active = attacking_side.get_active();
-        let mut damage_dealt = 2.0 * attacker_active.level as f32;
-        damage_dealt = damage_dealt.floor() / 5.0;
-        damage_dealt = damage_dealt.floor() + 2.0;
-        damage_dealt = damage_dealt.floor() * 40.0;
-        damage_dealt = damage_dealt * attacking_stat as f32 / defending_stat as f32;
-        damage_dealt = damage_dealt.floor() / 50.0;
-        damage_dealt = damage_dealt.floor() + 2.0;
-        if attacker_active.status == PokemonStatus::BURN {
-            damage_dealt /= 2.0;
-        }
-
-        let damage_dealt = cmp::min(damage_dealt as i16, attacker_active.hp);
+        let damage_dealt = cmp::min(
+            confusion_self_hit_damage(attacking_side),
+            attacking_side.get_active_immutable().hp,
+        );
         let damage_instruction = Instruction::Damage(DamageInstruction {
             side_ref: *attacking_side_ref,
             damage_amount: damage_dealt,
@@ -1619,7 +1638,14 @@ fn generate_instructions_after_status_checks(
     let (attacker_side, defender_side) = state.get_both_sides_immutable(&attacking_side);
     let attacker = attacker_side.get_active_immutable();
     let defender = defender_side.get_active_immutable();
-    let fixed_damage = choice.move_id.fixed_damage(attacker, defender);
+    let fixed_damage = match choice.move_id {
+        Choices::COUNTER | Choices::MIRRORCOAT => Some(reflected_damage(
+            defender_side,
+            choice.move_id,
+            defender_choice,
+        )),
+        _ => choice.move_id.fixed_damage(attacker, defender),
+    };
     let damage = if let Some(fixed_damage) = fixed_damage {
         if type_effectiveness_modifier(&choice.move_type, defender) == 0.0 {
             Some((0, 0))
@@ -2323,13 +2349,15 @@ fn run_move(
         }
         choice_hazard_clear(state, &choice, &attacking_side, &mut instructions);
         if let Some(volatile_status) = &choice.volatile_status {
-            get_instructions_from_volatile_statuses(
-                state,
-                &choice,
-                volatile_status,
-                &attacking_side,
-                &mut instructions,
-            );
+            if !(hit_sub && volatile_status.target == MoveTarget::Opponent) {
+                get_instructions_from_volatile_statuses(
+                    state,
+                    &choice,
+                    volatile_status,
+                    &attacking_side,
+                    &mut instructions,
+                );
+            }
         }
         if let Some(status) = &choice.status {
             get_instructions_from_status_effects(

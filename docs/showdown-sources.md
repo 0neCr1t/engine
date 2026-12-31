@@ -77,17 +77,22 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `recharging_move` | `data/mods/gen1/moves.ts:69-81,937-942`, `sim/side.ts:1187-1194` |
 | `forced_move_index` | `sim/side.ts:683-700` |
 | `PP_AFTER_UNDERFLOW` | `data/mods/gen1/scripts.ts:28-51` |
-| `generate_instructions_from_existing_status_conditions` | `data/mods/gen1/conditions.ts:37-50,145-164` |
+| `generate_instructions_from_existing_status_conditions` | `data/mods/gen1/conditions.ts:37-50,145-164`, `sim/battle.ts:2254-2280` |
 | `immune_to_status` | `data/mods/gen1/moves.ts:835-895`, `data/mods/gen1/scripts.ts:574-576,719` |
 | `generate_instructions_from_move`, recharge when the foe faints first | `sim/battle.ts:2652-2655`, `data/mods/gen1/conditions.ts:169-171,275-287` |
 | `get_boost_amount` | `data/mods/gen1/scripts.ts:65-133` |
 | `check_move_hit_or_miss` | `data/mods/gen1/scripts.ts:417-463` |
+| `generate_instructions_from_damage` when a Substitute breaks | `data/mods/gen1/moves.ts:803-897`, `data/mods/gen1/scripts.ts:492-515,711-716` |
+| `record_used_move`, `keeps_last_damage`, `is_counterable`, `counter_damage`, `set_last_damage` | `data/mods/gen1/moves.ts:146-228`, `data/mods/gen1/scripts.ts:7-11,279,352,464-465`, `sim/battle.ts:2163-2201` |
+| `self_destruct` | `data/mods/gen1/scripts.ts:398-410,509-515` |
+| `get_instructions_from_volatile_statuses`, confusion through a Substitute | `data/mods/gen1/moves.ts:874-884` |
 
 ## src/gen1/state.rs
 
 | Function | Sources |
 | --- | --- |
 | `Pokemon::volatile_status_can_be_applied` | `data/mods/gen1/moves.ts:835-847`, `data/moves.ts:10218` |
+| `State::set_conditional_mechanics` | `sim/side.ts:288-289` |
 | `Side::immobilized_by_partial_trap`, `State::partial_trap_lock` | `data/mods/gen1/conditions.ts:191-216,242-268`, `sim/pokemon.ts:1104-1123`, `sim/side.ts:683-709` |
 
 ## src/gen1/choice_effects.rs
@@ -95,12 +100,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `choice_special_effect` for Bind, Clamp, Fire Spin and Wrap | `data/mods/gen1/moves.ts:69-81,115-128,315-328,930-943` |
+| `choice_before_move`, Explosion against a Substitute | `data/mods/gen1/scripts.ts:509-515` |
 
 ## src/gen2/damage_calc.rs
 
 | Function | Sources |
 | --- | --- |
 | `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600,636-661` |
+| `confusion_self_hit_damage` | `data/mods/gen2/conditions.ts:130-155`, `data/mods/gen2/scripts.ts:10-67,636-663` |
 
 ## src/gen2/generate_instructions.rs
 
@@ -116,6 +123,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `cancel_pivot_after_fainting` | `sim/battle.ts:2656-2662`, `sim/battle-actions.ts:89-96,130-132` |
 | `generate_instructions_from_switch` | `sim/pokemon.ts:1267-1288,1548-1552,2070-2080`, `data/mods/gen4/conditions.ts:102-105` |
 | `generate_instructions_from_move`, recharge while the foe is replaced | `data/conditions.ts:364-378`, `sim/battle.ts:2656-2662,3019-3028` |
+| `move_has_no_effect`, `run_move`, `apply_boost_instruction` and recoil against a Substitute | `data/mods/gen2/moves.ts:684-749`, `data/mods/gen2/scripts.ts:321-330` |
+| `reflected_damage` | `data/mods/gen2/moves.ts:86-104,371-389`, `data/mods/gen2/scripts.ts:291` |
 
 ## src/gen2/state.rs
 
@@ -470,7 +479,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `lum_berry_cures_confusion_before_the_attempt` | `data/items.ts:3562-3587` |
 | `consecutive_protect_can_fail_on_the_attempt_that_ends_confusion` | `data/conditions.ts:179-185`, `data/moves.ts:13966-13976` |
 | `confusion_is_checked_before_paralysis`, `confusion_is_checked_before_paralysis_in_either_slot` | `data/conditions.ts:39-45,179-196`, `data/mods/gen1/conditions.ts:36-52,144-165`, `data/mods/gen2/conditions.ts:19-25,130-156`, `data/mods/champions/conditions.ts:2-9` |
-| `burn_halves_the_confusion_damage_only_up_to_gen4`, `burn_halves_the_confusion_damage_only_up_to_gen4_in_either_slot` | `sim/battle-actions.ts:1908-1920`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen4/scripts.ts:38-41`, `data/mods/gen3/scripts.ts:58-61` |
+| `burn_halves_the_confusion_damage_only_up_to_gen4`, `burn_halves_the_confusion_damage_only_up_to_gen4_in_either_slot` | `sim/battle-actions.ts:1908-1920`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen4/scripts.ts:38-41`, `data/mods/gen3/scripts.ts:58-61`, `data/mods/gen2/scripts.ts:35-40` |
 | `rest_sleepers_do_not_hit_themselves_without_a_sleep_usable_move`, `rest_sleepers_can_hit_themselves_on_the_waking_turn`, `rest_sleepers_can_hit_themselves_with_sleep_talk_and_snore`, `rest_sleepers_can_hit_themselves_with_sleep_talk_and_snore_in_either_slot` | `data/conditions.ts:66-84,179-182`, `data/moves.ts:16870,17156` |
 | `sleep_talk_checks_confusion_on_the_waking_turn`, `sleep_talk_checks_confusion_on_the_waking_turn_in_either_slot` | `data/conditions.ts:66-84,179-182`, `data/moves.ts:16870` |
 
@@ -998,6 +1007,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_switching_in_takes_the_status_damage_before_the_foe_acts` | `data/mods/gen1/conditions.ts:26-28,122-124`, `sim/battle-actions.ts:198-200` |
 | `test_recharge_waits_when_the_foe_faints_before_it` | `sim/battle.ts:2652-2655`, `data/mods/gen1/conditions.ts:275-287` |
 | `test_flinch_cancels_the_recharge_even_if_the_foe_faints_afterwards` | `data/mods/gen1/conditions.ts:169-171` |
+| `test_confusion_damage_behind_a_substitute_goes_to_the_foes_substitute` | `sim/battle.ts:2254-2280` |
+| `test_explosion_breaking_a_substitute_leaves_the_user_standing`, `test_explosion_faints_the_user_unless_it_breaks_a_substitute`, `test_missed_explosion_faints_the_user` | `data/mods/gen1/scripts.ts:398-410,509-515` |
+| `test_hyper_beam_breaking_a_substitute_does_not_recharge`, `test_multi_hit_move_stops_once_the_substitute_breaks` | `data/mods/gen1/scripts.ts:492-495,711-716`, `data/mods/gen1/moves.ts:803-897` |
+| `test_recoil_is_skipped_when_the_substitute_breaks`, `test_drain_is_skipped_when_the_substitute_breaks`, `test_confusion_secondary_passes_only_a_surviving_substitute` | `data/mods/gen1/moves.ts:864-884` |
+| `test_counter_damages_the_substitute_of_the_foe`, `test_counter_uses_the_damage_of_an_earlier_turn_until_another_move_is_used`, `test_counter_fails_against_a_foe_that_has_not_moved_since_the_state_was_built` | `data/mods/gen1/moves.ts:146-228`, `data/mods/gen1/scripts.ts:7-11,352`, `sim/side.ts:288-289` |
+| `test_counter_doubles_the_confusion_damage_after_a_counterable_move` | `data/mods/gen1/moves.ts:146-228`, `sim/battle.ts:2254-2258` |
 
 ## tests/test_gen2.rs
 
@@ -1028,6 +1043,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_recharge_waits_while_the_knocked_out_target_is_replaced`, `test_recharge_waits_for_the_recipient_of_a_slower_baton_pass` | `data/conditions.ts:364-378`, `sim/battle.ts:2656-2662,3019-3028` |
 | `test_knockout_on_switch_in_keeps_the_pending_switch` | `sim/battle.ts:2656-2662` |
 | `test_roar_and_whirlwind_only_work_as_the_last_action`, `test_sleep_talk_roar_only_works_as_the_last_action` | `data/mods/gen2/moves.ts:600-609,817-826` |
+| `test_counter_and_mirror_coat_damage_the_substitute_of_the_foe`, `test_counter_and_mirror_coat_fail_when_the_own_substitute_took_the_hit` | `data/mods/gen2/moves.ts:86-104,371-389`, `data/mods/gen2/scripts.ts:291,321-330` |
+| `test_counter_fails_after_the_foe_hurts_itself_in_confusion` | `data/mods/gen2/moves.ts:86-104`, `data/mods/gen2/conditions.ts:130-155` |
+| `test_drain_moves_fail_against_a_substitute`, `test_recoil_from_hitting_a_substitute_is_one_hp`, `test_trapping_moves_do_not_trap_through_a_substitute`, `test_swagger_raises_attack_behind_a_substitute_without_confusing` | `data/mods/gen2/moves.ts:684-749` |
+| `test_confusion_damage_uses_the_modified_stats` | `data/mods/gen2/conditions.ts:130-155`, `data/mods/gen2/scripts.ts:10-67` |
 
 ## tests/test_move_data.rs
 

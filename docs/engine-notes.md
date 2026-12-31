@@ -419,6 +419,25 @@ Gen1:
 - A Substitute stops only the status moves that poison, confuse or lower stats.
   Paralysis, sleep and Leech Seed reach the Pokémon behind it. The engine follows
   the code of Showdown, whose comment also lists Leech Seed as blocked.
+- A hit that breaks a Substitute ends the move: no faint from Explosion or
+  Self-Destruct, recharge, recoil, drain or further hits. A secondary confusion is
+  the only effect that passes a Substitute, and only while it survives.
+- A confused Pokémon behind a Substitute never loses HP to its own hit. The
+  damage goes to the Substitute of the foe and is dropped if the foe has none.
+- Counter returns twice the last damage of the battle, from either side and also
+  from an earlier turn, if the last move that the foe used is Normal or Fighting,
+  has power and is not Counter, and the foe does not choose Counter in this turn.
+  It goes through the normal damage path, so a Substitute takes it and it can
+  miss. The side that dealt the damage keeps it in `damage_dealt.damage`, and
+  the other side holds 0. `damage_dealt.move_category` is `Physical` when the
+  last used move of the side can be countered and `Status` otherwise. A confusion
+  self-hit counts. A miss, or using a move that is not in the skip list of
+  Showdown, clears the damage. Recoil, residual damage, the faint from Explosion
+  and the cost of Substitute are not recorded, and neither is the 1 HP that
+  Showdown records for a crash. The state text does not keep these fields, so a
+  side of a state that was read or built has no move to counter until it uses one.
+- After the foe used Counter and then cannot act, Showdown lets Counter succeed.
+  The engine does not.
 - The recharge turn is skipped when the move knocks the target out. A trapping
   move of the foe cancels it too, even when it misses. If a faster trapping move
   misses, the Pokémon that was going to recharge uses Hyper Beam again in that
@@ -470,6 +489,14 @@ Gen2:
 - The state does not record who used Mean Look or Spider Web. The target stays
   trapped until the foe's active Pokémon leaves the field other than by Baton
   Pass, which hands the trap on as in Showdown.
+- Against a Substitute, draining moves fail, recoil is 1 HP and trapping moves do
+  not trap. Swagger raises the Attack of the Pokémon behind it without
+  confusing it.
+- Counter and Mirror Coat check accuracy and type immunity, hit the Substitute of
+  the foe and fail when their own Substitute took the damage.
+- The confusion self-hit is a typeless physical hit of 40 power without critical
+  hit or damage roll. Stat stages, burn, Reflect, Thick Club, Metal Powder and the
+  stat rollover apply.
 
 ## Evaluation
 

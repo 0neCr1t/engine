@@ -131,14 +131,11 @@ fn volatile_status_modifier(defending_side: &Side) -> f32 {
     }
 }
 
-fn common_pkmn_damage_calc(
+fn base_damage(
     attacker: &Pokemon,
+    base_power: f32,
     mut attacking_stat: i16,
-    defending_side: &Side,
-    defender: &Pokemon,
     mut defending_stat: i16,
-    weather: &Weather,
-    choice: &Choice,
     critical: bool,
 ) -> f32 {
     if attacking_stat >= 256 || defending_stat >= 256 {
@@ -149,14 +146,45 @@ fn common_pkmn_damage_calc(
     damage = 2.0 * attacker.level as f32;
     damage = damage.floor() / 5.0;
     damage = damage.floor() + 2.0;
-    damage = damage.floor() * choice.base_power;
+    damage = damage.floor() * base_power;
     damage = damage * attacking_stat as f32 / defending_stat as f32;
     damage = damage.floor() / 50.0;
     damage = damage.floor();
     if critical {
         damage *= 2.0;
     }
-    damage = damage.max(1.0) + 2.0;
+    damage.max(1.0) + 2.0
+}
+
+pub fn confusion_self_hit_damage(side: &Side) -> i16 {
+    let attack =
+        side.calculate_modified_stat(PokemonBoostableStat::Attack, side.attack_boost, true, true);
+    let defense = side.calculate_modified_stat(
+        PokemonBoostableStat::Defense,
+        side.defense_boost,
+        true,
+        true,
+    );
+    base_damage(side.get_active_immutable(), 40.0, attack, defense, false) as i16
+}
+
+fn common_pkmn_damage_calc(
+    attacker: &Pokemon,
+    attacking_stat: i16,
+    defending_side: &Side,
+    defender: &Pokemon,
+    defending_stat: i16,
+    weather: &Weather,
+    choice: &Choice,
+    critical: bool,
+) -> f32 {
+    let damage = base_damage(
+        attacker,
+        choice.base_power,
+        attacking_stat,
+        defending_stat,
+        critical,
+    );
 
     let defender_types = defender.types;
 
