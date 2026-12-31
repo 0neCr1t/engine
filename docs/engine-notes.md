@@ -147,6 +147,8 @@ PP" row in
   Pokémon comes in, and in doubles when a Pokémon comes in after the turn for one
   that left with Emergency Exit, Wimp Out or Eject Pack; until then the state can
   still carry the old count.
+- A `none` sent while the foe chooses a replacement, or the Pokémon that comes
+  in after Baton Pass or a pivot move, does not spend a recharge.
 
 ## Damage and hits
 
@@ -359,6 +361,18 @@ These notes apply to gen4 and later unless they name another generation.
   and lock a Trick or Thief user that receives one into that move. During
   Embargo the flags stay and the options ignore them. The engine has no Fling in
   singles.
+- **Truant:** the `TRUANT` volatile means that the holder loafs on its next
+  attempt to move. From gen5 it starts with any move that the holder tries, also
+  one that misses, hits an immunity, or is stopped by full paralysis or a flinch,
+  but not with a turn lost to sleep or freeze; a recharge move that hits leaves
+  only `MUSTRECHARGE`. In gen3 and gen4 singles it switches at the end of each
+  turn, also while the holder sleeps or is frozen: gen3 also gives it to a holder
+  that comes in, and gen4 does not give it at the end of the turn in which the
+  holder comes in or transforms. A loaf in gen3 or gen4 singles still counts down
+  sleep and rolls to thaw, because the game checks sleep and freeze first. From
+  gen5, and in doubles, the engine checks Truant before them (#639). While Gastro
+  Acid or Neutralizing Gas suppresses the ability, it does not start, except from
+  gen5 with a move that deals damage (#640).
 
 ## Gen1 and gen2
 
@@ -387,6 +401,9 @@ Gen1:
   move of the foe cancels it too, even when it misses. If a faster trapping move
   misses, the Pokémon that was going to recharge uses Hyper Beam again in that
   turn and spends its PP.
+- If the foe faints before the Pokémon that has to recharge acts, for example
+  from poison after its own move, the recharge waits for the next turn, unless a
+  flinch had already cancelled it.
 - A forced move with 0 PP ends with 63 PP. This happens to a repeated Hyper Beam
   and to a trapping move whose target switches out.
 - A secondary paralysis does not affect a target that shares the move's type.
