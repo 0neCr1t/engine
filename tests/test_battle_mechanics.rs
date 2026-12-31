@@ -19292,6 +19292,38 @@ fn test_scrappy_versus_intimidate() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
+#[cfg(feature = "terastallization")]
+#[test]
+fn test_scrappy_versus_tera_ghost() {
+    for (ability, expected) in [
+        (Abilities::NONE, vec![]),
+        (
+            Abilities::SCRAPPY,
+            vec![Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 48,
+            })],
+        ),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = ability;
+        state.side_two.get_active().terastallized = true;
+        state.side_two.get_active().tera_type = PokemonType::GHOST;
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::TACKLE,
+            Choices::SPLASH,
+        );
+        assert_eq!(
+            branches,
+            vec![StateInstructions {
+                percentage: 100.0,
+                instruction_list: expected,
+            }]
+        );
+    }
+}
+
 #[test]
 fn test_scrappy_versus_ghost_type() {
     let mut state = State::default();

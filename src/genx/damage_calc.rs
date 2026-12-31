@@ -343,21 +343,24 @@ fn get_defending_types(
     attacking_ability: Abilities,
     attacking_choice: &Choice,
 ) -> (PokemonType, PokemonType) {
-    if defending_pkmn.terastallized && !(defending_pkmn.tera_type == PokemonType::STELLAR) {
-        return (defending_pkmn.tera_type, PokemonType::TYPELESS);
-    }
-    let mut defender_types = defending_pkmn.types;
-    if side
-        .volatile_statuses
-        .contains(&PokemonVolatileStatus::ROOST)
-    {
-        if defender_types.0 == PokemonType::FLYING {
-            defender_types = (PokemonType::TYPELESS, defender_types.1);
-        }
-        if defender_types.1 == PokemonType::FLYING {
-            defender_types = (defender_types.0, PokemonType::TYPELESS);
-        }
-    }
+    let mut defender_types =
+        if defending_pkmn.terastallized && !(defending_pkmn.tera_type == PokemonType::STELLAR) {
+            (defending_pkmn.tera_type, PokemonType::TYPELESS)
+        } else {
+            let mut types = defending_pkmn.types;
+            if side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::ROOST)
+            {
+                if types.0 == PokemonType::FLYING {
+                    types = (PokemonType::TYPELESS, types.1);
+                }
+                if types.1 == PokemonType::FLYING {
+                    types = (types.0, PokemonType::TYPELESS);
+                }
+            }
+            types
+        };
     if (attacking_ability == Abilities::SCRAPPY || attacking_ability == Abilities::MINDSEYE)
         && (attacking_choice.move_type == PokemonType::NORMAL
             || attacking_choice.move_type == PokemonType::FIGHTING)
@@ -1380,7 +1383,7 @@ fn doubles_stats(
 #[cfg(feature = "doubles")]
 fn doubles_type_steps(
     defending_side: &Side,
-    attacker: &Pokemon,
+    attacking_ability: Abilities,
     defender: &Pokemon,
     choice: &Choice,
     field_weather: Weather,
@@ -1389,7 +1392,7 @@ fn doubles_type_steps(
         2.0
     } else {
         let defending_types =
-            get_defending_types(defending_side, defender, attacker.ability, choice);
+            get_defending_types(defending_side, defender, attacking_ability, choice);
         if field_weather == Weather::DELTASTREAM {
             strong_winds_type_effectiveness_modifier(&choice.move_type, &defending_types)
         } else {
@@ -1816,9 +1819,13 @@ pub fn calculate_damage_16_rolls(
         field_weather
     };
 
-    let Some(type_steps) =
-        doubles_type_steps(defending_side, attacker, defender, choice, field_weather)
-    else {
+    let Some(type_steps) = doubles_type_steps(
+        defending_side,
+        abilities[0],
+        defender,
+        choice,
+        field_weather,
+    ) else {
         return Some(([0; 16], [0; 16]));
     };
 

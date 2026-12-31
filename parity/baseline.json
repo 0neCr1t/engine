@@ -330,9 +330,6 @@
     "outcome: Feather Dance: boosts": {
       "issue": 124
     },
-    "outcome: Feint: hp": {
-      "issue": 66
-    },
     "outcome: Fell Stinger: boosts": {
       "issue": 168
     },
@@ -343,7 +340,7 @@
       "issue": 164
     },
     "outcome: Final Gambit: hp": {
-      "issue": 66
+      "issue": 194
     },
     "outcome: Fire Blast: hp": {
       "issue": 40
@@ -515,9 +512,6 @@
     },
     "outcome: Iron Defense: action": {
       "issue": 167
-    },
-    "outcome: Iron Tail: hp": {
-      "issue": 66
     },
     "outcome: Knock Off: hp": {
       "issue": 136
@@ -1182,9 +1176,6 @@
     "probability: Fiery Dance: boost": {
       "issue": 164
     },
-    "probability: Iron Tail: unboost": {
-      "issue": null
-    },
     "probability: Poison Fang: status": {
       "issue": null
     },
@@ -1613,11 +1604,7 @@
       "outcome: Cursed Body: -DISABLE"
     ],
     "pr-0020#7": [
-      "outcome: Feint: hp",
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0020#9": [
-      "outcome: Feint: hp"
     ],
     "pr-0021#6": [
       "probability: accuracy of Iron Tail"
@@ -2829,10 +2816,6 @@
     ],
     "pr-0074#6": [
       "outcome: Fire Blast: hp"
-    ],
-    "pr-0074#8": [
-      "outcome: Final Gambit: hp",
-      "outcome: Night Shade: hp"
     ],
     "pr-0074#9": [
       "probability: faint by the damage roll"
@@ -5005,11 +4988,6 @@
     "pr-0170#2": [
       "outcome: Mega Evolution: weight",
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0170#4": [
-      "outcome: Iron Tail: hp",
-      "outcome: Slash: hp",
-      "probability: Iron Tail: unboost"
     ],
     "pr-0170#5": [
       "outcome: Simple Beam: ability"
