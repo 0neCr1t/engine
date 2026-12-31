@@ -561,6 +561,97 @@ fn guard_bypass_does_not_remove_protect_for_the_next_attacker() {
     }
 }
 
+#[cfg(not(any(feature = "gen4", feature = "gen5")))]
+#[test]
+fn ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target() {
+    use poke_engine::engine::state::SlotTarget;
+
+    let boost = if cfg!(any(feature = "gen6", feature = "gen7")) {
+        Choices::AROMATICMIST
+    } else {
+        Choices::COACHING
+    };
+
+    for (pair, actions, expected_slot0) in [
+        (
+            [Choices::ALLYSWITCH, boost],
+            [SELF, action(SlotTarget::Own(0))],
+            P1,
+        ),
+        (
+            [boost, Choices::ALLYSWITCH],
+            [action(SlotTarget::Own(1)), SELF],
+            P1,
+        ),
+    ] {
+        let mut state = battle();
+        moves(&mut state, pair, [Choices::NONE; 2]);
+        let branches = simulate(&state, actions, [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            assert_eq!(after.side_one.active_index, expected_slot0);
+            assert_eq!(after.side_one.attack_boost, 0);
+            assert_eq!(after.side_one.defense_boost, 0);
+            assert_eq!(after.side_one.special_defense_boost, 0);
+            let slot_b = after.side_one.slot_b.as_ref().unwrap();
+            assert_eq!(slot_b.attack_boost, 0);
+            assert_eq!(slot_b.defense_boost, 0);
+            assert_eq!(slot_b.special_defense_boost, 0);
+        }
+    }
+
+    let sum_boosts = |s: &poke_engine::state::Side| {
+        s.attack_boost
+            + s.defense_boost
+            + s.special_attack_boost
+            + s.special_defense_boost
+            + s.speed_boost
+            + s.accuracy_boost
+            + s.evasion_boost
+    };
+    let sum_slot_b_boosts = |s: &poke_engine::state::Side| {
+        let b = s.slot_b.as_ref().unwrap();
+        b.attack_boost
+            + b.defense_boost
+            + b.special_attack_boost
+            + b.special_defense_boost
+            + b.speed_boost
+            + b.accuracy_boost
+            + b.evasion_boost
+    };
+
+    for (actions, boost_on_slot0) in [
+        ([action(SlotTarget::Own(0)), PASS], true),
+        ([action(SlotTarget::Own(1)), PASS], false),
+        ([action(SlotTarget::Own(1)), SELF], false),
+    ] {
+        let mut state = battle();
+        let partner_move = if actions[1] == SELF {
+            Choices::ALLYSWITCH
+        } else {
+            Choices::NONE
+        };
+        moves(
+            &mut state,
+            [Choices::ACUPRESSURE, partner_move],
+            [Choices::NONE; 2],
+        );
+        let branches = simulate(&state, actions, [PASS; 2]);
+        assert!(!branches.is_empty());
+        for (_, after) in branches {
+            let slot0_total = sum_boosts(&after.side_one);
+            let slot1_total = sum_slot_b_boosts(&after.side_one);
+            if boost_on_slot0 {
+                assert_eq!(slot0_total, 2);
+                assert_eq!(slot1_total, 0);
+            } else {
+                assert_eq!(slot0_total, 0);
+                assert_eq!(slot1_total, 2);
+            }
+        }
+    }
+}
+
 #[cfg(not(feature = "gen4"))]
 #[test]
 fn ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place() {

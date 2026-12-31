@@ -49,6 +49,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
 
+## src/gen1/state.rs and src/gen2/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `active_is_charging_move` | `data/conditions.ts:287-323`, `data/mods/gen1/conditions.ts:305-317`, `sim/pokemon.ts:1105-1108` |
+
 ## src/gen3/generate_instructions.rs
 
 | Function | Sources |
@@ -133,6 +139,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `status_moves_stop_at_spiky_shield_and_baneful_bunker_but_not_at_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,16433,17563` |
 | `spiky_shield_damages_the_attacker_once_per_move` | `sim/battle-actions.ts:618-651`, `data/moves.ts:17563-17579` |
 | `a_protected_high_jump_kick_still_crashes` | `data/moves.ts:8904-8919` |
+
+## tests/test_gen1_gen2_two_turn_moves.rs
+
+| Function | Sources |
+| --- | --- |
+| `two_turn_moves_lock_the_user_until_they_hit` | `data/mods/gen1/moves.ts:235-249,329-342,625-638,726-749,761-772`, `data/mods/gen7/moves.ts:233-246`, `data/moves.ts:3588-3631,14785-14810,16629-16683,17228-17263` |
 
 ## tests/doubles_common/mod.rs
 
@@ -351,6 +363,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `crafty_shield_stops_defog` | `data/moves.ts:3146,3458` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |
 | `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:468` |
+| `ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target` | `sim/battle.ts:2489-2496`, `data/moves.ts:137,302,591,2593` |
 | `ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place` | `data/moves.ts:302`, `sim/battle.ts:1621` |
 | `ally_switch_streak_follows_the_user_and_resets_after_a_failed_roll` | `data/moves.ts:330-346` |
 | `after_you_and_quash_change_the_order_of_pending_actions` | `data/moves.ts:195,14459` |
