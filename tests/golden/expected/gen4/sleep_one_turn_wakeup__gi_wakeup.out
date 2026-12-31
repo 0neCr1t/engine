@@ -1,0 +1,90 @@
+Index: 0
+StateInstruction: 
+	Percentage: 70.3125
+	Instructions:
+		Damage SideOne: 32
+		SetSleepTurns SideOne-P0: 1 -> 2
+
+Index: 1
+StateInstruction: 
+	Percentage: 15.380859
+	Instructions:
+		Damage SideOne: 32
+		ChangeStatus SideOne-P0: SLEEP -> NONE
+		SetSleepTurns SideOne-P0: 1 -> 0
+		Damage SideTwo: 100
+
+Index: 2
+StateInstruction: 
+	Percentage: 6.5917974
+	Instructions:
+		Damage SideOne: 32
+		ChangeStatus SideOne-P0: SLEEP -> NONE
+		SetSleepTurns SideOne-P0: 1 -> 0
+		Damage SideTwo: 100
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+
+Index: 3
+StateInstruction: 
+	Percentage: 1.0253906
+	Instructions:
+		Damage SideOne: 32
+		ChangeStatus SideOne-P0: SLEEP -> NONE
+		SetSleepTurns SideOne-P0: 1 -> 0
+		Damage SideTwo: 202
+
+Index: 4
+StateInstruction: 
+	Percentage: 0.43945315
+	Instructions:
+		Damage SideOne: 32
+		ChangeStatus SideOne-P0: SLEEP -> NONE
+		SetSleepTurns SideOne-P0: 1 -> 0
+		Damage SideTwo: 202
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+
+Index: 5
+StateInstruction: 
+	Percentage: 4.6875
+	Instructions:
+		Damage SideOne: 64
+		SetSleepTurns SideOne-P0: 1 -> 2
+
+Index: 6
+StateInstruction: 
+	Percentage: 1.0253906
+	Instructions:
+		Damage SideOne: 64
+		ChangeStatus SideOne-P0: SLEEP -> NONE
+		SetSleepTurns SideOne-P0: 1 -> 0
+		Damage SideTwo: 100
+
+Index: 7
+StateInstruction: 
+	Percentage: 0.43945315
+	Instructions:
+		Damage SideOne: 64
+		ChangeStatus SideOne-P0: SLEEP -> NONE
+		SetSleepTurns SideOne-P0: 1 -> 0
+		Damage SideTwo: 100
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+
+Index: 8
+StateInstruction: 
+	Percentage: 0.068359375
+	Instructions:
+		Damage SideOne: 64
+		ChangeStatus SideOne-P0: SLEEP -> NONE
+		SetSleepTurns SideOne-P0: 1 -> 0
+		Damage SideTwo: 202
+
+Index: 9
+StateInstruction: 
+	Percentage: 0.029296877
+	Instructions:
+		Damage SideOne: 64
+		ChangeStatus SideOne-P0: SLEEP -> NONE
+		SetSleepTurns SideOne-P0: 1 -> 0
+		Damage SideTwo: 202
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+

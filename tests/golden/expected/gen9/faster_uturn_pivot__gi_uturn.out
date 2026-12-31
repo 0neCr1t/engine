@@ -1,0 +1,16 @@
+Index: 0
+StateInstruction: 
+	Percentage: 95.83333
+	Instructions:
+		Damage SideTwo: 83
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> BODYSLAM
+
+Index: 1
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		Damage SideTwo: 124
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> BODYSLAM
+
