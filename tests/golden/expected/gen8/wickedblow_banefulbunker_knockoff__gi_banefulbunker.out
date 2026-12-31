@@ -1,0 +1,11 @@
+Index: 0
+StateInstruction: 
+	Percentage: 100
+	Instructions:
+		ApplyVolatileStatus SideTwo: BANEFULBUNKER
+		Damage SideTwo: 126
+		Heal SideOne: -39
+		Heal SideOne: 15
+		RemoveVolatileStatus SideTwo: BANEFULBUNKER
+		ChangeSideCondition SideTwo Protect: 1
+

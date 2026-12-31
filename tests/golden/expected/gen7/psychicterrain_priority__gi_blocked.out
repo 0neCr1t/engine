@@ -1,0 +1,34 @@
+Index: 0
+StateInstruction: 
+	Percentage: 86.24999
+	Instructions:
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideOne: 218
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo Tailwind: -1
+
+Index: 1
+StateInstruction: 
+	Percentage: 9.583333
+	Instructions:
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideOne: 218
+		Boost SideOne SpecialDefense: -1
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo Tailwind: -1
+
+Index: 2
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideOne: 300
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo Tailwind: -1
+
