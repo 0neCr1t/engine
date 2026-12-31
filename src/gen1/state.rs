@@ -281,7 +281,7 @@ impl Pokemon {
             return false;
         }
         match volatile_status {
-            PokemonVolatileStatus::LEECHSEED | PokemonVolatileStatus::CONFUSION => {
+            PokemonVolatileStatus::CONFUSION => {
                 if active_volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
                     return false;
                 }
