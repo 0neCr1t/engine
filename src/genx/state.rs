@@ -378,17 +378,15 @@ impl Side {
         !choice.sleep_talk_move && self.disabled_move() == Some(choice.move_id)
     }
 
-    pub(crate) fn has_rampage_or_gorilla_lock(&self) -> bool {
-        self.volatile_statuses
-            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
-            || self.get_active_immutable().ability == Abilities::GORILLATACTICS
+    pub(crate) fn has_gorilla_tactics_lock(&self) -> bool {
+        self.get_active_immutable().ability == Abilities::GORILLATACTICS
     }
 
     pub(crate) fn choice_lock_suspended(&self) -> bool {
         self.volatile_statuses
             .contains(&PokemonVolatileStatus::EMBARGO)
             && self.get_active_immutable().item.is_choice()
-            && !self.has_rampage_or_gorilla_lock()
+            && !self.has_gorilla_tactics_lock()
     }
 
     pub(crate) fn disabled_move(&self) -> Option<Choices> {

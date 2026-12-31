@@ -1215,7 +1215,13 @@ mod doubles {
     fn a_finished_rampage_frees_both_slots() {
         for slot in 0..2 {
             let mut state = double_battle();
-            teach(&mut state.side_one, slot, M1, Choices::OUTRAGE);
+            for (move_slot, id) in [
+                (M1, Choices::OUTRAGE),
+                (M2, Choices::TACKLE),
+                (M3, Choices::ROOST),
+            ] {
+                teach(&mut state.side_one, slot, move_slot, id);
+            }
             for _ in 0..3 {
                 play(&mut state, &joint(slot, "outrage"), "splash;splash");
             }
@@ -1223,7 +1229,7 @@ mod doubles {
             assert!(!side.volatile_statuses.contains(&V::LOCKEDMOVE));
             assert!(side.volatile_statuses.contains(&V::CONFUSION));
             let options = texts(&state, A);
-            for action in ["splash", "switch eevee"] {
+            for action in ["splash", "outrage", "tackle,0", "roost", "switch eevee"] {
                 assert!(options.contains(&joint(slot, action)));
             }
         }
@@ -1461,6 +1467,80 @@ mod doubles {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_forme_that_absorbs_the_hit_keeps_the_rampage_in_doubles() {
+        for (move_id, forme, ability) in [
+            (
+                Choices::PETALDANCE,
+                PokemonName::MIMIKYU,
+                Abilities::DISGUISE,
+            ),
+            (Choices::OUTRAGE, PokemonName::EISCUE, Abilities::ICEFACE),
+        ] {
+            let mut state = double_battle();
+            teach(&mut state.side_one, 0, M1, move_id);
+            let action = format!("{move_id:?};splash").to_lowercase();
+            for turn in 0..3 {
+                for target in 0..2 {
+                    state.side_two.pokemon.pkmn[target].ability = ability;
+                    state.side_two.pokemon.pkmn[target].id = forme;
+                }
+                for (_, after) in outcomes(&mut state, &action, "splash;splash") {
+                    let statuses = &after.side_one.volatile_statuses;
+                    assert_eq!(statuses.contains(&V::LOCKEDMOVE), turn < 2, "{turn}");
+                    assert_eq!(statuses.contains(&V::CONFUSION), turn == 2, "{turn}");
+                }
+                play(&mut state, &action, "splash;splash");
+            }
+        }
+    }
+
+    #[test]
+    fn fatigue_still_confuses_a_paralyzed_slot_after_its_confusion_ends() {
+        for slot in 0..2 {
+            let mut state = double_battle();
+            teach(&mut state.side_one, slot, M1, Choices::OUTRAGE);
+            for _ in 0..2 {
+                play(&mut state, &joint(slot, "outrage"), "splash;splash");
+            }
+            state.side_one.pokemon.pkmn[slot].status = PokemonStatus::PARALYZE;
+            with_slot(&mut state, A, slot, |side| {
+                side.volatile_statuses.insert(V::CONFUSION);
+                side.volatile_status_durations.confusion = 1;
+            });
+            for (_, after) in outcomes(&mut state, &joint(slot, "outrage"), "splash;splash") {
+                let side = focused(&after, A, slot);
+                assert!(!side.volatile_statuses.contains(&V::LOCKEDMOVE));
+                assert!(side.volatile_statuses.contains(&V::CONFUSION));
+            }
+        }
+    }
+
+    #[cfg(not(feature = "gen4"))]
+    #[test]
+    fn a_traded_choice_item_keeps_no_old_lock_in_doubles() {
+        let mut state = double_battle();
+        teach(&mut state.side_one, 0, M1, Choices::OUTRAGE);
+        teach(&mut state.side_two, 0, M1, Choices::TRICK);
+        state.side_one.pokemon.pkmn[0].item = Items::CHOICEBAND;
+        play(&mut state, "outrage;splash", "splash;splash");
+        state.side_two.pokemon.pkmn[0].item = Items::CHOICESCARF;
+        state.side_two.pokemon.pkmn[0].speed = 400;
+        state.side_one.pokemon.pkmn[0].status = PokemonStatus::PARALYZE;
+        let mut stopped = 0;
+        for (_, after) in outcomes(&mut state, "outrage;splash", "trick,0;splash") {
+            let user = &after.side_one.pokemon[P0];
+            assert_eq!(user.item, Items::CHOICESCARF);
+            if !after.side_one.volatile_statuses.contains(&V::LOCKEDMOVE) {
+                assert!([M0, M1, M2, M3]
+                    .iter()
+                    .all(|slot| !user.moves[slot].disabled));
+                stopped += 1;
+            }
+        }
+        assert!(stopped > 0);
     }
 
     #[test]

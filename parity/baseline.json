@@ -673,10 +673,10 @@
       "issue": 371
     },
     "outcome: Raging Fury: -CONFUSION": {
-      "issue": null
+      "issue": 445
     },
     "outcome: Raging Fury: -LOCKEDMOVE": {
-      "issue": null
+      "issue": 173
     },
     "outcome: Rapid Spin: hp": {
       "issue": null
@@ -850,7 +850,7 @@
       "issue": 118
     },
     "outcome: Thrash: -CONFUSION": {
-      "issue": null
+      "issue": 445
     },
     "outcome: Thunder: hp": {
       "issue": null

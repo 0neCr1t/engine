@@ -2025,7 +2025,12 @@ pub(crate) fn check_move_hit_or_miss(
                 .extend(unburden_activation(state, *attacking_side_ref));
         }
 
-        append_rampage_interruption(state, *attacking_side_ref, &mut move_missed_instruction);
+        append_rampage_interruption(
+            state,
+            *attacking_side_ref,
+            &incoming_instructions.instruction_list,
+            &mut move_missed_instruction,
+        );
         frozen_instructions.push(move_missed_instruction);
     }
     incoming_instructions.update_percentage(percent_hit);
@@ -2788,16 +2793,16 @@ pub(crate) fn prepare_doubles_move(
     } else {
         existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped)
     };
+    state.reverse_instructions(&ins.instruction_list);
     for attempt in &mut stopped {
         if !external {
             mark_attempted_action(state, choice, side_ref, attempt);
         }
-        let start = attempt.instruction_list.len();
+        state.apply_instructions(&attempt.instruction_list);
         abort_forced_move(state, choice, side_ref, attempt);
-        for instruction in attempt.instruction_list[start..].iter().rev() {
-            state.reverse_one_instruction(instruction);
-        }
+        state.reverse_instructions(&attempt.instruction_list);
     }
+    state.apply_instructions(&ins.instruction_list);
     let actor = state.get_side_immutable(&side_ref).get_active_immutable();
     if choice.move_id == Choices::SLEEPTALK && actor.status == PokemonStatus::SLEEP {
         if let [instruction @ Instruction::SetSleepTurns(change), ..] =
@@ -3227,9 +3232,9 @@ pub(crate) fn generate_doubles_hit(
                 true,
                 &mut Gen4FocusSash::Inactive,
             );
-            state.reverse_instructions(&ins.instruction_list);
         }
-        append_rampage_interruption(state, side_ref, &mut ins);
+        state.reverse_instructions(&ins.instruction_list);
+        append_rampage_interruption(state, side_ref, &Vec::new(), &mut ins);
         out.push(DoublesHit::no_impact(ins));
         return out;
     }
@@ -3341,7 +3346,7 @@ pub(crate) fn generate_doubles_hit(
             &mut gen4_sash,
         );
         state.reverse_instructions(&ins.instruction_list);
-        append_rampage_interruption(state, side_ref, &mut ins);
+        append_rampage_interruption(state, side_ref, &Vec::new(), &mut ins);
         out.push(DoublesHit {
             ins,
             impact: None,
@@ -4263,7 +4268,7 @@ pub(crate) fn end_interrupted_rampage(
         .volatile_statuses
         .contains(&PokemonVolatileStatus::LOCKEDMOVE)
     {
-        let fatigue = side.volatile_status_durations.lockedmove == 2;
+        let fatigue = side.volatile_status_durations.lockedmove >= 2;
         end_rampage(state, side_ref, ins, fatigue);
     }
 }
@@ -4271,13 +4276,21 @@ pub(crate) fn end_interrupted_rampage(
 fn append_rampage_interruption(
     state: &mut State,
     side_ref: SideReference,
-    ins: &mut StateInstructions,
+    applied: &Vec<Instruction>,
+    branch: &mut StateInstructions,
 ) {
-    let start = ins.instruction_list.len();
-    end_interrupted_rampage(state, side_ref, ins);
-    for instruction in ins.instruction_list[start..].iter().rev() {
-        state.reverse_one_instruction(instruction);
+    if !state
+        .get_side_immutable(&side_ref)
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+    {
+        return;
     }
+    state.reverse_instructions(applied);
+    state.apply_instructions(&branch.instruction_list);
+    end_interrupted_rampage(state, side_ref, branch);
+    state.reverse_instructions(&branch.instruction_list);
+    state.apply_instructions(applied);
 }
 
 fn end_rampage(
@@ -4287,16 +4300,9 @@ fn end_rampage(
     fatigue: bool,
 ) {
     let ability = survival_ability(state, side_ref);
-    let item = state
-        .get_side_immutable(&side_ref)
-        .get_active_immutable()
-        .item;
-    let keep_move_disables = ability == Abilities::GORILLATACTICS
-        || matches!(
-            item,
-            Items::CHOICEBAND | Items::CHOICESCARF | Items::CHOICESPECS
-        );
-    let fatigue = fatigue && ability != Abilities::OWNTEMPO;
+    let active = state.get_side_immutable(&side_ref).get_active_immutable();
+    let keep_move_disables = ability == Abilities::GORILLATACTICS || active.item.is_choice();
+    let fatigue = fatigue && active.hp > 0 && ability != Abilities::OWNTEMPO;
     state.end_rampage(side_ref, ins, keep_move_disables, fatigue);
 }
 
@@ -5106,7 +5112,12 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
                     volatile_status: PokemonVolatileStatus::TRUANT,
                 },
             ));
-        append_rampage_interruption(state, attacking_side, &mut incoming_instructions);
+        append_rampage_interruption(
+            state,
+            attacking_side,
+            &Vec::new(),
+            &mut incoming_instructions,
+        );
         final_instructions.push(incoming_instructions);
         return;
     }
@@ -5243,7 +5254,12 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
             &mut final_instructions,
         );
         for stopped in &mut final_instructions[first_stopped..] {
-            append_rampage_interruption(state, attacking_side, stopped);
+            append_rampage_interruption(
+                state,
+                attacking_side,
+                &incoming_instructions.instruction_list,
+                stopped,
+            );
         }
     }
     if let Some(ended) = confusion_ended {
@@ -6899,7 +6915,7 @@ fn residual_locked_move(
         .volatile_statuses
         .contains(&PokemonVolatileStatus::LOCKEDMOVE)
     {
-        let fatigue = side.volatile_status_durations.lockedmove == 2;
+        let fatigue = side.volatile_status_durations.lockedmove >= 2;
         if fatigue || side.get_active_immutable().status == PokemonStatus::SLEEP {
             end_rampage(state, side_ref, incoming_instructions, fatigue);
         } else {

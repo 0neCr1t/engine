@@ -321,10 +321,11 @@ These notes apply to gen4 and later unless they name another generation.
   and end on the third. The game ends them at the end of a turn.
 - **Choice lock:** the `disabled` flags of the other moves hold it, and they
   follow the held item. A Choice item that leaves its holder enables them,
-  unless a rampage or Gorilla Tactics also holds them. A new Choice item locks
-  the next move, but gen3 and gen4 keep an existing lock and lock a Trick or
-  Thief user that receives one into that move. During Embargo the flags stay and
-  the options ignore them. The engine has no Fling in singles.
+  unless Gorilla Tactics also holds them; a rampage does not use the flags. A
+  new Choice item locks the next move, but gen3 and gen4 keep an existing lock
+  and lock a Trick or Thief user that receives one into that move. During
+  Embargo the flags stay and the options ignore them. The engine has no Fling in
+  singles.
 
 ## Gen1 and gen2
 

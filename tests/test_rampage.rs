@@ -9,6 +9,8 @@ use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, ChangeVolatileStatusDurationInstruction, Instruction,
     RemoveVolatileStatusInstruction,
 };
+#[cfg(not(feature = "gen3"))]
+use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     LastUsedMove, PokemonIndex::P1, PokemonMoveIndex::*, PokemonStatus, PokemonType, SideReference,
     State,
@@ -21,6 +23,12 @@ const RAMPAGE: Choices = if cfg!(feature = "gen3") {
     Choices::OUTRAGE
 };
 const MOVE: MoveChoice = MoveChoice::Move(M0);
+const ALL_MOVES: [MoveChoice; 4] = [
+    MOVE,
+    MoveChoice::Move(M1),
+    MoveChoice::Move(M2),
+    MoveChoice::Move(M3),
+];
 
 fn battle(move_id: Choices, opponent_move: Choices) -> State {
     let mut state = State::default();
@@ -75,6 +83,39 @@ fn play(state: &mut State, move_choice: &MoveChoice, expected: &[Instruction], h
         .collect::<Vec<_>>();
     assert_eq!(actual, expected);
     state.apply_instructions(&instructions);
+}
+
+fn start_rampage(state: &mut State) {
+    play(
+        state,
+        &MOVE,
+        &[apply(V::LOCKEDMOVE), duration(1)],
+        Some(true),
+    );
+}
+
+fn outcomes(state: &mut State) -> Vec<(Vec<Instruction>, State)> {
+    let before = format!("{state:?}");
+    generate_instructions_from_move_pair(state, &MOVE, &MOVE, false)
+        .into_iter()
+        .map(|branch| {
+            state.apply_instructions(&branch.instruction_list);
+            let after = state.clone();
+            state.reverse_instructions(&branch.instruction_list);
+            assert_eq!(format!("{state:?}"), before);
+            (branch.instruction_list, after)
+        })
+        .collect()
+}
+
+fn disabled(state: &State) -> [bool; 4] {
+    let moves = &state.side_one.get_active_immutable().moves;
+    [
+        moves.m0.disabled,
+        moves.m1.disabled,
+        moves.m2.disabled,
+        moves.m3.disabled,
+    ]
 }
 
 fn duration(amount: i8) -> Instruction {
@@ -135,18 +176,12 @@ fn rampage_fatigue_restores_options_and_preserves_choice_band() {
             expected.push(apply(V::CONFUSION));
         }
         play(&mut state, &MOVE, &expected, Some(true));
-        let all_moves = [
-            MOVE,
-            MoveChoice::Move(M1),
-            MoveChoice::Move(M2),
-            MoveChoice::Move(M3),
-        ];
         assert_moves(
             &state,
             if item == Items::CHOICEBAND {
-                &all_moves[..1]
+                &ALL_MOVES[..1]
             } else {
-                &all_moves
+                &ALL_MOVES
             },
             true,
         );
@@ -168,16 +203,7 @@ fn rampage_failed_first_use_and_interrupted_second_use() {
         let mut state = battle(move_id, foe_move);
         state.side_two.get_active().types.0 = foe_type;
         play(&mut state, &MOVE, &[], Some(false));
-        assert_moves(
-            &state,
-            &[
-                MOVE,
-                MoveChoice::Move(M1),
-                MoveChoice::Move(M2),
-                MoveChoice::Move(M3),
-            ],
-            true,
-        );
+        assert_moves(&state, &ALL_MOVES, true);
     }
 
     for (status, opponent_move) in [
@@ -256,16 +282,7 @@ fn sleep_talk_and_yawn_clear_rampage_without_fatigue() {
         state.side_one.get_active_immutable().status,
         PokemonStatus::SLEEP
     );
-    assert_moves(
-        &state,
-        &[
-            MOVE,
-            MoveChoice::Move(M1),
-            MoveChoice::Move(M2),
-            MoveChoice::Move(M3),
-        ],
-        true,
-    );
+    assert_moves(&state, &ALL_MOVES, true);
     play(&mut state, &MoveChoice::Move(M1), &[], None);
     assert!(!state.side_one.volatile_statuses.contains(&V::CONFUSION));
 }
@@ -387,5 +404,103 @@ fn a_rampage_called_by_sleep_talk_keeps_sleep_talk_as_the_last_move() {
         state.apply_instructions(&branch.instruction_list);
         assert_eq!(state.side_one.last_used_move, LastUsedMove::Move(M0));
         state.reverse_instructions(&branch.instruction_list);
+    }
+}
+
+#[cfg(not(feature = "gen3"))]
+#[test]
+fn a_forme_that_absorbs_the_hit_keeps_the_rampage() {
+    for (move_id, forme, ability) in [
+        (
+            Choices::PETALDANCE,
+            PokemonName::MIMIKYU,
+            Abilities::DISGUISE,
+        ),
+        (Choices::OUTRAGE, PokemonName::EISCUE, Abilities::ICEFACE),
+    ] {
+        let mut state = battle(move_id, Choices::SPLASH);
+        state.side_two.get_active().ability = ability;
+        for expected in [
+            vec![apply(V::LOCKEDMOVE), duration(1)],
+            vec![duration(1)],
+            vec![duration(-2), unlock(), apply(V::CONFUSION)],
+        ] {
+            state.side_two.get_active().id = forme;
+            play(&mut state, &MOVE, &expected, None);
+            assert_ne!(state.side_two.get_active_immutable().id, forme);
+        }
+    }
+}
+
+#[test]
+fn losing_the_choice_item_during_a_rampage_leaves_no_disabled_move() {
+    let mut state = battle(RAMPAGE, Choices::SPLASH);
+    state.side_one.get_active().item = Items::CHOICEBAND;
+    start_rampage(&mut state);
+    state
+        .side_two
+        .get_active()
+        .replace_move(M0, Choices::KNOCKOFF);
+    play(&mut state, &MOVE, &[duration(1)], Some(true));
+    assert_eq!(state.side_one.get_active_immutable().item, Items::NONE);
+    assert_eq!(disabled(&state), [false; 4]);
+    assert_moves(&state, &[MOVE], false);
+}
+
+#[cfg(not(any(feature = "gen3", feature = "gen4")))]
+#[test]
+fn a_traded_choice_item_keeps_no_old_lock_when_the_rampage_stops() {
+    let mut state = battle(RAMPAGE, Choices::SPLASH);
+    state.side_one.get_active().item = Items::CHOICEBAND;
+    start_rampage(&mut state);
+    let foe = state.side_two.get_active();
+    foe.speed = 400;
+    foe.item = Items::CHOICESCARF;
+    foe.replace_move(M0, Choices::TRICK);
+    state.side_one.volatile_statuses.insert(V::TRUANT);
+    play(&mut state, &MOVE, &[duration(-1), unlock()], Some(false));
+    assert_eq!(
+        state.side_one.get_active_immutable().item,
+        Items::CHOICESCARF
+    );
+    assert_eq!(disabled(&state), [false; 4]);
+    assert_moves(&state, &ALL_MOVES, true);
+}
+
+#[test]
+fn fatigue_still_confuses_a_user_paralyzed_after_its_confusion_ends() {
+    let mut state = battle(RAMPAGE, Choices::SPLASH);
+    start_rampage(&mut state);
+    play(&mut state, &MOVE, &[duration(1)], Some(true));
+    state.side_one.get_active().status = PokemonStatus::PARALYZE;
+    state.side_one.volatile_statuses.insert(V::CONFUSION);
+    state.side_one.volatile_status_durations.confusion = 1;
+    for (_, after) in outcomes(&mut state) {
+        assert!(!after.side_one.volatile_statuses.contains(&V::LOCKEDMOVE));
+        assert!(after.side_one.volatile_statuses.contains(&V::CONFUSION));
+    }
+}
+
+#[test]
+fn a_loafing_user_is_judged_after_the_foe_moved() {
+    for (foe_move, hp, confusions) in [(Choices::CONFUSERAY, 100, 1), (Choices::POUND, 1, 0)] {
+        let mut state = battle(RAMPAGE, Choices::SPLASH);
+        start_rampage(&mut state);
+        play(&mut state, &MOVE, &[duration(1)], Some(true));
+        let foe = state.side_two.get_active();
+        foe.speed = 400;
+        foe.replace_move(M0, foe_move);
+        state.side_one.get_active().hp = hp;
+        state.side_one.volatile_statuses.insert(V::TRUANT);
+        for (instructions, _) in outcomes(&mut state) {
+            assert_eq!(
+                instructions
+                    .iter()
+                    .filter(|instruction| **instruction == apply(V::CONFUSION))
+                    .count(),
+                confusions,
+                "{foe_move:?}"
+            );
+        }
     }
 }
