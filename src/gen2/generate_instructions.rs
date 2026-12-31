@@ -21,10 +21,7 @@ use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
 
 use super::damage_calc::calculate_futuresight_damage;
 use super::damage_calc::{calculate_damage, type_effectiveness_modifier, DamageRolls};
-use super::items::{
-    item_before_move, item_end_of_turn, item_modify_attack_against, item_modify_attack_being_used,
-    Items,
-};
+use super::items::{item_before_move, item_end_of_turn, item_modify_attack_being_used, Items};
 use super::state::{MoveChoice, PokemonVolatileStatus, Weather};
 use crate::state::{
     LastUsedMove, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
@@ -444,6 +441,13 @@ pub fn get_boost_amount(side: &Side, boost: &PokemonBoostableStat, amount: i8) -
     let current_boost = side.get_boost_from_boost_enum(boost);
 
     if amount > 0 {
+        if !matches!(
+            boost,
+            PokemonBoostableStat::Accuracy | PokemonBoostableStat::Evasion
+        ) && side.calculate_modified_stat(*boost, current_boost, false, true) == 999
+        {
+            return 0;
+        }
         return cmp::min(6 - current_boost, amount);
     } else if amount < 0 {
         return cmp::max(-6 - current_boost, amount);
@@ -697,10 +701,33 @@ fn check_move_hit_or_miss(
     let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
-    let mut percent_hit = (choice.accuracy / 100.0).min(1.0);
-    if Some((0, 0)) == damage {
-        percent_hit = 0.0;
-    }
+    let defending_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    let accuracy_stage = attacking_side.accuracy_boost.clamp(-6, 6);
+    let evasion_stage = defending_side.evasion_boost.clamp(-6, 6);
+    let percent_hit = if Some((0, 0)) == damage {
+        0.0
+    } else if choice.accuracy > 0.0
+        && choice.accuracy.is_finite()
+        && choice.aims_at_opponent()
+        && (accuracy_stage != 0 || evasion_stage != 0)
+    {
+        let factors = [
+            0.33, 0.36, 0.43, 0.5, 0.60, 0.75, 1.0, 1.33, 1.66, 2.0, 2.33, 2.66, 3.0,
+        ];
+        let accuracy = (f64::from(choice.accuracy) * 255.0 / 100.0).floor();
+        let accuracy = (accuracy
+            * factors[(accuracy_stage + 6) as usize]
+            * factors[(6 - evasion_stage) as usize])
+            .floor()
+            .max(1.0);
+        if accuracy >= 255.0 {
+            1.0
+        } else {
+            accuracy as f32 / 256.0
+        }
+    } else {
+        (choice.accuracy / 100.0).min(1.0)
+    };
 
     if percent_hit < 1.0 {
         let mut move_missed_instruction = incoming_instructions.clone();
@@ -1052,7 +1079,6 @@ pub fn before_move(
     modify_choice(state, choice, defender_choice, attacking_side);
 
     item_modify_attack_being_used(state, choice, attacking_side);
-    item_modify_attack_against(state, choice, attacking_side);
 
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side);
     if choice.flags.charge {
@@ -1639,13 +1665,26 @@ fn generate_instructions_after_status_checks(
         }
     }
 
-    let (_attacker_side, defender_side) = state.get_both_sides(&attacking_side);
+    let (attacker_side, defender_side) = state.get_both_sides(&attacking_side);
     let defender_active = defender_side.get_active();
     let mut does_damage = false;
     let (mut branch_damage, mut regular_damage) = (0, 0);
     let mut branch_instructions: Option<StateInstructions> = None;
     if let Some((max_damage_dealt, max_crit_damage)) = damage {
         does_damage = true;
+        let stage = 2 * usize::from(choice.move_id.increased_crit_ratio())
+            + usize::from(
+                attacker_side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::FOCUSENERGY),
+            );
+        let crit_rate = [
+            BASE_CRIT_CHANCE,
+            32.0 / 256.0,
+            64.0 / 256.0,
+            85.0 / 256.0,
+            128.0 / 256.0,
+        ][stage];
         let min_damage_dealt = (max_damage_dealt as f32 * 0.85) as i16;
         if fixed_damage.is_some() {
             regular_damage = max_damage_dealt;
@@ -1656,11 +1695,6 @@ fn generate_instructions_after_status_checks(
             let (average_non_kill_damage, num_kill_rolls) =
                 compare_health_with_damage_multiples(max_damage_dealt, defender_active.hp);
 
-            let crit_rate = if choice.move_id.increased_crit_ratio() {
-                1.0 / 8.0
-            } else {
-                BASE_CRIT_CHANCE
-            };
             let branch_chance = ((1.0 - crit_rate) * (num_kill_rolls as f32 / 16.0)) + crit_rate;
 
             let mut branch_ins = incoming_instructions.clone();
@@ -1671,11 +1705,6 @@ fn generate_instructions_after_status_checks(
             incoming_instructions.update_percentage(1.0 - branch_chance);
             regular_damage = average_non_kill_damage;
         } else if branch_on_damage && max_damage_dealt < defender_active.hp {
-            let crit_rate = if choice.move_id.increased_crit_ratio() {
-                1.0 / 8.0
-            } else {
-                BASE_CRIT_CHANCE
-            };
             let mut branch_ins = incoming_instructions.clone();
             branch_ins.update_percentage(crit_rate);
             branch_instructions = Some(branch_ins);
@@ -1741,14 +1770,7 @@ fn combine_duplicate_instructions(list_of_instructions: &mut Vec<StateInstructio
 
 fn get_effective_speed(state: &State, side_reference: &SideReference) -> i16 {
     let side = state.get_side_immutable(side_reference);
-    let active_pkmn = side.get_active_immutable();
-
-    let mut boosted_speed = side.calculate_boosted_stat(PokemonBoostableStat::Speed) as f32;
-    if active_pkmn.status == PokemonStatus::PARALYZE {
-        boosted_speed *= 0.25;
-    }
-
-    boosted_speed as i16
+    side.calculate_boosted_stat(PokemonBoostableStat::Speed)
 }
 
 pub fn moves_first(

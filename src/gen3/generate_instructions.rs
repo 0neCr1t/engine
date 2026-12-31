@@ -802,10 +802,28 @@ fn check_move_hit_or_miss(
     let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
-    let mut percent_hit = (choice.accuracy / 100.0).min(1.0);
-    if Some((0, 0)) == damage {
-        percent_hit = 0.0;
-    }
+    let defending_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    let accuracy_stage = attacking_side.accuracy_boost.clamp(-6, 6);
+    let evasion_stage = defending_side.evasion_boost.clamp(-6, 6);
+    let percent_hit = if Some((0, 0)) == damage {
+        0.0
+    } else if choice.accuracy.is_finite()
+        && choice.aims_at_opponent()
+        && (accuracy_stage != 0 || evasion_stage != 0)
+    {
+        let apply_stage = |accuracy: f64, stage: i8| {
+            let factor = f64::from(3 + stage.abs()) / 3.0;
+            if stage < 0 {
+                accuracy / factor
+            } else {
+                accuracy * factor
+            }
+        };
+        let accuracy = apply_stage(f64::from(choice.accuracy), accuracy_stage);
+        apply_stage(accuracy, -evasion_stage).ceil().min(100.0) as f32 / 100.0
+    } else {
+        (choice.accuracy / 100.0).min(1.0)
+    };
 
     if percent_hit < 1.0 {
         let mut move_missed_instruction = incoming_instructions.clone();

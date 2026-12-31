@@ -425,13 +425,20 @@ fn get_instructions_from_status_effects(
 
 pub fn get_boost_amount(side: &Side, boost: &PokemonBoostableStat, amount: i8) -> i8 {
     let current_boost = side.get_boost_from_boost_enum(boost);
-
-    if amount > 0 {
-        return cmp::min(6 - current_boost, amount);
-    } else if amount < 0 {
-        return cmp::max(-6 - current_boost, amount);
+    let delta = current_boost.saturating_add(amount).clamp(-6, 6) - current_boost;
+    if matches!(
+        boost,
+        PokemonBoostableStat::Accuracy | PokemonBoostableStat::Evasion
+    ) {
+        return delta;
     }
-    0
+    if delta > 0 && side.calculate_boosted_stat(*boost) == 999 {
+        return delta - 1;
+    }
+    if delta < 0 && side.calculate_boosted_stat(*boost) == 1 {
+        return delta + 1;
+    }
+    delta
 }
 
 pub fn apply_boost_instruction(
@@ -675,10 +682,26 @@ fn check_move_hit_or_miss(
     let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
-    let mut percent_hit = (choice.accuracy / 100.0).min(1.0);
-    if Some((0, 0)) == damage {
-        percent_hit = 0.0;
-    }
+    let defending_side = state.get_side_immutable(&attacking_side_ref.get_other_side());
+    let accuracy_stage = attacking_side.accuracy_boost.clamp(-6, 6);
+    let evasion_stage = defending_side.evasion_boost.clamp(-6, 6);
+    let percent_hit = if Some((0, 0)) == damage {
+        0.0
+    } else if choice.accuracy > 0.0
+        && choice.accuracy.is_finite()
+        && choice.aims_at_opponent()
+        && (accuracy_stage != 0 || evasion_stage != 0)
+    {
+        let factors = [25, 28, 33, 40, 50, 66, 100, 150, 200, 250, 300, 350, 400];
+        let accuracy = (f64::from(choice.accuracy) * 255.0 / 100.0).floor();
+        let accuracy =
+            (accuracy * (f64::from(factors[(accuracy_stage + 6) as usize]) / 100.0)).floor();
+        let accuracy =
+            (accuracy * (f64::from(factors[(6 - evasion_stage) as usize]) / 100.0)).floor();
+        accuracy.clamp(1.0, 255.0) as f32 / 256.0
+    } else {
+        (choice.accuracy / 100.0).min(1.0)
+    };
 
     if percent_hit < 1.0 {
         let mut move_missed_instruction = incoming_instructions.clone();

@@ -169,14 +169,14 @@ fn test_highcrit_move() {
             instruction_list: vec![],
         },
         StateInstructions {
-            percentage: 83.125,
+            percentage: 71.25,
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 44,
             })],
         },
         StateInstructions {
-            percentage: 11.875,
+            percentage: 23.75,
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 damage_amount: 88,
@@ -1746,12 +1746,12 @@ fn test_crit_keeps_stat_stages_only_when_attack_stage_is_higher() {
 #[test]
 fn test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages() {
     for (move_name, attack_stage, defense_stage, normal_damage, crit_damage) in [
-        (Choices::POUND, 2, 0, 68, 137),
-        (Choices::POUND, 0, 0, 34, 277),
-        (Choices::POUND, 0, 2, 17, 277),
-        (Choices::WATERGUN, 2, 0, 137, 275),
-        (Choices::WATERGUN, 0, 0, 69, 277),
-        (Choices::WATERGUN, 0, 2, 35, 277),
+        (Choices::POUND, 2, 0, 70, 141),
+        (Choices::POUND, 0, 0, 36, 277),
+        (Choices::POUND, 0, 2, 19, 277),
+        (Choices::WATERGUN, 2, 0, 138, 277),
+        (Choices::WATERGUN, 0, 0, 70, 277),
+        (Choices::WATERGUN, 0, 2, 36, 277),
     ] {
         assert_hit_and_crit_damage(
             move_name,
@@ -2514,7 +2514,7 @@ fn test_explosion_cancels_the_slower_action_and_its_residuals() {
     assert_eq!(
         single_branch(vec![
             damage_side(SideReference::SideOne, 100),
-            damage_side(SideReference::SideTwo, 292),
+            damage_side(SideReference::SideTwo, 294),
             Instruction::ToggleEndOfTurnPending,
         ]),
         branches

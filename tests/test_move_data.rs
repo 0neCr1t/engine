@@ -120,11 +120,6 @@ mod showdown_table {
         ),
         (
             "boosts",
-            "evasion boosts are not modeled",
-            &[Choices::DOUBLETEAM, Choices::MINIMIZE, Choices::SWEETSCENT],
-        ),
-        (
-            "boosts",
             "the table holds the non-Ghost effect of Curse",
             &[Choices::CURSE],
         ),
@@ -305,6 +300,7 @@ mod showdown_table {
             ("spd", boosts.special_defense),
             ("spe", boosts.speed),
             ("accuracy", boosts.accuracy),
+            ("evasion", boosts.evasion),
         ]
         .iter()
         .filter(|(_, amount)| *amount != 0)

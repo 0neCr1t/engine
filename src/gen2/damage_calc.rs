@@ -2,8 +2,7 @@ use super::state::{PokemonVolatileStatus, Weather};
 use crate::choices::{Choice, MoveCategory};
 use crate::choices::{Choices, MOVES};
 use crate::state::{
-    Pokemon, PokemonBoostableStat, PokemonIndex, PokemonStatus, PokemonType, Side, SideReference,
-    State,
+    Pokemon, PokemonBoostableStat, PokemonIndex, PokemonType, Side, SideReference, State,
 };
 
 #[rustfmt::skip]
@@ -118,19 +117,6 @@ fn stab_modifier(attacking_move_type: &PokemonType, active_pkmn: &Pokemon) -> f3
     }
 }
 
-fn burn_modifier(
-    attacking_move_category: &MoveCategory,
-    attacking_pokemon_status: &PokemonStatus,
-) -> f32 {
-    if attacking_pokemon_status == &PokemonStatus::BURN
-        && attacking_move_category == &MoveCategory::Physical
-    {
-        return 0.5;
-    }
-
-    1.0
-}
-
 fn volatile_status_modifier(defending_side: &Side) -> f32 {
     if defending_side
         .volatile_statuses
@@ -147,13 +133,17 @@ fn volatile_status_modifier(defending_side: &Side) -> f32 {
 
 fn common_pkmn_damage_calc(
     attacker: &Pokemon,
-    attacking_stat: i16,
+    mut attacking_stat: i16,
     defending_side: &Side,
     defender: &Pokemon,
-    defending_stat: i16,
+    mut defending_stat: i16,
     weather: &Weather,
     choice: &Choice,
 ) -> f32 {
+    if attacking_stat >= 256 || defending_stat >= 256 {
+        attacking_stat = ((attacking_stat / 4) & 255).max(1);
+        defending_stat = ((defending_stat / 4) & 255).max(1);
+    }
     let mut damage: f32;
     damage = 2.0 * attacker.level as f32;
     damage = damage.floor() / 5.0;
@@ -161,7 +151,7 @@ fn common_pkmn_damage_calc(
     damage = damage.floor() * choice.base_power;
     damage = damage * attacking_stat as f32 / defending_stat as f32;
     damage = damage.floor() / 50.0;
-    damage = damage.floor() + 2.0;
+    damage = damage.floor().max(1.0) + 2.0;
 
     let defender_types = defender.types;
 
@@ -189,73 +179,45 @@ pub fn calculate_damage(
     let attacker = attacking_side.get_active_immutable();
     let defender = defending_side.get_active_immutable();
 
-    let (crit_attacking_stat, crit_defending_stat, boosted_attacking_stat, boosted_defending_stat);
-    let mut gen2_crit_ignore_effects = false;
-    if choice.category == MoveCategory::Physical {
-        boosted_attacking_stat =
-            attacking_side.calculate_boosted_stat(PokemonBoostableStat::Attack);
-        boosted_defending_stat =
-            defending_side.calculate_boosted_stat(PokemonBoostableStat::Defense);
-        if defending_side.defense_boost >= attacking_side.attack_boost {
-            gen2_crit_ignore_effects = true;
-            crit_attacking_stat = attacker.attack;
-            crit_defending_stat = defender.defense;
-        } else {
-            crit_attacking_stat = boosted_attacking_stat;
-            crit_defending_stat = boosted_defending_stat;
-        }
+    let (attack_stat, defense_stat) = if choice.category == MoveCategory::Physical {
+        (PokemonBoostableStat::Attack, PokemonBoostableStat::Defense)
     } else {
-        boosted_attacking_stat =
-            attacking_side.calculate_boosted_stat(PokemonBoostableStat::SpecialAttack);
-        boosted_defending_stat =
-            defending_side.calculate_boosted_stat(PokemonBoostableStat::SpecialDefense);
-        if defending_side.special_defense_boost >= attacking_side.special_attack_boost {
-            gen2_crit_ignore_effects = true;
-            crit_attacking_stat = attacker.special_attack;
-            crit_defending_stat = defender.special_defense;
-        } else {
-            crit_attacking_stat = boosted_attacking_stat;
-            crit_defending_stat = boosted_defending_stat;
-        }
-    }
+        (
+            PokemonBoostableStat::SpecialAttack,
+            PokemonBoostableStat::SpecialDefense,
+        )
+    };
+    let attack_stage = attacking_side.get_boost_from_boost_enum(&attack_stat);
+    let defense_stage = defending_side.get_boost_from_boost_enum(&defense_stat);
+    let attack = attacking_side.calculate_modified_stat(attack_stat, attack_stage, true, true);
+    let defense = defending_side.calculate_modified_stat(defense_stat, defense_stage, true, true);
+    let (crit_attack, crit_defense) = if attack_stage <= defense_stage {
+        (
+            attacking_side.calculate_modified_stat(attack_stat, 0, false, false),
+            defending_side.calculate_modified_stat(defense_stat, 0, false, false),
+        )
+    } else {
+        (attack, defense)
+    };
 
     let mut damage = common_pkmn_damage_calc(
         attacker,
-        boosted_attacking_stat,
+        attack,
         defending_side,
         defender,
-        boosted_defending_stat,
+        defense,
         &state.weather.weather_type,
         choice,
     );
-    damage *= burn_modifier(&choice.category, &attacker.status);
-    if defending_side.side_conditions.reflect > 0 && choice.category == MoveCategory::Physical {
-        damage *= 0.5
-    } else if defending_side.side_conditions.light_screen > 0
-        && choice.category == MoveCategory::Special
-    {
-        damage *= 0.5
-    }
-
     let mut crit_damage = common_pkmn_damage_calc(
         attacker,
-        crit_attacking_stat,
+        crit_attack,
         defending_side,
         defender,
-        crit_defending_stat,
+        crit_defense,
         &state.weather.weather_type,
         choice,
     );
-    if !gen2_crit_ignore_effects {
-        crit_damage *= burn_modifier(&choice.category, &attacker.status);
-        if defending_side.side_conditions.reflect > 0 && choice.category == MoveCategory::Physical {
-            crit_damage *= 0.5
-        } else if defending_side.side_conditions.light_screen > 0
-            && choice.category == MoveCategory::Special
-        {
-            crit_damage *= 0.5
-        }
-    }
     crit_damage *= 2.0;
 
     match _damage_rolls {
