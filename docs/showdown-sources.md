@@ -31,6 +31,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `generate_instructions_from_damage`, drain | `sim/battle.ts:2197-2208,2306`, `data/moves.ts:3503-3513`, `data/abilities.ts:2404-2411` |
 | `generate_instructions_from_move`, Sleep Talk without a move to call | `data/moves.ts:16883-16900`, `data/mods/gen2/moves.ts:650-663`, `data/mods/gen3/moves.ts:559-578` |
+| `confusion_before_move` | `data/conditions.ts:179-196`, `data/mods/gen6/conditions.ts:19-37`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen2/conditions.ts:116-156`, `sim/battle-actions.ts:1908-1920` |
 
 ## src/gen2/choice_effects.rs, src/gen3/choice_effects.rs and src/genx/choice_effects.rs
 
@@ -254,6 +255,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `turns_without_an_attempt_do_not_count`, `turns_without_an_attempt_do_not_count_in_doubles` | `data/conditions.ts:66,96,179,367`, `data/mods/gen1/conditions.ts:70,93,144,278` |
 | `lum_berry_cures_confusion_before_the_attempt` | `data/items.ts:3562-3587` |
 | `consecutive_protect_can_fail_on_the_attempt_that_ends_confusion` | `data/conditions.ts:179-185`, `data/moves.ts:13966-13976` |
+| `confusion_is_checked_before_paralysis`, `confusion_is_checked_before_paralysis_in_either_slot` | `data/conditions.ts:39-45,179-196`, `data/mods/gen1/conditions.ts:36-52,144-165`, `data/mods/gen2/conditions.ts:19-25,130-156`, `data/mods/champions/conditions.ts:2-9` |
+| `burn_halves_the_confusion_damage_only_up_to_gen4`, `burn_halves_the_confusion_damage_only_up_to_gen4_in_either_slot` | `sim/battle-actions.ts:1908-1920`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen4/scripts.ts:38-41`, `data/mods/gen3/scripts.ts:58-61` |
+| `rest_sleepers_do_not_hit_themselves_without_a_sleep_usable_move`, `rest_sleepers_can_hit_themselves_on_the_waking_turn`, `rest_sleepers_can_hit_themselves_with_sleep_talk_and_snore`, `rest_sleepers_can_hit_themselves_with_sleep_talk_and_snore_in_either_slot` | `data/conditions.ts:66-84,179-182`, `data/moves.ts:16870,17156` |
+| `sleep_talk_checks_confusion_on_the_waking_turn`, `sleep_talk_checks_confusion_on_the_waking_turn_in_either_slot` | `data/conditions.ts:66-84,179-182`, `data/moves.ts:16870` |
 
 ## tests/test_gen2_gen3_protect.rs
 
