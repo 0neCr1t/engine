@@ -3233,7 +3233,7 @@ pub(crate) fn protection_volatile(move_id: Choices) -> Option<PokemonVolatileSta
         .find_map(|&(status, id, _)| (id == shield).then_some(status))
 }
 
-fn active_shield(side: &Side) -> Option<Choices> {
+pub(crate) fn active_shield(side: &Side) -> Option<Choices> {
     SLOT_SHIELDS
         .iter()
         .find_map(|&(status, shield, _)| side.volatile_statuses.contains(&status).then_some(shield))

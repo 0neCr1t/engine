@@ -4997,9 +4997,6 @@ pub fn ability_modify_attack_being_used(
         Abilities::UNSEENFIST | Abilities::PIERCINGDRILL => {
             if attacker_choice.flags.contact {
                 attacker_choice.flags.protect = false;
-                if !is_doubles {
-                    attacker_choice.base_power *= 0.25;
-                }
             }
         }
         #[cfg(not(feature = "champions"))]
