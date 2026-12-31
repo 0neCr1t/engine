@@ -466,8 +466,6 @@ pub fn immune_to_status(
             }
             PokemonStatus::SLEEP => {
                 [Abilities::INSOMNIA, Abilities::VITALSPIRIT].contains(&target_pkmn.ability)
-                    || (status_target == &MoveTarget::Opponent
-                        && target_side.has_alive_non_rested_sleeping_pkmn())
             }
 
             PokemonStatus::PARALYZE => target_pkmn.ability == Abilities::LIMBER,
@@ -495,7 +493,13 @@ fn get_instructions_from_status_effects(
         MoveTarget::User => target_side_ref = *attacking_side_reference,
     }
 
-    if hit_sub || immune_to_status(state, &status.target, &target_side_ref, &status.status) {
+    if hit_sub
+        || immune_to_status(state, &status.target, &target_side_ref, &status.status)
+        || (status.status == PokemonStatus::SLEEP
+            && state
+                .get_side_immutable(&target_side_ref)
+                .has_alive_non_rested_sleeping_pkmn())
+    {
         return;
     }
 
@@ -2318,9 +2322,10 @@ fn add_end_of_turn_instructions(
                     );
                     side.volatile_status_durations.yawn -= 1;
 
-                    let active = side.get_active();
-                    if active.status == PokemonStatus::NONE {
-                        active.status = PokemonStatus::SLEEP;
+                    if side.get_active_immutable().status == PokemonStatus::NONE
+                        && !side.has_alive_non_rested_sleeping_pkmn()
+                    {
+                        side.get_active().status = PokemonStatus::SLEEP;
                         incoming_instructions
                             .instruction_list
                             .push(Instruction::ChangeStatus(ChangeStatusInstruction {

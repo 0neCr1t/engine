@@ -11,7 +11,9 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Terrain,
 };
-use poke_engine::instruction::{Instruction, StateInstructions};
+use poke_engine::instruction::{
+    ChangeStatusInstruction, DecrementPPInstruction, Instruction, StateInstructions,
+};
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, BattlePosition, LastUsedMove, PokemonIndex, PokemonMoveIndex,
@@ -1492,6 +1494,66 @@ fn perish_song_hits_all_actives_respects_soundproof_and_does_not_reset() {
         .unwrap()
         .volatile_statuses
         .contains(&PokemonVolatileStatus::PERISH4));
+}
+
+#[test]
+fn sleep_clause_is_off_in_doubles() {
+    let mut two_spores = battle();
+    set_move(&mut two_spores, A, P0, Choices::SPORE);
+    set_move(&mut two_spores, A, P1, Choices::SPORE);
+    let out = simulate(
+        &mut two_spores,
+        [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(1))],
+        [PASS, PASS],
+        false,
+    );
+    let spend_pp = Instruction::DecrementPP(DecrementPPInstruction {
+        side_ref: A,
+        move_index: M0,
+        amount: 1,
+    });
+    let sleep = |pokemon_index| {
+        Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: B,
+            pokemon_index,
+            old_status: PokemonStatus::NONE,
+            new_status: PokemonStatus::SLEEP,
+        })
+    };
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            spend_pp.clone(),
+            sleep(P0),
+            Instruction::SwapSlots(A),
+            spend_pp,
+            Instruction::SwapSlots(B),
+            sleep(P1),
+            Instruction::SwapSlots(B),
+            Instruction::SwapSlots(A),
+        ],
+    }];
+    assert_eq!(expected_instructions, out);
+
+    let mut yawn = battle();
+    yawn.side_two.pokemon[P1].status = PokemonStatus::SLEEP;
+    set_move(&mut yawn, A, P0, Choices::YAWN);
+    let applied = simulate(
+        &mut yawn,
+        [action(SlotTarget::Foe(0)), PASS],
+        [PASS, PASS],
+        false,
+    );
+    assert_eq!(applied.len(), 1);
+    let mut drowsy = apply(&yawn, &applied[0]);
+    assert!(drowsy
+        .side_two
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::YAWN));
+    let ended = simulate(&mut drowsy, [PASS, PASS], [PASS, PASS], false);
+    assert_eq!(ended.len(), 1);
+    let after = apply(&drowsy, &ended[0]);
+    assert_eq!(after.side_two.pokemon[P0].status, PokemonStatus::SLEEP);
 }
 
 #[test]

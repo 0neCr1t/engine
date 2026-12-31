@@ -117,6 +117,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
 
+## src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `get_instructions_from_status_effects` and the end of Yawn, Sleep Clause | `data/rulesets.ts:1361-1384`, `data/moves.ts:21154-21169` |
+
 ## src/genx/items.rs
 
 | Function | Sources |

@@ -85,6 +85,59 @@ fn test_regular_move_with_protect_side_condition() {
 }
 
 #[test]
+fn test_sleep_clause_prevents_sleep_from_effectspore() {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+    state.side_two.get_active().ability = Abilities::EFFECTSPORE;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::TACKLE,
+        Choices::SPLASH,
+    );
+
+    let damage = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: 48,
+    });
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 93.508896,
+            instruction_list: vec![damage.clone()],
+        },
+        StateInstructions {
+            percentage: 3.1911,
+            instruction_list: vec![
+                damage.clone(),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::PARALYZE,
+                }),
+            ],
+        },
+        StateInstructions {
+            percentage: 3.3,
+            instruction_list: vec![
+                damage.clone(),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::POISON,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 12,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
 fn test_chestoberry_activates_when_being_put_to_sleep() {
     let mut state = State::default();
     state.side_one.get_active().item = Items::CHESTOBERRY;

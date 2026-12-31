@@ -348,9 +348,6 @@
     "outcome: Fire Blast: hp": {
       "issue": 40
     },
-    "outcome: Fire Lash: hp": {
-      "issue": 41
-    },
     "outcome: Fire Spin: hp": {
       "issue": null
     },
@@ -467,9 +464,6 @@
     },
     "outcome: Hyper Voice: hp": {
       "issue": null
-    },
-    "outcome: Hypnosis: status": {
-      "issue": 41
     },
     "outcome: Ice Beam: action": {
       "issue": 167
@@ -795,9 +789,6 @@
     "outcome: Simple Beam: ability": {
       "issue": 166
     },
-    "outcome: Sing: status": {
-      "issue": 41
-    },
     "outcome: Skill Swap without the move: ability": {
       "issue": 125
     },
@@ -806,9 +797,6 @@
     },
     "outcome: Slash: hp": {
       "issue": null
-    },
-    "outcome: Sleep Powder: status": {
-      "issue": 41
     },
     "outcome: Sludge Bomb: hp": {
       "issue": null
@@ -1001,12 +989,6 @@
     },
     "outcome: cannot move: sleep by Rest: action": {
       "issue": 64
-    },
-    "outcome: cannot move: sleep: action": {
-      "issue": 41
-    },
-    "outcome: cannot move: sleep: hp": {
-      "issue": 41
     },
     "outcome: charge: +CHARGE": {
       "issue": 292
@@ -1445,9 +1427,6 @@
     },
     "probability: only in the engine: flinch by Snore: action": {
       "issue": 153
-    },
-    "probability: only in the engine: no visible cause: hp": {
-      "issue": 41
     },
     "probability: only in the engine: poison: hp": {
       "issue": null
@@ -3129,7 +3108,6 @@
       "engine-error: state: added type is not represented"
     ],
     "pr-0089#10": [
-      "outcome: Sing: status",
       "probability: critical hit of Power Whip"
     ],
     "pr-0089#11": [
@@ -3495,9 +3473,6 @@
     ],
     "pr-0103#3": [
       "outcome: no visible cause: stats"
-    ],
-    "pr-0103#4": [
-      "outcome: Hypnosis: status"
     ],
     "pr-0103#6": [
       "outcome: Sparkling Aria: +SPARKLINGARIA",
@@ -5330,13 +5305,6 @@
     ],
     "pr-0186#1": [
       "outcome: Recoil: hp"
-    ],
-    "pr-0186#12": [
-      "outcome: Fire Lash: hp",
-      "outcome: Sleep Powder: status",
-      "outcome: cannot move: sleep: action",
-      "outcome: cannot move: sleep: hp",
-      "probability: only in the engine: no visible cause: hp"
     ],
     "pr-0186#13": [
       "outcome: end of the turn: -TYPECHANGE"
