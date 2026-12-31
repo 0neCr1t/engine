@@ -65,6 +65,17 @@ PP" row in
 - When both sides Mega Evolve with the same Speed, side two goes first. The
   engine does not branch on this tie.
 
+### End of turn
+
+- The end of turn runs once, when the engine finishes resolving a pair of
+  actions. A switch request in the middle of the turn delays it until that switch.
+  Replacing one fainted Pokémon does not run it again.
+- In gen1, gen2 and gen3 it does run again when both sides replace a fainted
+  Pokémon in the same step.
+- In gen2 and gen3 the game brings in the replacement of a Pokémon that a move
+  knocks out before the end of turn. The engine runs the end of turn first, so a
+  single replacement takes none of its effects on that turn.
+
 ### Battle rules
 
 - Sleep Clause is always on. A foe cannot put a Pokémon to sleep if another one

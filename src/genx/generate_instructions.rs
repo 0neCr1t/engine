@@ -2888,13 +2888,13 @@ pub(crate) fn generate_doubles_hit(
     }
 
     let (attacker, defender) = state.get_both_sides_immutable(&side_ref);
-    let target = defender.get_active_immutable();
     let blocked_by_substitute = recipient.targeted
         && choice.category == MoveCategory::Status
         && defender
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
-        && !choice.flags.sound
+        && (!choice.flags.sound
+            || (choice.move_id == Choices::HOWL && !cfg!(feature = "champions")))
         && !pollen_heal
         && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
         && !champions_stalwart(state, &side_ref)
@@ -2944,7 +2944,11 @@ pub(crate) fn generate_doubles_hit(
                 && move_has_no_effect(state, &choice, &side_ref, false))
             || (damaging_attempt
                 && ion_immunity
-                && type_effectiveness_modifier(&choice.move_type, target) == 0.0
+                && super::damage_calc::doubles_hit_type_multiplier(
+                    defender,
+                    &choice,
+                    effective_move_user_ability(state, &side_ref),
+                ) == 0.0
                 && !matches!(choice.move_id, Choices::THOUSANDARROWS | Choices::STRUGGLE)));
     if recipient.targeted {
         choice.accuracy /= boosted_accuracy(defender.evasion_boost);
@@ -3119,7 +3123,11 @@ pub(crate) fn generate_doubles_hit(
                 MoveCategory::Physical | MoveCategory::Special
             )
             && !cfg!(any(feature = "gen4", feature = "gen5"))
-            && type_effectiveness_modifier(&choice.move_type, target) > 1.0,
+            && super::damage_calc::doubles_hit_type_multiplier(
+                defender,
+                &choice,
+                effective_move_user_ability(state, &side_ref),
+            ) > 1.0,
     };
     state.reverse_instructions(&ins.instruction_list);
 
@@ -3471,7 +3479,11 @@ fn run_doubles_hit_rolls(
                 } else {
                     HitDamage::default()
                 };
-                total.add(dealt, choice.drain);
+                total.add(
+                    dealt,
+                    choice.drain,
+                    MOVES.get(&choice.move_id).and_then(|m| m.drain).is_some(),
+                );
                 apply_doubles_hit_effects(state, &side_ref, &mut choice, &mut hit, dealt.hit_sub);
                 let secondaries = choice
                     .secondaries
@@ -3559,10 +3571,17 @@ struct HitTotal {
 
 #[cfg(feature = "doubles")]
 impl HitTotal {
-    fn add(&mut self, hit: HitDamage, drain: Option<f32>) {
+    fn add(&mut self, hit: HitDamage, drain: Option<f32>, move_drains: bool) {
         self.damage += hit.amount;
         self.hit_sub = hit.hit_sub;
-        if !hit.hit_sub {
+        if hit.hit_sub {
+            if move_drains {
+                if let Some(drain) = drain.filter(|_| hit.amount > 0) {
+                    let amount = (f32::from(hit.amount) * drain.abs()).ceil() as i16;
+                    self.drain += if drain > 0.0 { amount } else { -amount };
+                }
+            }
+        } else {
             self.hp_damage += hit.amount;
             if hit.hit_hp {
                 self.last_hp_damage = Some(hit.amount);

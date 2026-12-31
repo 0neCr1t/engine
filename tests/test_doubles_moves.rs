@@ -550,6 +550,47 @@ fn life_dew_jungle_healing_and_howl_group_scopes_and_generations() {
         assert_eq!(ally_boost, 0);
     } else {
         assert_eq!(ally_boost, 1);
+        let mut with_substitute = howl.clone();
+        with_substitute
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        with_substitute.side_one.substitute_health = 20;
+        with_substitute.side_one.swap_slots();
+        with_substitute
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        with_substitute.side_one.substitute_health = 20;
+        with_substitute.side_one.swap_slots();
+        let branches = simulate(&mut with_substitute, [SPREAD, PASS], [PASS, PASS], false);
+        assert!(!branches.is_empty());
+        for branch in branches {
+            let after = apply(&with_substitute, &branch);
+            assert_eq!(after.side_one.attack_boost, 1);
+            assert_eq!(
+                after.side_one.slot_b.as_ref().unwrap().attack_boost,
+                i8::from(cfg!(feature = "champions")),
+            );
+        }
+
+        let mut from_slot_one = battle();
+        set_move(&mut from_slot_one, A, P1, Choices::HOWL);
+        from_slot_one
+            .side_one
+            .volatile_statuses
+            .insert(poke_engine::engine::state::PokemonVolatileStatus::SUBSTITUTE);
+        from_slot_one.side_one.substitute_health = 20;
+        let branches = simulate(&mut from_slot_one, [PASS, SPREAD], [PASS, PASS], false);
+        assert!(!branches.is_empty());
+        for branch in branches {
+            let after = apply(&from_slot_one, &branch);
+            assert_eq!(
+                after.side_one.attack_boost,
+                i8::from(cfg!(feature = "champions")),
+            );
+            assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 1);
+        }
         howl.side_one.pokemon[P1].ability = Abilities::SOUNDPROOF;
         let sp_out = simulate(&mut howl, [SPREAD, PASS], [PASS, PASS], false);
         let sp_after = apply(&howl, &sp_out[0]);
