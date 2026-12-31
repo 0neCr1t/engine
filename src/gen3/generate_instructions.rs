@@ -1,6 +1,7 @@
 use super::abilities::{
     ability_after_damage_hit, ability_end_of_turn, ability_modify_attack_against,
-    ability_modify_attack_being_used, ability_on_switch_in, ability_on_switch_out, Abilities,
+    ability_modify_attack_being_used, ability_on_switch_in, ability_on_switch_out,
+    cure_status_with_shed_skin, Abilities,
 };
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
@@ -1960,11 +1961,12 @@ fn moves_first(
 
 type PokemonResidual = fn(&mut State, &SideReference, &mut StateInstructions);
 
-const POKEMON_RESIDUALS: [PokemonResidual; 7] = [
+const POKEMON_RESIDUALS: [PokemonResidual; 8] = [
     ability_end_of_turn,
     item_end_of_turn,
     add_leech_seed_damage,
     add_status_damage,
+    cure_status_with_shed_skin,
     add_partial_trap_damage,
     advance_taunt,
     advance_yawn,

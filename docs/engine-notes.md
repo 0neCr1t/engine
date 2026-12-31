@@ -82,8 +82,9 @@ PP" row in
   the same step.
 - In gen1 and gen2, poison, burn and Leech Seed are not part of it: see
   [Gen1 and gen2](#gen1-and-gen2).
-- In gen2 the effects run one after another, each on the faster Pokémon first:
-  Future Sight, weather, partial trapping, Perish Song and Leftovers.
+- In gen2 the effects run in this order, the faster Pokémon first: Future Sight,
+  weather, partial trapping with Perish Song, and Leftovers. Each Pokémon takes
+  partial trapping and Perish Song together, before the other one.
 - In gen3 Wish and then weather come first. After them each Pokémon, the faster
   one first, takes all its own effects: ability, item, Leech Seed, poison or burn,
   partial trapping, Taunt and Yawn. Future Sight and Perish Song close the turn.
@@ -225,7 +226,9 @@ act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning an
 
 These notes apply to gen4 and later unless they name another generation.
 
-- **Shed Skin** always cures, also in gen3. The game cures one time in three.
+- **Shed Skin** always cures, also in gen3. The game cures one time in three. In
+  gen3 it cures after poison and burn damage, not before as in the game, so that
+  its holder does not always avoid that damage.
 - **Disguise and Ice Face** change forme before the accuracy check, so a move
   that misses also breaks them.
 - **Ice Face** turns the move into a status move. This removes the damage and

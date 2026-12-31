@@ -1361,7 +1361,7 @@ fn test_leftovers_heals_before_partial_trap_and_perish_song() {
 }
 
 #[test]
-fn test_rain_dish_and_shed_skin_act_before_poison_damage() {
+fn test_rain_dish_acts_before_poison_damage_and_shed_skin_after_it() {
     let mut state = state_with_speeds(100, 50);
     state.weather.weather_type = Weather::RAIN;
     state.weather.turns_remaining = -1;
@@ -1377,6 +1377,7 @@ fn test_rain_dish_and_shed_skin_act_before_poison_damage() {
         single_branch(vec![
             heal_side(SideReference::SideOne, 10),
             damage_side(SideReference::SideOne, 20),
+            damage_side(SideReference::SideTwo, 12),
             Instruction::ChangeStatus(ChangeStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
