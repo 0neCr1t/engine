@@ -3,6 +3,8 @@ use crate::engine::items::Items;
 use crate::pokemon::PokemonName;
 use crate::state::PokemonType;
 
+const ALAKAZAM_MEGA_SPECIAL_DEFENSE: i16 = if cfg!(feature = "gen6") { 95 } else { 105 };
+
 pub struct MegaEvolveData {
     pub id: PokemonName,
     pub types: (PokemonType, PokemonType),
@@ -30,7 +32,7 @@ impl PokemonName {
             PokemonName::BLASTOISEMEGA => (79, 103, 120, 135, 115, 78),
             PokemonName::BEEDRILLMEGA => (65, 150, 40, 15, 80, 145),
             PokemonName::PIDGEOTMEGA => (83, 80, 80, 135, 80, 121),
-            PokemonName::ALAKAZAMMEGA => (55, 50, 65, 175, 105, 150),
+            PokemonName::ALAKAZAMMEGA => (55, 50, 65, 175, ALAKAZAM_MEGA_SPECIAL_DEFENSE, 150),
             PokemonName::SLOWBROMEGA => (95, 75, 180, 130, 80, 30),
             PokemonName::GENGARMEGA => (60, 65, 80, 170, 95, 130),
             PokemonName::KANGASKHANMEGA => (105, 125, 100, 60, 100, 100),
@@ -87,14 +89,14 @@ impl PokemonName {
             PokemonName::GLIMMORAMEGA => (83, 90, 105, 150, 96, 101),
             PokemonName::FLOETTEMEGA => (74, 85, 87, 155, 148, 102),
             PokemonName::VICTREEBELMEGA => (80, 125, 85, 135, 95, 70),
-            PokemonName::STARMIEMEGA => (60, 140, 105, 130, 105, 120),
+            PokemonName::STARMIEMEGA => (60, 100, 105, 130, 105, 120),
             PokemonName::HAWLUCHAMEGA => (78, 137, 100, 74, 93, 118),
             PokemonName::SKARMORYMEGA => (65, 140, 110, 40, 100, 110),
             PokemonName::MEOWSTICMMEGA => (74, 48, 76, 143, 101, 124),
             PokemonName::MEOWSTICFMEGA => (74, 48, 76, 143, 101, 124),
             PokemonName::FROSLASSMEGA => (70, 80, 70, 140, 100, 120),
             PokemonName::EXCADRILLMEGA => (110, 165, 100, 65, 65, 103),
-            PokemonName::DRAMPAMEGA => (78, 85, 110, 160, 114, 36),
+            PokemonName::DRAMPAMEGA => (78, 85, 110, 160, 116, 36),
             PokemonName::CHIMECHOMEGA => (75, 50, 110, 135, 120, 65),
             PokemonName::CHANDELUREMEGA => (60, 75, 110, 175, 110, 90),
             PokemonName::STARAPTORMEGA => (85, 140, 100, 60, 90, 110),
@@ -168,7 +170,7 @@ impl PokemonName {
                 id: PokemonName::ALAKAZAMMEGA,
                 types: (PokemonType::PSYCHIC, PokemonType::TYPELESS),
                 ability: Abilities::TRACE,
-                base_stats: (55, 50, 65, 175, 105, 150),
+                base_stats: (55, 50, 65, 175, ALAKAZAM_MEGA_SPECIAL_DEFENSE, 150),
             }),
             (PokemonName::SLOWBRO, Items::SLOWBRONITE) => Some(MegaEvolveData {
                 id: PokemonName::SLOWBROMEGA,
@@ -452,12 +454,14 @@ impl PokemonName {
                 ability: Abilities::LEVITATE,
                 base_stats: (75, 69, 72, 159, 125, 134),
             }),
-            (PokemonName::GRENINJA, Items::GRENINJITE) => Some(MegaEvolveData {
-                id: PokemonName::GRENINJAMEGA,
-                types: (PokemonType::WATER, PokemonType::DARK),
-                ability: Abilities::PROTEAN,
-                base_stats: (72, 125, 77, 133, 81, 142),
-            }),
+            (PokemonName::GRENINJA | PokemonName::GRENINJABOND, Items::GRENINJITE) => {
+                Some(MegaEvolveData {
+                    id: PokemonName::GRENINJAMEGA,
+                    types: (PokemonType::WATER, PokemonType::DARK),
+                    ability: Abilities::PROTEAN,
+                    base_stats: (72, 125, 77, 133, 81, 142),
+                })
+            }
             (PokemonName::CRABOMINABLE, Items::CRABOMINITE) => Some(MegaEvolveData {
                 id: PokemonName::CRABOMINABLEMEGA,
                 types: (PokemonType::FIGHTING, PokemonType::ICE),
@@ -498,7 +502,7 @@ impl PokemonName {
                 id: PokemonName::STARMIEMEGA,
                 types: (PokemonType::WATER, PokemonType::PSYCHIC),
                 ability: Abilities::HUGEPOWER,
-                base_stats: (60, 140, 105, 130, 105, 120),
+                base_stats: (60, 100, 105, 130, 105, 120),
             }),
             (PokemonName::HAWLUCHA, Items::HAWLUCHANITE) => Some(MegaEvolveData {
                 id: PokemonName::HAWLUCHAMEGA,
@@ -540,7 +544,7 @@ impl PokemonName {
                 id: PokemonName::DRAMPAMEGA,
                 types: (PokemonType::NORMAL, PokemonType::DRAGON),
                 ability: Abilities::BERSERK,
-                base_stats: (78, 85, 110, 160, 114, 36),
+                base_stats: (78, 85, 110, 160, 116, 36),
             }),
             (PokemonName::CHIMECHO, Items::CHIMECHITE) => Some(MegaEvolveData {
                 id: PokemonName::CHIMECHOMEGA,
@@ -629,19 +633,19 @@ impl PokemonName {
             (PokemonName::GOLISOPOD, Items::GOLISOPITE) => Some(MegaEvolveData {
                 id: PokemonName::GOLISOPODMEGA,
                 types: (PokemonType::BUG, PokemonType::STEEL),
-                ability: Abilities::EMERGENCYEXIT,
+                ability: Abilities::TOUGHCLAWS,
                 base_stats: (75, 150, 175, 70, 120, 40),
             }),
             (PokemonName::HEATRAN, Items::HEATRANITE) => Some(MegaEvolveData {
                 id: PokemonName::HEATRANMEGA,
                 types: (PokemonType::FIRE, PokemonType::STEEL),
-                ability: Abilities::FLASHFIRE,
+                ability: Abilities::WATERCOMPACTION,
                 base_stats: (91, 120, 106, 175, 141, 67),
             }),
             (PokemonName::ABSOL, Items::ABSOLITEZ) => Some(MegaEvolveData {
                 id: PokemonName::ABSOLMEGAZ,
                 types: (PokemonType::DARK, PokemonType::GHOST),
-                ability: Abilities::MAGICBOUNCE,
+                ability: Abilities::SHARPNESS,
                 base_stats: (65, 154, 60, 75, 60, 151),
             }),
             (PokemonName::BAXCALIBUR, Items::BAXCALIBRITE) => Some(MegaEvolveData {
@@ -653,7 +657,7 @@ impl PokemonName {
             (PokemonName::GARCHOMP, Items::GARCHOMPITEZ) => Some(MegaEvolveData {
                 id: PokemonName::GARCHOMPMEGAZ,
                 types: (PokemonType::DRAGON, PokemonType::TYPELESS),
-                ability: Abilities::SANDFORCE,
+                ability: Abilities::LEVITATE,
                 base_stats: (108, 130, 85, 141, 85, 151),
             }),
             (PokemonName::LUCARIO, Items::LUCARIONITEZ) => Some(MegaEvolveData {
@@ -681,19 +685,19 @@ impl PokemonName {
             (PokemonName::TATSUGIRI, Items::TATSUGIRINITE) => Some(MegaEvolveData {
                 id: PokemonName::TATSUGIRICURLYMEGA,
                 types: (PokemonType::DRAGON, PokemonType::WATER),
-                ability: Abilities::COMMANDER,
+                ability: Abilities::SPECIALORDER,
                 base_stats: (68, 65, 90, 135, 125, 92),
             }),
             (PokemonName::TATSUGIRIDROOPY, Items::TATSUGIRINITE) => Some(MegaEvolveData {
                 id: PokemonName::TATSUGIRIDROOPYMEGA,
                 types: (PokemonType::DRAGON, PokemonType::WATER),
-                ability: Abilities::COMMANDER,
+                ability: Abilities::SPECIALORDER,
                 base_stats: (68, 65, 90, 135, 125, 92),
             }),
             (PokemonName::TATSUGIRISTRETCHY, Items::TATSUGIRINITE) => Some(MegaEvolveData {
                 id: PokemonName::TATSUGIRISTRETCHYMEGA,
                 types: (PokemonType::DRAGON, PokemonType::WATER),
-                ability: Abilities::COMMANDER,
+                ability: Abilities::SPECIALORDER,
                 base_stats: (68, 65, 90, 135, 125, 92),
             }),
             (PokemonName::ZERAORA, Items::ZERAORITE) => Some(MegaEvolveData {
