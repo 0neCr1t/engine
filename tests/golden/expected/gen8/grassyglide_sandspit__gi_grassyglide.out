@@ -1,0 +1,48 @@
+Index: 0
+StateInstruction: 
+	Percentage: 91.84027
+	Instructions:
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 345
+		ChangeWeather: NONE,-1 -> SAND,5
+		Damage SideOne: 34
+		DecrementWeatherTurnsRemaining
+		Heal SideOne: 14
+		Heal SideTwo: 28
+		DecrementTerrainTurnsRemaining
+		Damage SideOne: 14
+		Heal SideTwo: 28
+
+Index: 1
+StateInstruction: 
+	Percentage: 3.9930553
+	Instructions:
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 345
+		ChangeWeather: NONE,-1 -> SAND,5
+		Damage SideOne: 51
+		DecrementWeatherTurnsRemaining
+		Heal SideOne: 14
+		Heal SideTwo: 28
+		DecrementTerrainTurnsRemaining
+		Damage SideOne: 14
+		Heal SideTwo: 28
+
+Index: 2
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		DisableMove SideOne: M1
+		DisableMove SideOne: M2
+		DisableMove SideOne: M3
+		Damage SideTwo: 440
+		ChangeWeather: NONE,-1 -> SAND,5
+		DecrementWeatherTurnsRemaining
+		Heal SideOne: 14
+		DecrementTerrainTurnsRemaining
+		Damage SideOne: 14
+

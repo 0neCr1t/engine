@@ -619,48 +619,31 @@ fn command_loop(mut io_data: IOData) {
                 io_data.last_instructions_generated = instructions;
             }
             "calculate-damage" | "d" => {
-                let (mut s1_choice, mut s2_choice);
-                match args.next() {
-                    Some(s) => {
-                        s1_choice = MOVES
-                            .get(&Choices::from_str(s).unwrap())
-                            .unwrap()
-                            .to_owned();
-                        if s == "switch" {
-                            s1_choice.category = MoveCategory::Switch
-                        }
+                let read_choice = |name: &str| {
+                    let parsed = Choices::from_str(name).ok()?;
+                    if parsed == Choices::NONE
+                        && !name.eq_ignore_ascii_case("none")
+                        && name != "switch"
+                    {
+                        return None;
                     }
-                    None => {
-                        println!("Usage: calculate-damage <side-1 move> <side-2 move> <side-1-moves-first>");
-                        continue;
+                    let mut choice = MOVES.get(&parsed)?.clone();
+                    if name == "switch" {
+                        choice.category = MoveCategory::Switch;
                     }
-                }
-                match args.next() {
-                    Some(s) => {
-                        s2_choice = MOVES
-                            .get(&Choices::from_str(s).unwrap())
-                            .unwrap()
-                            .to_owned();
-                        if s == "switch" {
-                            s2_choice.category = MoveCategory::Switch
-                        }
-                    }
-                    None => {
-                        println!("Usage: calculate-damage <side-1 move> <side-2 move> <side-1-moves-first>");
-                        continue;
-                    }
-                }
-                let s1_moves_first: bool;
-                match args.next() {
-                    Some(s) => {
-                        s1_moves_first = s.parse::<bool>().unwrap();
-                    }
-                    None => {
-                        println!("Usage: calculate-damage <side-1 move> <side-2 move> <side-1-moves-first>");
-                        continue;
-                    }
-                }
-                calculate_damage_io(&io_data.state, s1_choice, s2_choice, s1_moves_first);
+                    Some(choice)
+                };
+                let (Some(s1), Some(s2), Some(first)) = (
+                    args.next().and_then(read_choice),
+                    args.next().and_then(read_choice),
+                    args.next().and_then(|value| value.parse::<bool>().ok()),
+                ) else {
+                    println!(
+                        "Usage: calculate-damage <side-1 move> <side-2 move> <side-1-moves-first>"
+                    );
+                    continue;
+                };
+                calculate_damage_io(&io_data.state, s1, s2, first);
             }
             "instructions" | "i" => {
                 println!("{:?}", io_data.last_instructions_generated);
@@ -668,75 +651,77 @@ fn command_loop(mut io_data: IOData) {
             "evaluate" | "ev" => {
                 println!("Evaluation: {}", evaluate(&io_data.state));
             }
-            "iterative-deepening" | "id" => match args.next() {
-                Some(s) => {
-                    let max_time_ms = s.parse::<u64>().unwrap();
-                    let (side_one_options, side_two_options) =
-                        root_get_all_side_options(&io_data.state);
+            "iterative-deepening" | "id" => {
+                match args.next().and_then(|value| value.parse::<u64>().ok()) {
+                    Some(max_time_ms) => {
+                        let (side_one_options, side_two_options) =
+                            root_get_all_side_options(&io_data.state);
 
-                    let start_time = std::time::Instant::now();
-                    let (s1_moves, s2_moves, result, depth_searched) =
-                        iterative_deepen_expectiminimax(
+                        let start_time = std::time::Instant::now();
+                        let (s1_moves, s2_moves, result, depth_searched) =
+                            iterative_deepen_expectiminimax(
+                                &mut io_data.state,
+                                side_one_options.clone(),
+                                side_two_options.clone(),
+                                std::time::Duration::from_millis(max_time_ms),
+                            );
+                        let elapsed = start_time.elapsed();
+
+                        let safest_choice = pick_safest(&result, s1_moves.len(), s2_moves.len());
+
+                        pprint_expectiminimax_result(
+                            &result,
+                            &s1_moves,
+                            &s2_moves,
+                            &safest_choice,
+                            &io_data.state,
+                        );
+                        println!("Took: {:?}", elapsed);
+                        println!("Depth Searched: {}", depth_searched);
+                    }
+                    None => {
+                        println!("Usage: iterative-deepening <timeout_ms>");
+                        continue;
+                    }
+                }
+            }
+            "monte-carlo-tree-search" | "mcts" => {
+                match args.next().and_then(|value| value.parse::<u64>().ok()) {
+                    Some(max_time_ms) => {
+                        let (side_one_options, side_two_options) =
+                            root_get_all_side_options(&io_data.state);
+
+                        let start_time = std::time::Instant::now();
+                        let result = perform_mcts(
                             &mut io_data.state,
                             side_one_options.clone(),
                             side_two_options.clone(),
                             std::time::Duration::from_millis(max_time_ms),
+                            0,
                         );
-                    let elapsed = start_time.elapsed();
+                        let elapsed = start_time.elapsed();
+                        pprint_mcts_result(&io_data.state, result);
 
-                    let safest_choice = pick_safest(&result, s1_moves.len(), s2_moves.len());
-
-                    pprint_expectiminimax_result(
-                        &result,
-                        &s1_moves,
-                        &s2_moves,
-                        &safest_choice,
-                        &io_data.state,
-                    );
-                    println!("Took: {:?}", elapsed);
-                    println!("Depth Searched: {}", depth_searched);
-                }
-                None => {
-                    println!("Usage: iterative-deepening <timeout_ms>");
-                    continue;
-                }
-            },
-            "monte-carlo-tree-search" | "mcts" => match args.next() {
-                Some(s) => {
-                    let max_time_ms = s.parse::<u64>().unwrap();
-                    let (side_one_options, side_two_options) =
-                        root_get_all_side_options(&io_data.state);
-
-                    let start_time = std::time::Instant::now();
-                    let result = perform_mcts(
-                        &mut io_data.state,
-                        side_one_options.clone(),
-                        side_two_options.clone(),
-                        std::time::Duration::from_millis(max_time_ms),
-                        0,
-                    );
-                    let elapsed = start_time.elapsed();
-                    pprint_mcts_result(&io_data.state, result);
-
-                    println!("\nTook: {:?}", elapsed);
-                }
-                None => {
-                    println!("Usage: monte-carlo-tree-search <timeout_ms>");
-                    continue;
-                }
-            },
-            "monte-carlo-tree-search-parallel" | "mctsp" => {
-                let worker_count = match args.next() {
-                    Some(s) => s.parse::<usize>().unwrap(),
+                        println!("\nTook: {:?}", elapsed);
+                    }
                     None => {
+                        println!("Usage: monte-carlo-tree-search <timeout_ms>");
+                        continue;
+                    }
+                }
+            }
+            "monte-carlo-tree-search-parallel" | "mctsp" => {
+                let worker_count = match args.next().and_then(|value| value.parse::<usize>().ok()) {
+                    Some(count) if count > 0 => count,
+                    _ => {
                         println!(
                             "Usage: monte-carlo-tree-search-parallel <worker_count> <timeout_ms>"
                         );
                         continue;
                     }
                 };
-                let max_time_ms = match args.next() {
-                    Some(s) => s.parse::<u64>().unwrap(),
+                let max_time_ms = match args.next().and_then(|value| value.parse::<u64>().ok()) {
+                    Some(ms) => ms,
                     None => {
                         println!(
                             "Usage: monte-carlo-tree-search-parallel <worker_count> <timeout_ms>"
@@ -759,9 +744,8 @@ fn command_loop(mut io_data: IOData) {
                 pprint_mcts_result(&io_data.state, result);
                 println!("\nTook: {:?}", elapsed);
             }
-            "apply" | "a" => match args.next() {
-                Some(s) => {
-                    let index = s.parse::<usize>().unwrap();
+            "apply" | "a" => match args.next().and_then(|value| value.parse::<usize>().ok()) {
+                Some(index) if index < io_data.last_instructions_generated.len() => {
                     let instructions = io_data.last_instructions_generated.remove(index);
                     io_data
                         .state
@@ -770,7 +754,7 @@ fn command_loop(mut io_data: IOData) {
                     io_data.last_instructions_generated = Vec::new();
                     println!("Applied instructions at index {}", index)
                 }
-                None => {
+                _ => {
                     println!("Usage: apply <instruction index>");
                     continue;
                 }
@@ -793,12 +777,13 @@ fn command_loop(mut io_data: IOData) {
             }
             "expectiminimax" | "e" => match args.next() {
                 Some(s) => {
-                    let mut ab_prune = false;
-                    match args.next() {
-                        Some(s) => ab_prune = s.parse::<bool>().unwrap(),
-                        None => {}
-                    }
-                    let depth = s.parse::<i8>().unwrap();
+                    let (Ok(depth), Ok(ab_prune)) = (
+                        s.parse::<i8>(),
+                        args.next().unwrap_or("false").parse::<bool>(),
+                    ) else {
+                        println!("Usage: expectiminimax <depth> <ab_prune=false>");
+                        continue;
+                    };
                     let (side_one_options, side_two_options) =
                         root_get_all_side_options(&io_data.state);
                     let start_time = std::time::Instant::now();

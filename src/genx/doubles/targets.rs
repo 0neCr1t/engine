@@ -21,6 +21,10 @@ pub enum MoveTargetCategory {
 
 pub fn move_target_category(choice: Choices) -> MoveTargetCategory {
     match choice {
+        Choices::COTTONSPORE if cfg!(any(feature = "gen4", feature = "gen5")) => {
+            MoveTargetCategory::Normal
+        }
+        Choices::POISONGAS if cfg!(feature = "gen4") => MoveTargetCategory::Normal,
         Choices::ABSORB
         | Choices::ACCELEROCK
         | Choices::ACIDSPRAY
