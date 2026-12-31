@@ -978,9 +978,6 @@
     "outcome: cannot move: recharge: action": {
       "issue": 347
     },
-    "outcome: cannot move: sleep by Rest: action": {
-      "issue": 64
-    },
     "outcome: cannot move: sleep: action": {
       "issue": 41
     },
@@ -1307,6 +1304,9 @@
     },
     "probability: critical hit of Magma Storm": {
       "issue": null
+    },
+    "probability: critical hit of Megahorn": {
+      "issue": 116
     },
     "probability: critical hit of Power Whip": {
       "issue": 116
@@ -2031,12 +2031,8 @@
     "pr-0039#11": [
       "engine-error: state: Gravity is not represented"
     ],
-    "pr-0039#12": [
-      "outcome: cannot move: sleep by Rest: action"
-    ],
     "pr-0039#14": [
-      "outcome: cannot move: sleep by Rest: action",
-      "outcome: poison: hp"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0039#15": [
       "options: extra target of a charging move"
@@ -3184,10 +3180,7 @@
       "outcome: trapped: -TRAPPED"
     ],
     "pr-0091#6": [
-      "outcome: cannot move: sleep by Rest: action"
-    ],
-    "pr-0091#7": [
-      "outcome: cannot move: sleep by Rest: action"
+      "probability: critical hit of Megahorn"
     ],
     "pr-0091#9": [
       "outcome: Mega Evolution of Absol: ability",
@@ -5204,9 +5197,6 @@
     ],
     "pr-0184#11": [
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0184#12": [
-      "outcome: cannot move: sleep by Rest: action"
     ],
     "pr-0184#2": [
       "outcome: Bitter Blade: hp",

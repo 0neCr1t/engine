@@ -2543,7 +2543,17 @@ pub(crate) fn prepare_doubles_move(
     }
 
     let applied = ins.instruction_list.len();
-    existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped);
+    let actor = state.get_side_immutable(&side_ref).get_active_immutable();
+    if actor.status == PokemonStatus::SLEEP
+        && actor.rest_turns > 1
+        && !matches!(choice.move_id, Choices::SLEEPTALK | Choices::SNORE)
+    {
+        status_before_move(state, &side_ref, choice, &mut ins, &mut stopped);
+        stopped.push(ins.clone());
+        ins.percentage = 0.0;
+    } else {
+        existing_status_conditions::<false>(state, &side_ref, choice, &mut ins, &mut stopped);
+    }
     for attempt in &mut stopped {
         if !external {
             mark_attempted_action(state, choice, side_ref, attempt);
