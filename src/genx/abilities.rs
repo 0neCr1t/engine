@@ -1826,7 +1826,34 @@ fn end_strong_weather(
     {
         return;
     }
+    let rival = state
+        .get_side_immutable(&side_ref.get_other_side())
+        .get_active_immutable();
+    if rival.hp > 0 && rival.ability == ability {
+        return;
+    }
     set_weather(state, Weather::NONE, -1, instructions);
+}
+
+#[inline]
+pub(crate) fn end_fainted_strong_weather(state: &mut State, instructions: &mut StateInstructions) {
+    if !matches!(
+        state.weather.weather_type,
+        Weather::HARSHSUN | Weather::HEAVYRAIN | Weather::DELTASTREAM
+    ) {
+        return;
+    }
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return;
+    }
+    for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+        let holder = state.get_side_immutable(&side_ref).get_active_immutable();
+        let ability = holder.ability;
+        if holder.hp == 0 {
+            end_strong_weather(state, &side_ref, 0, ability, instructions);
+        }
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -3461,6 +3488,12 @@ pub fn ability_after_damage_hit(
     let Some((atk_ability, def_ability)) = hook_abilities(state, side_ref, true) else {
         return;
     };
+    #[cfg(feature = "doubles")]
+    let atk_ability = if choice.user_destiny_bonded {
+        Abilities::NONE
+    } else {
+        atk_ability
+    };
 
     let (attacking_side, defending_side) = state.get_both_sides(side_ref);
     let active_pkmn = attacking_side.get_active();
@@ -4147,7 +4180,7 @@ pub fn ability_end_of_turn(
                 }
             }
         }
-        Abilities::SOLARPOWER => {
+        Abilities::SOLARPOWER | Abilities::DRYSKIN => {
             if state.weather_is_active(&Weather::HARSHSUN) || state.weather_is_active(&Weather::SUN)
             {
                 let active_pkmn = state.get_side(side_ref).get_active();
@@ -4160,6 +4193,21 @@ pub fn ability_end_of_turn(
                             damage_amount: damage_dealt,
                         }));
                     active_pkmn.hp -= damage_dealt;
+                }
+            } else if eff_ability == Abilities::DRYSKIN
+                && (state.weather_is_active(&Weather::RAIN)
+                    || state.weather_is_active(&Weather::HEAVYRAIN))
+            {
+                let active_pkmn = state.get_side(side_ref).get_active();
+                if active_pkmn.hp < active_pkmn.maxhp {
+                    let heal_amount =
+                        cmp::min(active_pkmn.maxhp / 8, active_pkmn.maxhp - active_pkmn.hp);
+                    let ins = Instruction::Heal(HealInstruction {
+                        side_ref: side_ref.clone(),
+                        heal_amount: heal_amount,
+                    });
+                    active_pkmn.hp += heal_amount;
+                    instructions.instruction_list.push(ins);
                 }
             }
         }
@@ -4220,21 +4268,6 @@ pub fn ability_end_of_turn(
                             heal_amount: health_recovered,
                         }));
                     active_pkmn.hp += health_recovered;
-                }
-            }
-        }
-        Abilities::DRYSKIN => {
-            if state.weather_is_active(&Weather::RAIN) {
-                let active_pkmn = state.get_side(side_ref).get_active();
-                if active_pkmn.hp < active_pkmn.maxhp {
-                    let heal_amount =
-                        cmp::min(active_pkmn.maxhp / 8, active_pkmn.maxhp - active_pkmn.hp);
-                    let ins = Instruction::Heal(HealInstruction {
-                        side_ref: side_ref.clone(),
-                        heal_amount: heal_amount,
-                    });
-                    active_pkmn.hp += heal_amount;
-                    instructions.instruction_list.push(ins);
                 }
             }
         }

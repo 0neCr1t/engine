@@ -18,6 +18,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `aims_at_opponent` | `target` of each move in `data/moves.ts` |
+| `apply_gen1_to_gen3_modifiers` | The move data of `data/mods/gen1/moves.ts`, `data/mods/gen2/moves.ts` and `data/mods/gen3/moves.ts`, with what they inherit from later generations |
+| `add_charge_turn_boost` | `data/moves.ts:16629-16654`, `data/mods/gen1/moves.ts:726-737` |
+| `MOVES`, `protect` of Roar and Whirlwind | `data/mods/gen5/moves.ts:722-726,985-989`, `data/moves.ts:15162-15176,20767-20781` |
 
 ## src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
 
@@ -32,6 +35,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `generate_instructions_from_damage`, drain | `sim/battle.ts:2197-2208,2306`, `data/moves.ts:3503-3513`, `data/abilities.ts:2404-2411` |
 | `generate_instructions_from_move`, Sleep Talk without a move to call | `data/moves.ts:16883-16900`, `data/mods/gen2/moves.ts:650-663`, `data/mods/gen3/moves.ts:559-578` |
+| `confusion_before_move` | `data/conditions.ts:179-196`, `data/mods/gen6/conditions.ts:19-37`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen2/conditions.ts:116-156`, `sim/battle-actions.ts:1908-1920` |
 
 ## src/gen2/choice_effects.rs, src/gen3/choice_effects.rs and src/genx/choice_effects.rs
 
@@ -91,6 +95,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `generate_instructions_from_move`, Roar and Whirlwind | `data/mods/gen2/moves.ts:600-609,817-826` |
 | `add_after_action_instructions` | `data/mods/gen2/scripts.ts:114-119,139`, `data/mods/gen2/conditions.ts:2-15,80-115,232-257`, `data/mods/gen2/moves.ts:297-317`, `sim/battle-actions.ts:198-200` |
 | `add_end_of_turn_instructions` | `data/mods/gen2/conditions.ts:157-164,197-214`, `data/mods/gen2/moves.ts:474-480`, `data/mods/gen2/items.ts:104-108`, `sim/battle.ts:408-427,480-491,2869-2875` |
 | `cannot_use_move` after a knockout | `sim/battle.ts:2656-2662` |
@@ -114,6 +119,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `before_move`, ability of the foe | `data/mods/gen3/scripts.ts:212-214,228-231` |
+| `apply_boost_instruction` | `data/abilities.ts:523-542,1941-1955,5485-5504`, `data/mods/gen3/moves.ts:639-642`, `data/mods/gen4/moves.ts:1305-1342` |
+| `generate_instructions_from_move`, pending switch after a knockout | `sim/battle.ts:2656-2667` |
 | `generate_instructions_from_switch` | `data/mods/gen4/moves.ts:1268-1274`, `sim/battle-actions.ts:195-197` |
 | `generate_instructions_from_damage` | `data/mods/gen4/moves.ts:430-441`, `data/mods/gen4/abilities.ts:493-497` |
 | `run_move`, volatiles of a hit on a Substitute | `sim/battle-actions.ts:1122-1127`, `data/mods/gen4/moves.ts:1310` |
@@ -136,6 +143,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
+| `ability_end_of_turn`, Dry Skin | `data/abilities.ts:1113-1120` |
+| `end_fainted_strong_weather` | `data/abilities.ts:930-945,954-969,3459-3474`, `sim/battle.ts:582,2622` |
 | `ability_modify_attack_against`, moves that do not reach the foe in singles | `sim/battle-actions.ts:554-560,900-909`, `data/abilities.ts:2450-2460` |
 | `ability_modify_attack_being_used`, Stench and Toxic Chain | `data/abilities.ts:4613-4627,5102-5110` |
 | `ability_modify_attack_against`, reactions to a damaging hit | `data/abilities.ts:2250-2255,3772-3777,4477-4481,4569-4574,5002-5007,5430-5435`, `sim/battle-actions.ts:1171-1191` |
@@ -172,7 +181,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `smart_targets` | `sim/pokemon.ts:778` |
-| `finalize_move_branch` | `sim/battle-actions.ts:1066`, `data/items.ts:1692,5172` |
+| `finalize_move_branch` | `sim/battle-actions.ts:1039,1066`, `data/items.ts:1692,5172`, `data/moves.ts:3503-3513`, `data/mods/champions/scripts.ts:689,718` |
 | `apply_field_move` | `data/moves.ts:13247-13262`, `data/abilities.ts:4437-4443` |
 | `run_target_set` | `sim/battle-actions.ts:673`, `sim/battle-actions.ts:959` |
 | `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791` |
@@ -206,6 +215,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `add_end_of_turn_instructions`, Speed and residual order in singles | `sim/battle.ts:408-427,480-585,973-1030,2869-2875`, `sim/pokemon.ts:662-669`, `data/mods/gen4/conditions.ts:2-6,55-64,106-114,134-158`, `data/mods/gen4/moves.ts:737-744,1019-1025,1518-1533,1550-1556`, `data/mods/gen4/items.ts:19-23,233-237,456-459`, `data/mods/gen4/abilities.ts:27-34,220-229,417-421,451-455` |
 | `singles_residual`, recovery, weather and late items | `data/conditions.ts:15,133,155,228,381,509,541,587,623,658,688`, `data/abilities.ts:320-331,1926-1937,3332-3340,4188-4199`, `data/items.ts:550-551,3358-3359,5778-5782,6375-6379`, `data/moves.ts:7717-7726,10223-10238,13272-13279,15650-15657,20946-20953,21165-21178` |
+| `singles_residual`, partial trap of a fainted trapper | `data/conditions.ts:222-245`, `data/mods/gen5/conditions.ts:14-22` |
+| `singles_status_residual`, Toxic counter under Magic Guard | `data/conditions.ts:138-160`, `data/abilities.ts:2466-2472` |
+| `residual_events`, effects that share an order | `sim/battle.ts:419-425`, `data/moves.ts:7717-7718`, `data/abilities.ts:321-322,1819-1820,1927-1928,4189-4190,4455-4456`, `data/items.ts:550-551,2161-2162,3358-3359,6375-6376` |
 | `get_effective_speed` (Unburden) | `data/abilities.ts:5259-5264`, `sim/pokemon.ts:879-897` |
 | `singles_unburden_tracks_item_loss_and_turn_order` | `data/abilities.ts:5247-5264`, `data/moves.ts:9966-9986,19872-19910`, `data/items.ts:2281,2607,5770,7684`, `data/mods/gen4/items.ts:147` |
 | `damage_after_survival` | `data/moves.ts:4828-4839`, `data/abilities.ts:4684-4700`, `data/items.ts:2281-2297`, `data/mods/gen4/abilities.ts:493-497`, `sim/battle.ts:376-379`, `sim/pokemon.ts:879-907` |
@@ -248,6 +260,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `choice_lock_suspended` | `data/conditions.ts:349-363`, `sim/pokemon.ts:900-907` |
 
+## src/genx/state.rs and src/gen3/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `weather_is_active` and `get_weather`, fainted Cloud Nine or Air Lock | `sim/field.ts:106-116` |
+
 ## src/state.rs
 
 | Function | Sources |
@@ -260,6 +278,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `test_status_orbs_do_not_overwrite_existing_status` | `data/items.ts:2163-2165,6377-6379`, `sim/pokemon.ts:1691-1692` |
+| `test_partial_trap_ends_without_damage_once_the_trapper_faints` | `data/conditions.ts:222-245`, `data/mods/gen5/conditions.ts:14-22` |
+| `test_primal_weather_ends_when_its_only_holder_faints`, `test_primal_weather_stays_while_another_holder_is_active`, `test_primal_weather_ends_before_the_next_move`, `test_primal_weather_ends_on_a_residual_faint_before_hydration` | `data/abilities.ts:930-945,954-969,3459-3474`, `sim/battle.ts:582,2622` |
+| `test_magicguard_advances_the_toxic_counter_without_damage` | `data/conditions.ts:138-160`, `data/abilities.ts:2466-2472` |
+| `test_dryskin_end_of_turn_follows_the_weather` | `data/abilities.ts:1113-1120`, `sim/field.ts:106-116` |
+| `test_fainted_cloud_nine_no_longer_suppresses_the_weather` | `sim/field.ts:106-116` |
 | `test_inactive_leafguard_and_shields_down_do_not_replace_a_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/moves.ts:21154-21158`, `sim/pokemon.ts:1691-1692` |
 | `test_inactive_leafguard_and_shields_down_keep_other_status_immunities` | `data/moves.ts:12180-12186,15598-15609,18348-18351`, `sim/pokemon.ts:2299-2319` |
 | `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
@@ -321,6 +344,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `turns_without_an_attempt_do_not_count`, `turns_without_an_attempt_do_not_count_in_doubles` | `data/conditions.ts:66,96,179,367`, `data/mods/gen1/conditions.ts:70,93,144,278` |
 | `lum_berry_cures_confusion_before_the_attempt` | `data/items.ts:3562-3587` |
 | `consecutive_protect_can_fail_on_the_attempt_that_ends_confusion` | `data/conditions.ts:179-185`, `data/moves.ts:13966-13976` |
+| `confusion_is_checked_before_paralysis`, `confusion_is_checked_before_paralysis_in_either_slot` | `data/conditions.ts:39-45,179-196`, `data/mods/gen1/conditions.ts:36-52,144-165`, `data/mods/gen2/conditions.ts:19-25,130-156`, `data/mods/champions/conditions.ts:2-9` |
+| `burn_halves_the_confusion_damage_only_up_to_gen4`, `burn_halves_the_confusion_damage_only_up_to_gen4_in_either_slot` | `sim/battle-actions.ts:1908-1920`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen4/scripts.ts:38-41`, `data/mods/gen3/scripts.ts:58-61` |
+| `rest_sleepers_do_not_hit_themselves_without_a_sleep_usable_move`, `rest_sleepers_can_hit_themselves_on_the_waking_turn`, `rest_sleepers_can_hit_themselves_with_sleep_talk_and_snore`, `rest_sleepers_can_hit_themselves_with_sleep_talk_and_snore_in_either_slot` | `data/conditions.ts:66-84,179-182`, `data/moves.ts:16870,17156` |
+| `sleep_talk_checks_confusion_on_the_waking_turn`, `sleep_talk_checks_confusion_on_the_waking_turn_in_either_slot` | `data/conditions.ts:66-84,179-182`, `data/moves.ts:16870` |
 
 ## tests/test_damage_dealt.rs
 
@@ -334,7 +361,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
-| `protect_blocks_move_specific_effects` | `data/mods/gen4/moves.ts:1040-1056`, `data/moves.ts:4801,12744,13141,14707,16004,18479,19880` |
+| `protect_blocks_move_specific_effects` | `data/mods/gen4/moves.ts:1040-1056`, `data/mods/gen5/moves.ts:76-79,546-549,722-726,985-989`, `data/moves.ts:4801,12744,13141,14707,16004,17470-17490,18479,19880` |
+| `protect_does_not_block_trapping_moves` | `data/mods/gen2/moves.ts:352-355,673-676` |
 | `move_specific_effects_still_resolve_without_protect` | `data/mods/gen4/moves.ts:1103-1120`, `data/moves.ts:4790-4804,12735-12746,13133-13149,15995-16006,18468-18481,19872-19904` |
 
 ## tests/test_protected_moves.rs
@@ -355,6 +383,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `a_crash_move_takes_the_effect_of_the_shield_before_the_crash`, `an_attacker_that_faints_from_spiky_shield_does_not_crash` | `data/moves.ts:1008,2046,9936,12902,16432,17562,8904-8919`, `sim/battle-actions.ts:618-651` |
 | `contact_shields_punish_an_ineffective_attack_since_gen7`, `an_ineffective_crash_move_still_crashes_against_a_shield`, `scrappy_and_grounding_let_a_shield_punish_in_every_generation`, `an_ineffective_attack_without_contact_or_without_a_shield_has_no_effect` | `sim/battle-actions.ts:618-662`, `sim/pokemon.ts:2258`, `data/moves.ts:1008,2046,9936,12902,16432,17562` |
 | `psychic_terrain_stops_a_priority_move_before_the_shield` | `data/moves.ts:14100-14134,17562` |
+| `protect_stops_forced_switches_before_gen6` | `data/mods/gen5/moves.ts:722-726,985-989`, `data/moves.ts:15162-15176,20767-20781` |
 
 ## tests/test_gen1_gen2_two_turn_moves.rs
 
@@ -490,6 +519,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `dragon_tail_replaces_the_hit_slot_with_either_reserve` | `sim/battle-actions.ts:1413-1428`, `sim/battle.ts:2884-2887`, `sim/battle-actions.ts:216-217` |
 | `dragon_tail_does_not_drag_suction_cups_or_ingrain` | `data/abilities.ts:4704-4708`, `data/moves.ts:9636-9639` |
 | `roar_drags_the_chosen_foe_slot` | `data/moves.ts:15162-15176`, `sim/battle-actions.ts:1413-1428` |
+| `protect_stops_roar_and_whirlwind_in_every_foe_slot_before_gen6` | `data/mods/gen5/moves.ts:722-726,985-989`, `data/moves.ts:15162-15176,20767-20781` |
 
 ## tests/test_doubles_entry_eot.rs
 
@@ -529,6 +559,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `harvest_recovers_consumed_berry_between_turns` | `data/abilities.ts:1801-1813` |
 | `tied_last_perish_faints_have_equal_win_probabilities` | `sim/battle.ts:2578-2688`, `data/moves.ts:13272` |
 | `residual_items_status_and_speed_boost_are_ordered_per_position` | `data/items.ts:2161,3358,6375`, `data/abilities.ts:4454-4464` |
+| `faster_position_takes_its_whole_recovery_order_before_the_slower_one` | `sim/battle.ts:419-425`, `data/moves.ts:7717-7718`, `data/abilities.ts:1927-1928`, `data/items.ts:550-551,3358-3359` |
+| `faster_orb_acts_before_the_slower_speed_boost_and_bad_dreams` | `sim/battle.ts:419-425`, `data/abilities.ts:321-322,4455-4456`, `data/items.ts:2161-2162` |
+| `a_berry_is_eaten_after_the_bad_dreams_of_a_slower_position` | `sim/battle.ts:2943-2944`, `data/items.ts:5778-5782` |
 | `salt_cure_and_syrup_bomb_tick_in_the_target_slots` | `data/moves.ts:15646-15662,18768-18798` |
 | `leaving_source_clears_octolock_and_syrup_bomb` | `data/moves.ts:12979-12995` |
 | `ally_switch_leaves_position_effects_in_place` | `sim/battle.ts:1621-1638`, `data/moves.ts:6397-6432`, `data/abilities.ts:1801-1813` |
@@ -732,6 +765,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `take_down_recoil_is_a_quarter_of_the_damage_in_doubles` | `data/moves.ts:18922-18935`, `sim/battle-actions.ts:1443-1444`, `data/mods/gen4/scripts.ts:184` |
 | `blizzard_and_air_cutter_are_wind_moves_in_doubles` | `data/moves.ts:236-249,1491-1510`, `data/abilities.ts:5522-5565` |
 | `destiny_bond_only_faints_an_opposing_attacker` | `data/moves.ts:3503-3504`, `sim/pokemon.ts:758` |
+| `destiny_bond_faints_the_attacker_after_a_spread_move_damages_every_foe` | `data/moves.ts:3503-3513`, `sim/battle-actions.ts:1010,1039`, `sim/battle.ts:2677-2681` |
+| `destiny_bond_faints_the_attacker_whichever_beat_up_hit_knocks_out` | `data/moves.ts:1150-1168,3503-3513`, `sim/battle-actions.ts:956,1039`, `data/items.ts:3433-3437` |
+| `destiny_bond_stops_the_attackers_knockout_boost_and_item_theft` | `data/abilities.ts:2478-2496,2750-2755`, `sim/pokemon.ts:1890-1891`, `sim/battle.ts:2671-2673` |
 | `sheer_force_leaves_status_moves_unchanged_in_doubles` | `data/abilities.ts:4203-4217` |
 | `sheer_force_attacks_with_secondaries_pay_no_life_orb_recoil_in_doubles` | `data/abilities.ts:4203-4217`, `sim/battle-actions.ts:604-611`, `data/moves.ts:3632-3650,19396-19444` |
 
@@ -836,6 +872,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_partial_trap_damage_comes_before_leftovers_and_perish_song`, `test_perish_song_comes_before_leftovers` | `data/mods/gen2/conditions.ts:157-164`, `data/mods/gen2/moves.ts:474-480`, `data/mods/gen2/items.ts:104-108` |
 | `test_future_sight_hits_before_sand_damage` | `data/mods/gen2/conditions.ts:197-214` |
 | `test_leftovers_start_with_the_faster_side_after_a_priority_move` | `sim/battle.ts:408-427,2869-2875` |
+| `test_knockout_on_switch_in_keeps_the_pending_switch` | `sim/battle.ts:2656-2662` |
+| `test_roar_and_whirlwind_only_work_as_the_last_action`, `test_sleep_talk_roar_only_works_as_the_last_action` | `data/mods/gen2/moves.ts:600-609,817-826` |
 
 ## tests/test_move_data.rs
 
@@ -843,6 +881,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `swagger_accuracy_follows_the_generation` | `data/moves.ts:18562-18579`, `data/mods/gen6/moves.ts:144-147` |
 | `take_down_recoil_is_a_quarter_of_the_damage` | `data/moves.ts:18922-18935` |
+| `faster_quick_attack_moves_before_slower_extreme_speed` | `data/mods/gen4/moves.ts:442-445` |
+| `move_table_matches_showdown` | The moves that `scripts/generate-move-data.mjs` reads from `Dex.mod` of gen1 to gen3 |
 
 ## tests/test_state_text.rs
 
@@ -898,6 +938,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_spikes_damage_by_layers` | `data/mods/gen4/moves.ts:1270-1274` |
 | `test_entry_abilities_need_the_entrant_to_survive_spikes` | `data/mods/gen4/moves.ts:1270-1274`, `sim/battle-actions.ts:195-212` |
 | `test_spikes_spare_flying_and_levitate_pokemon` | `data/mods/gen4/moves.ts:1271`, `sim/pokemon.ts:2170-2182` |
+| `test_skull_bash_raises_defense_while_charging` | `data/moves.ts:16629-16654` |
+| `test_swagger_and_flatter_raise_stats_despite_stat_drop_immunity`, `test_stat_drops_from_the_opponent_are_blocked_by_abilities_and_substitute`, `test_substitute_blocks_swagger_and_flatter` | `data/abilities.ts:523-542,1941-1955,5485-5504`, `data/mods/gen3/moves.ts:639-642`, `data/mods/gen4/moves.ts:1305-1342` |
+| `test_howl_raises_the_users_attack_against_soundproof` | `data/mods/gen7/moves.ts:444-451` |
+| `test_knockout_on_switch_in_cancels_the_pending_switch` | `sim/battle.ts:2656-2667,2918-2928` |
+| `test_fainted_air_lock_no_longer_suppresses_the_weather`, `test_rain_dish_heals_once_air_lock_faints_to_poison` | `sim/field.ts:106-116` |
 | `test_gen3_endure_changes_only_lethal_damage_and_sturdy_does_not_save` | `data/mods/gen4/moves.ts:430-441`, `data/mods/gen4/abilities.ts:493-497` |
 | `test_recharge_turn_runs_the_end_of_turn_when_the_foe_switches` | `data/conditions.ts:364-373`, `sim/battle.ts:3019-3022` |
 | `test_slow_baton_pass_runs_the_end_of_turn_after_the_relay` | `sim/battle.ts:3019-3022,3081-3095` |

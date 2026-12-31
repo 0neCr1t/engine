@@ -163,7 +163,7 @@ fn a_pivot_that_ends_the_battle_scores_as_a_win_of_that_turn() {
     state
         .side_one
         .get_active()
-        .replace_move(PokemonMoveIndex::M1, Choices::TACKLE);
+        .replace_move(PokemonMoveIndex::M1, Choices::POUND);
     state.side_one.get_active().moves[&PokemonMoveIndex::M1].disabled = false;
     state.side_two.get_active().hp = 1;
 
@@ -182,7 +182,7 @@ fn a_pivot_that_forces_a_replacement_still_counts_its_turn() {
         &mut state.side_one,
         2,
         200,
-        &[Choices::UTURN, Choices::TACKLE],
+        &[Choices::UTURN, Choices::POUND],
     );
     set_team(&mut state.side_two, 2, 50, &[Choices::SPLASH]);
     for pokemon in state.side_two.pokemon.pkmn.iter_mut().take(2) {
