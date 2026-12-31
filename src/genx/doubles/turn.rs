@@ -2639,6 +2639,15 @@ fn switch_step(
                     clear_linked_residuals(state, source, &mut branch.ins);
                 }
                 focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
+                    if turn.kind == Kind::ResidualSwitch {
+                        set_doubles_side_condition(
+                            state,
+                            position.side,
+                            PokemonSideCondition::Protect,
+                            0,
+                            ins,
+                        );
+                    }
                     install_switch(state, actor.choice.switch_id, position.side, ins);
                 });
                 if cfg!(feature = "gen4") {
