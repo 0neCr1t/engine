@@ -1057,6 +1057,7 @@ pub fn before_move(
         && choice.flags.protect
     {
         choice.remove_effects_for_protect();
+        choice.move_id = Choices::NONE;
         if choice.crash.is_some() {
             choice.accuracy = 0.0;
         }
