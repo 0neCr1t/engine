@@ -1,0 +1,28 @@
+Index: 0
+StateInstruction: 
+	Percentage: 29.348957
+	Instructions:
+		Switch SideOne: P0 -> P1
+		ApplyVolatileStatus SideOne: PROTOSYNTHESISATK
+		Damage SideOne: 95
+		DecrementWeatherTurnsRemaining
+
+Index: 1
+StateInstruction: 
+	Percentage: 12.578125
+	Instructions:
+		Switch SideOne: P0 -> P1
+		ApplyVolatileStatus SideOne: PROTOSYNTHESISATK
+		Damage SideOne: 95
+		ChangeStatus SideOne-P1: NONE -> PARALYZE
+		DecrementWeatherTurnsRemaining
+
+Index: 2
+StateInstruction: 
+	Percentage: 58.07292
+	Instructions:
+		Switch SideOne: P0 -> P1
+		ApplyVolatileStatus SideOne: PROTOSYNTHESISATK
+		Damage SideOne: 100
+		DecrementWeatherTurnsRemaining
+

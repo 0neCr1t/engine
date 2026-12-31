@@ -1,0 +1,27 @@
+Index: 0
+StateInstruction: 
+	Percentage: 65.625
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Damage SideOne: 46
+		Heal SideOne: 80
+		DecrementWish SideOne
+
+Index: 1
+StateInstruction: 
+	Percentage: 16.40625
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Damage SideOne: 46
+		Boost SideOne Defense: -1
+		Heal SideOne: 80
+		DecrementWish SideOne
+
+Index: 2
+StateInstruction: 
+	Percentage: 17.96875
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Damage SideOne: 50
+		DecrementWish SideOne
+
