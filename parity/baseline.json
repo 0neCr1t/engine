@@ -663,8 +663,11 @@
     "outcome: Raging Fury: +SUBSTITUTE": {
       "issue": 371
     },
-    "outcome: Raging Fury: moveLock": {
-      "issue": 44
+    "outcome: Raging Fury: -CONFUSION": {
+      "issue": 445
+    },
+    "outcome: Raging Fury: -LOCKEDMOVE": {
+      "issue": 173
     },
     "outcome: Rapid Spin: hp": {
       "issue": null
@@ -837,8 +840,8 @@
     "outcome: Terrain Pulse: hp": {
       "issue": 118
     },
-    "outcome: Thrash: moveLock": {
-      "issue": 44
+    "outcome: Thrash: -CONFUSION": {
+      "issue": 445
     },
     "outcome: Thunder: hp": {
       "issue": null
@@ -984,17 +987,8 @@
     "outcome: flashfire: +FLASHFIRE": {
       "issue": null
     },
-    "outcome: lockedmove ended by a failed use: +LOCKEDMOVE": {
-      "issue": 44
-    },
     "outcome: lockedmove ended by fatigue: +LOCKEDMOVE": {
       "issue": 445
-    },
-    "outcome: lockedmove ended by fatigue: moveLock": {
-      "issue": 44
-    },
-    "outcome: lockedmove: +LOCKEDMOVE": {
-      "issue": 44
     },
     "outcome: mustrecharge: +MUSTRECHARGE": {
       "issue": null
@@ -1028,12 +1022,6 @@
     },
     "outcome: partiallytrapped: +PARTIALLYTRAPPED": {
       "issue": 164
-    },
-    "outcome: pending move: savedMove": {
-      "issue": 73
-    },
-    "outcome: pending move: savedTarget": {
-      "issue": 73
     },
     "outcome: poison: hp": {
       "issue": null
@@ -1681,9 +1669,6 @@
       "outcome: critical hits of a multi-hit move: hp",
       "outcome: trapped: +TRAPPED"
     ],
-    "pr-0026#3": [
-      "outcome: pending move: savedMove"
-    ],
     "pr-0026#5": [
       "outcome: Mega Evolution: weight"
     ],
@@ -1907,10 +1892,6 @@
       "outcome: Lightning Rod: boosts",
       "outcome: Trace: ability",
       "probability: Trace"
-    ],
-    "pr-0038#2": [
-      "outcome: pending move: savedMove",
-      "outcome: pending move: savedTarget"
     ],
     "pr-0038#4": [
       "options: extra target of a charging move",
@@ -2182,7 +2163,6 @@
       "probability: critical hit of Shadow Claw"
     ],
     "pr-0052#8": [
-      "outcome: lockedmove ended by fatigue: moveLock",
       "probability: faint by the damage roll"
     ],
     "pr-0053#1": [
@@ -2308,12 +2288,11 @@
     ],
     "pr-0059#2": [
       "outcome: Guard Split: stats",
-      "outcome: Thrash: moveLock",
       "outcome: no visible cause: stats"
     ],
     "pr-0059#3": [
       "outcome: Guard Split: stats",
-      "outcome: lockedmove ended by a failed use: +LOCKEDMOVE",
+      "outcome: Thrash: -CONFUSION",
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE"
     ],
     "pr-0059#4": [
@@ -2426,11 +2405,10 @@
     ],
     "pr-0065#12": [
       "outcome: Cursed Body: -DISABLE",
-      "outcome: Raging Fury: moveLock"
+      "outcome: Raging Fury: -LOCKEDMOVE"
     ],
     "pr-0065#13": [
-      "outcome: lockedmove ended by fatigue: +LOCKEDMOVE",
-      "outcome: lockedmove: +LOCKEDMOVE"
+      "outcome: Raging Fury: -CONFUSION"
     ],
     "pr-0065#2": [
       "outcome: Cursed Body: -DISABLE",
@@ -2787,10 +2765,6 @@
     ],
     "pr-0084#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0084#2": [
-      "outcome: pending move: savedMove",
-      "outcome: pending move: savedTarget"
     ],
     "pr-0084#3": [
       "outcome: Mega Evolution: weight"
@@ -3606,9 +3580,6 @@
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE",
       "probability: critical hit of Psycho Cut"
     ],
-    "pr-0125#13": [
-      "outcome: lockedmove ended by fatigue: moveLock"
-    ],
     "pr-0125#15": [
       "outcome: Snore: hp"
     ],
@@ -3689,10 +3660,6 @@
     "pr-0129#8": [
       "outcome: SITRUSBERRY: item"
     ],
-    "pr-0129#9": [
-      "outcome: pending move: savedMove",
-      "outcome: pending move: savedTarget"
-    ],
     "pr-0130#1": [
       "engine-error: state: Wonder Room is not represented"
     ],
@@ -3761,9 +3728,6 @@
     ],
     "pr-0133#2": [
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE"
-    ],
-    "pr-0133#4": [
-      "outcome: lockedmove ended by fatigue: moveLock"
     ],
     "pr-0134#11": [
       "probability: faint by the damage roll"
@@ -4257,9 +4221,6 @@
     ],
     "pr-0156#3": [
       "outcome: slowstart: SLOWSTART turns"
-    ],
-    "pr-0156#4": [
-      "outcome: lockedmove ended by fatigue: moveLock"
     ],
     "pr-0156#6": [
       "options: extra target of a charging move"
@@ -5161,10 +5122,6 @@
     "pr-0203#5": [
       "outcome: Mega Evolution of Heatran: ability",
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0203#6": [
-      "outcome: pending move: savedMove",
-      "outcome: pending move: savedTarget"
     ],
     "pr-0203#7": [
       "outcome: Magma Storm: hp",

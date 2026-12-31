@@ -146,6 +146,19 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `generate_instructions_from_move`, recharge while the foe is replaced | `data/conditions.ts:364-378`, `sim/battle.ts:2656-2667,3019-3028` |
 | `start_truant`, `generate_instructions_from_move` and `add_end_of_turn_instructions`, Truant | `data/mods/gen3/abilities.ts:244-265`, `data/mods/gen3/conditions.ts:24-41`, `data/mods/gen4/conditions.ts:87-98`, `data/conditions.ts:320-322` |
 
+## src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `residual_locked_move` | `data/conditions.ts:253-286`, `sim/battle.ts:529-538` |
+| `end_interrupted_rampage` | `data/conditions.ts:268-277`, `data/mods/gen4/conditions.ts:115-118`, `data/mods/gen4/moves.ts:1040-1056`, `data/moves.ts:13996-14002` |
+| `append_rampage_interruption` | `data/conditions.ts:20-45,162-193,278-281` |
+| `rampage_nullified` | `data/abilities.ts:1342-1382,4024-4044,5471-5484,5566-5584` |
+| `end_rampage`, Own Tempo and Choice lock | `data/abilities.ts:3145-3154`, `data/conditions.ts:278-281,324-360` |
+| PP of a locked turn | `sim/battle-actions.ts:336-349,540-551` |
+| `get_instructions_from_status_effects` and the end of Yawn, Sleep Clause | `data/rulesets.ts:1361-1384`, `data/moves.ts:21154-21169` |
+| `generate_instructions_from_switch`, no entry ability after the hazards knock out the entrant | `sim/battle-actions.ts:195-212`, `sim/battle.ts:523-528` |
+
 ## tests/test_early_stat_mechanics.rs
 
 | Test | Sources |
@@ -225,6 +238,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `apply_field_move` | `data/moves.ts:13247-13262`, `data/abilities.ts:4437-4443` |
 | `run_target_set` | `sim/battle-actions.ts:673`, `sim/battle-actions.ts:959` |
 | `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791` |
+| `execute_ready_move` | `sim/battle-actions.ts:353,403` |
 | `apply_move_effect` | `data/moves.ts:15506-15524`, `sim/battle-queue.ts:282` |
 | `move_step` | `data/items.ts:5348-5353`, `data/items.ts:4941-4945`, `data/items.ts:1744-1748` |
 | `transform` | `sim/battle-actions.ts:1956-1973`, `data/pokedex.ts:837-850`, `data/abilities.ts:1179-1186`, `sim/field.ts:130-156` |
@@ -281,13 +295,6 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `loaf_from_truant`, `start_truant_rest`, Truant from gen5 | `data/abilities.ts:5193-5213`, `data/conditions.ts:320-322,364-378`, `sim/pokemon.ts:879-901`, `sim/battle.ts:896-904` |
 | `generate_instructions_from_move`, `residual_truant`, `mark_arriving_truant`, Truant in gen4 | `data/mods/gen4/abilities.ts:568-581`, `data/mods/gen4/conditions.ts:38-53,87-98`, `data/abilities.ts:5194-5199`, `sim/battle.ts:629,1799`, `sim/battle-actions.ts:157`, `sim/pokemon.ts:879-901,1373,1963-1966` |
 
-## src/gen3/generate_instructions.rs and src/genx/generate_instructions.rs
-
-| Function | Sources |
-| --- | --- |
-| `get_instructions_from_status_effects` and the end of Yawn, Sleep Clause | `data/rulesets.ts:1361-1384`, `data/moves.ts:21154-21169` |
-| `generate_instructions_from_switch`, no entry ability after the hazards knock out the entrant | `sim/battle-actions.ts:195-212`, `sim/battle.ts:523-528` |
-
 ## src/genx/items.rs
 
 | Function | Sources |
@@ -316,8 +323,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `rampage_move_index` | `sim/pokemon.ts:970-1009,1105-1108`, `data/conditions.ts:282-285` |
 | `count_confused_attempt` | `data/conditions.ts:162-196`, `data/mods/gen1/conditions.ts:130-165`, `data/mods/gen2/conditions.ts:116-156`, `data/mods/gen4/conditions.ts:65-86`, `data/mods/gen6/conditions.ts:19-40` |
 | `Pokemon::validate` | `sim/team-validator.ts:1316` |
+| `ActiveSlot::validate_common` | `data/mods/gen3/moves.ts:627` |
+| `State::validate_saved_moves` | `sim/side.ts:624` |
 
 ## tests/test_battle_mechanics.rs
 
@@ -887,6 +897,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_replacement_of_a_fainted_protector_starts_without_a_protect_streak`, `test_double_replacement_clears_the_protect_streak_of_both_slots` | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
 | `test_focus_punch_and_avalanche_ignore_damage_from_the_previous_turn` | `data/moves.ts:912-915,6018-6036`, `sim/battle.ts:1737-1744` |
 | `test_pivot_pause_keeps_the_damage_but_avalanche_ignores_the_replacement`, `test_a_copied_dance_keeps_the_damage_the_dancer_dealt` | `data/moves.ts:912-915,6018-6036` |
+| `test_ejected_pokemon_drops_its_pending_action_when_replaced`, `test_pivot_after_an_ejection_resumes_only_the_partner` | `sim/battle.ts:3081-3095`, `sim/battle-actions.ts:123-124`, `sim/battle-queue.ts:334-343` |
 
 ## tests/test_gen1.rs
 
@@ -952,6 +963,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `take_down_recoil_is_a_quarter_of_the_damage` | `data/moves.ts:18922-18935` |
 | `faster_quick_attack_moves_before_slower_extreme_speed` | `data/mods/gen4/moves.ts:442-445` |
 | `move_table_matches_showdown` | The moves that `scripts/generate-move-data.mjs` reads from `Dex.mod` of gen1 to gen3 |
+
+## tests/test_state_validation.rs
+
+| Function | Sources |
+| --- | --- |
+| `a_taunt_duration_gen3_cannot_reach_is_an_error` | `data/mods/gen3/moves.ts:627` |
+| `a_pending_move_the_active_lacks_is_an_error`, `a_pending_move_the_active_lacks_still_leaves_an_option` | `sim/side.ts:624` |
 
 ## tests/test_state_text.rs
 
@@ -1068,6 +1086,28 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `a_pivot_user_that_faints_to_rocky_helmet_finishes_the_turn_without_switching` | `data/items.ts:5327-5332`, `sim/pokemon.ts:1603-1608`, `sim/battle.ts:2924-2958` |
 | `a_pivot_at_the_horizon_includes_the_pending_foe_action` | `sim/battle-actions.ts:1370-1372`, `sim/battle.ts:2954-2985` |
 | `a_baton_pass_finishes_its_turn_with_the_residuals` | `sim/battle.ts:3019-3022,3081-3095`, `data/mods/gen2/scripts.ts:139` |
+
+## tests/test_rampage.rs
+
+| Function | Sources |
+| --- | --- |
+| `rampage_fatigue_restores_options_and_preserves_choice_band`, `rampage_failed_first_use_and_interrupted_second_use`, `sleep_talk_and_yawn_clear_rampage_without_fatigue`, `a_locked_user_that_cannot_hit_ends_the_rampage`, `the_lock_follows_the_rampage_move_that_was_used`, `a_locked_side_keeps_its_move_after_a_slow_pivot` | `data/conditions.ts:253-286`, `data/mods/gen4/moves.ts:1040-1056`, `data/abilities.ts:3145-3154`, `sim/pokemon.ts:1105-1108` |
+| `locked_turns_spend_no_pp`, `a_rampage_called_by_sleep_talk_keeps_sleep_talk_as_the_last_move` | `sim/battle-actions.ts:336-349` |
+| `a_forme_that_absorbs_the_hit_keeps_the_rampage` | `data/abilities.ts:970-978,1980-1987` |
+| `losing_the_choice_item_during_a_rampage_leaves_no_disabled_move`, `a_traded_choice_item_keeps_no_old_lock_when_the_rampage_stops` | `data/conditions.ts:324-363`, `data/items.ts:971-1041` |
+| `fatigue_still_confuses_a_user_paralyzed_after_its_confusion_ends`, `a_loafing_user_is_judged_after_the_foe_moved` | `data/conditions.ts:20-45,162-193,278-281` |
+
+## tests/test_timed_volatiles.rs
+
+| Function | Sources |
+| --- | --- |
+| `a_finished_rampage_frees_both_slots`, `a_protected_rampage_locks_only_from_gen4_protect`, `sleep_talk_and_yawn_end_a_rampage_in_both_slots`, `a_rampage_without_a_target_ends`, `a_locked_slot_keeps_its_move_after_a_slow_pivot`, `a_rampage_into_immune_foes_ends_its_lock`, `a_paralyzed_slot_loses_its_rampage_without_fatigue` | `data/conditions.ts:253-286`, `data/mods/gen4/moves.ts:1040-1056` |
+| `a_rampage_aimed_at_a_commanding_ally_ends` | `data/conditions.ts:830-848` |
+| `a_dancer_copy_of_a_rampage_does_not_lock_the_dancer`, `a_dancer_keeps_its_action_and_moves_after_copying_a_rampage` | `sim/battle-actions.ts:353,403` |
+| `a_nullified_rampage_ends_its_lock` | `data/abilities.ts:5566-5584`, `data/conditions.ts:273-277` |
+| `a_forme_that_absorbs_the_hit_keeps_the_rampage_in_doubles` | `data/abilities.ts:970-978,1980-1987` |
+| `fatigue_still_confuses_a_paralyzed_slot_after_its_confusion_ends` | `data/conditions.ts:20-45,162-193,278-281` |
+| `a_traded_choice_item_keeps_no_old_lock_in_doubles` | `data/conditions.ts:324-363`, `data/items.ts:971-1041` |
 
 ## tests/test_singles_ability_modifiers.rs
 
