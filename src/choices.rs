@@ -20674,6 +20674,14 @@ define_enum_with_from_str! {
 }
 
 impl Choices {
+    #[cfg(not(any(feature = "gen1", feature = "gen2")))]
+    pub(crate) fn is_rampage(self) -> bool {
+        matches!(
+            self,
+            Self::OUTRAGE | Self::THRASH | Self::PETALDANCE | Self::RAGINGFURY
+        )
+    }
+
     pub fn is_hiddenpower(&self) -> bool {
         match self {
             Choices::HIDDENPOWER
