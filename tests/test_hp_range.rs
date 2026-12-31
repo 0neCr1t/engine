@@ -13,12 +13,20 @@ use poke_engine::instruction::HealInstruction;
 
 #[cfg(not(feature = "gen2"))]
 use poke_engine::engine::items::Items;
+#[cfg(not(any(feature = "gen2", feature = "gen3", feature = "gen4")))]
+use poke_engine::engine::state::Terrain;
 #[cfg(not(any(feature = "gen2", feature = "gen3")))]
 use poke_engine::engine::state::Weather;
 #[cfg(not(any(feature = "gen2", feature = "gen3")))]
-use poke_engine::instruction::ChangeItemInstruction;
+use poke_engine::instruction::{
+    ChangeItemInstruction, ChangeStatusInstruction, DecrementWishInstruction,
+};
+#[cfg(not(any(feature = "gen2", feature = "gen3", feature = "gen4")))]
+use poke_engine::instruction::{
+    ChangeTerrain, ChangeVolatileStatusDurationInstruction, RemoveVolatileStatusInstruction,
+};
 #[cfg(not(any(feature = "gen2", feature = "gen3")))]
-use poke_engine::state::{PokemonStatus, PokemonType};
+use poke_engine::state::{PokemonIndex, PokemonStatus, PokemonType};
 
 fn state_with_hp(side_one: (i16, i16), side_two: (i16, i16)) -> State {
     let mut state = State::default();
@@ -142,6 +150,8 @@ fn draining_move_does_not_revive_a_user_fainted_by_destiny_bond() {
         vec![
             damage(SideReference::SideTwo, 5),
             damage(SideReference::SideOne, 46),
+            #[cfg(any(feature = "gen2", feature = "gen3"))]
+            Instruction::ToggleEndOfTurnPending,
         ],
     );
 }
@@ -159,6 +169,8 @@ fn liquid_ooze_takes_only_the_remaining_hp() {
         vec![
             damage(SideReference::SideTwo, 20),
             heal(SideReference::SideOne, -5),
+            #[cfg(feature = "gen3")]
+            Instruction::ToggleEndOfTurnPending,
         ],
     );
 }
@@ -332,6 +344,8 @@ fn draining_move_keeps_a_user_alive_after_contact_damage() {
                 damage(SideReference::SideTwo, 60),
                 damage(SideReference::SideOne, 10),
                 heal(SideReference::SideOne, 30),
+                #[cfg(feature = "gen3")]
+                Instruction::ToggleEndOfTurnPending,
             ],
         );
     }
@@ -355,6 +369,8 @@ fn shell_bell_holder_still_heals_with_a_draining_move_after_contact_damage() {
             damage(SideReference::SideTwo, 60),
             damage(SideReference::SideOne, 10),
             heal(SideReference::SideOne, 7),
+            #[cfg(feature = "gen3")]
+            Instruction::ToggleEndOfTurnPending,
         ],
     );
 }
@@ -381,6 +397,8 @@ fn draining_move_does_not_panic_with_an_invalid_maximum_hp() {
         vec![
             damage(SideReference::SideTwo, 20),
             heal(SideReference::SideOne, -10),
+            #[cfg(feature = "gen3")]
+            Instruction::ToggleEndOfTurnPending,
         ],
     );
 }
@@ -498,4 +516,250 @@ fn solar_power_acts_before_leftovers() {
 
         assert_single_branch(branches, instructions);
     }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_leftovers_precedes_burn() {
+    let burn = if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6")) {
+        50
+    } else {
+        25
+    };
+    for (hp, expected) in [
+        (400, vec![damage(SideReference::SideOne, burn)]),
+        (
+            20,
+            vec![
+                heal(SideReference::SideOne, 25),
+                damage(SideReference::SideOne, burn.min(45)),
+            ],
+        ),
+        (
+            30,
+            vec![
+                heal(SideReference::SideOne, 25),
+                damage(SideReference::SideOne, burn),
+            ],
+        ),
+    ] {
+        let mut state = state_with_hp((hp, 400), (400, 400));
+        let holder = state.side_one.get_active();
+        holder.item = Items::LEFTOVERS;
+        holder.status = PokemonStatus::BURN;
+
+        assert_single_branch(
+            play_turn(&mut state, Choices::SPLASH, Choices::SPLASH),
+            expected,
+        );
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_hydration_cures_before_poison() {
+    let mut state = state_with_hp((20, 400), (400, 400));
+    let holder = state.side_one.get_active();
+    holder.ability = Abilities::HYDRATION;
+    holder.status = PokemonStatus::POISON;
+    state.weather.weather_type = Weather::RAIN;
+    state.weather.turns_remaining = -1;
+
+    assert_single_branch(
+        play_turn(&mut state, Choices::SPLASH, Choices::SPLASH),
+        vec![Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideOne,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::POISON,
+            new_status: PokemonStatus::NONE,
+        })],
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_poison_heal_waits_until_after_orb_turn() {
+    let mut state = state_with_hp((200, 400), (400, 400));
+    let holder = state.side_one.get_active();
+    holder.ability = Abilities::POISONHEAL;
+    holder.item = Items::TOXICORB;
+
+    assert_single_branch(
+        play_turn(&mut state, Choices::SPLASH, Choices::SPLASH),
+        vec![Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideOne,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::NONE,
+            new_status: PokemonStatus::TOXIC,
+        })],
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_wish_and_sand_depend_on_generation() {
+    let mut state = state_with_hp((10, 400), (400, 400));
+    state.side_one.wish = (1, 200);
+    state.side_two.get_active().types.1 = PokemonType::GROUND;
+    state.weather.weather_type = Weather::SAND;
+    state.weather.turns_remaining = -1;
+    let decrement = Instruction::DecrementWish(DecrementWishInstruction {
+        side_ref: SideReference::SideOne,
+    });
+    let expected = if cfg!(feature = "gen4") {
+        vec![
+            heal(SideReference::SideOne, 200),
+            decrement,
+            damage(SideReference::SideOne, 25),
+        ]
+    } else {
+        vec![damage(SideReference::SideOne, 10), decrement]
+    };
+
+    assert_single_branch(
+        play_turn(&mut state, Choices::SPLASH, Choices::SPLASH),
+        expected,
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_leech_seed_uses_speed_after_priority_actions() {
+    let mut state = state_with_hp((400, 400), (400, 400));
+    state.side_one.get_active().types.1 = PokemonType::GHOST;
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.volatile_statuses
+            .insert(PokemonVolatileStatus::LEECHSEED);
+    }
+
+    assert_single_branch(
+        play_turn(&mut state, Choices::SPLASH, Choices::QUICKATTACK),
+        vec![
+            damage(SideReference::SideOne, 50),
+            damage(SideReference::SideTwo, 50),
+            heal(SideReference::SideOne, 50),
+        ],
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_sitrus_berry_follows_weather_from_gen7() {
+    let mut state = state_with_hp((201, 400), (400, 400));
+    let holder = state.side_one.get_active();
+    holder.item = Items::SITRUSBERRY;
+    holder.status = PokemonStatus::POISON;
+    state.side_two.get_active().types.1 = PokemonType::GROUND;
+    state.weather.weather_type = Weather::SAND;
+    state.weather.turns_remaining = -1;
+    let sand = damage(SideReference::SideOne, 25);
+    let poison = damage(SideReference::SideOne, 50);
+    let eat = Instruction::ChangeItem(ChangeItemInstruction {
+        side_ref: SideReference::SideOne,
+        current_item: Items::SITRUSBERRY,
+        new_item: Items::NONE,
+    });
+    let restore = heal(SideReference::SideOne, 100);
+    let expected = if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6")) {
+        vec![sand, poison, restore, eat]
+    } else {
+        vec![sand, restore, eat, poison]
+    };
+
+    assert_single_branch(
+        play_turn(&mut state, Choices::SPLASH, Choices::SPLASH),
+        expected,
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn residual_order_trick_room_starts_with_the_slower_side() {
+    for (trick_room, sides) in [
+        (false, [SideReference::SideOne, SideReference::SideTwo]),
+        (true, [SideReference::SideTwo, SideReference::SideOne]),
+    ] {
+        let mut state = state_with_hp((400, 400), (400, 400));
+        state.side_two.get_active().speed = 50;
+        state.trick_room.active = trick_room;
+        state.trick_room.turns_remaining = if trick_room { 3 } else { 0 };
+        for side in [&mut state.side_one, &mut state.side_two] {
+            side.get_active().status = PokemonStatus::POISON;
+        }
+
+        let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+        assert_eq!(branches.len(), 1);
+        assert_eq!(
+            branches[0].instruction_list[..2],
+            sides.map(|side_ref| damage(side_ref, 50))
+        );
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3", feature = "gen4")))]
+#[test]
+fn residual_order_sand_creates_room_for_grassy_terrain_healing() {
+    let mut state = state_with_hp((400, 400), (400, 400));
+    state.side_two.get_active().types.1 = PokemonType::GROUND;
+    state.weather.weather_type = Weather::SAND;
+    state.weather.turns_remaining = -1;
+    state.terrain.terrain_type = Terrain::GRASSYTERRAIN;
+    state.terrain.turns_remaining = 2;
+
+    assert_single_branch(
+        play_turn(&mut state, Choices::SPLASH, Choices::SPLASH),
+        vec![
+            damage(SideReference::SideOne, 25),
+            heal(SideReference::SideOne, 25),
+            Instruction::DecrementTerrainTurnsRemaining,
+        ],
+    );
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3", feature = "gen4")))]
+#[test]
+fn residual_order_trapping_precedes_yawn_and_perish_before_terrain_ends() {
+    let mut state = state_with_hp((400, 400), (400, 400));
+    for volatile in [
+        PokemonVolatileStatus::PARTIALLYTRAPPED,
+        PokemonVolatileStatus::YAWN,
+        PokemonVolatileStatus::PERISH1,
+    ] {
+        state.side_one.volatile_statuses.insert(volatile);
+    }
+    state.side_one.volatile_status_durations.yawn = 1;
+    state.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
+    state.terrain.turns_remaining = 1;
+    let trap_damage = if cfg!(feature = "gen5") { 25 } else { 50 };
+
+    assert_single_branch(
+        play_turn(&mut state, Choices::SPLASH, Choices::SPLASH),
+        vec![
+            damage(SideReference::SideOne, trap_damage),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::YAWN,
+            }),
+            Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::YAWN,
+                amount: -1,
+            }),
+            Instruction::ChangeStatus(ChangeStatusInstruction {
+                side_ref: SideReference::SideOne,
+                pokemon_index: PokemonIndex::P0,
+                old_status: PokemonStatus::NONE,
+                new_status: PokemonStatus::SLEEP,
+            }),
+            damage(SideReference::SideOne, 400 - trap_damage),
+            Instruction::DecrementTerrainTurnsRemaining,
+            Instruction::ChangeTerrain(ChangeTerrain {
+                new_terrain: Terrain::NONE,
+                new_terrain_turns_remaining: 0,
+                previous_terrain: Terrain::PSYCHICTERRAIN,
+                previous_terrain_turns_remaining: 0,
+            }),
+        ],
+    );
 }

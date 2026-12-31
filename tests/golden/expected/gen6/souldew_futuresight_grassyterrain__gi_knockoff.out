@@ -5,11 +5,10 @@ StateInstruction:
 		Damage SideTwo: 235
 		Damage SideOne: 298
 		ChangeItem SideOne: SOULDEW -> NONE
-		Heal SideTwo: 25
-		DecrementTerrainTurnsRemaining
-		ChangeSideCondition SideTwo Reflect: -1
-		Damage SideTwo: 180
+		Damage SideTwo: 155
 		DecrementFutureSight SideOne
+		ChangeSideCondition SideTwo Reflect: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 1
 StateInstruction: 
@@ -18,11 +17,10 @@ StateInstruction:
 		Damage SideTwo: 235
 		Damage SideOne: 320
 		ChangeItem SideOne: SOULDEW -> NONE
-		Heal SideTwo: 25
-		DecrementTerrainTurnsRemaining
-		ChangeSideCondition SideTwo Reflect: -1
-		Damage SideTwo: 180
+		Damage SideTwo: 155
 		DecrementFutureSight SideOne
+		ChangeSideCondition SideTwo Reflect: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 2
 StateInstruction: 
@@ -32,11 +30,10 @@ StateInstruction:
 		Boost SideTwo SpecialDefense: -1
 		Damage SideOne: 298
 		ChangeItem SideOne: SOULDEW -> NONE
-		Heal SideTwo: 25
-		DecrementTerrainTurnsRemaining
-		ChangeSideCondition SideTwo Reflect: -1
-		Damage SideTwo: 180
+		Damage SideTwo: 155
 		DecrementFutureSight SideOne
+		ChangeSideCondition SideTwo Reflect: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 3
 StateInstruction: 
@@ -46,11 +43,10 @@ StateInstruction:
 		Boost SideTwo SpecialDefense: -1
 		Damage SideOne: 320
 		ChangeItem SideOne: SOULDEW -> NONE
-		Heal SideTwo: 25
-		DecrementTerrainTurnsRemaining
-		ChangeSideCondition SideTwo Reflect: -1
-		Damage SideTwo: 180
+		Damage SideTwo: 155
 		DecrementFutureSight SideOne
+		ChangeSideCondition SideTwo Reflect: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 4
 StateInstruction: 
@@ -59,11 +55,10 @@ StateInstruction:
 		Damage SideTwo: 353
 		Damage SideOne: 298
 		ChangeItem SideOne: SOULDEW -> NONE
-		Heal SideTwo: 25
-		DecrementTerrainTurnsRemaining
-		ChangeSideCondition SideTwo Reflect: -1
-		Damage SideTwo: 62
+		Damage SideTwo: 37
 		DecrementFutureSight SideOne
+		ChangeSideCondition SideTwo Reflect: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 5
 StateInstruction: 
@@ -72,11 +67,10 @@ StateInstruction:
 		Damage SideTwo: 353
 		Damage SideOne: 320
 		ChangeItem SideOne: SOULDEW -> NONE
-		Heal SideTwo: 25
-		DecrementTerrainTurnsRemaining
-		ChangeSideCondition SideTwo Reflect: -1
-		Damage SideTwo: 62
+		Damage SideTwo: 37
 		DecrementFutureSight SideOne
+		ChangeSideCondition SideTwo Reflect: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 6
 StateInstruction: 
@@ -86,11 +80,10 @@ StateInstruction:
 		Boost SideTwo SpecialDefense: -1
 		Damage SideOne: 298
 		ChangeItem SideOne: SOULDEW -> NONE
-		Heal SideTwo: 25
-		DecrementTerrainTurnsRemaining
-		ChangeSideCondition SideTwo Reflect: -1
-		Damage SideTwo: 62
+		Damage SideTwo: 37
 		DecrementFutureSight SideOne
+		ChangeSideCondition SideTwo Reflect: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 7
 StateInstruction: 
@@ -100,9 +93,8 @@ StateInstruction:
 		Boost SideTwo SpecialDefense: -1
 		Damage SideOne: 320
 		ChangeItem SideOne: SOULDEW -> NONE
-		Heal SideTwo: 25
-		DecrementTerrainTurnsRemaining
-		ChangeSideCondition SideTwo Reflect: -1
-		Damage SideTwo: 62
+		Damage SideTwo: 37
 		DecrementFutureSight SideOne
+		ChangeSideCondition SideTwo Reflect: -1
+		DecrementTerrainTurnsRemaining
 

@@ -25,9 +25,7 @@ StateInstruction:
 	Instructions:
 		Damage SideOne: 95
 		Damage SideTwo: 100
-		RemoveVolatileStatus SideOne: TAUNT
-		ChangeVolatileStatusDuration SideOne TAUNT: -1
-		EnableMove SideOne: M1
+		ToggleEndOfTurnPending
 
 Index: 3
 StateInstruction: 
@@ -59,13 +57,12 @@ StateInstruction:
 		Damage SideOne: 95
 		Boost SideOne SpecialDefense: -1
 		Damage SideTwo: 100
-		RemoveVolatileStatus SideOne: TAUNT
-		ChangeVolatileStatusDuration SideOne TAUNT: -1
-		EnableMove SideOne: M1
+		ToggleEndOfTurnPending
 
 Index: 6
 StateInstruction: 
 	Percentage: 6.25
 	Instructions:
 		Damage SideOne: 110
+		ToggleEndOfTurnPending
 

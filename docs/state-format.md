@@ -17,7 +17,7 @@ Names are read without regard to case and written in upper case. Booleans are
 
 ## State
 
-Six fields separated by `/`:
+Six required fields separated by `/`:
 
 ```
 side_one/side_two/weather/terrain/trick_room/team_preview
@@ -29,6 +29,11 @@ side_one/side_two/weather/terrain/trick_room/team_preview
 | `terrain` | `<name>;<turns>` | |
 | `trick_room` | `<active>;<turns>` | `<active>` is a boolean. |
 | `team_preview` | boolean | |
+
+Gen2 and gen3 append an optional seventh field, `/eot`, while a replacement
+is pending after a mid-turn KO. The end of turn resumes once the replacement
+is on the field. Omission means there is no deferred end of turn, including
+in older states and states waiting to replace Pokémon that fainted to residuals.
 
 ## Side
 
@@ -73,7 +78,7 @@ effect on the battle. `State::try_deserialize` does not add it.
 
 | Index | Field | Notes |
 | --- | --- | --- |
-| 0 | species | |
+| 0 | species | `NONE` with `0` HP marks an empty or unselected team-preview slot, so `Last Respects` and `Supreme Overlord` do not count it as fainted. |
 | 1 | level | |
 | 2, 3 | current types | `TYPELESS` when there is no second type. |
 | 4, 5 | base types | Restored when the Pokémon leaves the field. |
