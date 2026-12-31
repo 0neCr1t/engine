@@ -15,7 +15,7 @@ use std::str::FromStr;
 #[cfg(feature = "doubles")]
 use crate::engine::state::SlotTarget;
 #[cfg(feature = "doubles")]
-pub use doubles::{ActiveSlot, BattlePosition, DOUBLES_SIDE_FIELDS, SINGLES_SIDE_FIELDS};
+pub use slots::{ActiveSlot, BattlePosition, DOUBLES_SIDE_FIELDS, SINGLES_SIDE_FIELDS};
 
 #[cfg(not(any(feature = "gen1", feature = "gen2")))]
 pub(crate) fn reset_yawn_duration(
@@ -3120,27 +3120,33 @@ impl State {
     }
 }
 
-#[cfg(feature = "doubles")]
-mod doubles {
+mod slots {
     use super::checked::*;
     use super::*;
+    #[cfg(feature = "doubles")]
     use crate::engine::doubles::turn::force_switch_pending;
     use std::iter::once;
 
     pub const SINGLES_SIDE_FIELDS: usize = 29;
     pub const DOUBLES_SIDE_FIELDS: usize = 55;
     const MAX_STREAK: i8 = 64;
+    const MAX_SINGLES_TOXIC_COUNT: i8 = 100;
+    const MAX_DURATION_FIELDS: usize = if cfg!(feature = "doubles") { 8 } else { 6 };
+    const MAX_TAUNT_DURATION: i8 = if cfg!(feature = "gen3") { 1 } else { 2 };
 
+    #[cfg(feature = "doubles")]
     #[derive(Debug, PartialEq, Copy, Clone)]
     pub struct BattlePosition {
         pub side: SideReference,
         pub slot: usize,
     }
 
+    #[cfg(feature = "doubles")]
     fn is_flag(value: &i8) -> bool {
         matches!(value, 0 | 1)
     }
 
+    #[cfg(feature = "doubles")]
     impl DoublesOccupantEffects {
         const FIELDS: usize = 5;
 
@@ -3181,6 +3187,7 @@ mod doubles {
         }
     }
 
+    #[cfg(feature = "doubles")]
     impl DoublesSideEffects {
         fn encode(&self) -> Vec<i8> {
             let mut values = vec![
@@ -3263,6 +3270,7 @@ mod doubles {
     }
 
     trait SlotField: Sized {
+        #[cfg(feature = "doubles")]
         fn encode(&self, out: &mut Vec<String>);
         fn decode<'a>(tokens: &mut impl Iterator<Item = &'a str>) -> Result<Self, String>;
     }
@@ -3270,6 +3278,7 @@ mod doubles {
     macro_rules! slot_field {
         ($ty:ty, $encode:expr, $decode:expr) => {
             impl SlotField for $ty {
+                #[cfg(feature = "doubles")]
                 fn encode(&self, out: &mut Vec<String>) {
                     out.push(($encode)(self));
                 }
@@ -3301,12 +3310,14 @@ mod doubles {
         VolatileStatusDurations::serialize,
         VolatileStatusDurations::try_deserialize
     );
+    #[cfg(feature = "doubles")]
     slot_field!(
         SlotTarget,
         SlotTarget::serialize,
         SlotTarget::try_deserialize
     );
 
+    #[cfg(feature = "doubles")]
     impl SlotTarget {
         pub fn code(&self) -> i8 {
             match self {
@@ -3335,6 +3346,7 @@ mod doubles {
     }
 
     impl<A: SlotField, B: SlotField> SlotField for (A, B) {
+        #[cfg(feature = "doubles")]
         fn encode(&self, out: &mut Vec<String>) {
             self.0.encode(out);
             self.1.encode(out);
@@ -3351,7 +3363,9 @@ mod doubles {
                 $(pub $field: $ty,)+
                 pub protect: i8,
                 pub toxic_count: i8,
+                #[cfg(feature = "doubles")]
                 pub saved_move_target: SlotTarget,
+                #[cfg(feature = "doubles")]
                 pub damage_dealt: DamageDealt,
             }
 
@@ -3361,11 +3375,25 @@ mod doubles {
                         $($field: side.$field.clone(),)+
                         protect: side.side_conditions.protect,
                         toxic_count: side.side_conditions.toxic_count,
+                        #[cfg(feature = "doubles")]
                         saved_move_target: side.saved_move_target,
+                        #[cfg(feature = "doubles")]
                         damage_dealt: side.damage_dealt.clone(),
                     }
                 }
 
+                fn move_into(self, side: &mut Side) {
+                    $(side.$field = self.$field;)+
+                    side.side_conditions.protect = self.protect;
+                    side.side_conditions.toxic_count = self.toxic_count;
+                    #[cfg(feature = "doubles")]
+                    {
+                        side.saved_move_target = self.saved_move_target;
+                        side.damage_dealt = self.damage_dealt;
+                    }
+                }
+
+                #[cfg(feature = "doubles")]
                 fn encode(&self, out: &mut Vec<String>) {
                     $(self.$field.encode(out);)+
                     self.protect.encode(out);
@@ -3380,12 +3408,15 @@ mod doubles {
                         $($field: SlotField::decode(tokens)?,)+
                         protect: SlotField::decode(tokens)?,
                         toxic_count: SlotField::decode(tokens)?,
+                        #[cfg(feature = "doubles")]
                         saved_move_target: SlotField::decode(tokens)?,
+                        #[cfg(feature = "doubles")]
                         damage_dealt: DamageDealt::default(),
                     })
                 }
             }
 
+            #[cfg(feature = "doubles")]
             impl Side {
                 pub fn swap_slots(&mut self) {
                     if let Some(slot) = &mut self.slot_b {
@@ -3452,11 +3483,15 @@ mod doubles {
                         .volatile_statuses
                         .contains(&PokemonVolatileStatus::SLOWSTART)
                         || d.slowstart >= 1)
-                    && (0..=2).contains(&d.taunt)
+                    && (0..=MAX_TAUNT_DURATION).contains(&d.taunt)
                     && (0..=1).contains(&d.yawn)
-                    && VolatileStatusDurations::valid_timers(&d.timed)
-                    && (-6..=6).contains(&d.ally_switch_streak)
-                    && d.last_move_target.is_valid(),
+                    && VolatileStatusDurations::valid_timers(&d.timed),
+                "volatile durations",
+                || d.serialize(),
+            )?;
+            #[cfg(feature = "doubles")]
+            check(
+                (-6..=6).contains(&d.ally_switch_streak) && d.last_move_target.is_valid(),
                 "volatile durations",
                 || d.serialize(),
             )?;
@@ -3483,6 +3518,7 @@ mod doubles {
                 "Perish Song counter",
                 || self.volatile_statuses.serialize(),
             )?;
+            #[cfg(not(any(feature = "gen1", feature = "gen2", feature = "gen3")))]
             check(
                 PokemonVolatileStatus::FALLEN
                     .iter()
@@ -3494,7 +3530,9 @@ mod doubles {
             )?;
             let crit_volatiles = [
                 PokemonVolatileStatus::FOCUSENERGY,
+                #[cfg(feature = "doubles")]
                 PokemonVolatileStatus::DRAGONCHEER1,
+                #[cfg(feature = "doubles")]
                 PokemonVolatileStatus::DRAGONCHEER2,
             ];
             check(
@@ -3521,13 +3559,16 @@ mod doubles {
                 "future_sight turns",
                 || self.future_sight.0,
             )?;
+            #[cfg(feature = "doubles")]
             check(
                 self.saved_move_target.is_valid(),
                 "saved_move_target",
                 || format!("{:?}", self.saved_move_target),
-            )
+            )?;
+            Ok(())
         }
 
+        #[cfg(feature = "doubles")]
         fn validate(&self) -> Result<(), String> {
             self.validate_common()?;
             check((0..=MAX_STREAK).contains(&self.protect), "protect", || {
@@ -3541,12 +3582,14 @@ mod doubles {
         }
     }
 
+    #[cfg(feature = "doubles")]
     impl Default for ActiveSlot {
         fn default() -> ActiveSlot {
             ActiveSlot::from_side(&Side::default())
         }
     }
 
+    #[cfg(feature = "doubles")]
     impl Side {
         pub(super) fn serialize_doubles_effects(&self, mut conditions: String) -> String {
             let blocks: Vec<Vec<i8>> = once(self.doubles_effects.encode())
@@ -3618,40 +3661,57 @@ mod doubles {
                 out.join("=")
             })
         }
+    }
 
+    impl Side {
         pub fn try_deserialize(serialized: &str) -> Result<Side, String> {
             let fields: Vec<&str> = serialized
                 .split('=')
                 .take(DOUBLES_SIDE_FIELDS + 1)
                 .collect();
-            if fields.len() != SINGLES_SIDE_FIELDS && fields.len() != DOUBLES_SIDE_FIELDS {
+            let has_slot_b = cfg!(feature = "doubles") && fields.len() == DOUBLES_SIDE_FIELDS;
+            if fields.len() != SINGLES_SIDE_FIELDS && !has_slot_b {
+                let expected = if cfg!(feature = "doubles") {
+                    format!("{} or {}", SINGLES_SIDE_FIELDS, DOUBLES_SIDE_FIELDS)
+                } else {
+                    SINGLES_SIDE_FIELDS.to_string()
+                };
                 return Err(format!(
-                    "side has {} fields, expected {} or {}",
+                    "side has {} fields, expected {}",
                     fields.len(),
-                    SINGLES_SIDE_FIELDS,
-                    DOUBLES_SIDE_FIELDS
+                    expected
                 ));
             }
-            let has_slot_b = fields.len() == DOUBLES_SIDE_FIELDS;
-            let (conditions, effects) = fields[7]
+            let conditions = fields[7];
+            #[cfg(feature = "doubles")]
+            let (conditions, effects) = conditions
                 .split_once(";d:")
-                .map_or((fields[7], None), |(conditions, effects)| {
+                .map_or((conditions, None), |(conditions, effects)| {
                     (conditions, Some(effects))
                 });
+            let conditions = if has_slot_b {
+                conditions
+            } else {
+                conditions.strip_suffix(';').unwrap_or(conditions)
+            };
             let side_conditions = SideConditions::try_deserialize(conditions)?;
             let protect = side_conditions.protect.to_string();
             let toxic_count = side_conditions.toxic_count.to_string();
-            let slot_a_target = if has_slot_b {
+            let tokens = once(fields[6])
+                .chain(fields[8..SINGLES_SIDE_FIELDS].iter().copied())
+                .chain([protect.as_str(), toxic_count.as_str()]);
+            #[cfg(feature = "doubles")]
+            let tokens = tokens.chain(once(if has_slot_b {
                 fields[DOUBLES_SIDE_FIELDS - 1]
             } else {
                 "none"
-            };
-            let mut slot_a = ActiveSlot::decode(
-                &mut once(fields[6])
-                    .chain(fields[8..SINGLES_SIDE_FIELDS].iter().copied())
-                    .chain([protect.as_str(), toxic_count.as_str(), slot_a_target]),
-            )?;
+            }));
+            let mut tokens = tokens;
+            let slot_a = ActiveSlot::decode(&mut tokens)?;
             slot_a.validate_common()?;
+            #[cfg(feature = "doubles")]
+            let mut slot_a = slot_a;
+            #[cfg(feature = "doubles")]
             let mut slot_b = if has_slot_b {
                 let slot = ActiveSlot::decode(
                     &mut fields[SINGLES_SIDE_FIELDS..DOUBLES_SIDE_FIELDS - 1]
@@ -3663,7 +3723,9 @@ mod doubles {
             } else {
                 None
             };
+            #[cfg(feature = "doubles")]
             let mut doubles_effects = DoublesSideEffects::default();
+            #[cfg(feature = "doubles")]
             if let Some(effects) = effects {
                 let blocks = split_exact(
                     effects,
@@ -3691,6 +3753,7 @@ mod doubles {
             }
 
             let mut side = Side {
+                #[cfg(feature = "doubles")]
                 doubles_effects,
                 pokemon: SidePokemon {
                     pkmn: [
@@ -3703,11 +3766,12 @@ mod doubles {
                     ],
                 },
                 side_conditions,
-                slot_b: Some(slot_a),
+                #[cfg(feature = "doubles")]
+                slot_b,
                 ..Side::default()
             };
-            side.swap_slots();
-            side.slot_b = slot_b;
+            slot_a.move_into(&mut side);
+            #[cfg(feature = "doubles")]
             if side.active_index_of(1) == Some(side.active_index) {
                 return Err("both slots have the same active pokemon".to_string());
             }
@@ -3716,12 +3780,15 @@ mod doubles {
 
         pub fn validate(&self) -> Result<(), String> {
             self.side_conditions.validate()?;
+            #[cfg(feature = "doubles")]
             self.doubles_effects.validate()?;
+            #[cfg(feature = "doubles")]
             self.damage_dealt.occupant_effects.validate()?;
             for pkmn in self.pokemon.pkmn.iter() {
                 pkmn.validate()?;
             }
             ActiveSlot::from_side(self).validate_common()?;
+            #[cfg(feature = "doubles")]
             if let Some(slot_b) = &self.slot_b {
                 slot_b.validate()?;
                 slot_b.damage_dealt.occupant_effects.validate()?;
@@ -3733,6 +3800,7 @@ mod doubles {
         }
     }
 
+    #[cfg(feature = "doubles")]
     impl State {
         pub fn focus_instructions(&self, position: &BattlePosition) -> Vec<Instruction> {
             if position.slot == 1 && self.get_side_immutable(&position.side).slot_b.is_some() {
@@ -3762,13 +3830,26 @@ mod doubles {
                 .filter(|pkmn| pkmn.hp > 0)
         }
 
-        pub fn validate(&self) -> Result<(), String> {
-            self.side_one.validate()?;
-            self.side_two.validate()?;
-            self.weather.validate()?;
-            self.terrain.validate()?;
-            self.trick_room.validate()?;
-            self.validate_saved_quash()
+        fn validate_doubles_limits(&self) -> Result<(), String> {
+            for side in [&self.side_one, &self.side_two] {
+                let toxic_count = side.side_conditions.toxic_count;
+                check(toxic_count <= MAX_STREAK, "toxic_count", || toxic_count)?;
+                for pkmn in side.pokemon.pkmn.iter() {
+                    check(pkmn.maxhp > 0, "hp", || {
+                        format!("{}/{}", pkmn.hp, pkmn.maxhp)
+                    })?;
+                }
+            }
+            check(
+                self.terrain.turns_remaining >= 0,
+                "terrain turns_remaining",
+                || self.terrain.turns_remaining,
+            )?;
+            check(
+                self.trick_room.turns_remaining >= 0,
+                "trick_room turns_remaining",
+                || self.trick_room.turns_remaining,
+            )
         }
 
         fn validate_saved_quash(&self) -> Result<(), String> {
@@ -3796,8 +3877,60 @@ mod doubles {
             };
             check(valid, "Quash marker", || marked.len())
         }
+    }
+
+    impl State {
+        pub fn validate(&self) -> Result<(), String> {
+            self.side_one.validate()?;
+            self.side_two.validate()?;
+            self.weather.validate()?;
+            self.terrain.validate()?;
+            self.trick_room.validate()?;
+            self.validate_across_fields()
+        }
+
+        fn validate_across_fields(&self) -> Result<(), String> {
+            #[cfg(feature = "doubles")]
+            {
+                self.validate_saved_quash()?;
+                if is_doubles_state(self) {
+                    return self.validate_doubles_limits();
+                }
+            }
+            self.validate_saved_moves()
+        }
+
+        fn validate_saved_moves(&self) -> Result<(), String> {
+            for (switching, waiting) in [
+                (&self.side_one, &self.side_two),
+                (&self.side_two, &self.side_one),
+            ] {
+                let saved = waiting.switch_out_move_second_saved_move;
+                if switching.force_switch && saved != Choices::NONE {
+                    let moves = &waiting.get_active_immutable().moves;
+                    check(
+                        moves.into_iter().any(|mv| mv.id == saved),
+                        "switch_out_move_second_saved_move",
+                        || saved,
+                    )?;
+                }
+            }
+            Ok(())
+        }
+
+        pub fn try_load(serialized: &str) -> Result<State, String> {
+            match State::try_deserialize(serialized)? {
+                #[cfg(feature = "doubles")]
+                state if is_doubles_state(&state) => Ok(state),
+                _ => Ok(State::deserialize(serialized)),
+            }
+        }
 
         pub fn try_deserialize(serialized: &str) -> Result<State, String> {
+            let (serialized, end_of_turn_pending) = match serialized.strip_suffix("/eot") {
+                Some(rest) if cfg!(any(feature = "gen2", feature = "gen3")) => (rest, true),
+                _ => (serialized, false),
+            };
             let fields = split_exact(serialized, '/', 6, "state")?;
             let mut state = State {
                 side_one: Side::try_deserialize(fields[0])?,
@@ -3806,12 +3939,13 @@ mod doubles {
                 terrain: StateTerrain::try_deserialize(fields[3])?,
                 trick_room: StateTrickRoom::try_deserialize(fields[4])?,
                 team_preview: parse(fields[5])?,
-                end_of_turn_pending: false,
+                end_of_turn_pending,
                 use_damage_dealt: false,
                 use_last_used_move: false,
+                #[cfg(feature = "doubles")]
                 ally_view_foes: [Abilities::NONE; 2],
             };
-            state.validate_saved_quash()?;
+            state.validate_across_fields()?;
             state.set_conditional_mechanics();
             Ok(state)
         }
@@ -3850,7 +3984,7 @@ mod doubles {
 
         fn validate(&self) -> Result<(), String> {
             check(
-                (0..=16).contains(&self.turns_remaining),
+                (-1..=16).contains(&self.turns_remaining),
                 "terrain turns_remaining",
                 || self.turns_remaining,
             )
@@ -3870,7 +4004,7 @@ mod doubles {
 
         fn validate(&self) -> Result<(), String> {
             check(
-                (0..=16).contains(&self.turns_remaining),
+                (-1..=16).contains(&self.turns_remaining),
                 "trick_room turns_remaining",
                 || self.turns_remaining,
             )
@@ -3922,7 +4056,7 @@ mod doubles {
                 && (0..=1).contains(&self.stealth_rock)
                 && (0..=1).contains(&self.sticky_web)
                 && (0..=8).contains(&self.tailwind)
-                && (0..=MAX_STREAK).contains(&self.toxic_count)
+                && (0..=MAX_SINGLES_TOXIC_COUNT).contains(&self.toxic_count)
                 && (0..=2).contains(&self.toxic_spikes)
                 && (0..=1).contains(&self.wide_guard);
             check(valid, "side conditions", || self.serialize())
@@ -3931,13 +4065,16 @@ mod doubles {
 
     impl VolatileStatusDurations {
         pub fn try_deserialize(serialized: &str) -> Result<VolatileStatusDurations, String> {
+            let (serialized, partial_trap_lock) = Self::split_partial_trap_lock(serialized)?;
             let (serialized, timed) = Self::split_timed(serialized)?;
             let count = serialized.split(';').count();
-            if !(6..=8).contains(&count) {
+            if !(6..=MAX_DURATION_FIELDS).contains(&count) {
                 return Err(invalid("volatile durations", serialized));
             }
             let v: Vec<i8> = parse_all(serialized, ';', count, "volatile durations")?;
+            #[cfg(feature = "doubles")]
             let target = v.get(7).copied().unwrap_or_default();
+            #[cfg(feature = "doubles")]
             if !(-2..=2).contains(&target) {
                 return Err(invalid("last move target", serialized));
             }
@@ -3949,8 +4086,10 @@ mod doubles {
                 taunt: v[4],
                 yawn: v[5],
                 timed,
-                partial_trap_lock: None,
+                partial_trap_lock,
+                #[cfg(feature = "doubles")]
                 ally_switch_streak: v.get(6).copied().unwrap_or_default(),
+                #[cfg(feature = "doubles")]
                 last_move_target: SlotTarget::from_code(target),
             })
         }
@@ -4158,7 +4297,7 @@ mod checked {
                 )?;
             }
             check(
-                (1..=MAX_HP).contains(&self.maxhp) && (0..=self.maxhp).contains(&self.hp),
+                (0..=MAX_HP).contains(&self.maxhp) && (0..=self.maxhp).contains(&self.hp),
                 "hp",
                 || format!("{}/{}", self.hp, self.maxhp),
             )?;

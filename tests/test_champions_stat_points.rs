@@ -1,8 +1,6 @@
 #![cfg(feature = "champions")]
 
-use poke_engine::state::Pokemon;
-#[cfg(feature = "doubles")]
-use poke_engine::state::State;
+use poke_engine::state::{Pokemon, State};
 
 #[test]
 fn champions_checked_pokemon_rejects_stat_points_above_32() {
@@ -24,7 +22,6 @@ fn champions_checked_pokemon_rejects_stat_points_above_32() {
     }
 }
 
-#[cfg(feature = "doubles")]
 #[test]
 fn champions_checked_states_reject_out_of_range_stat_points() {
     let mut state = State::default();
