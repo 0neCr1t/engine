@@ -266,7 +266,7 @@ With `doubles`, `src/decision.rs` sends any state where neither side has `slot_b
 | Case | Expected comparison |
 | --- | --- |
 | Ordinary moves, misses, status, hits and Protect | Same branch outcomes and weights when the targeted effects use the same singles helpers. |
-| Speed-ordered switches, Mega ties and gen6 pre-Mega Speed | The doubles queue can differ from singles' fixed side order, deterministic Mega ties and singles timing. |
+| Speed-ordered switches and Mega ties | The doubles queue can differ from singles' fixed side order and deterministic Mega ties. |
 | Gen8+ Speed and target-relative priority | The next actor can change after a Speed or priority effect. Singles fixes its two-action order. |
 | Preview | Legacy BSS picks three, including one lead. VGC preview requires two active slots and selects four. |
 | Single-active damage oracle | One recipient never sets `spread_hit`. Doubles screens and exact PP differ from singles by design. |

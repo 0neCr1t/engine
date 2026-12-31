@@ -58,6 +58,11 @@ PP" row in
   intercept Baton Pass or Shed Tail: it hits the replacement with its normal power.
   In singles, a move sees the action of its target as a switch only after the target
   has come in. This is why Stakeout does not act when Pursuit intercepts a switch.
+- A Mega Evolution can change the order of its own turn. Before gen7, the moves
+  keep the priority and Speed from before it. Gen7 takes both from the Pokémon
+  that evolved, with its Speed right after its own Mega Evolution, so the weather
+  it sets does not speed up the foe. Gen8, gen9 and Champions also read the foe's
+  Speed again.
 - When both moves have the same priority and Speed, each order gets half of the
   probability. Resolving a move changes its `Choice`, so each order starts from
   its own copy.
