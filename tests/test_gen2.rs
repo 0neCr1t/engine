@@ -3029,3 +3029,74 @@ fn test_leftovers_start_with_the_faster_side_after_a_priority_move() {
         branches
     );
 }
+
+#[test]
+fn test_recharge_waits_while_the_knocked_out_target_is_replaced() {
+    let mut state = state_with_moves(Choices::HYPERBEAM, Choices::SPLASH);
+    let recharge = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+    });
+
+    let knockout = generate_with_first_moves(&mut state);
+    assert_eq!(
+        vec![
+            damage_side(SideReference::SideTwo, 100),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+            }),
+            Instruction::ToggleEndOfTurnPending,
+        ],
+        knockout[1].instruction_list
+    );
+    state.apply_instructions(&knockout[1].instruction_list);
+
+    let replacement = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::None,
+        MoveChoice::Switch(PokemonIndex::P1),
+    );
+    assert_eq!(
+        single_branch(vec![
+            switch_to_first_reserve(SideReference::SideTwo),
+            Instruction::ToggleEndOfTurnPending,
+        ]),
+        replacement
+    );
+    state.apply_instructions(&replacement[0].instruction_list);
+
+    assert_eq!(
+        single_branch(vec![recharge]),
+        generate_reversible_instructions(&mut state, MoveChoice::None, MoveChoice::None)
+    );
+}
+
+#[test]
+fn test_recharge_waits_for_the_recipient_of_a_slower_baton_pass() {
+    let mut state = state_with_moves(Choices::HYPERBEAM, Choices::BATONPASS);
+    state.side_two.get_active().hp = 500;
+    state.side_two.get_active().maxhp = 500;
+    let recharge = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref: SideReference::SideOne,
+        volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+    });
+
+    let hit = generate_with_first_moves(&mut state);
+    state.apply_instructions(&hit[1].instruction_list);
+    assert!(state.side_two.force_switch);
+
+    let relay = generate_reversible_instructions(
+        &mut state,
+        MoveChoice::None,
+        MoveChoice::Switch(PokemonIndex::P1),
+    );
+    assert_eq!(1, relay.len());
+    assert!(!relay[0].instruction_list.contains(&recharge));
+    state.apply_instructions(&relay[0].instruction_list);
+
+    assert_eq!(
+        single_branch(vec![recharge]),
+        generate_reversible_instructions(&mut state, MoveChoice::None, MoveChoice::None)
+    );
+}

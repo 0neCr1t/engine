@@ -255,11 +255,36 @@ fn generate_instructions_from_switch(
             .push(spikes_dmg_instruction);
     }
 
+    start_truant(
+        state.get_side(&switching_side_ref),
+        switching_side_ref,
+        incoming_instructions,
+    );
+
     if state.get_side(&switching_side_ref).get_active().hp > 0 {
         ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
     }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);
+}
+
+fn start_truant(side: &mut Side, side_ref: SideReference, instructions: &mut StateInstructions) {
+    let active = side.get_active_immutable();
+    if active.hp == 0
+        || active.ability != Abilities::TRUANT
+        || matches!(active.status, PokemonStatus::SLEEP | PokemonStatus::FREEZE)
+    {
+        return;
+    }
+    instructions
+        .instruction_list
+        .push(Instruction::ApplyVolatileStatus(
+            ApplyVolatileStatusInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::TRUANT,
+            },
+        ));
+    side.volatile_statuses.insert(PokemonVolatileStatus::TRUANT);
 }
 
 fn generate_instructions_from_increment_side_condition(
@@ -1491,12 +1516,16 @@ pub fn generate_instructions_from_move(
         return;
     }
 
+    let foe_must_switch = state
+        .get_side_immutable(&attacking_side.get_other_side())
+        .must_switch();
     let attacker_side = state.get_side(&attacking_side);
 
     if choice.move_id == Choices::NONE {
-        if attacker_side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::MUSTRECHARGE)
+        if !foe_must_switch
+            && attacker_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             incoming_instructions
                 .instruction_list
@@ -1515,14 +1544,29 @@ pub fn generate_instructions_from_move(
         .volatile_statuses
         .contains(&PokemonVolatileStatus::TRUANT)
     {
-        incoming_instructions
-            .instruction_list
-            .push(Instruction::RemoveVolatileStatus(
-                RemoveVolatileStatusInstruction {
-                    side_ref: attacking_side,
-                    volatile_status: PokemonVolatileStatus::TRUANT,
-                },
-            ));
+        if attacker_side.get_active_immutable().ability != Abilities::TRUANT {
+            incoming_instructions
+                .instruction_list
+                .push(Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref: attacking_side,
+                        volatile_status: PokemonVolatileStatus::TRUANT,
+                    },
+                ));
+        }
+        if choice.flags.charge {
+            let volatile_status = charge_choice_to_volatile(&choice.move_id);
+            if attacker_side.volatile_statuses.contains(&volatile_status) {
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: attacking_side,
+                            volatile_status,
+                        },
+                    ));
+            }
+        }
         final_instructions.push(incoming_instructions);
         return;
     }
@@ -2686,6 +2730,26 @@ fn add_end_of_turn_instructions(
                     },
                 ));
             side.side_conditions.protect -= side.side_conditions.protect;
+        }
+
+        if side.get_active_immutable().hp > 0
+            && side.get_active_immutable().ability == Abilities::TRUANT
+            && side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::TRUANT)
+        {
+            incoming_instructions
+                .instruction_list
+                .push(Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref: *side_ref,
+                        volatile_status: PokemonVolatileStatus::TRUANT,
+                    },
+                ));
+            side.volatile_statuses
+                .remove(&PokemonVolatileStatus::TRUANT);
+        } else {
+            start_truant(side, *side_ref, incoming_instructions);
         }
     }
 

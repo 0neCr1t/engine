@@ -758,7 +758,7 @@ pub fn choice_after_damage_hit(
         attacking_side
             .volatile_statuses
             .insert(PokemonVolatileStatus::MUSTRECHARGE);
-    } else if attacker_active.ability == Abilities::TRUANT {
+    } else if !cfg!(feature = "gen4") && attacker_active.ability == Abilities::TRUANT {
         let instruction = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: attacking_side_ref.clone(),
             volatile_status: PokemonVolatileStatus::TRUANT,

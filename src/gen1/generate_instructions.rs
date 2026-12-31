@@ -1144,19 +1144,33 @@ pub fn generate_instructions_from_move(
     }
 
     if choice.move_id == Choices::NONE {
+        let foe_side = attacking_side.get_other_side();
+        let foe_must_switch = state.get_side_immutable(&foe_side).must_switch();
         let started_recharging = must_recharge(state, &attacking_side);
         state.apply_instructions(&incoming_instructions.instruction_list);
         let still_recharging = must_recharge(state, &attacking_side);
+        let recharge_waits = !state
+            .get_side_immutable(&attacking_side)
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::FLINCH)
+            && (foe_must_switch
+                || state
+                    .get_side_immutable(&foe_side)
+                    .get_active_immutable()
+                    .hp
+                    == 0);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         if still_recharging {
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::RemoveVolatileStatus(
-                    RemoveVolatileStatusInstruction {
-                        side_ref: attacking_side,
-                        volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
-                    },
-                ));
+            if !recharge_waits {
+                incoming_instructions
+                    .instruction_list
+                    .push(Instruction::RemoveVolatileStatus(
+                        RemoveVolatileStatusInstruction {
+                            side_ref: attacking_side,
+                            volatile_status: PokemonVolatileStatus::MUSTRECHARGE,
+                        },
+                    ));
+            }
         } else if started_recharging {
             if let Some(repeated_choice) = recharging_move(state, &attacking_side) {
                 *choice = repeated_choice;

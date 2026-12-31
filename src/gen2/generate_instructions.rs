@@ -1339,10 +1339,13 @@ pub fn generate_instructions_from_move(
     }
 
     if choice.move_id == Choices::NONE {
-        if state
-            .get_side(&attacking_side)
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::MUSTRECHARGE)
+        if !state
+            .get_side_immutable(&attacking_side.get_other_side())
+            .must_switch()
+            && state
+                .get_side(&attacking_side)
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::MUSTRECHARGE)
         {
             incoming_instructions
                 .instruction_list
