@@ -6691,6 +6691,12 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 protect: true,
                 ..Default::default()
             },
+            volatile_status: (cfg!(feature = "gen9") || cfg!(feature = "champions")).then_some(
+                VolatileStatus {
+                    target: MoveTarget::User,
+                    volatile_status: PokemonVolatileStatus::GLAIVERUSH,
+                },
+            ),
             ..Default::default()
         },
     );
@@ -20597,6 +20603,7 @@ pub struct Choice {
     pub first_move: bool,
     pub sleep_talk_move: bool,
     pub prankster_boosted: bool,
+    pub blocked_by_forme: bool,
     #[cfg(feature = "champions")]
     pub pads_contact: bool,
     #[cfg(feature = "doubles")]
@@ -20750,6 +20757,7 @@ impl Choice {
         self.volatile_status = None;
         self.side_condition = None;
         self.secondaries = None;
+        self.blocked_by_forme = false;
         #[cfg(feature = "doubles")]
         {
             self.fling_effect = FlingEffect::None;
@@ -20786,6 +20794,7 @@ impl Default for Choice {
             first_move: true,
             sleep_talk_move: false,
             prankster_boosted: false,
+            blocked_by_forme: false,
             #[cfg(feature = "champions")]
             pads_contact: false,
             #[cfg(feature = "doubles")]

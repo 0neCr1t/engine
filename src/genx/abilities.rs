@@ -574,6 +574,57 @@ pub(super) fn remove_unburden(
     }
 }
 
+pub(crate) fn supreme_overlord_fallen(side: &Side) -> usize {
+    PokemonVolatileStatus::FALLEN
+        .iter()
+        .position(|status| side.volatile_statuses.contains(status))
+        .unwrap_or_else(|| fainted_teammates(side))
+}
+
+fn fainted_teammates(side: &Side) -> usize {
+    let active = side.get_active_immutable();
+    let own = i8::from(active.hp == 0 && active.id != PokemonName::NONE);
+    (side.num_fainted_pkmn() - own).clamp(0, 5) as usize
+}
+
+pub(crate) fn record_supreme_overlord_fallen(
+    side: &mut Side,
+    side_ref: SideReference,
+    started: bool,
+    ins: &mut StateInstructions,
+) {
+    let fallen = if started { fainted_teammates(side) } else { 0 };
+    let status = PokemonVolatileStatus::FALLEN[fallen];
+    if side.volatile_statuses.contains(&status) {
+        return;
+    }
+    forget_supreme_overlord_fallen(side, side_ref, ins);
+    side.volatile_statuses.insert(status);
+    ins.instruction_list.push(Instruction::ApplyVolatileStatus(
+        ApplyVolatileStatusInstruction {
+            side_ref,
+            volatile_status: status,
+        },
+    ));
+}
+
+pub(crate) fn forget_supreme_overlord_fallen(
+    side: &mut Side,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    for status in PokemonVolatileStatus::FALLEN {
+        if side.volatile_statuses.remove_with_check(&status) {
+            ins.instruction_list.push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref,
+                    volatile_status: status,
+                },
+            ));
+        }
+    }
+}
+
 pub(crate) fn usable_ability(pkmn: &Pokemon) -> Abilities {
     if pkmn.transform_original.is_some() && ability_no_transform(pkmn.ability) {
         Abilities::NONE
@@ -2359,6 +2410,7 @@ fn transform_into(
     if had_unburden {
         remove_unburden(side, *side_ref, instructions);
     }
+    forget_supreme_overlord_fallen(side, *side_ref, instructions);
     copy_boosts(side, side_ref, target_boosts, instructions);
     if !cfg!(any(feature = "gen4", feature = "gen5")) {
         copy_crit_volatiles(side, side_ref, target_volatiles, instructions);
@@ -2529,6 +2581,12 @@ fn ability_on_switch_in_doubles(
         },
         excluded_gas,
     );
+    if active_ability == Abilities::NONE && excluded_gas.is_none() {
+        let side = state.get_side(side_ref);
+        if side.get_active_immutable().ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(side, *side_ref, false, instructions);
+        }
+    }
     ability_on_switch_in_doubles_dispatch(
         state,
         side_ref,
@@ -3168,6 +3226,9 @@ fn ability_on_switch_in_common(
                 set_weather(state, Weather::RAIN, WEATHER_ABILITY_TURNS, instructions);
             }
         }
+        Abilities::SUPREMEOVERLORD => {
+            record_supreme_overlord_fallen(attacking_side, *side_ref, true, instructions);
+        }
         _ => {}
     }
 }
@@ -3216,14 +3277,7 @@ fn ability_before_move_impl(
         abilities
     };
     if !actor_only {
-        ability_before_move_against(
-            state,
-            choice,
-            side_ref,
-            instructions,
-            atk_ability,
-            def_ability,
-        );
+        ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
     }
 
     let attacking_side = state.get_side(side_ref);
@@ -3320,10 +3374,9 @@ fn ability_before_move_impl(
 
 #[cfg(feature = "doubles")]
 pub(crate) fn ability_before_doubles_recipient(
-    state: &mut State,
+    state: &State,
     choice: &mut Choice,
     side_ref: &SideReference,
-    instructions: &mut StateInstructions,
 ) {
     let defending_side = state.get_side_immutable(&side_ref.get_other_side());
     if !matches!(
@@ -3333,89 +3386,71 @@ pub(crate) fn ability_before_doubles_recipient(
         return;
     }
     if let Some((atk_ability, def_ability)) = move_modifier_abilities(state, side_ref) {
-        ability_before_move_against(
-            state,
-            choice,
-            side_ref,
-            instructions,
-            atk_ability,
-            def_ability,
-        );
+        ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
     }
 }
 
 fn ability_before_move_against(
-    state: &mut State,
+    state: &State,
     choice: &mut Choice,
     side_ref: &SideReference,
-    instructions: &mut StateInstructions,
     atk_ability: Abilities,
     def_ability: Abilities,
 ) {
-    let defending_side = state.get_side(&side_ref.get_other_side());
-    let defending_pkmn = defending_side.get_active();
+    let defending_pkmn = state
+        .get_side_immutable(&side_ref.get_other_side())
+        .get_active_immutable();
+    if matches!(
+        (def_ability, defending_pkmn.id),
+        (Abilities::ICEFACE, PokemonName::EISCUE)
+            | (
+                Abilities::DISGUISE,
+                PokemonName::MIMIKYU | PokemonName::MIMIKYUTOTEM
+            )
+    ) && matches!(
+        choice.category,
+        MoveCategory::Physical | MoveCategory::Special
+    ) && !ignores_target_ability_with(atk_ability, choice, &def_ability)
+    {
+        choice.blocked_by_forme = true;
+    }
+}
 
-    match def_ability {
-        Abilities::NEUTRALIZINGGAS => {}
-        Abilities::ICEFACE => {
-            if defending_pkmn.id == PokemonName::EISCUE
-                && choice.category == MoveCategory::Physical
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability)
-            {
-                choice.category = MoveCategory::Status;
-                instructions.instruction_list.push(Instruction::FormeChange(
-                    FormeChangeInstruction {
-                        side_ref: side_ref.get_other_side(),
-                        name_change: PokemonName::EISCUENOICE as i16 - defending_pkmn.id as i16,
-                    },
-                ));
-                defending_pkmn.id = PokemonName::EISCUENOICE;
-                defending_pkmn.recalculate_stats(&side_ref.get_other_side(), instructions);
-            }
-        }
-        #[cfg(not(any(feature = "gen8", feature = "gen9", feature = "champions")))]
-        Abilities::DISGUISE
-            if (choice.category == MoveCategory::Physical
-                || choice.category == MoveCategory::Special)
-                && (defending_pkmn.id == PokemonName::MIMIKYU
-                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability) =>
-        {
-            choice.base_power = 0.0;
-            instructions
-                .instruction_list
-                .push(Instruction::FormeChange(FormeChangeInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
-                }));
-            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
-        }
-        #[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
-        Abilities::DISGUISE
-            if (choice.category == MoveCategory::Physical
-                || choice.category == MoveCategory::Special)
-                && (defending_pkmn.id == PokemonName::MIMIKYU
-                    || defending_pkmn.id == PokemonName::MIMIKYUTOTEM)
-                && !ignores_target_ability_with(atk_ability, choice, &def_ability) =>
-        {
-            choice.base_power = 0.0;
-            instructions
-                .instruction_list
-                .push(Instruction::FormeChange(FormeChangeInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    name_change: PokemonName::MIMIKYUBUSTED as i16 - defending_pkmn.id as i16,
-                }));
-            defending_pkmn.id = PokemonName::MIMIKYUBUSTED;
-            let dmg = cmp::min(defending_pkmn.hp, defending_pkmn.maxhp / 8);
-            instructions
-                .instruction_list
-                .push(Instruction::Damage(DamageInstruction {
-                    side_ref: side_ref.get_other_side(),
-                    damage_amount: dmg,
-                }));
-            defending_pkmn.hp -= dmg;
-        }
-        _ => {}
+pub(crate) fn break_blocking_forme(
+    state: &mut State,
+    attacking_side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let target_ref = attacking_side_ref.get_other_side();
+    let target = state.get_side(&target_ref).get_active();
+    let eiscue = target.id == PokemonName::EISCUE;
+    let broken = match target.id {
+        PokemonName::EISCUE => PokemonName::EISCUENOICE,
+        PokemonName::MIMIKYUTOTEM => PokemonName::MIMIKYUBUSTEDTOTEM,
+        _ => PokemonName::MIMIKYUBUSTED,
+    };
+    instructions
+        .instruction_list
+        .push(Instruction::FormeChange(FormeChangeInstruction {
+            side_ref: target_ref,
+            name_change: broken as i16 - target.id as i16,
+        }));
+    target.id = broken;
+    if eiscue {
+        target.recalculate_stats(&target_ref, instructions);
+    } else if cfg!(any(
+        feature = "gen8",
+        feature = "gen9",
+        feature = "champions"
+    )) {
+        let damage_amount = cmp::min(target.hp, target.maxhp / 8);
+        instructions
+            .instruction_list
+            .push(Instruction::Damage(DamageInstruction {
+                side_ref: target_ref,
+                damage_amount,
+            }));
+        target.hp -= damage_amount;
     }
 }
 
@@ -3593,6 +3628,7 @@ pub fn ability_after_damage_hit(
                 if had_unburden {
                     remove_unburden(attacking_side, *side_ref, instructions);
                 }
+                forget_supreme_overlord_fallen(attacking_side, *side_ref, instructions);
             }
         }
         Abilities::GULPMISSILE => {
@@ -4322,6 +4358,9 @@ pub fn ability_on_switch_in(
     let active_pkmn = attacking_side.get_active();
     let defending_pkmn = defending_side.get_active_immutable();
     if usable_ability(defending_pkmn) == Abilities::NEUTRALIZINGGAS {
+        if active_pkmn.ability == Abilities::SUPREMEOVERLORD {
+            record_supreme_overlord_fallen(attacking_side, *side_ref, false, instructions);
+        }
         return;
     }
 
@@ -4831,10 +4870,8 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::SUPREMEOVERLORD if !is_doubles => {
-            let fainted = attacking_side.num_fainted_pkmn()
-                - i8::from(attacking_pkmn.hp == 0 && attacking_pkmn.id != PokemonName::NONE);
             let mut boost_amount = 1.0;
-            boost_amount += 0.1 * fainted as f32;
+            boost_amount += 0.1 * supreme_overlord_fallen(attacking_side) as f32;
             attacker_choice.base_power *= boost_amount;
         }
         Abilities::ADAPTABILITY if !is_doubles => {

@@ -250,7 +250,11 @@ types, would change the damage.
   screens, so they deal double damage by mistake.
 - Last Respects and Supreme Overlord count the Pokémon that have `0` HP and a
   species other than `NONE`. They do not count unselected team-preview slots or
-  a Pokémon that was revived.
+  a Pokémon that was revived, while Showdown counts every faint. Last Respects
+  counts at each use. Supreme Overlord counts when the ability starts and keeps
+  that number in the [`FALLEN` volatiles](doubles.md#state-text). A suppressed
+  start records zero. Doubles recalculates the count when Neutralizing Gas ends
+  and the ability starts again.
 - Light Metal halves the weight in hectograms and truncates it, as Showdown does.
 - Grassy Glide gets +1 priority in Grassy Terrain even if the user is not
   grounded. Doubles requires a grounded user.
@@ -287,15 +291,15 @@ These notes apply to gen4 and later unless they name another generation.
 - **Shed Skin** always cures in singles, starting in gen3. The game cures one
   time in three. Singles schedules the cure after poison and burn damage so the
   holder still takes that damage.
-- **Disguise and Ice Face** change forme before the accuracy check, so a move
-  that misses also breaks them.
-- **Ice Face** turns the move into a status move. This removes the damage and
-  keeps the secondary effects; setting the power to 0 would remove both.
+- **Disguise and Ice Face** flag the move before it lands. The first hit that
+  reaches the holder deals no damage and changes its forme, and the other effects
+  of the move still apply. A miss, an immunity, Protect or a Substitute leaves
+  them intact. Unlike the game, the delayed hit of Future Sight and Doom Desire
+  and the confusion self-hit ignore Disguise.
 - **Reactions to a damaging hit** are secondary effects that the engine adds to
-  the move. Abilities skip status moves, which include absorbed hits and a failed
-  Fake Out or First Impression. Absorb Bulb and Cell Battery only skip
-  status moves without power, because a move that Ice Face stops becomes a
-  status move and keeps its power.
+  the move. Abilities, Absorb Bulb and Cell Battery skip status moves, which
+  include absorbed hits and a failed Fake Out or First Impression. A hit that
+  Disguise or Ice Face blocks keeps its category and still sets them off.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that
