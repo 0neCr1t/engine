@@ -5267,7 +5267,21 @@ pub(crate) fn get_effective_speed(state: &State, side_reference: &SideReference)
                 .volatile_statuses
                 .contains(&PokemonVolatileStatus::UNBURDEN) =>
         {
-            boosted_speed *= 2.0
+            #[cfg(feature = "doubles")]
+            let unburden_applies = !is_doubles_state(state)
+                || (active_pkmn.item == Items::NONE
+                    && effective_ability_at(
+                        state,
+                        &BattlePosition {
+                            side: *side_reference,
+                            slot: 0,
+                        },
+                    ) == Abilities::UNBURDEN);
+            #[cfg(not(feature = "doubles"))]
+            let unburden_applies = true;
+            if unburden_applies {
+                boosted_speed *= 2.0;
+            }
         }
         Abilities::QUICKFEET if active_pkmn.status != PokemonStatus::NONE => boosted_speed *= 1.5,
         _ => {}
