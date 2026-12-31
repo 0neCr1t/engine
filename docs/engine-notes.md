@@ -24,6 +24,12 @@ move, must call it too.
 | gen3 | Encore, Fake Out | Counter, Mirror Coat, Focus Punch |
 | gen4 and later | The gen2 list and Disable | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch, Avalanche |
 
+In gen4 and later the damage record lasts one turn. It is cleared for every
+position when a turn starts, not when a switch request pauses the turn or a
+fainted Pokémon is replaced, so Counter still reaches the replacement of a
+pivot user. Avalanche is not doubled against a target whose action this turn is
+a switch.
+
 ### PP
 
 Singles spends PP only when the move has fewer than 10 left, which avoids an
@@ -42,6 +48,9 @@ PP" row in
 - `TeamPreviewFaintIndex`, used by both BSS and VGC team previews, stores the
   previous species and HP and sets them to `NONE` and `0`. Reversing it restores
   the exact roster, including damaged reserves.
+- `ChangePartialTrapLockInstruction` holds differences too. It packs the move slot
+  in the high nibble and the uses in the low one, so that an instruction still
+  takes six bytes in gen1.
 - `reset_damage_dealt` adds instructions without changing the side, because it
   runs before they are applied.
 
@@ -291,8 +300,9 @@ Both:
   in gen1, also its pending switch.
 - A Pokémon that switches in takes only the poison or burn damage, before the foe
   acts. A Pokémon that replaces a fainted one or is dragged in takes none.
-- `none` counts as an action, because it is the recharge turn, except while the
-  foe chooses a replacement or a Baton Pass recipient.
+- `none` counts as an action, because it is the recharge turn or, in gen1, the turn
+  that a trapped Pokémon loses, except while the foe chooses a replacement or a
+  Baton Pass recipient.
 
 Gen1:
 
@@ -303,10 +313,34 @@ Gen1:
 - A Substitute stops only the status moves that poison, confuse or lower stats.
   Paralysis, sleep and Leech Seed reach the Pokémon behind it. The engine follows
   the code of Showdown, whose comment also lists Leech Seed as blocked.
-- The recharge turn is skipped when the move knocks the target out.
+- The recharge turn is skipped when the move knocks the target out. A trapping
+  move of the foe cancels it too, even when it misses. If a faster trapping move
+  misses, the Pokémon that was going to recharge uses Hyper Beam again in that
+  turn and spends its PP.
+- A forced move with 0 PP ends with 63 PP. This happens to a repeated Hyper Beam
+  and to a trapping move whose target switches out.
 - A secondary paralysis does not affect a target that shares the move's type.
 - Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.
   The volatiles `GEN1BURNNULLIFY` and `GEN1PARALYSISNULLIFY` record it.
+- Bind, Clamp, Fire Spin and Wrap last two to five uses in total, with chances of
+  3/8, 3/8, 1/8 and 1/8. The user can only repeat the move or switch, and it
+  repeats the move even when the caller sends another one. The repeated uses do
+  not miss, spend PP or change their damage. The target loses its action but can
+  switch, and then the move has to hit the new target like a first use. A target
+  that is charging a move or using Thrash or Petal Dance cannot switch. Bind and
+  Wrap hold a Ghost without damaging it.
+- `PartialTrapLock` stores the move, the uses and the damage on the user's side.
+  `PARTIALLYTRAPPED` marks the target. Both end together, at the latest when the
+  turn ends. The engine counts the uses and draws the end after each one, so a
+  search does not know the length in advance. In Showdown the players only find
+  out that the trap ended when they choose their next action; here it already
+  shows in the options.
+- The only move option of a trapped Pokémon is `none`, with two exceptions. An
+  asleep one keeps its moves, because choosing one is what counts the sleep turn.
+  One that is charging a move, such as Solar Beam, only has that move: it does not
+  use it while trapped and keeps the charge.
+- `PARTIALLYTRAPPED` without a lock on the other side, as in older state text,
+  cancels the action of that turn and ends with it.
 - Seismic Toss, Night Shade and Super Fang deal fixed damage in
   `calculate_damage`, so type effectiveness and screens do not change it. A
   Substitute takes it first, and Super Fang still halves the HP of the Pokémon

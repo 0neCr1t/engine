@@ -12,8 +12,8 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
 };
 use poke_engine::instruction::{
-    BoostInstruction, ChangeStatusInstruction, DamageInstruction, DecrementPPInstruction,
-    HealInstruction, Instruction, StateInstructions,
+    BoostInstruction, ChangeDamageDealtDamageInstruction, ChangeStatusInstruction,
+    DamageInstruction, DecrementPPInstruction, HealInstruction, Instruction, StateInstructions,
 };
 use poke_engine::state::{
     ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, Side,
@@ -764,4 +764,90 @@ fn test_ice_body_heals_the_second_slot_in_snow() {
         }],
         branches
     );
+}
+
+#[test]
+fn test_focus_punch_and_avalanche_ignore_damage_from_the_previous_turn() {
+    let switch = slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None);
+    for choice in [Choices::FOCUSPUNCH, Choices::AVALANCHE] {
+        for foe_action in [switch, third(SlotTarget::None)] {
+            let mut state = doubles_state([120, 110, 105, 95]);
+            state.use_damage_dealt = true;
+            set_move(&mut state.side_one, PokemonIndex::P0, choice);
+            set_move(&mut state.side_two, PokemonIndex::P0, Choices::TRICKROOM);
+            let hit = run(&mut state, [boost(), boost()], [tackle(0), boost()]);
+            state.apply_instructions(&hit[0].instruction_list);
+            let taken = state.side_two.damage_dealt.damage;
+            assert!(taken > 0);
+            let mut unrecorded = state.clone();
+            unrecorded.side_two.damage_dealt.damage = 0;
+            let s1 = [third(SlotTarget::Foe(0)), boost()];
+            let s2 = [foe_action, boost()];
+
+            let mut expected = vec![Instruction::ChangeDamageDealtDamage(
+                ChangeDamageDealtDamageInstruction {
+                    side_ref: S2,
+                    damage_change: -taken,
+                },
+            )];
+            expected.extend(run(&mut unrecorded, s1, s2).remove(0).instruction_list);
+
+            assert_eq!(
+                expected,
+                run(&mut state, s1, s2)[0].instruction_list,
+                "{:?} {:?}",
+                choice,
+                foe_action
+            );
+        }
+    }
+}
+
+#[test]
+fn test_pivot_pause_keeps_the_damage_but_avalanche_ignores_the_replacement() {
+    for (choice, replacement_hp) in [(Choices::FOCUSPUNCH, 100), (Choices::AVALANCHE, 52)] {
+        let mut state = doubles_state([105, 95, 120, 110]);
+        state.use_damage_dealt = true;
+        set_move(&mut state.side_one, PokemonIndex::P0, choice);
+        set_move(&mut state.side_two, PokemonIndex::P0, Choices::UTURN);
+        let s1 = [third(SlotTarget::Foe(0)), boost()];
+        let pivot = run(&mut state, s1, [third(SlotTarget::Foe(0)), boost()]);
+        state.apply_instructions(&pivot[0].instruction_list);
+        assert!(state.side_two.force_switch);
+
+        let resumed = run(
+            &mut state,
+            [SlotChoice::NONE; 2],
+            [
+                slot(MoveChoice::Switch(PokemonIndex::P2), SlotTarget::None),
+                SlotChoice::NONE,
+            ],
+        );
+
+        let next = after(&state, &resumed[0]);
+        assert_eq!(
+            replacement_hp,
+            next.side_two.pokemon[PokemonIndex::P2].hp,
+            "{:?}",
+            choice
+        );
+    }
+}
+
+#[test]
+fn test_a_copied_dance_keeps_the_damage_the_dancer_dealt() {
+    let mut state = doubles_state([120, 110, 105, 95]);
+    state.use_damage_dealt = true;
+    set_move(&mut state.side_one, PokemonIndex::P0, Choices::AVALANCHE);
+    set_move(&mut state.side_two, PokemonIndex::P0, Choices::QUICKATTACK);
+    state.side_one.pokemon[PokemonIndex::P1]
+        .replace_move(PokemonMoveIndex::M0, Choices::SWORDSDANCE);
+    state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::DANCER;
+    let s1 = [third(SlotTarget::Foe(0)), boost()];
+
+    let branches = run(&mut state, s1, [third(SlotTarget::Foe(0)), boost()]);
+
+    let next = after(&state, &branches[0]);
+    assert_eq!(2, next.side_two.attack_boost);
+    assert_eq!(100 - 94, next.side_two.pokemon[PokemonIndex::P0].hp);
 }
