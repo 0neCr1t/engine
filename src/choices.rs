@@ -20562,6 +20562,7 @@ pub struct Choice {
 
     pub first_move: bool,
     pub sleep_talk_move: bool,
+    pub prankster_boosted: bool,
     #[cfg(feature = "champions")]
     pub pads_contact: bool,
     #[cfg(feature = "doubles")]
@@ -20736,6 +20737,7 @@ impl Default for Choice {
             target: MoveTarget::Opponent,
             first_move: true,
             sleep_talk_move: false,
+            prankster_boosted: false,
             #[cfg(feature = "champions")]
             pads_contact: false,
             #[cfg(feature = "doubles")]

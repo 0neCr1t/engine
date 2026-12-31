@@ -24,7 +24,7 @@ on top of a genx engine.
   `scripts/generate-beat-up-stats.mjs`. Do not edit it by hand:
   [Beat Up species stats](../docs/doubles.md#beat-up-species-stats) explains how
   to regenerate it.
-- `src/genx/targets.rs` was generated from Pokémon Showdown data. Its
+- `src/genx/doubles/targets.rs` was generated from Pokémon Showdown data. Its
   generator is not in the repository:
   [Move target categories](../docs/doubles.md#move-target-categories) names the
   source files to check a manual change against.

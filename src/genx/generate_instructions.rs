@@ -5000,6 +5000,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
         let num_choices = new_choices.len() as f32;
         for mut new_choice in new_choices {
             new_choice.sleep_talk_move = true;
+            new_choice.prankster_boosted = choice.prankster_boosted;
             let mut sleep_talk_instructions = incoming_instructions.clone();
             sleep_talk_instructions.update_percentage(1.0 / num_choices);
             generate_instructions_from_move(
@@ -5473,13 +5474,20 @@ pub(crate) fn modify_choice_priority(
     side_reference: &SideReference,
     choice: &mut Choice,
 ) {
-    choice.priority = move_priority(state, side_reference, choice);
+    let (priority, prankster_boosted) = move_priority(state, side_reference, choice);
+    choice.priority = priority;
+    choice.prankster_boosted = prankster_boosted;
 }
 
-pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choice: &Choice) -> i8 {
+pub(crate) fn move_priority(
+    state: &State,
+    side_reference: &SideReference,
+    choice: &Choice,
+) -> (i8, bool) {
     let side = state.get_side_immutable(side_reference);
     let active_pkmn = side.get_active_immutable();
     let mut priority = choice.priority;
+    let mut prankster_boosted = false;
 
     if choice.move_id == Choices::GRASSYGLIDE && state.terrain_is_active(&Terrain::GRASSYTERRAIN) {
         #[cfg(not(feature = "doubles"))]
@@ -5511,7 +5519,10 @@ pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choic
     #[cfg(not(feature = "doubles"))]
     let ability = active_pkmn.ability;
     match ability {
-        Abilities::PRANKSTER if choice.category == MoveCategory::Status => priority += 1,
+        Abilities::PRANKSTER if choice.category == MoveCategory::Status => {
+            priority += 1;
+            prankster_boosted = true;
+        }
         Abilities::GALEWINGS
             if choice.move_type == PokemonType::FLYING && active_pkmn.hp == active_pkmn.maxhp =>
         {
@@ -5520,7 +5531,7 @@ pub(crate) fn move_priority(state: &State, side_reference: &SideReference, choic
         Abilities::TRIAGE if choice.flags.heal => priority += 3,
         _ => {}
     }
-    priority
+    (priority, prankster_boosted)
 }
 
 fn pursuit_intercepts(switching_side: &Side, switching_choice: &Choice) -> bool {

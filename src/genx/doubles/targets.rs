@@ -1,5 +1,4 @@
 use crate::choices::Choices;
-use crate::state::{Pokemon, PokemonType};
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
 pub enum MoveTargetCategory {
@@ -18,13 +17,6 @@ pub enum MoveTargetCategory {
     RandomNormal,
     Scripted,
     AllyTeam,
-}
-
-pub(crate) fn effective_target_category(move_id: Choices, user: &Pokemon) -> MoveTargetCategory {
-    if move_id == Choices::CURSE && !user.has_type(&PokemonType::GHOST) {
-        return MoveTargetCategory::SelfTarget;
-    }
-    move_target_category(move_id)
 }
 
 pub fn move_target_category(choice: Choices) -> MoveTargetCategory {

@@ -114,7 +114,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
-| `dark_type_blocks_prankster` | `sim/battle-actions.ts:474-477,571-588,731-754`, `data/abilities.ts:2438-2449,3426-3432` |
+| `dark_type_blocks_prankster` | `sim/battle-actions.ts:474-477,571-588,731-754`, `data/abilities.ts:2438-2460,3426-3432,5546-5554`, `data/moves.ts:3269,5882,13278,19070`, `data/mods/champions/moves.ts:156` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
 | `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
@@ -130,7 +130,6 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `modify_choice` | `data/moves.ts:1500-1502` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
 
-## src/genx/targets.rs
 ## src/genx/damage_calc.rs
 
 | Function | Sources |
@@ -717,7 +716,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
-| File level | `sim/battle-actions.ts:474-477,571-588,731-754`, `data/abilities.ts:2438-2449,3426-3432` |
+| File level | `sim/battle-actions.ts:474-477,554,571-588,731-754`, `sim/battle.ts:2690,2995`, `data/abilities.ts:1632,2438-2460,3426-3432,5546-5554`, `data/moves.ts:3269,5882,13278,17237,19070`, `data/mods/champions/moves.ts:156` |
 
 ## tests/test_hp_range.rs
 
