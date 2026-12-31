@@ -20,8 +20,8 @@
 
 ## Unsafe code
 
-- Only the two MCTS implementations use `unsafe`. Do not add it anywhere else
-  without a decision of the user.
+- Only `src/mcts_threaded.rs` uses `unsafe`. Do not add it anywhere else without a
+  decision of the user.
 - Before writing or reviewing `unsafe`, read the
   [rust-unsafe-checker skill](skills/rust-unsafe-checker/SKILL.md).
 - Write a `// SAFETY:` comment before each `unsafe` block and a `# Safety`
@@ -33,6 +33,3 @@
 - In `src/mcts_threaded.rs`, every node lives in the root `Arc<Node>` or in the
   `Arc<[Node]>` of a `ChildMap` entry until the search ends. Do not remove or
   replace an entry during a search, and never create a `&mut Node`.
-- `src/mcts.rs` has a known aliasing problem and four blocks without a
-  justification:
-  [Known issue: aliasing in `src/mcts.rs`](../docs/engine-notes.md#known-issue-aliasing-in-srcmctsrs).

@@ -1,0 +1,16 @@
+Index: 0
+StateInstruction: 
+	Percentage: 93.75
+	Instructions:
+		Damage SideOne: 219
+		Damage SideTwo: 72
+		Damage SideTwo: 258
+		Heal SideOne: 21
+
+Index: 1
+StateInstruction: 
+	Percentage: 6.25
+	Instructions:
+		Damage SideOne: 320
+		Damage SideTwo: 105
+
