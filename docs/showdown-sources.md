@@ -502,3 +502,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_spikes_damage_by_layers` | `data/mods/gen4/moves.ts:1270-1274` |
 | `test_spikes_spare_flying_and_levitate_pokemon` | `data/mods/gen4/moves.ts:1271`, `sim/pokemon.ts:2170-2182` |
+
+## tests/test_pivot_search.rs
+
+| Function | Sources |
+| --- | --- |
+| `a_pivot_at_the_horizon_includes_the_pending_foe_action` | `sim/battle-actions.ts:1370-1372`, `sim/battle.ts:2954-2985` |

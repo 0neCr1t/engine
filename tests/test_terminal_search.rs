@@ -1,8 +1,8 @@
 use poke_engine::choices::Choices;
-use poke_engine::decision::{root_get_all_side_options, side_action_to_string};
+use poke_engine::decision::{root_get_all_side_options, side_action_to_string, SideAction};
 use poke_engine::engine::evaluate::evaluate;
 use poke_engine::search::{expectiminimax_search, pick_safest};
-use poke_engine::state::{PokemonMoveIndex, Side, State};
+use poke_engine::state::{PokemonIndex, PokemonMoveIndex, PokemonStatus, Side, State};
 use std::sync::{Arc, Mutex};
 
 fn set_last_pokemon(side: &mut Side, hp: i16, speed: i16, moves: [Choices; 2]) {
@@ -32,18 +32,23 @@ fn side_two_can_win() -> State {
     state
 }
 
-fn search(state: &mut State, depth: i8) -> (Vec<f32>, String) {
+fn scores(state: &mut State, depth: i8, one: &[SideAction], two: &[SideAction]) -> Vec<f32> {
     let before = state.serialize();
-    let (one, two) = root_get_all_side_options(state);
     let scores = expectiminimax_search(
         state,
         depth,
-        one.clone(),
-        two.clone(),
+        one.to_vec(),
+        two.to_vec(),
         false,
         &Arc::new(Mutex::new(true)),
     );
     assert_eq!(before, state.serialize());
+    scores
+}
+
+fn search(state: &mut State, depth: i8) -> (Vec<f32>, String) {
+    let (one, two) = root_get_all_side_options(state);
+    let scores = scores(state, depth, &one, &two);
     assert_eq!(4, scores.len());
     let safest = pick_safest(&scores, one.len(), two.len()).0;
     let choice = side_action_to_string(&one[safest], &state.side_one);
@@ -126,5 +131,55 @@ fn faster_wins_and_slower_losses_score_higher() {
             losses
         );
         assert!(losses[0] < -best_ongoing_score(), "{:?}", losses);
+    }
+}
+
+fn side_one_wins_with_or_without_a_replacement() -> State {
+    let mut state = State::default();
+    set_last_pokemon(
+        &mut state.side_one,
+        100,
+        200,
+        [Choices::MEMENTO, Choices::SPLASH],
+    );
+    let reserve = &mut state.side_one.pokemon[PokemonIndex::P1];
+    reserve.hp = 100;
+    reserve.speed = 200;
+    reserve.replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    let foe_hp = if cfg!(feature = "gen1") { 18 } else { 36 };
+    set_last_pokemon(
+        &mut state.side_two,
+        foe_hp,
+        50,
+        [Choices::SPLASH, Choices::SPLASH],
+    );
+    state.side_two.get_active().status = PokemonStatus::POISON;
+    state
+}
+
+#[test]
+fn replacing_a_fainted_pokemon_does_not_delay_a_win() {
+    for depth in [3, 4] {
+        let mut state = side_one_wins_with_or_without_a_replacement();
+        let (one, two) = root_get_all_side_options(&state);
+
+        let wins = scores(&mut state, depth, &one[..2], &two[..1]);
+
+        assert!(wins[1] > best_ongoing_score(), "{:?}", wins);
+        assert!(wins[0] > wins[1] + 90.0, "{:?}", wins);
+    }
+}
+
+#[test]
+fn replacing_a_fainted_pokemon_does_not_delay_a_loss() {
+    for depth in [3, 4] {
+        let mut state = side_one_wins_with_or_without_a_replacement();
+        std::mem::swap(&mut state.side_one, &mut state.side_two);
+        let (one, two) = root_get_all_side_options(&state);
+
+        let losses = scores(&mut state, depth, &one[..1], &two[..2]);
+
+        assert!(losses[1] < -best_ongoing_score(), "{:?}", losses);
+        assert!(losses[0] < losses[1] - 90.0, "{:?}", losses);
     }
 }
