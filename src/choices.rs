@@ -2149,6 +2149,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BURNINGBULWARK,
         Choice {
             move_id: Choices::BURNINGBULWARK,
+            target: MoveTarget::User,
             category: MoveCategory::Status,
             move_type: PokemonType::FIRE,
             priority: 4,
@@ -20621,6 +20622,37 @@ impl Choice {
             Choices::TRIPLEAXEL => MultiHitMove::TripleAxel,
             _ => MultiHitMove::None,
         }
+    }
+    pub fn aims_at_opponent(&self) -> bool {
+        self.target == MoveTarget::Opponent
+            && !matches!(
+                self.move_id,
+                Choices::CHILLYRECEPTION
+                    | Choices::COURTCHANGE
+                    | Choices::ELECTRICTERRAIN
+                    | Choices::FAIRYLOCK
+                    | Choices::GRASSYTERRAIN
+                    | Choices::GRAVITY
+                    | Choices::HAIL
+                    | Choices::HAZE
+                    | Choices::IONDELUGE
+                    | Choices::MAGICROOM
+                    | Choices::MISTYTERRAIN
+                    | Choices::MUDSPORT
+                    | Choices::PSYCHICTERRAIN
+                    | Choices::RAINDANCE
+                    | Choices::ROTOTILLER
+                    | Choices::SANDSTORM
+                    | Choices::SNOWSCAPE
+                    | Choices::SPIKES
+                    | Choices::STEALTHROCK
+                    | Choices::STICKYWEB
+                    | Choices::SUNNYDAY
+                    | Choices::TOXICSPIKES
+                    | Choices::TRICKROOM
+                    | Choices::WATERSPORT
+                    | Choices::WONDERROOM
+            )
     }
     pub fn targets_special_defense(&self) -> bool {
         self.category == MoveCategory::Special

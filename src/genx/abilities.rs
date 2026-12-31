@@ -1,4 +1,5 @@
 #![allow(unused_variables)]
+use super::choice_effects::starts_charging;
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_focused, apply_boost_instruction, push_and_apply,
@@ -4870,7 +4871,7 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::STENCH => {
+        Abilities::STENCH if attacker_choice.category != MoveCategory::Status => {
             let mut already_flinches = false;
             if let Some(secondaries) = &mut attacker_choice.secondaries {
                 for secondary in secondaries.iter() {
@@ -5023,7 +5024,7 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::TOXICCHAIN => {
-            if attacker_choice.target == MoveTarget::Opponent {
+            if attacker_choice.category != MoveCategory::Status {
                 attacker_choice.add_or_create_secondaries(Secondary {
                     chance: 30.0,
                     target: MoveTarget::Opponent,
@@ -5076,6 +5077,15 @@ pub fn ability_modify_attack_against(
     };
     if attacker_choice.target == MoveTarget::User {
         return;
+    }
+    if !is_doubles {
+        let is_reflected =
+            target_ability == Abilities::MAGICBOUNCE && attacker_choice.flags.reflectable;
+        if starts_charging(attacker_choice, attacking_side)
+            || !(attacker_choice.aims_at_opponent() || is_reflected)
+        {
+            return;
+        }
     }
     #[cfg(feature = "doubles")]
     if is_doubles {
@@ -5656,13 +5666,6 @@ pub fn ability_modify_attack_against(
         Abilities::GOODASGOLD => {
             if attacker_choice.category == MoveCategory::Status
                 && attacker_choice.target == MoveTarget::Opponent
-                && ![
-                    Choices::STEALTHROCK,
-                    Choices::STICKYWEB,
-                    Choices::TOXICSPIKES,
-                    Choices::SPIKES,
-                ]
-                .contains(&attacker_choice.move_id)
             {
                 attacker_choice.remove_all_effects();
             }
