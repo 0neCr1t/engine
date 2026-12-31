@@ -1,0 +1,16 @@
+Index: 0
+StateInstruction: 
+	Percentage: 93.75
+	Instructions:
+		Damage SideTwo: 108
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> METEORMASH
+
+Index: 1
+StateInstruction: 
+	Percentage: 6.25
+	Instructions:
+		Damage SideTwo: 216
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> METEORMASH
+

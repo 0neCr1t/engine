@@ -21,3 +21,22 @@ jobs:
           python -m venv venv
           source venv/bin/activate
           make ci
+
+  golden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ golden_singles, golden_doubles ]
+
+    steps:
+      - name: Check out the repository (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Compare the golden corpus
+        run: make ${{ matrix.target }}

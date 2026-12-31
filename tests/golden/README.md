@@ -11,7 +11,8 @@ deterministic; MCTS and iterative deepening are left out.
 | `states/<feature>/` | State texts |
 | `expected/<feature>/` | Expected output of each case |
 
-The first corpus was generated with commit `f7b147f`.
+The first corpus was generated with commit `f7b147f`. The cases of gen5 to gen8
+were added later, with the engine of commit `3123c11`.
 
 ## Check a change
 
@@ -28,6 +29,10 @@ tests/golden/compare.sh "$SCRATCH/golden-actual"
 otherwise. Add `doubles` as a fourth argument to `run_golden.sh` to check that a
 binary with doubles gives the same output; `gen1`, `gen2` and `gen3` are always
 built without it.
+
+`make golden` does both checks inside `target/`. CI runs them for every pull
+request, as [build-and-validation.md](../../.agents/build-and-validation.md#ci)
+describes.
 
 ## Update the corpus
 
@@ -114,6 +119,50 @@ From `tests/test_battle_mechanics.rs`.
 | `wonderguard_willowisp` | `test_wonderguard_1_hp_against_willowisp` |
 | `glare_electric_sand` | `test_gen4_glare_into_electric_type` |
 | `pursuit_switch_hazards` | `test_pursuit_into_switch_has_residuals_trigger_properly` |
+
+### gen5
+
+From `tests/test_battle_mechanics.rs`.
+
+| State | Tests |
+| --- | --- |
+| `drizzle_sleep_switch` | `test_drizzle`, `test_gen5_switchout_while_sleep_resets_sleep_turns` |
+| `flyinggem_acrobatics_taunt` | `test_flyinggem_and_acrobatics_together_gen5`, `test_fast_taunt_gets_applied_and_duration_increments` |
+| `skilllink_substitute_rockyhelmet` | `test_skilllink_always_has_5_hits`, `test_triple_multihit_move_versus_substitute_and_rockyhelmet` |
+| `ghost_steel_voltswitch` | `test_gen5_or_earlier_ghost_versus_steel`, `test_faster_uturn_with_opponent_move` |
+
+### gen6
+
+From `tests/test_battle_mechanics.rs`.
+
+| State | Tests |
+| --- | --- |
+| `mega_manectric_voltswitch` | `test_mega_evolving_with_ability_activate`, `test_defiant_against_intimidate` |
+| `pixilate_spikyshield` | `test_pixilate_gen6`, `test_using_spikyshield_against_contact_move` |
+| `prankster_dark_destinybond` | `test_prankster_into_dark_type_earlier_gens`, `test_earlier_gen_nothing_happens_if_destinybond_is_used_while_already_having_destinybond`, `test_drought` |
+| `souldew_futuresight_grassyterrain` | `test_earlier_gen_souldew_50_percent_boost_on_any_special_move`, `test_futuresight_activating`, `test_knockoff_boosts_damage_but_cannot_remove_if_stickyhold` |
+
+### gen7
+
+From `tests/test_battle_mechanics.rs`.
+
+| State | Tests |
+| --- | --- |
+| `mega_scizor_pursuit_uturn` | `test_mega_evolving_using_pursuit_into_switch`, `test_slower_uturn_with_opponent_move` |
+| `psychicterrain_priority` | `test_priority_move_on_grounded_pkmn_in_psychicterrain`, `test_priority_move_on_non_grounded_pkmn_in_psychicterrain`, `test_electricsurge` |
+| `prankster_dark_destinybond` | `test_prankster_into_dark_type`, `test_later_gen_destinybond_cannot_be_used_twice_in_a_row`, `test_drought` |
+| `disguise_rapidspin_hail` | `test_mimikyu_with_disguise_formechange_on_damaging_move`, `test_gen7_rapidspin_does_not_boost_speed` |
+
+### gen8
+
+From `tests/test_battle_mechanics.rs`.
+
+| State | Tests |
+| --- | --- |
+| `wickedblow_banefulbunker_knockoff` | `test_wickedblow_gen8`, `test_banefulbunker_poisons`, `test_knockoff_removing_item` |
+| `grassyglide_sandspit` | `test_grassyglide_in_grassyterrain_increased_priority`, `test_sandspit` |
+| `snowwarning_healingwish_iceface` | `test_pre_gen9_snowwarning`, `test_healing_wish_does_not_consume_on_healthy_pkmn`, `test_iceface_eiscuenoice_switching_into_hail` |
+| `risingvoltage_protean_webs` | `test_rising_voltage_requires_active_electric_terrain_and_grounded_target`, `test_gen6_gen7_gen8_protean_does_activate_when_already_typechanged`, `test_transistor_higher_boost_before_gen8` |
 
 ### gen1
 
