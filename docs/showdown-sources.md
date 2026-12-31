@@ -95,6 +95,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
+| `apply_protect` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,13990,16433,17563` |
+| `finish_protected_move` | `sim/battle-actions.ts:618-651,709-719` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
@@ -121,6 +123,16 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `protect_blocks_move_specific_effects` | `data/mods/gen4/moves.ts:1040-1056`, `data/moves.ts:4801,12744,13141,14707,16004,18479,19880` |
 | `move_specific_effects_still_resolve_without_protect` | `data/mods/gen4/moves.ts:1103-1120`, `data/moves.ts:4790-4804,12735-12746,13133-13149,15995-16006,18468-18481,19872-19904` |
+
+## tests/test_protected_moves.rs
+
+| Function | Sources |
+| --- | --- |
+| `protect_blocks_effects_that_depend_on_the_move_id` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458,4801,5321,12332,12649,12744,13141,13990,14707,15542,16004,18479,18659,19880` |
+| `contact_shields_block_the_move_and_only_punish_the_attacker` | `data/moves.ts:1009-1025,2047-2063,16433-16449,17563-17579` |
+| `status_moves_stop_at_spiky_shield_and_baneful_bunker_but_not_at_attack_only_shields` | `sim/battle.ts:1324-1333`, `data/moves.ts:1009,2047,16433,17563` |
+| `spiky_shield_damages_the_attacker_once_per_move` | `sim/battle-actions.ts:618-651`, `data/moves.ts:17563-17579` |
+| `a_protected_high_jump_kick_still_crashes` | `data/moves.ts:8904-8919` |
 
 ## tests/doubles_common/mod.rs
 
@@ -335,6 +347,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `crafty_shield_blocks_status_and_mat_block_requires_the_first_action` | `data/moves.ts:3146,10990` |
 | `protect_family_shares_per_slot_stall_and_a_failed_roll_spends_pp` | `data/conditions.ts:443`, `data/mods/gen4/conditions.ts:138`, `data/mods/gen5/conditions.ts:24` |
 | `slot_shields_use_the_correct_status_filter_and_contact_effect` | `data/moves.ts:985,2023,9912,12878,16409,17539`, `data/mods/gen7/moves.ts:496` |
+| `a_protected_target_keeps_the_field_effects` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458-3485,12332,13990,14707-14722` |
+| `crafty_shield_stops_defog` | `data/moves.ts:3146,3458` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |
 | `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:468` |
 | `ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place` | `data/moves.ts:302`, `sim/battle.ts:1621` |

@@ -454,6 +454,42 @@ fn slot_shields_use_the_correct_status_filter_and_contact_effect() {
     }
 }
 
+fn assert_field_clear_is_blocked(attack: Choices, guard: Choices, target: SlotChoice) {
+    let mut state = battle();
+    moves(&mut state, [attack, Choices::NONE], [guard, Choices::NONE]);
+    state.side_two.pokemon[P1].hp = 0;
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.side_conditions.stealth_rock = 1;
+        side.side_conditions.spikes = 2;
+    }
+
+    let branches = simulate(&state, [target, PASS], [SELF, PASS]);
+
+    for (_, after) in branches {
+        for side in [&after.side_one, &after.side_two] {
+            assert_eq!(side.side_conditions.stealth_rock, 1, "{attack:?} {guard:?}");
+            assert_eq!(side.side_conditions.spikes, 2, "{attack:?} {guard:?}");
+        }
+    }
+}
+
+#[test]
+fn a_protected_target_keeps_the_field_effects() {
+    for (attack, target) in [
+        (Choices::RAPIDSPIN, action(Foe(0))),
+        (Choices::MORTALSPIN, SELF),
+        (Choices::DEFOG, action(Foe(0))),
+    ] {
+        assert_field_clear_is_blocked(attack, Choices::PROTECT, target);
+    }
+}
+
+#[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8"))]
+#[test]
+fn crafty_shield_stops_defog() {
+    assert_field_clear_is_blocked(Choices::DEFOG, Choices::CRAFTYSHIELD, action(Foe(0)));
+}
+
 #[test]
 fn feint_breaks_a_slot_shield_and_the_enemy_side_guard() {
     let mut state = battle();
