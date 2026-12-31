@@ -765,9 +765,6 @@
     "outcome: Sludge Bomb: hp": {
       "issue": null
     },
-    "outcome: Sludge Wave: status": {
-      "issue": 60
-    },
     "outcome: Smack Down: +SMACKDOWN": {
       "issue": 326
     },
@@ -4141,7 +4138,6 @@
     ],
     "pr-0152#1": [
       "outcome: Charge: hp",
-      "outcome: Leaf Storm: boosts",
       "outcome: Zap Cannon: hp"
     ],
     "pr-0152#11": [
@@ -5308,10 +5304,6 @@
     "pr-0211#11": [
       "outcome: Sheer Cold: hp",
       "outcome: no visible cause: hp"
-    ],
-    "pr-0211#2": [
-      "outcome: Sludge Wave: status",
-      "outcome: poison: hp"
     ],
     "pr-0211#7": [
       "probability: faint by the damage roll"

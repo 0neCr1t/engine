@@ -20604,6 +20604,7 @@ pub struct Choice {
 
     pub first_move: bool,
     pub sleep_talk_move: bool,
+    pub blocked_by_forme: bool,
     #[cfg(feature = "champions")]
     pub pads_contact: bool,
     #[cfg(feature = "doubles")]
@@ -20757,6 +20758,7 @@ impl Choice {
         self.volatile_status = None;
         self.side_condition = None;
         self.secondaries = None;
+        self.blocked_by_forme = false;
         #[cfg(feature = "doubles")]
         {
             self.fling_effect = FlingEffect::None;
@@ -20792,6 +20794,7 @@ impl Default for Choice {
             target: MoveTarget::Opponent,
             first_move: true,
             sleep_talk_move: false,
+            blocked_by_forme: false,
             #[cfg(feature = "champions")]
             pads_contact: false,
             #[cfg(feature = "doubles")]
