@@ -1,7 +1,7 @@
 # Singles golden corpus
 
-The exact output of the CLI for a fixed set of singles states. It proves that a
-change does not alter singles, or shows exactly what it alters. It covers
+The exact output of the CLI for a fixed set of singles states. It shows whether a
+change alters the singles cases listed in `cases.tsv`, and how. It covers
 `generate-instructions`, `calculate-damage` and `expectiminimax -d 2`, which are
 deterministic; MCTS and iterative deepening are left out.
 
@@ -20,6 +20,7 @@ Windows. The second and third arguments are a build directory, which can be
 reused, and a new output directory; use absolute paths outside the repository.
 
 ```bash
+SCRATCH="$(mktemp -d)"
 tests/golden/run_golden.sh . "$SCRATCH/golden-target" "$SCRATCH/golden-actual"
 tests/golden/compare.sh "$SCRATCH/golden-actual"
 ```
@@ -32,7 +33,7 @@ built without it.
 ## Update the corpus
 
 When a change alters singles on purpose, write the new output over the expected
-one and commit it with the change:
+one, with the same `SCRATCH`, and commit it with the change:
 
 ```bash
 tests/golden/run_golden.sh . "$SCRATCH/golden-target" tests/golden/expected
