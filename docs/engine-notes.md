@@ -82,15 +82,35 @@ PP" row in
   the same step.
 - In gen1 and gen2, poison, burn and Leech Seed are not part of it: see
   [Gen1 and gen2](#gen1-and-gen2).
+- In gen2 the effects run in this order, the faster Pokémon first: Future Sight,
+  weather, partial trapping with Perish Song, and Leftovers. Each Pokémon takes
+  partial trapping and Perish Song together, before the other one.
+- In gen3 Wish and then weather come first. After them each Pokémon, the faster
+  one first, takes all its own effects: ability, item, Leech Seed, poison or burn,
+  partial trapping, Taunt and Yawn. Future Sight and Perish Song close the turn.
+  With the same Speed these effects alternate between the two Pokémon.
+- Gen2 and gen3 use the effective Speed at the end of the turn. On a tie the
+  Pokémon that acted first goes first in every effect. The game picks the order
+  at random for each effect; the engine does not branch on it.
 - In gen2 and gen3 the game brings in the replacement of a Pokémon that a move
   knocks out before the end of turn. The engine runs the end of turn first, so a
   single replacement takes none of its effects on that turn.
 
 ### Battle rules
 
-- Sleep Clause is always on. A foe cannot put a Pokémon to sleep if another one
-  on the same side is alive and asleep without having used Rest. Gen1 and
-  gen2 also prevent a second frozen Pokémon.
+- Sleep Clause is on in singles of gen1 to gen9 and off in `champions`, in `bss`
+  and in every doubles state, as in the Flat Rules and Standard Doubles of
+  Showdown. The state text does not name the format, so the formats that break
+  this rule are not covered. The clause should be off in singles BSS of gen6 to
+  gen9, in custom games and in gen4, gen5 and gen9 OU, which ban sleep moves
+  instead. It should be on in Champions Random Battle and Draft, in random
+  doubles, in Doubles OU of gen4 and gen5 and in other doubles formats that add
+  Sleep Clause Mod.
+- While the clause is on, a foe cannot put a Pokémon to sleep if another one on
+  the same side is alive and asleep without having used Rest. This covers moves,
+  Effect Spore and the end of Yawn. Yawn itself can still be used, and ends
+  without effect.
+- Gen1 and gen2 also prevent a second frozen Pokémon.
 - The BSS preview has 60 options per side: 20 groups of three, with three
   possible leads each. The order of the reserves does not matter.
 - `State::default()` gives side two's active Pokémon one more point of Speed.
@@ -154,6 +174,12 @@ moves.
 Singles ignore Quick Guard, Wide Guard, Crafty Shield and Mat Block: the side
 condition is set, blocks nothing and is never removed. Doubles implement them.
 
+In Champions, Unseen Fist and Piercing Drill let a contact move through Protect
+and the other shields, and that hit deals a quarter of its damage, applied to the
+finished damage as in Showdown. Without a shield the damage is unchanged.
+Because singles ignore the guards, a move that Showdown would cut to a quarter
+against Quick Guard, Wide Guard or Mat Block deals full damage there.
+
 ### Defense stat selection
 
 Psyshock, Psystrike and Secret Sword select the Defense stat inside the damage
@@ -210,15 +236,19 @@ act in `choice_special_effect`. For a switch, `Choice.move_id` has no meaning an
 
 These notes apply to gen4 and later unless they name another generation.
 
-- **Shed Skin** always cures, also in gen3. The game cures one time in three.
+- **Shed Skin** always cures, also in gen3. The game cures one time in three. In
+  gen3 it cures after poison and burn damage, not before as in the game, so that
+  its holder does not always avoid that damage.
 - **Disguise and Ice Face** change forme before the accuracy check, so a move
   that misses also breaks them.
 - **Ice Face** turns the move into a status move. This removes the damage and
   keeps the secondary effects; setting the power to 0 would remove both.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
-- **Good as Gold:** `MoveTarget` does not separate the foe from the foe's side.
-  Stealth Rock, Spikes, Toxic Spikes and Sticky Web are therefore an explicit
-  list of exceptions. A new move that targets the foe's side must be added to it.
+- **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
+  field or the foe's side. `Choice::aims_at_opponent` lists the moves that
+  Showdown targets at `all` or `foeSide`. In singles, gen3 included, the ability
+  of the foe does not react to them, except Magic Bounce. Add a new field or
+  foe-side move to that list. Perish Song, Flower Shield and Teatime stay out.
 - **Mold Breaker:** `mold_breaker_ignores` lists the abilities it ignores, from
   Bulbapedia. Dark Aura and Fairy Aura are on it only in gen6 and gen7.
 - **Berries:** a move that inflicts a status uses up Lum Berry, or Chesto Berry

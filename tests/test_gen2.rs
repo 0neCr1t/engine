@@ -6,15 +6,16 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus, Weather};
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeDamageDealtDamageInstruction,
-    ChangeDamageDealtMoveCategoryInstruction, ChangeItemInstruction, ChangeStatusInstruction,
-    ChangeVolatileStatusDurationInstruction, DamageInstruction, DecrementRestTurnsInstruction,
-    HealInstruction, Instruction, RemoveVolatileStatusInstruction,
+    ChangeDamageDealtMoveCategoryInstruction, ChangeItemInstruction,
+    ChangeSideConditionInstruction, ChangeStatusInstruction,
+    ChangeVolatileStatusDurationInstruction, DamageInstruction, DecrementFutureSightInstruction,
+    DecrementRestTurnsInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
     SetSecondMoveSwitchOutMoveInstruction, SetSleepTurnsInstruction, StateInstructions,
     SwitchInstruction, ToggleBatonPassingInstruction,
 };
 use poke_engine::state::{
-    PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType, Side,
-    SideReference, State,
+    PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition, PokemonStatus,
+    PokemonType, Side, SideReference, State,
 };
 
 pub fn generate_instructions_with_state_assertion(
@@ -2887,4 +2888,105 @@ fn test_recharging_against_a_fast_baton_pass_takes_the_residual_once() {
     state.apply_instructions(&relay[0].instruction_list);
 
     assert_eq!(88, state.side_two.get_active().hp);
+}
+
+fn heal_side(side_ref: SideReference, heal_amount: i16) -> Instruction {
+    Instruction::Heal(HealInstruction {
+        side_ref,
+        heal_amount,
+    })
+}
+
+#[test]
+fn test_partial_trap_damage_comes_before_leftovers_and_perish_song() {
+    let mut state = state_with_moves(Choices::SPLASH, Choices::SPLASH);
+    let active = state.side_one.get_active();
+    active.hp = 10;
+    active.maxhp = 400;
+    active.item = Items::LEFTOVERS;
+    for volatile_status in [
+        PokemonVolatileStatus::PARTIALLYTRAPPED,
+        PokemonVolatileStatus::PERISH1,
+    ] {
+        state.side_one.volatile_statuses.insert(volatile_status);
+    }
+
+    let branches = generate_with_first_moves(&mut state);
+
+    assert_eq!(
+        single_branch(vec![damage_side(SideReference::SideOne, 10)]),
+        branches
+    );
+}
+
+#[test]
+fn test_perish_song_comes_before_leftovers() {
+    let mut state = state_with_moves(Choices::SPLASH, Choices::SPLASH);
+    state.side_one.get_active().hp = 50;
+    state.side_one.get_active().item = Items::LEFTOVERS;
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::PERISH1);
+
+    let branches = generate_with_first_moves(&mut state);
+
+    assert_eq!(
+        single_branch(vec![damage_side(SideReference::SideOne, 50)]),
+        branches
+    );
+}
+
+#[test]
+fn test_future_sight_hits_before_sand_damage() {
+    let mut state = state_with_moves(Choices::SPLASH, Choices::SPLASH);
+    state.weather.weather_type = Weather::SAND;
+    state.weather.turns_remaining = -1;
+    state.side_one.get_active().types.0 = PokemonType::ROCK;
+    state.side_one.future_sight = (1, PokemonIndex::P0);
+    state.side_two.get_active().hp = 1;
+
+    let branches = generate_with_first_moves(&mut state);
+
+    assert_eq!(
+        single_branch(vec![
+            damage_side(SideReference::SideTwo, 1),
+            Instruction::DecrementFutureSight(DecrementFutureSightInstruction {
+                side_ref: SideReference::SideOne,
+            }),
+        ]),
+        branches
+    );
+}
+
+#[test]
+fn test_leftovers_start_with_the_faster_side_after_a_priority_move() {
+    let mut state = state_with_moves(Choices::SPLASH, Choices::PROTECT);
+    for side in [&mut state.side_one, &mut state.side_two] {
+        side.get_active().hp = 50;
+        side.get_active().item = Items::LEFTOVERS;
+    }
+
+    let branches = generate_with_first_moves(&mut state);
+
+    assert_eq!(
+        single_branch(vec![
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                volatile_status: PokemonVolatileStatus::PROTECT,
+            }),
+            Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                volatile_status: PokemonVolatileStatus::PROTECT,
+            }),
+            Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                side_ref: SideReference::SideTwo,
+                side_condition: PokemonSideCondition::Protect,
+                amount: 1,
+            }),
+            heal_side(SideReference::SideOne, 6),
+            heal_side(SideReference::SideTwo, 6),
+        ]),
+        branches
+    );
 }

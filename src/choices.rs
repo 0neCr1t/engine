@@ -308,6 +308,8 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 move_type: PokemonType::FLYING,
                 flags: Flags {
                     protect: true,
+                    slicing: true,
+                    wind: true,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -1500,6 +1502,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 move_type: PokemonType::ICE,
                 flags: Flags {
                     protect: true,
+                    wind: true,
                     ..Default::default()
                 },
                 secondaries: Some(vec![Secondary {
@@ -2149,6 +2152,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BURNINGBULWARK,
         Choice {
             move_id: Choices::BURNINGBULWARK,
+            target: MoveTarget::User,
             category: MoveCategory::Status,
             move_type: PokemonType::FIRE,
             priority: 4,
@@ -6348,6 +6352,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 flags: Flags {
                     contact: true,
                     protect: true,
+                    slicing: true,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -6365,6 +6370,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 flags: Flags {
                     contact: true,
                     protect: true,
+                    slicing: true,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -16724,7 +16730,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::SWAGGER,
             Choice {
                 move_id: Choices::SWAGGER,
-                accuracy: 85.0,
+                accuracy: 90.0,
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
                     protect: true,
@@ -16754,7 +16760,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::SWAGGER,
             Choice {
                 move_id: Choices::SWAGGER,
-                accuracy: 90.0,
+                accuracy: 85.0,
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
                     protect: true,
@@ -17111,7 +17117,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                 protect: true,
                 ..Default::default()
             },
-            recoil: Some(0.33),
+            recoil: Some(0.25),
             ..Default::default()
         },
     );
@@ -20621,6 +20627,37 @@ impl Choice {
             Choices::TRIPLEAXEL => MultiHitMove::TripleAxel,
             _ => MultiHitMove::None,
         }
+    }
+    pub fn aims_at_opponent(&self) -> bool {
+        self.target == MoveTarget::Opponent
+            && !matches!(
+                self.move_id,
+                Choices::CHILLYRECEPTION
+                    | Choices::COURTCHANGE
+                    | Choices::ELECTRICTERRAIN
+                    | Choices::FAIRYLOCK
+                    | Choices::GRASSYTERRAIN
+                    | Choices::GRAVITY
+                    | Choices::HAIL
+                    | Choices::HAZE
+                    | Choices::IONDELUGE
+                    | Choices::MAGICROOM
+                    | Choices::MISTYTERRAIN
+                    | Choices::MUDSPORT
+                    | Choices::PSYCHICTERRAIN
+                    | Choices::RAINDANCE
+                    | Choices::ROTOTILLER
+                    | Choices::SANDSTORM
+                    | Choices::SNOWSCAPE
+                    | Choices::SPIKES
+                    | Choices::STEALTHROCK
+                    | Choices::STICKYWEB
+                    | Choices::SUNNYDAY
+                    | Choices::TOXICSPIKES
+                    | Choices::TRICKROOM
+                    | Choices::WATERSPORT
+                    | Choices::WONDERROOM
+            )
     }
     pub fn targets_special_defense(&self) -> bool {
         self.category == MoveCategory::Special
