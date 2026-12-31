@@ -1,0 +1,87 @@
+Index: 0
+StateInstruction: 
+	Percentage: 57.859364
+	Instructions:
+		Damage SideTwo: 100
+		Damage SideOne: 106
+		DecrementTrickRoomTurnsRemaining
+
+Index: 1
+StateInstruction: 
+	Percentage: 6.4288187
+	Instructions:
+		Damage SideTwo: 100
+		Damage SideOne: 106
+		Boost SideOne SpecialDefense: -1
+		DecrementTrickRoomTurnsRemaining
+
+Index: 2
+StateInstruction: 
+	Percentage: 2.515625
+	Instructions:
+		Damage SideTwo: 100
+		Damage SideOne: 160
+		DecrementTrickRoomTurnsRemaining
+
+Index: 3
+StateInstruction: 
+	Percentage: 0.2795139
+	Instructions:
+		Damage SideTwo: 100
+		Damage SideOne: 160
+		Boost SideOne SpecialDefense: -1
+		DecrementTrickRoomTurnsRemaining
+
+Index: 4
+StateInstruction: 
+	Percentage: 7.1875
+	Instructions:
+		Damage SideTwo: 100
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		DecrementTrickRoomTurnsRemaining
+
+Index: 5
+StateInstruction: 
+	Percentage: 18.597656
+	Instructions:
+		Damage SideTwo: 100
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		Damage SideOne: 106
+		DecrementTrickRoomTurnsRemaining
+
+Index: 6
+StateInstruction: 
+	Percentage: 2.0664063
+	Instructions:
+		Damage SideTwo: 100
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		Damage SideOne: 106
+		Boost SideOne SpecialDefense: -1
+		DecrementTrickRoomTurnsRemaining
+
+Index: 7
+StateInstruction: 
+	Percentage: 0.80859375
+	Instructions:
+		Damage SideTwo: 100
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		Damage SideOne: 160
+		DecrementTrickRoomTurnsRemaining
+
+Index: 8
+StateInstruction: 
+	Percentage: 0.08984375
+	Instructions:
+		Damage SideTwo: 100
+		ChangeStatus SideTwo-P0: NONE -> PARALYZE
+		Damage SideOne: 160
+		Boost SideOne SpecialDefense: -1
+		DecrementTrickRoomTurnsRemaining
+
+Index: 9
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		Damage SideTwo: 140
+		DecrementTrickRoomTurnsRemaining
+
