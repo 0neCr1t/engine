@@ -126,7 +126,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `choice_special_effect` | `data/moves.ts:13142-13149` |
-| `modify_choice` | `data/moves.ts:1500-1502` |
+| `modify_choice` | `data/moves.ts:912-915,1500-1502` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
 
 ## src/genx/damage_calc.rs
@@ -155,6 +155,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `transform` | `sim/battle-actions.ts:1956-1973`, `data/pokedex.ts:837-850`, `data/abilities.ts:1179-1186`, `sim/field.ts:130-156` |
 | `finish_switch_phase` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
 | `fractional_priorities` | `data/items.ts:1247-1262` |
+| `clear_damage_dealt` | `sim/battle.ts:1737-1744` |
 | `quick_draw_and_claw_emit_at_most_two_paths_before_turn_deduplication` | `data/abilities.ts:3736-3745`, `data/items.ts:5015-5028` |
 
 ## src/genx/generate_instructions.rs
@@ -182,6 +183,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
 | `get_effective_speed` | `data/abilities.ts:4349-4353`, `sim/field.ts:101-124` |
 | `pursuit_intercepts` | `data/moves.ts:1108-1112,16192-16196`, `sim/battle-actions.ts:62-77` |
+| `generate_instructions_from_move_pair`, damage record cleared when a turn starts | `sim/battle.ts:1737-1744,3014-3032` |
 | `get_instructions_from_pursuit_hitting_switching_target` | `data/moves.ts:14378-14385`, `data/abilities.ts:4487-4506`, `sim/battle.ts:1799` |
 | `cancel_pivot` | `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `run_mega_evolutions`, priority and Speed of the moves on a Mega Evolution turn | `sim/battle-queue.ts:258,275`, `sim/battle.ts:2929-2941,2996-3001`, `data/mods/champions/scripts.ts:2` |
@@ -244,6 +246,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `turns_without_an_attempt_do_not_count`, `turns_without_an_attempt_do_not_count_in_doubles` | `data/conditions.ts:66,96,179,367`, `data/mods/gen1/conditions.ts:70,93,144,278` |
 | `lum_berry_cures_confusion_before_the_attempt` | `data/items.ts:3562-3587` |
 | `consecutive_protect_can_fail_on_the_attempt_that_ends_confusion` | `data/conditions.ts:179-185`, `data/moves.ts:13966-13976` |
+
+## tests/test_damage_dealt.rs
+
+| Function | Sources |
+| --- | --- |
+| `damage_from_the_previous_turn_is_ignored_when_the_foe_switches_or_moves_later` | `data/moves.ts:912-915,2688-2702,2994-3029,6018-6036,11669-11683,11997-12031`, `sim/battle.ts:1737-1744` |
+| `a_pivot_pause_keeps_the_damage_but_avalanche_ignores_the_replacement` | `data/moves.ts:912-915,3018-3027,6018-6036` |
+| `replacing_a_fainted_pokemon_does_not_clear_the_damage_record` | `sim/battle.ts:3014-3032` |
 
 ## tests/test_gen2_gen3_protect.rs
 
@@ -659,6 +669,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_blizzard_cannot_miss_either_foe_in_snow` | `data/moves.ts:1500-1502` |
 | `test_ice_body_heals_the_second_slot_in_snow` | `data/abilities.ts:1957-1961` |
 | `test_replacement_of_a_fainted_protector_starts_without_a_protect_streak`, `test_double_replacement_clears_the_protect_streak_of_both_slots` | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
+| `test_focus_punch_and_avalanche_ignore_damage_from_the_previous_turn` | `data/moves.ts:912-915,6018-6036`, `sim/battle.ts:1737-1744` |
+| `test_pivot_pause_keeps_the_damage_but_avalanche_ignores_the_replacement`, `test_a_copied_dance_keeps_the_damage_the_dancer_dealt` | `data/moves.ts:912-915,6018-6036` |
 
 ## tests/test_gen1.rs
 

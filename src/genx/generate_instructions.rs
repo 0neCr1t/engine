@@ -2013,7 +2013,7 @@ fn get_instructions_from_drag(
     }
 }
 
-fn reset_damage_dealt(
+pub(crate) fn reset_damage_dealt(
     side: &Side,
     side_reference: &SideReference,
     incoming_instructions: &mut StateInstructions,
@@ -2521,11 +2521,6 @@ pub(crate) fn prepare_doubles_move(
 ) -> DoublesMoveAttempt {
     let mut ins = StateInstructions::default();
     let mut stopped = Vec::new();
-    if state.use_damage_dealt {
-        reset_damage_dealt(state.get_side(&side_ref), &side_ref, &mut ins);
-        state.apply_instructions(&ins.instruction_list);
-    }
-
     let struggle = choice.move_id == Choices::STRUGGLE;
     let volatiles = &state.get_side_immutable(&side_ref).volatile_statuses;
     let stop = choice.move_id == Choices::NONE;
@@ -4847,14 +4842,6 @@ pub(crate) fn generate_instructions_from_move_impl<const STRUGGLE: bool>(
     if choice.category == MoveCategory::Switch {
         final_instructions.push(incoming_instructions);
         return;
-    }
-
-    if state.use_damage_dealt {
-        reset_damage_dealt(
-            state.get_side(&attacking_side),
-            &attacking_side,
-            &mut incoming_instructions,
-        );
     }
 
     let attacker_side = state.get_side(&attacking_side);
@@ -9351,6 +9338,22 @@ pub fn generate_instructions_from_move_pair(
 
     let mut state_instructions_vec: Vec<StateInstructions> = Vec::with_capacity(4);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
+
+    if state.use_damage_dealt
+        && !(s1_replacing_fainted_pkmn
+            || s2_replacing_fainted_pkmn
+            || state.side_one.force_switch
+            || state.side_two.force_switch)
+    {
+        for side_ref in [SideReference::SideOne, SideReference::SideTwo] {
+            reset_damage_dealt(
+                state.get_side(&side_ref),
+                &side_ref,
+                &mut incoming_instructions,
+            );
+        }
+        state.apply_instructions(&incoming_instructions.instruction_list);
+    }
 
     if side_one_choice.move_id == Choices::PURSUIT
         && pursuit_intercepts(&state.side_two, &side_two_choice)

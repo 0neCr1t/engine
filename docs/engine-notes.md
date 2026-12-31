@@ -24,6 +24,12 @@ move, must call it too.
 | gen3 | Encore, Fake Out | Counter, Mirror Coat, Focus Punch |
 | gen4 and later | The gen2 list and Disable | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch, Avalanche |
 
+In gen4 and later the damage record lasts one turn. It is cleared for every
+position when a turn starts, not when a switch request pauses the turn or a
+fainted Pokémon is replaced, so Counter still reaches the replacement of a
+pivot user. Avalanche is not doubled against a target whose action this turn is
+a switch.
+
 ### PP
 
 Singles spends PP only when the move has fewer than 10 left, which avoids an
