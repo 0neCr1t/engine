@@ -1,0 +1,36 @@
+Index: 0
+StateInstruction: 
+	Percentage: 95.83333
+	Instructions:
+		Switch SideTwo: P0 -> P1
+		Damage SideTwo: 41
+		Damage SideTwo: 41
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 40
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 20
+		ChangeSpecialDefense SideOne: 40
+		ChangeSpeed SideOne: 20
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 27
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> NONE
+
+Index: 1
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		Switch SideTwo: P0 -> P1
+		Damage SideTwo: 41
+		Damage SideTwo: 41
+		FormeChange SideOne 1
+		ChangeAttack SideOne: 40
+		ChangeDefense SideOne: 80
+		ChangeSpecialAttack SideOne: 20
+		ChangeSpecialDefense SideOne: 40
+		ChangeSpeed SideOne: 20
+		ToggleMegaEvolved SideOne
+		Damage SideTwo: 42
+		ToggleSideOneForceSwitch
+		SideTwoMoveSecondSwitchOutMove: NONE -> NONE
+

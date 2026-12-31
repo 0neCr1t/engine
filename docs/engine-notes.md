@@ -75,7 +75,7 @@ PP" row in
   knockout.
 - If no normal roll can knock out, the branches are average and critical damage.
 - Gen1 always branches on the critical hit, unless normal damage already knocks
-  the target out.
+  the target out or the move deals fixed damage.
 
 ### Multi-hit moves
 
@@ -168,8 +168,10 @@ Gen1:
 - A secondary paralysis does not affect a target that shares the move's type.
 - Raising Attack while burned, or Speed while paralyzed, cancels the stat drop.
   The volatiles `GEN1BURNNULLIFY` and `GEN1PARALYSISNULLIFY` record it.
-- Seismic Toss, Night Shade and Super Fang ignore type effectiveness in
-  `calculate_damage_rolls`.
+- Seismic Toss, Night Shade and Super Fang deal fixed damage in
+  `calculate_damage`, so type effectiveness and screens do not change it. A
+  Substitute takes it first, and Super Fang still halves the HP of the Pokémon
+  behind the Substitute.
 
 Gen2:
 
@@ -185,35 +187,45 @@ Gen2:
 - In gen3, a move with 10 PP or less costs `30 - 3 * pp`. Gen4 and later have no
   PP term.
 
+## Expectiminimax
+
+- A finished battle scores `±(10000 + 100 * depth) + evaluation / 100`, where
+  `depth` is the number of levels left to search and is 0 at the horizon. The
+  sign is the one of `State::battle_is_over`.
+- The evaluation of a legal state stays within ±5000. A win therefore beats, and
+  a loss trails, every ongoing battle, and a faster win or a slower loss beats
+  any difference in evaluation. The evaluation only orders results reached at
+  the same depth, such as the damage dealt before an unavoidable loss.
+- A replacement in the middle of a turn, such as the one of Parting Shot, uses up
+  a level of its own. A win in that turn can therefore score like a win one turn
+  later.
+- The scores are averaged over the branches of a turn, so one percent of chance
+  to win or lose is worth about 100 points, the HP of one Pokémon. Larger
+  constants would make the search give up any material to avoid a remote loss.
+
 ## MCTS
 
 - The score of a node is `1 / (1 + exp(-0.0125 * x))`, where `x` is the change in
   evaluation since the root. A lead of 200 points gives 0.92.
-- The child map uses the memory address of the parent node as its key, so nodes
-  must never move. This is why the children are stored in a boxed slice, or in an
-  `Arc<[Node]>` in the threaded version, and never in a `Vec` that can grow.
+- The single-threaded version keeps every node in one `Vec`, with the root first,
+  and refers to nodes by index. The child map gives the range of indices of each
+  expanded pair of moves. Nodes are only added during a search, so an index stays
+  valid until it ends.
+- Both versions record the path from the root to the leaf in a list instead of
+  using recursion, so a long forced line does not use up the stack.
+- In the threaded version the child map uses the memory address of the parent node
+  as its key, so nodes must never move. This is why the children are stored in an
+  `Arc<[Node]>` and never in a `Vec` that can grow.
 - In the threaded version the root and the child map own every node until the
   search ends, which keeps the raw pointers valid. No branch may be removed or
   replaced during a search.
+- `cargo +nightly miri test --lib mcts::tests`, with the features of one build,
+  checks a short single-threaded search. Miri also found no problem in the threaded
+  version, in short timed searches of one singles state with two threads.
 - Two threads can expand the same pair of moves. `entry().or_insert()` keeps the
   first result, and both threads use it.
 - Every virtual loss must be undone, also when a node is not expanded because the
   battle is over or neither side can act.
-
-### Known issue: aliasing in `src/mcts.rs`
-
-The single-threaded search breaks Rust's aliasing rules, so it has undefined
-behavior. It takes raw pointers to nodes and then creates new `&mut` references
-to the same nodes while those pointers are still in use. Miri reports it with
-both of its aliasing models: in `mcts_iteration` with Stacked Borrows, and in
-`sample_node`, called from `selection`, with Tree Borrows. The tests pass in
-compiled builds, but the compiler gives no guarantee.
-
-The four `unsafe` blocks in `mcts_iteration` therefore have no `SAFETY` comment:
-there is no valid justification to write. A fix must remove the overlapping
-references, for example with indices or with the shared-reference design of
-`src/mcts_threaded.rs`. Miri found no problem in that one, in short timed
-searches of one singles state with two threads.
 
 ## Item size in doubles builds
 

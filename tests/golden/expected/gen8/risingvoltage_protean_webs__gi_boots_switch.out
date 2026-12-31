@@ -1,0 +1,20 @@
+Index: 0
+StateInstruction: 
+	Percentage: 53.90625
+	Instructions:
+		Switch SideOne: P0 -> P1
+		ChangeType SideTwo: (POISON, TYPELESS) -> (WATER, TYPELESS)
+		Damage SideOne: 296
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo LightScreen: -1
+
+Index: 1
+StateInstruction: 
+	Percentage: 46.093746
+	Instructions:
+		Switch SideOne: P0 -> P1
+		ChangeType SideTwo: (POISON, TYPELESS) -> (WATER, TYPELESS)
+		Damage SideOne: 310
+		DecrementTerrainTurnsRemaining
+		ChangeSideCondition SideTwo LightScreen: -1
+

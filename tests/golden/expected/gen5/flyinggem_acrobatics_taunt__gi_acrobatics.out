@@ -1,0 +1,28 @@
+Index: 0
+StateInstruction: 
+	Percentage: 87.890625
+	Instructions:
+		ChangeItem SideOne: FLYINGGEM -> NONE
+		Damage SideTwo: 181
+		Damage SideOne: 40
+		Damage SideOne: 136
+		Heal SideTwo: 20
+
+Index: 1
+StateInstruction: 
+	Percentage: 5.859375
+	Instructions:
+		ChangeItem SideOne: FLYINGGEM -> NONE
+		Damage SideTwo: 181
+		Damage SideOne: 40
+		Damage SideOne: 250
+		Heal SideTwo: 20
+
+Index: 2
+StateInstruction: 
+	Percentage: 6.25
+	Instructions:
+		ChangeItem SideOne: FLYINGGEM -> NONE
+		Damage SideTwo: 300
+		Damage SideOne: 40
+
