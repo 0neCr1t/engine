@@ -1,4 +1,5 @@
 #![allow(unused_variables)]
+use super::choice_effects::starts_charging;
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_focused, apply_boost_instruction, push_and_apply,
@@ -2791,6 +2792,35 @@ pub fn ability_on_switch_in_at_branches(
 }
 
 #[cfg(feature = "doubles")]
+pub(crate) fn trace_candidates(
+    state: &State,
+    trace_user: &BattlePosition,
+) -> Vec<Option<Abilities>> {
+    if effective_ability_at(state, trace_user) != Abilities::TRACE
+        || has_ability_shield(state, trace_user)
+    {
+        return Vec::new();
+    }
+    let foe_side = state.get_side_immutable(&trace_user.side.get_other_side());
+    let living_foes: Vec<Abilities> = (0..2)
+        .filter_map(|slot| {
+            if !foe_side.slot_alive(slot) {
+                return None;
+            }
+            Some(foe_side.pokemon[foe_side.active_index_of(slot)?].ability)
+        })
+        .collect();
+    if living_foes.contains(&Abilities::NOABILITY) {
+        return Vec::new();
+    }
+    living_foes
+        .into_iter()
+        .filter(|ab| !ability_no_trace(*ab))
+        .map(Some)
+        .collect()
+}
+
+#[cfg(feature = "doubles")]
 fn ability_on_switch_in_branches_inner(
     state: &mut State,
     side_ref: &SideReference,
@@ -2807,41 +2837,15 @@ fn ability_on_switch_in_branches_inner(
         return vec![branch];
     }
 
-    let mut candidates = vec![None];
-    let trace_user = BattlePosition {
-        side: *side_ref,
-        slot: 0,
-    };
-    if effective_ability_focused(state, side_ref) == Abilities::TRACE
-        && !has_ability_shield(state, &trace_user)
-    {
-        let foe_side = state.get_side_immutable(&side_ref.get_other_side());
-        let living_foes: Vec<Abilities> = (0..2)
-            .filter_map(|slot| {
-                if !foe_side.slot_alive(slot) {
-                    return None;
-                }
-                Some(foe_side.pokemon[foe_side.active_index_of(slot)?].ability)
-            })
-            .collect();
-        #[cfg(feature = "gen4")]
-        let traced: Vec<Option<Abilities>> = living_foes
-            .into_iter()
-            .map(|ab| (!ability_no_trace(ab)).then_some(ab))
-            .collect();
-        #[cfg(not(feature = "gen4"))]
-        let traced: Vec<Option<Abilities>> = if living_foes.contains(&Abilities::NOABILITY) {
-            Vec::new()
-        } else {
-            living_foes
-                .into_iter()
-                .filter(|ab| !ability_no_trace(*ab))
-                .map(Some)
-                .collect()
-        };
-        if !traced.is_empty() {
-            candidates = traced;
-        }
+    let mut candidates = trace_candidates(
+        state,
+        &BattlePosition {
+            side: *side_ref,
+            slot: 0,
+        },
+    );
+    if candidates.is_empty() {
+        candidates.push(None);
     }
 
     let weight = base.percentage / candidates.len() as f32;
@@ -4870,7 +4874,7 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.base_power *= 1.5;
             }
         }
-        Abilities::STENCH => {
+        Abilities::STENCH if attacker_choice.category != MoveCategory::Status => {
             let mut already_flinches = false;
             if let Some(secondaries) = &mut attacker_choice.secondaries {
                 for secondary in secondaries.iter() {
@@ -5023,7 +5027,7 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::TOXICCHAIN => {
-            if attacker_choice.target == MoveTarget::Opponent {
+            if attacker_choice.category != MoveCategory::Status {
                 attacker_choice.add_or_create_secondaries(Secondary {
                     chance: 30.0,
                     target: MoveTarget::Opponent,
@@ -5076,6 +5080,15 @@ pub fn ability_modify_attack_against(
     };
     if attacker_choice.target == MoveTarget::User {
         return;
+    }
+    if !is_doubles {
+        let is_reflected =
+            target_ability == Abilities::MAGICBOUNCE && attacker_choice.flags.reflectable;
+        if starts_charging(attacker_choice, attacking_side)
+            || !(attacker_choice.aims_at_opponent() || is_reflected)
+        {
+            return;
+        }
     }
     #[cfg(feature = "doubles")]
     if is_doubles {
@@ -5656,13 +5669,6 @@ pub fn ability_modify_attack_against(
         Abilities::GOODASGOLD => {
             if attacker_choice.category == MoveCategory::Status
                 && attacker_choice.target == MoveTarget::Opponent
-                && ![
-                    Choices::STEALTHROCK,
-                    Choices::STICKYWEB,
-                    Choices::TOXICSPIKES,
-                    Choices::SPIKES,
-                ]
-                .contains(&attacker_choice.move_id)
             {
                 attacker_choice.remove_all_effects();
             }

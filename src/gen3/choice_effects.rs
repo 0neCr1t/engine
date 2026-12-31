@@ -729,6 +729,13 @@ pub fn choice_special_effect(
     }
 }
 
+pub fn starts_charging(choice: &Choice, attacking_side: &Side) -> bool {
+    choice.flags.charge
+        && !attacking_side
+            .volatile_statuses
+            .contains(&charge_choice_to_volatile(&choice.move_id))
+}
+
 pub fn charge_choice_to_volatile(choice: &Choices) -> PokemonVolatileStatus {
     match choice {
         Choices::BOUNCE => PokemonVolatileStatus::BOUNCE,

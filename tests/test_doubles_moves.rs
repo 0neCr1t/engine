@@ -2957,6 +2957,196 @@ fn dragon_cheer_crit_stages_follow_effective_abilities() {
 }
 
 #[test]
+fn fling_uses_the_held_item_damage_modifier_before_removal() {
+    let damage = [Items::MAGNET, Items::BLACKGLASSES, Items::LIFEORB].map(|item| {
+        let mut state = battle();
+        state.side_one.pokemon[P0].item = item;
+        set_move(&mut state, A, P0, Choices::FLING);
+        let branches = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(0)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(branches.len(), 1);
+        let branch = &branches[0];
+        let hit = branch.instruction_list.iter().position(|instruction| {
+            matches!(instruction, Instruction::Damage(damage) if damage.side_ref == B)
+        }).unwrap();
+        let removal = branch.instruction_list.iter().position(|instruction| {
+            matches!(instruction, Instruction::ChangeItem(change)
+                if change.side_ref == A && change.current_item == item && change.new_item == Items::NONE)
+        }).unwrap();
+        assert!(hit < removal);
+        let after = apply(&state, branch);
+        let recoil = if cfg!(feature = "gen4") && item == Items::LIFEORB {
+            20
+        } else {
+            0
+        };
+        assert_eq!(after.side_one.pokemon[P0].hp, 200 - recoil);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+        200 - after.side_two.pokemon[P0].hp
+    });
+    assert!(
+        damage[0] < damage[1] && damage[1] < damage[2],
+        "{:?}",
+        damage
+    );
+}
+
+#[test]
+fn fling_keeps_the_item_only_when_it_has_no_target() {
+    for (ally_hp, ally_choice, item) in [
+        (0, PASS, Items::LIFEORB),
+        (200, SPREAD, Items::NONE),
+        (200, PASS, Items::NONE),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].item = Items::LIFEORB;
+        state.side_one.pokemon[P1].hp = ally_hp;
+        set_move(&mut state, A, P0, Choices::FLING);
+        set_move(&mut state, A, P1, Choices::PROTECT);
+
+        let branches = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), ally_choice],
+            [PASS, PASS],
+            false,
+        );
+
+        for branch in &branches {
+            assert_eq!(apply(&state, branch).side_one.pokemon[P0].item, item);
+        }
+    }
+}
+
+fn fling_results(state: &mut State, target: SlotTarget) -> Vec<State> {
+    set_move(state, A, P0, Choices::FLING);
+    simulate(state, [action(target), PASS], [PASS, PASS], false)
+        .iter()
+        .map(|branch| apply(state, branch))
+        .collect()
+}
+
+#[test]
+fn flung_shell_bell_does_not_heal_the_user() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::SHELLBELL;
+    state.side_one.pokemon[P0].hp = 100;
+
+    for after in fling_results(&mut state, SlotTarget::Foe(0)) {
+        assert!(after.side_two.pokemon[P0].hp < 200);
+        assert_eq!(after.side_one.pokemon[P0].hp, 100);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+    }
+}
+
+#[test]
+fn flung_life_orb_does_not_recoil_against_a_substitute() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::LIFEORB;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::SUBSTITUTE);
+    state.side_two.substitute_health = 100;
+
+    for after in fling_results(&mut state, SlotTarget::Foe(0)) {
+        assert!(after.side_two.substitute_health < 100);
+        assert_eq!(after.side_one.pokemon[P0].hp, 200);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+    }
+}
+
+#[test]
+fn fling_consumes_the_item_when_accuracy_misses() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::IRONBALL;
+    state.side_one.accuracy_boost = -6;
+
+    let results = fling_results(&mut state, SlotTarget::Foe(0));
+    assert!(results
+        .iter()
+        .any(|after| after.side_two.pokemon[P0].hp == 200));
+    for after in results {
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+    }
+}
+
+#[test]
+fn fling_consumes_the_item_when_destiny_bond_faints_the_user() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::IRONBALL;
+    state.side_two.pokemon[P0].hp = 20;
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::DESTINYBOND);
+
+    for after in fling_results(&mut state, SlotTarget::Foe(0)) {
+        assert_eq!(after.side_one.pokemon[P0].hp, 0);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::NONE);
+    }
+}
+
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn fling_keeps_the_item_when_gulp_missile_faints_the_user() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::IRONBALL;
+    state.side_one.pokemon[P0].hp = 5;
+    state.side_two.pokemon[P0].id = PokemonName::CRAMORANTGULPING;
+    state.side_two.pokemon[P0].ability = Abilities::GULPMISSILE;
+
+    for after in fling_results(&mut state, SlotTarget::Foe(0)) {
+        assert_eq!(after.side_one.pokemon[P0].hp, 0);
+        assert_eq!(after.side_one.pokemon[P0].item, Items::IRONBALL);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn fling_at_a_commanding_ally_keeps_the_item_only_in_champions() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].item = Items::IRONBALL;
+    state
+        .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::COMMANDING);
+    let item = if cfg!(feature = "champions") {
+        Items::IRONBALL
+    } else {
+        Items::NONE
+    };
+
+    for after in fling_results(&mut state, SlotTarget::Own(1)) {
+        assert_eq!(after.side_one.pokemon[P1].hp, 200);
+        assert_eq!(after.side_one.pokemon[P0].item, item);
+    }
+}
+
+#[test]
+fn stench_and_toxic_chain_ignore_status_moves() {
+    for ability in [Abilities::STENCH, Abilities::TOXICCHAIN] {
+        let mut without_ability = battle();
+        set_move(&mut without_ability, A, P0, Choices::GROWL);
+        let mut state = without_ability.clone();
+        state.side_one.pokemon[P0].ability = ability;
+
+        let expected = simulate(&mut without_ability, [SPREAD, PASS], [PASS, PASS], false);
+
+        assert_eq!(
+            simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false),
+            expected
+        );
+    }
+}
+
+#[test]
 fn sheer_force_leaves_status_moves_unchanged_in_doubles() {
     let instructions = |ability: Abilities, move_id: Choices| {
         let mut state = battle();
