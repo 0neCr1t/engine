@@ -1327,16 +1327,14 @@ pub fn immune_to_status(
 
     match target_ability {
         Abilities::SHIELDSDOWN if target_pkmn.hp > target_pkmn.maxhp / 2 => return true,
-        Abilities::SHIELDSDOWN if !doubles => return false,
         Abilities::PURIFYINGSALT => return true,
         Abilities::COMATOSE => return true,
         Abilities::LEAFGUARD
             if state.weather_is_active(&Weather::SUN)
-                || (doubles && state.weather_is_active(&Weather::HARSHSUN)) =>
+                || state.weather_is_active(&Weather::HARSHSUN) =>
         {
             return true
         }
-        Abilities::LEAFGUARD if !doubles => return false,
         _ => {}
     }
 
@@ -8532,11 +8530,8 @@ fn handle_both_moves(
     );
     after_move_finish(state, state_instructions_vec);
 
-    let mut i = 0;
-    let vec_len = state_instructions_vec.len();
     second_move_side_choice.first_move = false;
-    while i < vec_len {
-        let state_instruction = state_instructions_vec.remove(0);
+    for state_instruction in std::mem::take(state_instructions_vec) {
         generate_instructions_from_move(
             state,
             &mut second_move_side_choice.clone(),
@@ -8547,7 +8542,6 @@ fn handle_both_moves(
             branch_on_damage,
         );
         after_move_finish(state, state_instructions_vec);
-        i += 1;
     }
 }
 
@@ -9060,8 +9054,8 @@ pub fn generate_instructions_from_move_pair(
 
             handle_both_moves(
                 state,
-                &mut side_one_choice,
-                &mut side_two_choice,
+                &mut side_one_choice.clone(),
+                &mut side_two_choice.clone(),
                 SideReference::SideOne,
                 side_one_moves_first_instruction,
                 &mut state_instructions_vec,

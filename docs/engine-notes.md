@@ -50,6 +50,13 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+- When both moves have the same priority and Speed, each order gets half of the
+  probability. Resolving a move changes its `Choice`, so each order starts from
+  its own copy.
+- The second move is resolved once for each branch of the first one. Its results
+  go to a separate list and only branches that are already there are merged. A
+  branch that still waits for the second move can have the same instructions as a
+  finished one, and merging them would run the second move twice.
 - When both sides Mega Evolve with the same Speed, side two goes first. The
   engine does not branch on this tie.
 
@@ -161,8 +168,8 @@ These notes apply to gen4 and later unless they name another generation.
 Gen1:
 
 - `special_attack` holds the Special stat.
-- Rest sets two turns of sleep, because the turn on which the Pokémon wakes up is
-  lost.
+- A Pokémon loses the turn on which it wakes up. Rest therefore sets two turns of
+  sleep, and any other sleep lasts one to seven turns, each equally likely.
 - A frozen Pokémon never thaws by itself.
 - The recharge turn is skipped when the move knocks the target out.
 - A secondary paralysis does not affect a target that shares the move's type.
