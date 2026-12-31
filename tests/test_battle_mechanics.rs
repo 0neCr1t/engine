@@ -51,6 +51,11 @@ pub fn generate_instructions_with_state_assertion(
         generate_instructions_from_move_pair(state, side_one_move, side_two_move, false);
     let after_state_string = format!("{:?}", state);
     assert_eq!(before_state_string, after_state_string);
+    for branch in &instructions {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(before_state_string, format!("{:?}", state));
+    }
     instructions
 }
 
@@ -12000,6 +12005,85 @@ fn test_fakeout_into_fakeout_sets_last_used_move() {
 }
 
 #[test]
+#[cfg(feature = "champions")]
+fn test_sleep_clause_is_off_in_champions() {
+    let mut state = State::default();
+    state.side_two.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPORE,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![Instruction::ChangeStatus(ChangeStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            pokemon_index: PokemonIndex::P0,
+            old_status: PokemonStatus::NONE,
+            new_status: PokemonStatus::SLEEP,
+        })],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+#[cfg(not(feature = "champions"))]
+fn test_sleep_clause_prevents_sleep_from_effectspore() {
+    let mut state = State::default();
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
+    state.side_two.get_active().ability = Abilities::EFFECTSPORE;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::TACKLE,
+        Choices::SPLASH,
+    );
+
+    let damage = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: 48,
+    });
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 81.9,
+            instruction_list: vec![damage.clone()],
+        },
+        StateInstructions {
+            percentage: 9.1,
+            instruction_list: vec![
+                damage.clone(),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::PARALYZE,
+                }),
+            ],
+        },
+        StateInstructions {
+            percentage: 8.999999,
+            instruction_list: vec![
+                damage.clone(),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::POISON,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 12,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+#[cfg(not(feature = "champions"))]
 fn test_sleep_clause_prevents_sleep_move_used_on_opponent() {
     let mut state = State::default();
     state.side_two.pokemon[PokemonIndex::P1].status = PokemonStatus::SLEEP;
