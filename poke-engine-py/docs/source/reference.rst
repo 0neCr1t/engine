@@ -343,7 +343,8 @@ Low-level functions
 
    :param py_state: The game state to analyze
    :param duration_ms: Duration in milliseconds to run MCTS. ignored if iterations > 0
-   :param iterations: Number of monte-carlo iterations to run
+   :param iterations: Number of Monte Carlo iterations shared across all threads,
+       capped at 10,000,000 per tree or 100 when side one has at most one option.
    :param threads: Number of threads
    :return: MCTS results for both sides, with the attributes `s1`, `s2` and
        `iteration_count`

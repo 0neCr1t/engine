@@ -72,7 +72,7 @@ def test_single_option_timed_search_stops_early(threads):
     result = monte_carlo_tree_search(single_option, duration_ms=60_000, threads=threads)
     assert time.monotonic() - start < 30
     assert len(result.side_one) == 1
-    assert 1000 <= result.total_visits <= 1000 * threads
+    assert 1000 <= result.total_visits <= 1000 + threads - 1
 
 
 @pytest.mark.parametrize("threads", THREADS)
