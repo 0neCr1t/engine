@@ -1112,8 +1112,7 @@ fn generate_instructions_from_duration_side_conditions(
         MoveTarget::User => *attacking_side_reference,
     };
     if side_condition.condition == PokemonSideCondition::AuroraVeil
-        && !state.weather_is_active(&Weather::HAIL)
-        && !state.weather_is_active(&Weather::SNOW)
+        && !state.hail_or_snow_is_active()
     {
         return;
     }
@@ -5014,6 +5013,12 @@ pub(crate) fn get_effective_speed(state: &State, side_reference: &SideReference)
         }
         Weather::SAND if active_pkmn.ability == Abilities::SANDRUSH => boosted_speed *= 2.0,
         Weather::HAIL if active_pkmn.ability == Abilities::SLUSHRUSH => boosted_speed *= 2.0,
+        Weather::SNOW
+            if active_pkmn.ability == Abilities::SLUSHRUSH
+                && state.weather_is_active(&Weather::SNOW) =>
+        {
+            boosted_speed *= 2.0
+        }
         _ => {}
     }
 

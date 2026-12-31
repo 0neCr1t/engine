@@ -55,12 +55,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
+| `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
 
 ## src/genx/choice_effects.rs
 
 | Function | Sources |
 | --- | --- |
 | `choice_special_effect` | `data/moves.ts:13142-13149` |
+| `modify_choice` | `data/moves.ts:1500-1502` |
 | `doubles_move_priority` | `data/mods/gen4/moves.ts:442-449` |
 
 ## src/genx/doubles/targets.rs
@@ -92,6 +94,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
 | `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
+| `get_effective_speed` | `data/abilities.ts:4349-4353`, `sim/field.ts:101-124` |
 
 ## src/genx/items.rs
 
@@ -108,6 +111,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_inactive_leafguard_and_shields_down_do_not_replace_a_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/moves.ts:21154-21158`, `sim/pokemon.ts:1691-1692` |
 | `test_inactive_leafguard_and_shields_down_keep_other_status_immunities` | `data/moves.ts:12180-12186,15598-15609,18348-18351`, `sim/pokemon.ts:2299-2319` |
 | `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
+| `test_blizzard_cannot_miss_in_snow` | `data/moves.ts:1500-1502` |
+| `test_slush_rush_moves_first_in_snow` | `data/abilities.ts:4349-4353` |
+| `test_icebody_heals_in_snow` | `data/abilities.ts:1957-1961` |
+| `test_cloud_nine_suppresses_slush_rush_blizzard_and_ice_body_in_snow` | `sim/field.ts:101-124` |
 
 ## tests/test_gen2_gen3_protect.rs
 
@@ -454,6 +461,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `test_end_of_turn_runs_once_per_slot` | `data/moves.ts:13978`, `sim/battle-queue.ts:315-322` |
 | `test_choice_without_move_ignores_ally_target` | `sim/battle.ts:2830`, `sim/battle-actions.ts:334-348` |
+| `test_slush_rush_acts_first_in_snow_unless_weather_is_suppressed` | `data/abilities.ts:4349-4353`, `sim/field.ts:101-124` |
+| `test_blizzard_cannot_miss_either_foe_in_snow` | `data/moves.ts:1500-1502` |
+| `test_ice_body_heals_the_second_slot_in_snow` | `data/abilities.ts:1957-1961` |
 
 ## tests/test_gen1.rs
 

@@ -567,9 +567,6 @@
     "outcome: Magnet Rise: stealthrock": {
       "issue": 122
     },
-    "outcome: Matcha Gotcha: hp": {
-      "issue": null
-    },
     "outcome: Mega Evolution of Absol: ability": {
       "issue": 62
     },
@@ -614,9 +611,6 @@
     },
     "outcome: Mirror Herb: boosts": {
       "issue": 71
-    },
-    "outcome: Moonblast: hp": {
-      "issue": null
     },
     "outcome: Moonlight: hp": {
       "issue": null
@@ -1215,6 +1209,9 @@
     "probability: accuracy modified by Wide Lens": {
       "issue": 197
     },
+    "probability: accuracy of Acrobatics": {
+      "issue": 170
+    },
     "probability: accuracy of Blizzard": {
       "issue": 170
     },
@@ -1323,6 +1320,9 @@
     "probability: critical hit of Flamethrower": {
       "issue": 116
     },
+    "probability: critical hit of Hammer Arm": {
+      "issue": 116
+    },
     "probability: critical hit of Head Smash": {
       "issue": null
     },
@@ -1373,9 +1373,6 @@
     },
     "probability: only in the engine: Belch: hp": {
       "issue": 154
-    },
-    "probability: only in the engine: Blizzard: hp": {
-      "issue": 39
     },
     "probability: only in the engine: Brick Break: auroraveil": {
       "issue": 152
@@ -2510,7 +2507,6 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0060#11": [
-      "outcome: Moonblast: hp",
       "outcome: bad poison: hp",
       "outcome: confusion: +CONFUSION",
       "outcome: confusion: CONFUSION turns",
@@ -2526,7 +2522,6 @@
     ],
     "pr-0060#13": [
       "options: extra target of a charging move",
-      "outcome: Solar Beam: hp",
       "outcome: bad poison: hp",
       "outcome: confusion: +CONFUSION",
       "outcome: confusion: CONFUSION turns",
@@ -3035,7 +3030,7 @@
       "engine-error: state: Fairy Lock is not represented"
     ],
     "pr-0083#14": [
-      "probability: only in the engine: Blizzard: hp"
+      "probability: accuracy of Acrobatics"
     ],
     "pr-0083#4": [
       "outcome: Mega Evolution: weight"
@@ -3133,10 +3128,7 @@
       "probability: critical hit of Power Whip"
     ],
     "pr-0089#11": [
-      "probability: only in the engine: Blizzard: hp"
-    ],
-    "pr-0089#12": [
-      "probability: only in the engine: Blizzard: hp"
+      "probability: critical hit of Hammer Arm"
     ],
     "pr-0089#15": [
       "probability: critical hit of Power Whip"
@@ -4632,10 +4624,7 @@
       "outcome: bad poison: hp"
     ],
     "pr-0154#7": [
-      "outcome: Frost Breath: action",
-      "outcome: Matcha Gotcha: hp",
-      "outcome: bad poison: hp",
-      "outcome: burn: hp"
+      "outcome: Frost Breath: action"
     ],
     "pr-0154#9": [
       "outcome: bad poison: hp"
