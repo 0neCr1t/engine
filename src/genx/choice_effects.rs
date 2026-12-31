@@ -317,6 +317,8 @@ pub fn modify_choice(
                 attacker_choice.base_power *= 1.5;
             }
         }
+        #[cfg(all(feature = "gen4", feature = "doubles"))]
+        Choices::EXPLOSION | Choices::SELFDESTRUCT if is_doubles_state(state) => {}
         #[cfg(feature = "gen4")]
         Choices::EXPLOSION | Choices::SELFDESTRUCT => {
             attacker_choice.base_power *= 2.0;

@@ -74,3 +74,33 @@ fn deserialize_reads_every_singles_field() {
     let state2 = State::deserialize(serialized_state);
     assert_eq!(state.serialize(), state2.serialize());
 }
+
+#[test]
+fn rockruff_dusk_is_read_and_written_back() {
+    let serialized = State::default()
+        .serialize()
+        .replacen("NONE,100,", "ROCKRUFFDUSK,100,", 1);
+
+    let state = State::deserialize(&serialized);
+
+    assert_eq!(
+        state.side_one.get_active_immutable().id,
+        PokemonName::ROCKRUFFDUSK
+    );
+    assert_eq!(state.serialize(), serialized);
+    #[cfg(feature = "doubles")]
+    assert_eq!(
+        State::try_deserialize(&serialized).unwrap().serialize(),
+        serialized
+    );
+}
+
+#[test]
+fn every_gen9_species_is_in_the_enum() {
+    let missing: Vec<&str> = include_str!("fixtures/gen9_species.txt")
+        .split_whitespace()
+        .filter(|name| PokemonName::try_from_str(name).is_none())
+        .collect();
+
+    assert_eq!(missing, Vec::<&str>::new());
+}
