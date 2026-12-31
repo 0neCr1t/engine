@@ -192,7 +192,11 @@ pub fn ability_end_of_turn(
     let active_pkmn = attacking_side.get_active();
     match active_pkmn.ability {
         Abilities::SPEEDBOOST => {
-            if attacking_side.speed_boost < 6 {
+            if attacking_side.speed_boost < 6
+                && !attacking_side
+                    .volatile_statuses
+                    .contains(&PokemonVolatileStatus::NEWLYSWITCHED)
+            {
                 let ins = Instruction::Boost(BoostInstruction {
                     side_ref: side_ref.clone(),
                     stat: PokemonBoostableStat::Speed,

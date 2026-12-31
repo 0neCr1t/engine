@@ -24,6 +24,12 @@ move, must call it too.
 | gen3 | Encore, Fake Out | Counter, Mirror Coat, Focus Punch |
 | gen4 and later | The gen2 list and Disable | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch, Avalanche |
 
+Gen3 and later also record who came in during the turn, with the volatile
+`NEWLYSWITCHED`. It needs no flag, because each such switch checks the state: a
+doubles state always records it, and a singles state only if a Pokémon of either
+side has Speed Boost, as its ability or base ability, or, from gen4, holds
+Blazikenite. Other singles battles add no instructions.
+
 In gen4 and later the damage record lasts one turn. It is cleared for every
 position when a turn starts, not when a switch request pauses the turn or a
 fainted Pokémon is replaced, so Counter still reaches the replacement of a
@@ -94,6 +100,10 @@ PP" row in
 - The end of turn runs once, when the engine finishes resolving a pair of
   actions. A switch request in the middle of the turn delays it until that switch.
   Replacing Pokémon after residual KOs completes the switches alone.
+- Speed Boost does not raise the Speed of a Pokémon on the turn it comes in.
+  A replacement that enters after the end of turn gets its first boost at the end
+  of the next turn. In gen3 a Pokémon that replaces one knocked out by a move
+  enters before the end of turn, so it does not boost on that turn either.
 - In gen1 and gen2, poison, burn and Leech Seed are not part of it: see
   [Gen1 and gen2](#gen1-and-gen2).
 - In gen2 the effects run in this order, the faster Pokémon first: Future Sight,

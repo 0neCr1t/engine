@@ -9,9 +9,9 @@ Singles must stay identical bit for bit, including instructions and order, proba
   correction changes and explains why each difference is expected.
 - State text and action text grow only as
   [the doubles contracts](doubles-contracts.md#allowed-changes) allow.
-- [Contracts v3.7 to v3.9](doubles-contracts.md#doubles-contracts-v3--frozen),
-  timed volatiles, the Obstruct volatile and the Supreme Overlord count, are
-  three of these changes.
+- [Contracts v3.7 to v3.10](doubles-contracts.md#doubles-contracts-v3--frozen),
+  timed volatiles, the Obstruct volatile, the Supreme Overlord count and the
+  newly switched volatile, are four of these changes.
 
 Any other difference in the corpus is a regression. How to run and update it is
 in [tests/golden/README.md](../tests/golden/README.md).

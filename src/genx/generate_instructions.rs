@@ -521,18 +521,43 @@ pub(crate) fn install_switch(
     }
 }
 
+pub(crate) fn mark_newly_switched(
+    state: &mut State,
+    side_ref: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    if state.tracks_switch_ins() {
+        push_and_apply(
+            state,
+            instructions,
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref,
+                volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            }),
+        );
+    }
+}
+
 pub(crate) fn generate_instructions_from_switch(
     state: &mut State,
     new_pokemon_index: PokemonIndex,
     switching_side_ref: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    let enters_during_turn = state
+        .get_side_immutable(&switching_side_ref)
+        .get_active_immutable()
+        .hp
+        > 0;
     install_switch(
         state,
         new_pokemon_index,
         switching_side_ref,
         incoming_instructions,
     );
+    if enters_during_turn {
+        mark_newly_switched(state, switching_side_ref, incoming_instructions);
+    }
     switch_in_healing_wish(state, switching_side_ref, incoming_instructions);
     switch_in_singles_hazards(state, switching_side_ref, incoming_instructions);
     if state.get_side(&switching_side_ref).get_active().hp > 0 {
@@ -6678,6 +6703,9 @@ pub(crate) fn add_end_of_turn_instructions(
     singles_slot(state, sides, &[Cleanup], ins);
     singles_slot(state, sides, &[Berry], ins);
     end_fainted_neutralizing_gas(state, gas_holders, ins);
+    for side_ref in sides {
+        remove_residual_volatile(state, side_ref, PokemonVolatileStatus::NEWLYSWITCHED, ins);
+    }
 }
 
 #[inline(always)]
@@ -8256,7 +8284,8 @@ fn residual_pending(state: &mut State, pos: &BattlePosition, event: Residual) ->
             .any(has),
         Roost => has(V::ROOST),
         SpeedBoost => {
-            slot.map_or(side.speed_boost, |slot| slot.speed_boost) < 6
+            !has(V::NEWLYSWITCHED)
+                && slot.map_or(side.speed_boost, |slot| slot.speed_boost) < 6
                 && has_ability(&[Abilities::SPEEDBOOST])
         }
         SlowStart => has(V::SLOWSTART),
@@ -9007,7 +9036,7 @@ fn remove_syrup_bomb(state: &mut State, side_ref: SideReference, ins: &mut State
     }
 }
 
-fn remove_residual_volatile(
+pub(crate) fn remove_residual_volatile(
     state: &mut State,
     side_ref: SideReference,
     volatile_status: PokemonVolatileStatus,

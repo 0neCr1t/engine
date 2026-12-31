@@ -1047,9 +1047,6 @@
     "outcome: unseen effect on FRISK: boosts": {
       "issue": 338
     },
-    "outcome: unseen effect on SPEEDBOOST: boosts": {
-      "issue": 49
-    },
     "outcome: uproar: +UPROAR": {
       "issue": 292
     },
@@ -1506,8 +1503,7 @@
       "engine-error: state: Lock-On is not represented"
     ],
     "pr-0022#10": [
-      "outcome: Shell Bell: hp",
-      "outcome: unseen effect on SPEEDBOOST: boosts"
+      "outcome: Shell Bell: hp"
     ],
     "pr-0022#13": [
       "outcome: Shell Bell: hp",

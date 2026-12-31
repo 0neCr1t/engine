@@ -190,6 +190,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | PP of a locked turn | `sim/battle-actions.ts:336-349,540-551` |
 | `get_instructions_from_status_effects` and the end of Yawn, Sleep Clause | `data/rulesets.ts:1361-1384`, `data/moves.ts:21154-21169` |
 | `generate_instructions_from_switch`, no entry ability after the hazards knock out the entrant | `sim/battle-actions.ts:195-212`, `sim/battle.ts:523-528` |
+| `generate_instructions_from_switch` and the end of turn, `NEWLYSWITCHED` | `sim/battle-actions.ts:109-116,157`, `sim/battle.ts:1799,2918-2928` |
 
 ## tests/test_early_stat_mechanics.rs
 
@@ -229,6 +230,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
 | `ability_end_of_turn`, Dry Skin | `data/abilities.ts:1113-1120` |
+| `ability_end_of_turn`, Speed Boost | `data/abilities.ts:4454-4461` |
 | `end_fainted_strong_weather` | `data/abilities.ts:930-945,954-969,3459-3474`, `sim/battle.ts:582,2622` |
 | `ability_modify_attack_against`, moves that do not reach the foe in singles | `sim/battle-actions.ts:554-560,900-909`, `data/abilities.ts:2450-2460` |
 | `ability_modify_attack_being_used`, Stench and Toxic Chain | `data/abilities.ts:4613-4627,5102-5110` |
@@ -404,6 +406,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_slush_rush_moves_first_in_snow` | `data/abilities.ts:4349-4353` |
 | `test_icebody_heals_in_snow` | `data/abilities.ts:1957-1961` |
 | `test_cloud_nine_suppresses_slush_rush_blizzard_and_ice_body_in_snow` | `sim/field.ts:101-124` |
+| `test_speed_boost_starts_the_turn_after_the_holder_switches_in`, `test_speed_boost_acts_on_a_lead_at_the_end_of_the_first_turn`, `test_speed_boost_skips_a_holder_that_enters_through_a_pivot`, `test_speed_boost_skips_a_holder_that_is_dragged_in`, `test_speed_boost_acts_on_a_replacement_at_the_end_of_its_first_full_turn`, `test_newly_switched_holder_is_remembered_across_a_pivot_of_the_other_side` | `data/abilities.ts:4454-4461`, `sim/battle-actions.ts:157`, `sim/battle.ts:1799` |
 | `test_pursuit_knocking_out_uturn_user_ends_the_turn_before_the_replacement` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `test_pursuit_knocking_out_side_two_uturn_user_ends_the_turn` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `test_uturn_user_surviving_pursuit_switches_before_the_end_of_the_turn` | `data/moves.ts:14403-14437`, `data/mods/gen4/moves.ts:1063-1101`, `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
@@ -690,6 +693,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `booster_energy_boost_survives_sun_expiration_after_reload` | `data/items.ts:634-659`, `data/abilities.ts:3514-3558` |
 | `two_replacements_use_distinct_reserves_and_both_take_hazards` | `sim/side.ts:1345`, `data/moves.ts:17507,17821,17942` |
 | `healer_in_slot_one_cures_before_poison_damage` | `data/abilities.ts:1818-1828`, `data/mods/champions/abilities.ts:58-68` |
+| `speed_boost_skips_the_turn_its_holder_switches_in_and_opportunist_copies_nothing`, `speed_boost_skips_a_holder_that_enters_through_a_pivot_or_a_drag`, `a_newly_switched_holder_is_remembered_while_the_turn_is_paused`, `speed_boost_acts_on_a_doubles_replacement_at_the_end_of_its_first_full_turn` | `data/abilities.ts:4454-4461`, `sim/battle-actions.ts:157`, `sim/battle.ts:1799` |
 | `wish_and_last_turn_grassy_terrain_heal_both_positions` | `data/moves.ts:20946-20964` |
 | `mega_evolution_terrain_activates_both_sides_seeds_before_moves` | `data/items.ts:1811-1830`, `data/abilities.ts:5247-5264`, `sim/battle.ts:2995-3002` |
 | `terrain_set_on_entry_activates_the_existing_partners_seed` | `data/items.ts:2607-2627`, `sim/field.ts:130-156`, `data/abilities.ts:5247-5264` |
@@ -1143,6 +1147,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_truant_rest_turn_aborts_a_two_turn_move` | `data/mods/gen3/abilities.ts:244-265`, `data/conditions.ts:320-322` |
 | `test_truant_keeps_alternating_while_the_holder_sleeps`, `test_truant_alternates_while_the_holder_keeps_using_sleep_talk`, `test_truant_rest_turn_lets_a_sleeping_holder_wake_up`, `test_truant_rest_turn_still_rolls_to_thaw_a_frozen_holder` | `data/mods/gen3/abilities.ts:244-265`, `data/mods/gen3/conditions.ts:24-41`, `data/mods/gen4/abilities.ts:568-574`, `data/mods/gen4/conditions.ts:87-98` |
 | `test_gen3_choice_band_lock_follows_the_item` | `data/conditions.ts:349-363`, `data/mods/gen4/items.ts:33-56`, `data/mods/gen4/conditions.ts:119-125` |
+| `test_gen3_speed_boost_skips_the_turn_the_holder_switches_or_is_dragged_in`, `test_gen3_speed_boost_skips_a_replacement_that_enters_before_the_end_of_turn`, `test_gen3_speed_boost_acts_on_a_replacement_that_enters_after_the_end_of_turn` | `data/abilities.ts:4454-4461`, `sim/battle-actions.ts:157`, `sim/battle.ts:2918-2928` |
+| `test_gen3_speed_boost_skips_the_turn_the_holder_replaces_a_pursued_pokemon` | `data/abilities.ts:4454-4461`, `sim/battle-actions.ts:109-116,157` |
 
 ## tests/test_substitute_effects.rs
 
