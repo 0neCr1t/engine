@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { COMMIT, isKnown, requireSameShowdown } from './baseline.ts';
+import { COMMIT, isKnown, isProbability, requireSameShowdown } from './baseline.ts';
 import type { Baseline, SuiteObservation } from './baseline.ts';
 import { parseJson, readBattle, readInteger, readPattern, readTextFile } from './battles.ts';
 import { MAX_LEAF_BUDGET, createDirectory, openRun, requireSameRun } from './runner.ts';
@@ -242,6 +242,7 @@ export function buildReport(directories: string[], baseline: Baseline | null): R
       const name = caseName(result.id, decision);
       for (const signature of signatures) {
         if (present.has(`${name} ${signature}`)) continue;
+        if (isProbability(signature) && result.inconclusiveDecisions.includes(decision)) continue;
         const cases = resolved.get(signature) ?? new FirstInOrder<string>();
         cases.add(index, decision, name);
         resolved.set(signature, cases);
@@ -280,8 +281,10 @@ export function observeSuite(directory: string, otherSignatures: string[]): Suit
   const cases = new Map<string, string[]>();
   const failedBattles = new Set<string>();
   const uncomparedCases = new Set<string>();
+  const inconclusiveCases = new Set<string>();
   for (const { result } of readParts([directory], header)) {
     if (result.comparatorErrors.length > 0) failedBattles.add(result.id);
+    for (const decision of result.inconclusiveDecisions) inconclusiveCases.add(caseName(result.id, decision));
     for (const { kind, decision, signature } of result.divergences) {
       const name = caseName(result.id, decision);
       if (isEngineFailure(kind)) uncomparedCases.add(name);
@@ -289,7 +292,7 @@ export function observeSuite(directory: string, otherSignatures: string[]): Suit
     }
   }
   const { showdownCommit, suiteHash } = header;
-  return { showdownCommit, suiteHash, cases, failedBattles, uncomparedCases, otherSignatures };
+  return { showdownCommit, suiteHash, cases, failedBattles, uncomparedCases, inconclusiveCases, otherSignatures };
 }
 
 function code(text: string): string {

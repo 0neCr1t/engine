@@ -57,6 +57,8 @@ async function compareBattle(battle: BattleInput, _bridge: unknown, options: Com
     divergences: divergences.filter(
       ({ decision }) => options.onlyDecision === undefined || options.onlyDecision === decision,
     ),
+    inconclusiveDecisions: [],
+    inconclusiveDecisions: [2],
     comparatorErrors: [],
   };
 }

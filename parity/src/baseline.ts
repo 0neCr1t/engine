@@ -25,6 +25,7 @@ export interface SuiteObservation {
   cases: Map<string, string[]>;
   failedBattles: Set<string>;
   uncomparedCases: Set<string>;
+  inconclusiveCases: Set<string>;
   otherSignatures: string[];
 }
 
@@ -118,17 +119,20 @@ export function writeBaseline(file: string, baseline: Baseline): void {
   renameSync(temporary, file);
 }
 
+export function isProbability(signature: string): boolean {
+  return signature.startsWith('probability: ');
+}
+
 export function updateBaseline(previous: Baseline | null, observed: SuiteObservation): Baseline {
-  const { showdownCommit, suiteHash, failedBattles, uncomparedCases } = observed;
+  const { showdownCommit, suiteHash, failedBattles, uncomparedCases, inconclusiveCases } = observed;
   const cases = new Map(observed.cases);
   const signatures = new Map(previous?.signatures);
   if (previous?.suiteHash === suiteHash) {
     for (const [name, listed] of previous.cases) {
-      if (failedBattles.has(name.split('#')[0]) || uncomparedCases.has(name)) {
-        cases.set(name, [...new Set([...listed, ...(cases.get(name) ?? [])])]);
-      } else {
-        for (const signature of listed) signatures.delete(signature);
-      }
+      const unchecked = failedBattles.has(name.split('#')[0]) || uncomparedCases.has(name);
+      const kept = listed.filter((signature) => unchecked || (inconclusiveCases.has(name) && isProbability(signature)));
+      if (kept.length > 0) cases.set(name, [...new Set([...kept, ...(cases.get(name) ?? [])])]);
+      for (const signature of listed) signatures.delete(signature);
     }
   }
   for (const signature of [...[...cases.values()].flat(), ...observed.otherSignatures]) {

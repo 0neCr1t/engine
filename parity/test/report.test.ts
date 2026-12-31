@@ -15,7 +15,7 @@ function shuffled(count: number): number[] {
 function withRun(count: number, signatureOf: (index: number) => string, check: (reportFor: (order: number[]) => Report) => void) {
   const directory = mkdtempSync(join(tmpdir(), 'parity-test-'));
   const header = {
-    formatVersion: 3,
+    formatVersion: 4,
     suiteHash: '1'.repeat(64),
     suiteBattles: count,
     showdownCommit: COMMIT,

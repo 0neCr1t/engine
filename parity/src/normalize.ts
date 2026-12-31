@@ -1,4 +1,4 @@
-import { rollDamage, splitRolls } from './damage.ts';
+import { meanRoll, rollDamage, splitRolls } from './damage.ts';
 import { collapseTies } from './ties.ts';
 import { TreeRandom } from './tree-random.ts';
 
@@ -178,8 +178,7 @@ export function normalize(battle: any, random: TreeRandom, options: NormalizeOpt
   const keyOf = (pokemon: any) => `${pokemon.side.n}:${pokemon.m.roster}`;
   wrap(actions, 'modifyDamage', (original, args) => {
     const [, , target, move] = args;
-    const meaned = move.id === 'beatup' && move.hit < move.multihit;
-    const { highest, mean } = meaned ? rollDamage(battle, () => original(...args)) : { highest: original(...args), mean: 0 };
+    const { highest, rolls } = rollDamage(battle, () => original(...args));
     hits.push({
       move: move.id,
       target: keyOf(target),
@@ -189,12 +188,12 @@ export function normalize(battle: any, random: TreeRandom, options: NormalizeOpt
       modifiers: [...modifiers.values()],
       survival: survivalEffect(target),
     });
-    if (meaned) return mean;
+    if (move.id === 'beatup' && move.hit < move.multihit) return meanRoll(rolls());
     if (hits.at(-1)!.critical) return average(highest);
     if (move.multihit && move.id !== 'beatup' && move.hit > 1 && target === firstRoll.target) {
       return highest === firstRoll.highest ? firstRoll.value : average(highest);
     }
-    const { surviving, chance } = splitRolls(highest, target.hp);
+    const { surviving, chance } = highest < target.hp ? { surviving: 0, chance: 0 } : splitRolls(rolls(), target.hp);
     const value = [average(highest), surviving, target.hp][chance ? random.branch([0, 1 - chance, chance], [1, 0, 0]) : 0];
     firstRoll = { target, highest, value };
     return value;

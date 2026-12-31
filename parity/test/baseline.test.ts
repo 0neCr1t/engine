@@ -28,6 +28,7 @@ const observed = {
   suiteHash: SUITE,
   failedBattles: new Set<string>(),
   uncomparedCases: new Set<string>(),
+  inconclusiveCases: new Set<string>(),
   otherSignatures: [],
 };
 
@@ -143,6 +144,16 @@ test('a case that the engine did not let compare keeps its previous signatures',
 
   assert.deepEqual([...updated.cases], [['pr-2#1', ['outcome: b', 'outcome: a', 'engine-error: c']]]);
   assert.deepEqual(updated.signatures.get('outcome: b'), { issue: 12, note: 'approximation' });
+});
+
+test('a case with an inconclusive check keeps only its probability signatures', () => {
+  const signatures = { 'outcome: a': { issue: 1 }, 'probability: a': { issue: 2 } };
+  const previous = parseBaseline(JSON.stringify({ ...valid, signatures, cases: { 'pr-1#0': Object.keys(signatures), 'pr-1#1': ['probability: a'] } }));
+
+  const updated = updateBaseline(previous, { ...observed, cases: new Map(), inconclusiveCases: new Set(['pr-1#0']) });
+
+  assert.deepEqual([...updated.cases], [['pr-1#0', ['probability: a']]]);
+  assert.deepEqual([...updated.signatures], [['probability: a', { issue: 2 }]]);
 });
 
 test('the first baseline starts without issues', () => {
