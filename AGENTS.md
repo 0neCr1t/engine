@@ -16,6 +16,9 @@ repository.
 | Writing or editing Rust or Python, or handling `unsafe` | [.agents/code-style.md](.agents/code-style.md) |
 | Changing behavior or tests | [.agents/testing.md](.agents/testing.md) |
 | Building, validating a change, or changing the Makefile or CI | [.agents/build-and-validation.md](.agents/build-and-validation.md) |
+| Fixing or changing anything that can reach a doubles mechanic of Champions, investigating a difference with Pokémon Showdown, or a failed `parity` check | [.agents/parity.md](.agents/parity.md) |
+| Checking that singles do not change, or updating their expected output | [tests/golden/README.md](tests/golden/README.md) |
+| Changing the parity comparator, its suites or its Showdown commit, or looking up its commands | [parity/README.md](parity/README.md) |
 | Changing documentation, agent instructions or ADRs | [.agents/documentation.md](.agents/documentation.md) |
 
 ## Technical references
@@ -27,6 +30,13 @@ repository.
 | Changing a generation engine, damage, search or evaluation, or checking a known limitation | [docs/engine-notes.md](docs/engine-notes.md) |
 | Checking which Pokémon Showdown code a function or test follows | [docs/showdown-sources.md](docs/showdown-sources.md) |
 | Changing the public Python API | [poke-engine-py/docs/source/reference.rst](poke-engine-py/docs/source/reference.rst) |
+
+## Decisions
+
+| When | Read |
+| --- | --- |
+| Changing how the parity comparator runs Showdown, or its Bun version | [0001 Run Showdown as a native executable compiled with Bun](.agents/decisions/0001-compiled-showdown-runtime.md) |
+| Changing how the parity comparator decides that two results differ, or its tolerances | [0002 Parity comparison method](.agents/decisions/0002-parity-comparison-method.md) |
 
 ## Skills
 
