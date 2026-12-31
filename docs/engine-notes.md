@@ -183,6 +183,9 @@ Gen1:
 Gen2:
 
 - A second Protect in a row always fails.
+- The state does not record who used Mean Look or Spider Web. The target stays
+  trapped until the foe's active Pokémon leaves the field other than by Baton
+  Pass, which hands the trap on as in Showdown.
 
 ## Evaluation
 
