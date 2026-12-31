@@ -1,0 +1,60 @@
+Index: 0
+StateInstruction: 
+	Percentage: 10.000002
+	Instructions:
+		FormeChange SideOne 1
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 15
+		Damage SideTwo: 13
+		Heal SideTwo: 13
+
+Index: 1
+StateInstruction: 
+	Percentage: 77.625
+	Instructions:
+		Damage SideTwo: 52
+		Heal SideOne: -25
+		FormeChange SideOne 1
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 15
+		Damage SideTwo: 13
+		Heal SideTwo: 13
+
+Index: 2
+StateInstruction: 
+	Percentage: 8.625
+	Instructions:
+		Damage SideTwo: 52
+		Boost SideTwo Attack: -1
+		Heal SideOne: -25
+		FormeChange SideOne 1
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 15
+		Damage SideTwo: 13
+		Heal SideTwo: 13
+
+Index: 3
+StateInstruction: 
+	Percentage: 3.375
+	Instructions:
+		Damage SideTwo: 79
+		Heal SideOne: -25
+		FormeChange SideOne 1
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 15
+		Damage SideTwo: 13
+		Heal SideTwo: 13
+
+Index: 4
+StateInstruction: 
+	Percentage: 0.375
+	Instructions:
+		Damage SideTwo: 79
+		Boost SideTwo Attack: -1
+		Heal SideOne: -25
+		FormeChange SideOne 1
+		DecrementWeatherTurnsRemaining
+		Damage SideOne: 15
+		Damage SideTwo: 13
+		Heal SideTwo: 13
+

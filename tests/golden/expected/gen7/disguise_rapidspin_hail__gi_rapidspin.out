@@ -1,0 +1,28 @@
+Index: 0
+StateInstruction: 
+	Percentage: 95.83333
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Damage SideOne: 22
+		ChangeSideCondition SideTwo Stealthrock: -1
+		ChangeSideCondition SideTwo Spikes: -2
+		ChangeSideCondition SideTwo ToxicSpikes: -1
+		DecrementWeatherTurnsRemaining
+		Damage SideTwo: 13
+		Heal SideOne: 11
+		Heal SideTwo: 13
+
+Index: 1
+StateInstruction: 
+	Percentage: 4.166667
+	Instructions:
+		Switch SideOne: P0 -> P1
+		Damage SideOne: 33
+		ChangeSideCondition SideTwo Stealthrock: -1
+		ChangeSideCondition SideTwo Spikes: -2
+		ChangeSideCondition SideTwo ToxicSpikes: -1
+		DecrementWeatherTurnsRemaining
+		Damage SideTwo: 13
+		Heal SideOne: 11
+		Heal SideTwo: 13
+

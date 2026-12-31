@@ -1733,7 +1733,7 @@ fn run_mcts(
         duration
     };
     if iterations > 0 && s1_options.len() <= 1 {
-        iterations = 100;
+        iterations = iterations.min(100);
     }
     let (mcts_result, state) = py.detach(move || {
         let result = if threads > 1 {
