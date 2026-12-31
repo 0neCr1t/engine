@@ -35,17 +35,8 @@ pub fn generate_instructions_for_vgc_team_preview(
         }
     }
     state.reverse_instructions(&switches.instruction_list);
-    let start = switches.instruction_list.len();
     for (side_ref, selection) in [(SideReference::SideOne, s1), (SideReference::SideTwo, s2)] {
         team_preview_faint_unselected(state, side_ref, &selection, &mut switches);
-    }
-    for instruction in &mut switches.instruction_list[start..] {
-        if let Instruction::TeamPreviewFaintIndex(side_ref, index) = *instruction {
-            let pokemon = &state.get_side_immutable(&side_ref).pokemon[index];
-            if pokemon.hp != pokemon.maxhp {
-                *instruction = Instruction::TeamPreviewFaintHp(side_ref, index, pokemon.hp);
-            }
-        }
     }
     let mut branches = generate_doubles_switch_in(state, switches, &leads, false);
     for branch in &mut branches {

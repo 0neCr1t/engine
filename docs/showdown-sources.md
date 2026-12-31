@@ -186,6 +186,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `cancel_pivot` | `sim/battle-actions.ts:62-77`, `sim/battle.ts:2969-2979` |
 | `run_mega_evolutions`, priority and Speed of the moves on a Mega Evolution turn | `sim/battle-queue.ts:258,275`, `sim/battle.ts:2929-2941,2996-3001`, `data/mods/champions/scripts.ts:2` |
 | `run_move`, pivot after the damage to its user | `sim/battle-actions.ts:1370-1372`, `sim/pokemon.ts:1603-1608`, `sim/battle.ts:2924-2958` |
+| `team_preview_faint_unselected` | `sim/side.ts:1042`, `sim/battle.ts:2618,2821-2828` |
 
 ## src/genx/items.rs
 
@@ -235,6 +236,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `leech_seed_ignores_overcoat_but_not_grass_immunity` | `data/moves.ts:10209-10243` |
 | `armor_cannon_lowers_the_users_defenses_only_on_a_hit` | `data/moves.ts:524-541` |
 | `test_unseenfist`, `test_champions_protect_breakers_deal_full_damage_without_protection`, `test_champions_protect_breakers_deal_a_quarter_through_a_shield`, `test_champions_protect_breakers_leave_moves_without_contact_unchanged`, `test_champions_protect_breakers_damage_rolls_match_showdown` | `data/mods/champions/abilities.ts:83,126-133`, `data/abilities.ts:3283-3290`, `data/mods/champions/scripts.ts:471-478`, `sim/battle.ts:1324-1333` |
+
+## tests/test_bss_mechanics.rs
+
+| Function | Sources |
+| --- | --- |
+| `bss_preview_unselected_do_not_boost_last_respects_or_supreme_overlord` | `data/moves.ts:10103`, `data/abilities.ts:4743-4766`, `sim/battle.ts:2618,2821-2828`, `sim/side.ts:1042` |
 
 ## tests/test_confusion.rs
 
@@ -607,6 +614,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `test_vgc_preview_entry_abilities_run_by_speed` | `data/abilities.ts:2194-2207`, `data/mods/gen4/abilities.ts:103-110,234-236` |
+| `vgc_preview_unselected_do_not_boost_last_respects_or_supreme_overlord` | `data/moves.ts:10103`, `data/abilities.ts:4743-4766`, `sim/battle.ts:2618,2821-2828`, `sim/side.ts:1042` |
 | `test_tackle_damages_only_the_ally` | `sim/battle-actions.ts:334-348` |
 | `test_ground_move_has_no_effect_on_flying_ally` | `sim/battle-actions.ts:339,720-730` |
 | `test_thunder_wave_fails_on_ground_ally` | `data/moves.ts:19598-19611`, `sim/battle-actions.ts:339,720-730` |

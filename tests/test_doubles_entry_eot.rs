@@ -9,6 +9,7 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{Instruction, StateInstructions};
+use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonStatus, PokemonType,
     State,
@@ -1037,6 +1038,7 @@ fn preview_drop_of_a_damaged_reserve_is_reversible() {
             side.pokemon[index].hp = 160;
         }
     }
+    state.side_one.pokemon[PokemonIndex::P5].id = PokemonName::SYLVEON;
     state.side_one.pokemon[PokemonIndex::P5].hp = 70;
     let selection = [
         PokemonIndex::P0,
@@ -1047,11 +1049,18 @@ fn preview_drop_of_a_damaged_reserve_is_reversible() {
     let before = format!("{state:?}");
     let branches = generate_instructions_for_vgc_team_preview(&mut state, selection, selection);
     check(&mut state, &branches, &before);
-    let drop = Instruction::TeamPreviewFaintHp(SideReference::SideOne, PokemonIndex::P5, 70);
+    let drop = Instruction::TeamPreviewFaintIndex(
+        SideReference::SideOne,
+        PokemonIndex::P5,
+        PokemonName::SYLVEON,
+        70,
+    );
     assert!(branches[0].instruction_list.contains(&drop));
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P5].hp, 0);
     assert_eq!(
-        apply(&state, &branches[0]).side_one.pokemon[PokemonIndex::P5].hp,
-        0
+        after.side_one.pokemon[PokemonIndex::P5].id,
+        PokemonName::NONE
     );
 }
 
