@@ -17,7 +17,7 @@ use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_fr
 use super::choice_effects::run_beat_up_doubles;
 use super::choice_effects::{
     charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
-    choice_special_effect, modify_choice, CHOICE_THAWS_USER,
+    choice_special_effect, modify_choice, starts_charging, CHOICE_THAWS_USER,
 };
 #[cfg(feature = "doubles")]
 use super::doubles::focus::{focused, with_focus, wrap_actor};
@@ -3906,6 +3906,7 @@ pub(crate) fn finish_doubles_move(
     side_ref: SideReference,
     choice: &Choice,
     hits: &[(BattlePosition, DoublesImpact)],
+    flung_life_orb: bool,
     ins: &mut StateInstructions,
 ) {
     let user = state.get_side_immutable(&side_ref).get_active_immutable();
@@ -3935,7 +3936,7 @@ pub(crate) fn finish_doubles_move(
     let substitute_only = impacts.clone().all(|impact| impact.hp_damage == 0);
     let damaging_hit = impacts.clone().any(|impact| impact.damage > 0);
     let life_orb = damaging_hit
-        && user.item == Items::LIFEORB
+        && (user.item == Items::LIFEORB || flung_life_orb)
         && user.ability != Abilities::MAGICGUARD
         && (!cfg!(feature = "gen4") || !substitute_only)
         && !(user.ability == Abilities::SHEERFORCE && sheer_force_eligible(choice));
@@ -4314,18 +4315,12 @@ fn modify_hit_choice<const STRUGGLE: bool>(
 }
 
 fn charge_move(choice: &mut Choice, attacking_side: &Side) {
-    if choice.flags.charge {
-        let charge_volatile_status = charge_choice_to_volatile(&choice.move_id);
-        if !attacking_side
-            .volatile_statuses
-            .contains(&charge_volatile_status)
-        {
-            choice.remove_all_effects();
-            choice.volatile_status = Some(VolatileStatus {
-                target: MoveTarget::User,
-                volatile_status: charge_volatile_status,
-            });
-        }
+    if starts_charging(choice, attacking_side) {
+        choice.remove_all_effects();
+        choice.volatile_status = Some(VolatileStatus {
+            target: MoveTarget::User,
+            volatile_status: charge_choice_to_volatile(&choice.move_id),
+        });
     }
 }
 
