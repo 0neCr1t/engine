@@ -51,5 +51,5 @@ members = [
     "poke-engine-py"
 ]
 
-[target.wasm32-unknown-unknown.dependencies]
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1.1.0"

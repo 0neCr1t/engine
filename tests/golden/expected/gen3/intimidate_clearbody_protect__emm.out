@@ -1,0 +1,5 @@
+side one options: flamethrower,tackle,none,none,gyarados
+side two options: tackle,seismictoss,none,none,snorlax
+matrix: 98.00,-130.00,130.00,130.00,130.00,-115.00,-130.00,-115.00,-115.00,16.00,-130.00,-130.00,-130.00,-130.00,0.00,-130.00,-130.00,-130.00,-130.00,0.00,-130.00,-130.00,-130.00,-130.00,15.00
+choice: flamethrower
+evaluation: -130

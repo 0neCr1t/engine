@@ -1,0 +1,96 @@
+Index: 0
+StateInstruction: 
+	Percentage: 82.65624
+	Instructions:
+		Damage SideOne: 52
+		Damage SideTwo: 64
+		Boost SideTwo Attack: 2
+		Boost SideTwo SpecialAttack: 2
+		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
+		ChangeSideCondition SideTwo Reflect: -1
+
+Index: 1
+StateInstruction: 
+	Percentage: 3.5937498
+	Instructions:
+		Damage SideOne: 52
+		Damage SideTwo: 97
+		Boost SideTwo Attack: 2
+		Boost SideTwo SpecialAttack: 2
+		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
+		ChangeSideCondition SideTwo Reflect: -1
+
+Index: 2
+StateInstruction: 
+	Percentage: 9.184028
+	Instructions:
+		Damage SideOne: 52
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideTwo: 64
+		Boost SideTwo Attack: 2
+		Boost SideTwo SpecialAttack: 2
+		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
+		ChangeSideCondition SideTwo Reflect: -1
+		Damage SideOne: 6
+
+Index: 3
+StateInstruction: 
+	Percentage: 0.39930555
+	Instructions:
+		Damage SideOne: 52
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideTwo: 97
+		Boost SideTwo Attack: 2
+		Boost SideTwo SpecialAttack: 2
+		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
+		ChangeSideCondition SideTwo Reflect: -1
+		Damage SideOne: 6
+
+Index: 4
+StateInstruction: 
+	Percentage: 3.5937502
+	Instructions:
+		Damage SideOne: 79
+		Damage SideTwo: 64
+		Boost SideTwo Attack: 2
+		Boost SideTwo SpecialAttack: 2
+		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
+		ChangeSideCondition SideTwo Reflect: -1
+
+Index: 5
+StateInstruction: 
+	Percentage: 0.15625001
+	Instructions:
+		Damage SideOne: 79
+		Damage SideTwo: 97
+		Boost SideTwo Attack: 2
+		Boost SideTwo SpecialAttack: 2
+		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
+		ChangeSideCondition SideTwo Reflect: -1
+
+Index: 6
+StateInstruction: 
+	Percentage: 0.39930558
+	Instructions:
+		Damage SideOne: 79
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideTwo: 64
+		Boost SideTwo Attack: 2
+		Boost SideTwo SpecialAttack: 2
+		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
+		ChangeSideCondition SideTwo Reflect: -1
+		Damage SideOne: 6
+
+Index: 7
+StateInstruction: 
+	Percentage: 0.017361114
+	Instructions:
+		Damage SideOne: 79
+		ChangeStatus SideOne-P0: NONE -> BURN
+		Damage SideTwo: 97
+		Boost SideTwo Attack: 2
+		Boost SideTwo SpecialAttack: 2
+		ChangeItem SideTwo: WEAKNESSPOLICY -> NONE
+		ChangeSideCondition SideTwo Reflect: -1
+		Damage SideOne: 6
+

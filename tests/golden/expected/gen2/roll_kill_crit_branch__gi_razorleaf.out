@@ -1,0 +1,19 @@
+Index: 0
+StateInstruction: 
+	Percentage: 4.6679697
+	Instructions:
+		Damage SideOne: 55
+
+Index: 1
+StateInstruction: 
+	Percentage: 88.69141
+	Instructions:
+		Damage SideOne: 55
+		Damage SideTwo: 50
+
+Index: 2
+StateInstruction: 
+	Percentage: 6.640625
+	Instructions:
+		Damage SideOne: 100
+
