@@ -124,7 +124,7 @@ class Pokemon:
         base_ability: str = "",
         item: str = "none",
         nature: str = "serious",
-        evs: Tuple[int, int, int, int, int, int] = (85, 85, 85, 85, 85, 85),
+        evs: Tuple[int, int, int, int, int, int] = ...,
         attack: int = 100,
         defense: int = 100,
         special_attack: int = 100,

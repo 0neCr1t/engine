@@ -264,6 +264,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `two_turn_moves_lock_the_user_until_they_hit` | `data/mods/gen1/moves.ts:235-249,329-342,625-638,726-749,761-772`, `data/mods/gen7/moves.ts:233-246`, `data/moves.ts:3588-3631,14785-14810,16629-16683,17228-17263` |
 
+## src/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `Pokemon::validate` | `sim/team-validator.ts:1316` |
+
 ## tests/doubles_common/mod.rs
 
 | Function | Sources |

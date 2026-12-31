@@ -82,7 +82,7 @@ effect on the battle. `State::try_deserialize` does not add it.
 | 9 | base ability | Restored when the Pokémon leaves the field. Mega Evolution changes it too. |
 | 10 | item | |
 | 11 | nature | |
-| 12 | EVs | `hp;atk;def;spa;spd;spe`. Empty means 85 each, or 11 each in Champions. |
+| 12 | EVs | `hp;atk;def;spa;spd;spe`. Empty means 85 each, or 11 each in Champions. Checked Champions states accept 0–32 stat points per field. |
 | 13–17 | stats | Final Attack, Defense, Special Attack, Special Defense and Speed, not base stats. |
 | 18 | status | |
 | 19 | `rest_turns` | 0 when the sleep does not come from Rest. |
