@@ -1954,7 +1954,14 @@ pub fn add_end_of_turn_instructions(
         return;
     }
 
-    let sides = [first_move_side, &first_move_side.get_other_side()];
+    let first_side = match get_effective_speed(state, &SideReference::SideOne)
+        .cmp(&get_effective_speed(state, &SideReference::SideTwo))
+    {
+        cmp::Ordering::Greater => SideReference::SideOne,
+        cmp::Ordering::Less => SideReference::SideTwo,
+        cmp::Ordering::Equal => *first_move_side,
+    };
+    let sides = [&first_side, &first_side.get_other_side()];
 
     if state.weather.turns_remaining > 0 && state.weather.weather_type != Weather::NONE {
         let weather_dissipate_instruction = Instruction::DecrementWeatherTurnsRemaining;
@@ -1976,32 +1983,8 @@ pub fn add_end_of_turn_instructions(
         }
     }
 
-    for side_ref in sides {
-        if state.weather_is_active(&Weather::SAND) {
-            let active_pkmn = state.get_side(side_ref).get_active();
-            if active_pkmn.hp == 0
-                || active_pkmn.has_type(&PokemonType::GROUND)
-                || active_pkmn.has_type(&PokemonType::STEEL)
-                || active_pkmn.has_type(&PokemonType::ROCK)
-            {
-                continue;
-            }
-            let damage_amount = cmp::min(
-                (active_pkmn.maxhp as f32 * SANDSTORM_PERCENT_DAMAGE) as i16,
-                active_pkmn.hp,
-            );
-            let sand_damage_instruction = Instruction::Damage(DamageInstruction {
-                side_ref: *side_ref,
-                damage_amount: damage_amount,
-            });
-            active_pkmn.hp -= damage_amount;
-            incoming_instructions
-                .instruction_list
-                .push(sand_damage_instruction);
-        }
-    }
-
-    for side_ref in sides {
+    for target_ref in sides {
+        let side_ref = &target_ref.get_other_side();
         let (attacking_side, defending_side) = state.get_both_sides(side_ref);
         if attacking_side.future_sight.0 > 0 {
             let decrement_future_sight_instruction =
@@ -2033,12 +2016,28 @@ pub fn add_end_of_turn_instructions(
     }
 
     for side_ref in sides {
-        let side = state.get_side(side_ref);
-        let active_pkmn = side.get_active();
-        if active_pkmn.hp == 0 {
-            continue;
+        if state.weather_is_active(&Weather::SAND) {
+            let active_pkmn = state.get_side(side_ref).get_active();
+            if active_pkmn.hp == 0
+                || active_pkmn.has_type(&PokemonType::GROUND)
+                || active_pkmn.has_type(&PokemonType::STEEL)
+                || active_pkmn.has_type(&PokemonType::ROCK)
+            {
+                continue;
+            }
+            let damage_amount = cmp::min(
+                (active_pkmn.maxhp as f32 * SANDSTORM_PERCENT_DAMAGE) as i16,
+                active_pkmn.hp,
+            );
+            let sand_damage_instruction = Instruction::Damage(DamageInstruction {
+                side_ref: *side_ref,
+                damage_amount: damage_amount,
+            });
+            active_pkmn.hp -= damage_amount;
+            incoming_instructions
+                .instruction_list
+                .push(sand_damage_instruction);
         }
-        item_end_of_turn(state, side_ref, &mut incoming_instructions);
     }
 
     for side_ref in sides {
@@ -2049,7 +2048,27 @@ pub fn add_end_of_turn_instructions(
 
         if side
             .volatile_statuses
-            .contains(&PokemonVolatileStatus::PERISH1)
+            .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+        {
+            let active_pkmn = side.get_active();
+
+            let damage_amount = cmp::min(
+                (active_pkmn.maxhp as f32 * TRAPPED_PERCENT_DAMAGE) as i16,
+                active_pkmn.hp,
+            );
+            incoming_instructions
+                .instruction_list
+                .push(Instruction::Damage(DamageInstruction {
+                    side_ref: *side_ref,
+                    damage_amount,
+                }));
+            active_pkmn.hp -= damage_amount;
+        }
+
+        if side.get_active().hp > 0
+            && side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::PERISH1)
         {
             let active_pkmn = side.get_active();
             incoming_instructions
@@ -2155,25 +2174,6 @@ pub fn add_end_of_turn_instructions(
 
         if side
             .volatile_statuses
-            .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
-        {
-            let active_pkmn = side.get_active();
-
-            let damage_amount = cmp::min(
-                (active_pkmn.maxhp as f32 * TRAPPED_PERCENT_DAMAGE) as i16,
-                active_pkmn.hp,
-            );
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::Damage(DamageInstruction {
-                    side_ref: *side_ref,
-                    damage_amount,
-                }));
-            active_pkmn.hp -= damage_amount;
-        }
-
-        if side
-            .volatile_statuses
             .contains(&PokemonVolatileStatus::PROTECT)
         {
             incoming_instructions
@@ -2208,6 +2208,15 @@ pub fn add_end_of_turn_instructions(
                 ));
             side.side_conditions.protect -= side.side_conditions.protect;
         }
+    }
+
+    for side_ref in sides {
+        let side = state.get_side(side_ref);
+        let active_pkmn = side.get_active();
+        if active_pkmn.hp == 0 {
+            continue;
+        }
+        item_end_of_turn(state, side_ref, &mut incoming_instructions);
     }
 
     state.reverse_instructions(&incoming_instructions.instruction_list);

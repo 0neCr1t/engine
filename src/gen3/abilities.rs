@@ -233,21 +233,21 @@ pub fn ability_end_of_turn(
                 }
             }
         }
-        Abilities::SHEDSKIN => {
-            if active_pkmn.status != PokemonStatus::NONE {
-                let attacking_side = state.get_side(side_ref);
-                let active_index = attacking_side.active_index;
-                let active_pkmn = attacking_side.get_active();
-
-                add_remove_status_instructions(
-                    instructions,
-                    active_index,
-                    *side_ref,
-                    attacking_side,
-                );
-            }
-        }
         _ => {}
+    }
+}
+
+pub fn cure_status_with_shed_skin(
+    state: &mut State,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let side = state.get_side(side_ref);
+    let active_index = side.active_index;
+    let active_pkmn = side.get_active_immutable();
+
+    if active_pkmn.ability == Abilities::SHEDSKIN && active_pkmn.status != PokemonStatus::NONE {
+        add_remove_status_instructions(instructions, active_index, *side_ref, side);
     }
 }
 
