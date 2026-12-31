@@ -270,6 +270,11 @@ These notes apply to gen4 and later unless they name another generation.
   that misses also breaks them.
 - **Ice Face** turns the move into a status move. This removes the damage and
   keeps the secondary effects; setting the power to 0 would remove both.
+- **Reactions to a damaging hit** are secondary effects that the engine adds to
+  the move. Abilities skip status moves, which include absorbed hits and a failed
+  Fake Out or First Impression. Absorb Bulb and Cell Battery only skip
+  status moves without power, because a move that Ice Face stops becomes a
+  status move and keeps its power.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that
