@@ -3,5 +3,5 @@ StateInstruction:
 	Percentage: 100
 	Instructions:
 		Damage SideOne: 50
-		Heal SideTwo: 11
+		ToggleEndOfTurnPending
 

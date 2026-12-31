@@ -5,8 +5,8 @@ StateInstruction:
 		Switch SideOne: P0 -> P1
 		ChangeTerrain: PSYCHICTERRAIN,3 -> ELECTRICTERRAIN,5
 		Damage SideOne: 177
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo Tailwind: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 1
 StateInstruction: 
@@ -16,8 +16,8 @@ StateInstruction:
 		ChangeTerrain: PSYCHICTERRAIN,3 -> ELECTRICTERRAIN,5
 		Damage SideOne: 177
 		Boost SideOne SpecialDefense: -1
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo Tailwind: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 2
 StateInstruction: 
@@ -26,6 +26,6 @@ StateInstruction:
 		Switch SideOne: P0 -> P1
 		ChangeTerrain: PSYCHICTERRAIN,3 -> ELECTRICTERRAIN,5
 		Damage SideOne: 260
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo Tailwind: -1
+		DecrementTerrainTurnsRemaining
 

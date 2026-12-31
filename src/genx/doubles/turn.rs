@@ -30,7 +30,7 @@ use crate::engine::generate_instructions::{
     generate_instructions_from_switch, get_effective_speed, has_stalling_shield, install_switch,
     mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
     place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, retry_trace, roster_source_code,
+    push_and_apply, remove_doubles_guards, reset_damage_dealt, retry_trace, roster_source_code,
     set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
     DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
@@ -2694,6 +2694,18 @@ fn finish_legacy(
     out.push(branch.ins);
 }
 
+fn clear_damage_dealt(state: &mut State, ins: &mut StateInstructions) {
+    for pos in (0..4).map(position) {
+        focused(state, ins, &pos, |state, ins| {
+            let start = ins.instruction_list.len();
+            reset_damage_dealt(state.get_side(&pos.side), &pos.side, ins);
+            for instruction in &ins.instruction_list[start..] {
+                state.apply_one_instruction(instruction);
+            }
+        });
+    }
+}
+
 fn clear_received_damage(state: &mut State, ins: &mut StateInstructions) {
     for pos in (0..4).map(position) {
         let side = state.get_side_immutable(&pos.side);
@@ -3117,6 +3129,9 @@ fn resolve_side_actions(
                 amount: -1,
             }),
         );
+    }
+    if kind == Kind::Normal && state.use_damage_dealt {
+        clear_damage_dealt(state, &mut ins);
     }
     let mut actors = [None, None, None, None];
     let mut quashed = 0;

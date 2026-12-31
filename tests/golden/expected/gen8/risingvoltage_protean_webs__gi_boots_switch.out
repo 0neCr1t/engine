@@ -5,8 +5,8 @@ StateInstruction:
 		Switch SideOne: P0 -> P1
 		ChangeType SideTwo: (POISON, TYPELESS) -> (WATER, TYPELESS)
 		Damage SideOne: 296
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo LightScreen: -1
+		DecrementTerrainTurnsRemaining
 
 Index: 1
 StateInstruction: 
@@ -15,6 +15,6 @@ StateInstruction:
 		Switch SideOne: P0 -> P1
 		ChangeType SideTwo: (POISON, TYPELESS) -> (WATER, TYPELESS)
 		Damage SideOne: 310
-		DecrementTerrainTurnsRemaining
 		ChangeSideCondition SideTwo LightScreen: -1
+		DecrementTerrainTurnsRemaining
 
