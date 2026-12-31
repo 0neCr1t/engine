@@ -1060,7 +1060,18 @@ fn finalize_move_branch(
     mut ins: StateInstructions,
     impacts: &[(BattlePosition, DoublesImpact)],
 ) -> Vec<StateInstructions> {
+    let bonded_foes: Vec<_> = state
+        .live_active_positions()
+        .into_iter()
+        .filter(|foe| {
+            foe.side != actor.side
+                && slot_volatiles(state.get_side_immutable(&foe.side), foe.slot).is_some_and(
+                    |volatiles| volatiles.contains(&PokemonVolatileStatus::DESTINYBOND),
+                )
+        })
+        .collect();
     state.apply_instructions(&ins.instruction_list);
+    let destiny_bond = bonded_foes.iter().any(|foe| state.active_at(foe).is_none());
     if choice.move_id == Choices::TIDYUP && !impacts.is_empty() {
         for target in state.live_active_positions() {
             focused(state, &mut ins, &target, |state, ins| {
@@ -1090,7 +1101,6 @@ fn finalize_move_branch(
             });
         }
     }
-    let destiny_bond = state.active_at(&actor).is_none();
     for (target, hit) in impacts {
         if choice.move_id == Choices::FEINT {
             let break_guards =
@@ -1103,7 +1113,8 @@ fn finalize_move_branch(
         if hit.deferred_contact && hit.hp_damage > 0 {
             let (mut effects, ally_cotton_down) = with_move_pair(state, actor, *target, |state| {
                 let mut effects = StateInstructions::default();
-                let ally_cotton_down = doubles_damaging_hit(state, actor.side, hit, &mut effects);
+                let ally_cotton_down =
+                    doubles_damaging_hit(state, actor.side, hit, destiny_bond, &mut effects);
                 state.reverse_instructions(&effects.instruction_list);
                 (effects, ally_cotton_down)
             });
@@ -1133,7 +1144,7 @@ fn finalize_move_branch(
     let mut flung_life_orb = false;
     if choice.move_id == Choices::FLING
         && choice.base_power > 0.0
-        && (destiny_bond || state.active_at(&actor).is_some())
+        && state.active_at(&actor).is_some()
     {
         focused(state, &mut ins, &actor, |state, ins| {
             let item = state
@@ -1153,6 +1164,13 @@ fn finalize_move_branch(
         update_doubles_item(state, &recipient, &mut ins);
     }
     focused(state, &mut ins, &actor, |state, ins| {
+        if destiny_bond {
+            let hp = state
+                .get_side_immutable(&actor.side)
+                .get_active_immutable()
+                .hp;
+            damage_doubles_user(state, actor.side, hp, ins);
+        }
         finish_doubles_move(state, actor.side, choice, impacts, flung_life_orb, ins);
     });
     for recipient in (0..4).map(position) {

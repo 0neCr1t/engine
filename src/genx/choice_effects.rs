@@ -19,9 +19,13 @@ use super::generate_instructions::{
 };
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{
-    apply_boost_focused, damage_after_survival, doubles_active_is_grounded, Gen4FocusSash,
+    apply_boost_focused, damage_after_survival, doubles_active_is_grounded,
+    knocked_out_destiny_bond_foe, Gen4FocusSash,
 };
-use super::items::{change_held_item, get_choice_move_disable_instructions, Items};
+use super::items::{
+    change_held_item, get_choice_move_disable_instructions, lock_received_choice_item,
+    release_choice_lock, Items,
+};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
@@ -924,6 +928,7 @@ pub fn choice_after_damage_hit(
                     instructions,
                 );
                 change_held_item(state, *attacking_side_ref, defender_item, instructions);
+                lock_received_choice_item(state, attacking_side_ref, choice, instructions);
             }
         }
         Choices::CLEARSMOG if !hit_sub => {
@@ -1671,16 +1676,27 @@ pub fn choice_special_effect(
             };
             #[cfg(not(feature = "doubles"))]
             let removable = defender.item_can_be_removed();
-            if attacker_item == defender_item || !removable || defender_has_sub {
+            if !removable || defender_has_sub {
                 return;
             }
-            change_held_item(state, *attacking_side_ref, defender_item, instructions);
-            change_held_item(
-                state,
-                attacking_side_ref.get_other_side(),
-                attacker_item,
-                instructions,
-            );
+            if attacker_item != defender_item {
+                change_held_item(state, *attacking_side_ref, defender_item, instructions);
+                change_held_item(
+                    state,
+                    attacking_side_ref.get_other_side(),
+                    attacker_item,
+                    instructions,
+                );
+            } else {
+                release_choice_lock(state, attacking_side_ref, attacker_item, instructions);
+                release_choice_lock(
+                    state,
+                    &attacking_side_ref.get_other_side(),
+                    defender_item,
+                    instructions,
+                );
+            }
+            lock_received_choice_item(state, attacking_side_ref, choice, instructions);
         }
         Choices::SUNNYDAY => {
             if state.weather.weather_type != Weather::SUN
@@ -2729,7 +2745,7 @@ pub(super) fn run_beat_up_doubles(
         }
     }
     if state.get_side_immutable(&def_ref).get_active_immutable().hp <= 0 {
-        if dealt_any {
+        if dealt_any && !knocked_out_destiny_bond_foe(state, *attacking_side_ref, choice) {
             let user = state
                 .get_side_immutable(attacking_side_ref)
                 .get_active_immutable();
