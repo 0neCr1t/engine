@@ -4,9 +4,9 @@ StateInstruction:
 	Instructions:
 		RemoveVolatileStatus SideOne: DESTINYBOND
 		Damage SideOne: 43
+		Heal SideTwo: -22
 		ToggleSideTwoForceSwitch
 		SideOneMoveSecondSwitchOutMove: NONE -> NONE
-		Heal SideTwo: -22
 
 Index: 1
 StateInstruction: 
@@ -14,7 +14,7 @@ StateInstruction:
 	Instructions:
 		RemoveVolatileStatus SideOne: DESTINYBOND
 		Damage SideOne: 65
+		Heal SideTwo: -22
 		ToggleSideTwoForceSwitch
 		SideOneMoveSecondSwitchOutMove: NONE -> NONE
-		Heal SideTwo: -22
 

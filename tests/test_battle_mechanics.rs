@@ -30,7 +30,7 @@ use poke_engine::mcts::perform_mcts;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
     pokemon_index_iter, LastUsedMove, Move, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
-    PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State, StateTrickRoom,
+    PokemonSideCondition, PokemonStatus, PokemonType, Side, SideReference, State, StateTrickRoom,
     StateWeather,
 };
 use std::time::Duration;
@@ -2866,6 +2866,384 @@ fn test_consecutive_protect_while_paralyzed() {
         },
     ];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+const STREAK_PROTECT: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M0);
+const STREAK_SPLASH: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M1);
+const STREAK_TACKLE: MoveChoice = MoveChoice::Move(PokemonMoveIndex::M2);
+
+fn protect_streak_state() -> State {
+    let mut state = State::default();
+    for (side, speed) in [(&mut state.side_one, 150), (&mut state.side_two, 100)] {
+        for index in [PokemonIndex::P0, PokemonIndex::P1, PokemonIndex::P2] {
+            side.pokemon[index].speed = speed;
+            side.pokemon[index].replace_move(PokemonMoveIndex::M0, Choices::PROTECT);
+            side.pokemon[index].replace_move(PokemonMoveIndex::M1, Choices::SPLASH);
+            side.pokemon[index].replace_move(PokemonMoveIndex::M2, Choices::TACKLE);
+        }
+    }
+    state
+}
+
+fn play_turn(
+    state: &mut State,
+    side_one_move: &MoveChoice,
+    side_two_move: &MoveChoice,
+) -> Vec<Instruction> {
+    let mut branches =
+        generate_instructions_with_state_assertion(state, side_one_move, side_two_move);
+    assert_eq!(1, branches.len());
+    let branch = branches.remove(0);
+    assert_eq!(100.0, branch.percentage);
+    state.apply_instructions(&branch.instruction_list);
+    branch.instruction_list
+}
+
+fn protect_streak_change(side_ref: SideReference, amount: i8) -> Instruction {
+    Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+        side_ref,
+        side_condition: PokemonSideCondition::Protect,
+        amount,
+    })
+}
+
+fn apply_protect(side_ref: SideReference) -> Instruction {
+    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+        side_ref,
+        volatile_status: PokemonVolatileStatus::PROTECT,
+    })
+}
+
+fn remove_protect(side_ref: SideReference) -> Instruction {
+    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+        side_ref,
+        volatile_status: PokemonVolatileStatus::PROTECT,
+    })
+}
+
+fn switch_to(
+    side_ref: SideReference,
+    previous_index: PokemonIndex,
+    next_index: PokemonIndex,
+) -> Instruction {
+    Instruction::Switch(SwitchInstruction {
+        side_ref,
+        previous_index,
+        next_index,
+    })
+}
+
+fn successful_protect() -> Vec<Instruction> {
+    vec![
+        apply_protect(SideReference::SideOne),
+        remove_protect(SideReference::SideOne),
+        protect_streak_change(SideReference::SideOne, 1),
+    ]
+}
+
+fn burn_side_to_one_hp(side: &mut Side) {
+    side.get_active().status = PokemonStatus::BURN;
+    side.get_active().hp = 1;
+}
+
+fn damage_one(side_ref: SideReference) -> Instruction {
+    Instruction::Damage(DamageInstruction {
+        side_ref,
+        damage_amount: 1,
+    })
+}
+
+#[test]
+fn test_replacement_of_a_fainted_protector_starts_without_its_streak() {
+    let mut state = protect_streak_state();
+    state.side_one.get_active().hp = 1;
+
+    assert_eq!(
+        successful_protect(),
+        play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH)
+    );
+    assert_eq!(
+        vec![damage_one(SideReference::SideOne)],
+        play_turn(&mut state, &STREAK_SPLASH, &STREAK_TACKLE)
+    );
+    assert_eq!(1, state.side_one.side_conditions.protect);
+
+    let replacement = play_turn(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    );
+    assert_eq!(
+        vec![
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+        ],
+        replacement
+    );
+    assert_eq!(0, state.side_one.side_conditions.protect);
+    state.reverse_instructions(&replacement);
+    assert_eq!(1, state.side_one.side_conditions.protect);
+    state.apply_instructions(&replacement);
+
+    assert_eq!(
+        successful_protect(),
+        play_turn(&mut state, &STREAK_PROTECT, &STREAK_TACKLE)
+    );
+}
+
+#[test]
+fn test_replacement_after_a_residual_knockout_starts_without_a_protect_streak() {
+    let mut state = protect_streak_state();
+
+    play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    burn_side_to_one_hp(&mut state.side_one);
+    assert_eq!(
+        vec![damage_one(SideReference::SideOne)],
+        play_turn(&mut state, &STREAK_SPLASH, &STREAK_SPLASH)
+    );
+
+    assert_eq!(
+        vec![
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &MoveChoice::None,
+        )
+    );
+    assert_eq!(
+        successful_protect(),
+        play_turn(&mut state, &STREAK_PROTECT, &STREAK_TACKLE)
+    );
+}
+
+#[test]
+fn test_protector_knocked_out_by_a_residual_in_the_same_turn_leaves_no_streak() {
+    let mut state = protect_streak_state();
+    state.side_one.side_conditions.protect = 1;
+    burn_side_to_one_hp(&mut state.side_one);
+
+    let branches =
+        generate_instructions_with_state_assertion(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![
+            StateInstructions {
+                percentage: 100.0 * (1.0 - CONSECUTIVE_PROTECT_CHANCE),
+                instruction_list: vec![damage_one(SideReference::SideOne)],
+            },
+            StateInstructions {
+                percentage: 100.0 * CONSECUTIVE_PROTECT_CHANCE,
+                instruction_list: vec![
+                    apply_protect(SideReference::SideOne),
+                    damage_one(SideReference::SideOne),
+                ],
+            },
+        ],
+        branches
+    );
+    state.apply_instructions(&branches[1].instruction_list);
+
+    assert_eq!(
+        vec![
+            remove_protect(SideReference::SideOne),
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &MoveChoice::None,
+        )
+    );
+}
+
+#[test]
+fn test_double_knockout_clears_both_protect_streaks() {
+    let mut state = protect_streak_state();
+    state.side_one.side_conditions.protect = 1;
+    state.side_two.side_conditions.protect = 2;
+    burn_side_to_one_hp(&mut state.side_one);
+    burn_side_to_one_hp(&mut state.side_two);
+
+    assert_eq!(
+        vec![
+            damage_one(SideReference::SideOne),
+            damage_one(SideReference::SideTwo),
+        ],
+        play_turn(&mut state, &STREAK_SPLASH, &STREAK_SPLASH)
+    );
+
+    assert_eq!(
+        vec![
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+            protect_streak_change(SideReference::SideTwo, -2),
+            switch_to(SideReference::SideTwo, PokemonIndex::P0, PokemonIndex::P1),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &MoveChoice::Switch(PokemonIndex::P1),
+        )
+    );
+    assert_eq!(0, state.side_one.side_conditions.protect);
+    assert_eq!(0, state.side_two.side_conditions.protect);
+}
+
+#[test]
+fn test_protect_streak_stays_with_the_pokemon_that_was_not_replaced() {
+    let mut state = protect_streak_state();
+    burn_side_to_one_hp(&mut state.side_two);
+
+    play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![switch_to(
+            SideReference::SideTwo,
+            PokemonIndex::P0,
+            PokemonIndex::P1
+        )],
+        play_turn(
+            &mut state,
+            &MoveChoice::None,
+            &MoveChoice::Switch(PokemonIndex::P1),
+        )
+    );
+    assert_eq!(1, state.side_one.side_conditions.protect);
+
+    let branches =
+        generate_instructions_with_state_assertion(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![
+            StateInstructions {
+                percentage: 100.0 * (1.0 - CONSECUTIVE_PROTECT_CHANCE),
+                instruction_list: vec![protect_streak_change(SideReference::SideOne, -1)],
+            },
+            StateInstructions {
+                percentage: 100.0 * CONSECUTIVE_PROTECT_CHANCE,
+                instruction_list: successful_protect(),
+            },
+        ],
+        branches
+    );
+}
+
+#[test]
+fn test_voluntary_switch_resets_the_protect_streak_at_the_end_of_the_turn() {
+    let mut state = protect_streak_state();
+
+    play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+            protect_streak_change(SideReference::SideOne, -1),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &STREAK_SPLASH,
+        )
+    );
+}
+
+#[test]
+fn test_protect_streak_is_not_inherited_when_the_switched_in_pokemon_faints_first() {
+    let mut state = protect_streak_state();
+    state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+
+    play_turn(&mut state, &STREAK_PROTECT, &STREAK_SPLASH);
+    assert_eq!(
+        vec![
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+            damage_one(SideReference::SideOne),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P1),
+            &STREAK_TACKLE,
+        )
+    );
+    assert_eq!(
+        vec![
+            protect_streak_change(SideReference::SideOne, -1),
+            switch_to(SideReference::SideOne, PokemonIndex::P1, PokemonIndex::P2),
+        ],
+        play_turn(
+            &mut state,
+            &MoveChoice::Switch(PokemonIndex::P2),
+            &MoveChoice::None,
+        )
+    );
+}
+
+fn save_side_two_move(new_choice: Choices, previous_choice: Choices) -> Instruction {
+    Instruction::SetSideTwoMoveSecondSwitchOutMove(SetSecondMoveSwitchOutMoveInstruction {
+        new_choice,
+        previous_choice,
+    })
+}
+
+#[test]
+fn test_pivot_moves_reset_the_protect_streak_at_the_end_of_the_turn() {
+    let baton_passing = Instruction::ToggleBatonPassing(ToggleBatonPassingInstruction {
+        side_ref: SideReference::SideOne,
+    });
+    let cases = [
+        (
+            Choices::UTURN,
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 55,
+            }),
+            vec![ToggleSideOneForceSwitch],
+        ),
+        (
+            Choices::BATONPASS,
+            baton_passing.clone(),
+            vec![ToggleSideOneForceSwitch, baton_passing],
+        ),
+    ];
+    for (pivot, first_instruction, switch_flags) in cases {
+        let mut state = protect_streak_state();
+        state
+            .side_one
+            .get_active()
+            .replace_move(PokemonMoveIndex::M3, pivot);
+        state.side_one.side_conditions.protect = 1;
+
+        assert_eq!(
+            vec![
+                first_instruction,
+                ToggleSideOneForceSwitch,
+                save_side_two_move(Choices::SPLASH, Choices::NONE),
+            ],
+            play_turn(
+                &mut state,
+                &MoveChoice::Move(PokemonMoveIndex::M3),
+                &STREAK_SPLASH,
+            ),
+            "{:?}",
+            pivot
+        );
+        assert_eq!(1, state.side_one.side_conditions.protect, "{:?}", pivot);
+
+        let mut expected = switch_flags;
+        expected.extend([
+            switch_to(SideReference::SideOne, PokemonIndex::P0, PokemonIndex::P1),
+            protect_streak_change(SideReference::SideOne, -1),
+        ]);
+        assert_eq!(
+            expected,
+            play_turn(
+                &mut state,
+                &MoveChoice::Switch(PokemonIndex::P1),
+                &STREAK_SPLASH,
+            ),
+            "{:?}",
+            pivot
+        );
+    }
 }
 
 #[test]
@@ -15833,6 +16211,161 @@ fn test_blizzard_in_hail() {
 }
 
 #[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_blizzard_cannot_miss_in_snow() {
+    let mut state = State::default();
+    state.weather.weather_type = Weather::SNOW;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::BLIZZARD,
+        Choices::SPLASH,
+    );
+
+    let damage = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: 86,
+    });
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 90.0,
+            instruction_list: vec![damage.clone()],
+        },
+        StateInstructions {
+            percentage: 10.0,
+            instruction_list: vec![
+                damage,
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideTwo,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::FREEZE,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_slush_rush_moves_first_in_snow() {
+    let mut state = State::default();
+    state.weather.weather_type = Weather::SNOW;
+    state.side_one.get_active().ability = Abilities::SLUSHRUSH;
+    state.side_one.get_active().speed = 60;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::TACKLE,
+        Choices::TACKLE,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 48,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 48,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_icebody_heals_in_snow() {
+    let mut state = State::default();
+    state.weather.weather_type = Weather::SNOW;
+    state.side_two.get_active().ability = Abilities::ICEBODY;
+    state.side_two.get_active().maxhp = 300;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![Instruction::Heal(HealInstruction {
+            side_ref: SideReference::SideTwo,
+            heal_amount: 18,
+        })],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+#[cfg(any(feature = "gen9", feature = "champions"))]
+fn test_cloud_nine_suppresses_slush_rush_blizzard_and_ice_body_in_snow() {
+    let mut state = State::default();
+    state.weather.weather_type = Weather::SNOW;
+    state.side_one.get_active().ability = Abilities::SLUSHRUSH;
+    state.side_one.get_active().speed = 60;
+    state.side_two.get_active().ability = Abilities::CLOUDNINE;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::BLIZZARD,
+        Choices::TACKLE,
+    );
+
+    let hit = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideOne,
+        damage_amount: 48,
+    });
+    let blizzard = Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: 86,
+    });
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 30.000002,
+            instruction_list: vec![hit.clone()],
+        },
+        StateInstructions {
+            percentage: 63.0,
+            instruction_list: vec![hit.clone(), blizzard.clone()],
+        },
+        StateInstructions {
+            percentage: 7.0,
+            instruction_list: vec![
+                hit,
+                blizzard,
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: SideReference::SideTwo,
+                    pokemon_index: PokemonIndex::P0,
+                    old_status: PokemonStatus::NONE,
+                    new_status: PokemonStatus::FREEZE,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+
+    state.side_one.get_active().ability = Abilities::ICEBODY;
+    state.side_one.get_active().hp = 50;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
 fn test_poisontype_using_toxic() {
     let mut state = State::default();
     state.side_one.get_active().types.0 = PokemonType::POISON;
@@ -16369,6 +16902,304 @@ fn test_uturn_user_surviving_pursuit_switches_before_the_end_of_the_turn() {
         ],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+fn pivot_against_burned_foe(pivot: Choices, foe_move: Choices, hp: i16, speed: i16) -> State {
+    let mut state = State::default();
+    let user = state.side_one.get_active();
+    user.hp = hp;
+    user.speed = speed;
+    user.replace_move(PokemonMoveIndex::M0, pivot);
+    let foe = state.side_two.get_active();
+    foe.speed = 100;
+    foe.status = PokemonStatus::BURN;
+    foe.replace_move(PokemonMoveIndex::M0, foe_move);
+    state
+}
+
+fn assert_fainted_pivot_user_is_replaced_after_the_turn(
+    mut state: State,
+    mut expected_turn: Vec<Instruction>,
+) {
+    expected_turn.push(Instruction::Damage(DamageInstruction {
+        side_ref: SideReference::SideTwo,
+        damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+    }));
+
+    let turn = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: expected_turn,
+    }];
+    assert_eq!(expected_instructions, turn);
+
+    state.apply_instructions(&turn[0].instruction_list);
+    assert_eq!(0, state.side_one.get_active_immutable().hp);
+    assert!(!state.side_one.force_switch);
+    assert_eq!(
+        Choices::NONE,
+        state.side_two.switch_out_move_second_saved_move
+    );
+    let (side_one_options, side_two_options) = state.get_all_options();
+    assert_eq!(5, side_one_options.len());
+    assert_eq!(vec![MoveChoice::None], side_two_options);
+
+    let replacement = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::None,
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![Instruction::Switch(SwitchInstruction {
+            side_ref: SideReference::SideOne,
+            previous_index: PokemonIndex::P0,
+            next_index: PokemonIndex::P1,
+        })],
+    }];
+    assert_eq!(expected_instructions, replacement);
+}
+
+#[test]
+fn test_uturn_user_fainting_to_rocky_helmet_is_replaced_after_the_turn() {
+    let mut state = pivot_against_burned_foe(Choices::UTURN, Choices::TACKLE, 10, 150);
+    state.side_two.get_active().item = Items::ROCKYHELMET;
+
+    assert_fainted_pivot_user_is_replaced_after_the_turn(
+        state,
+        vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 55,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: -10,
+            }),
+        ],
+    );
+}
+
+#[test]
+fn test_slower_uturn_user_fainting_to_rocky_helmet_is_replaced_after_the_turn() {
+    let mut state = pivot_against_burned_foe(Choices::UTURN, Choices::TACKLE, 34, 50);
+    state.side_two.get_active().item = Items::ROCKYHELMET;
+
+    assert_fainted_pivot_user_is_replaced_after_the_turn(
+        state,
+        vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 24,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 55,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: -10,
+            }),
+        ],
+    );
+}
+
+#[test]
+fn test_voltswitch_user_fainting_to_life_orb_is_replaced_after_the_turn() {
+    let mut state = pivot_against_burned_foe(Choices::VOLTSWITCH, Choices::TACKLE, 5, 150);
+    state.side_one.get_active().item = Items::LIFEORB;
+
+    assert_fainted_pivot_user_is_replaced_after_the_turn(
+        state,
+        vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 72,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: -5,
+            }),
+        ],
+    );
+}
+
+#[test]
+fn test_slower_voltswitch_user_fainting_to_life_orb_is_replaced_after_the_turn() {
+    let mut state = pivot_against_burned_foe(Choices::VOLTSWITCH, Choices::TACKLE, 29, 50);
+    state.side_one.get_active().item = Items::LIFEORB;
+
+    assert_fainted_pivot_user_is_replaced_after_the_turn(
+        state,
+        vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 24,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 72,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: -5,
+            }),
+        ],
+    );
+}
+
+#[test]
+fn test_uturn_user_fainting_to_rough_skin_is_replaced_after_the_turn() {
+    for ability in [Abilities::ROUGHSKIN, Abilities::IRONBARBS] {
+        let mut state = pivot_against_burned_foe(Choices::UTURN, Choices::TACKLE, 10, 150);
+        state.side_two.get_active().ability = ability;
+
+        assert_fainted_pivot_user_is_replaced_after_the_turn(
+            state,
+            vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 55,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 10,
+                }),
+            ],
+        );
+    }
+}
+
+#[test]
+fn test_side_two_uturn_user_fainting_to_rocky_helmet_does_not_request_a_switch() {
+    let mut state = pivot_against_burned_foe(Choices::UTURN, Choices::TACKLE, 10, 150);
+    state.side_two.get_active().item = Items::ROCKYHELMET;
+    std::mem::swap(&mut state.side_one, &mut state.side_two);
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 55,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideTwo,
+                heal_amount: -10,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn test_uturn_that_knocks_out_the_foe_and_its_user_requests_both_replacements() {
+    let mut state = pivot_against_burned_foe(Choices::UTURN, Choices::TACKLE, 10, 150);
+    let foe = state.side_two.get_active();
+    foe.hp = 20;
+    foe.item = Items::ROCKYHELMET;
+
+    let vec_of_instructions = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 20,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: -10,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, vec_of_instructions);
+
+    state.apply_instructions(&vec_of_instructions[0].instruction_list);
+    let (side_one_options, side_two_options) = state.get_all_options();
+    assert_eq!(5, side_one_options.len());
+    assert_eq!(5, side_two_options.len());
+}
+
+#[test]
+fn test_uturn_user_surviving_rocky_helmet_switches_before_the_foe_moves() {
+    let mut state = pivot_against_burned_foe(Choices::UTURN, Choices::TACKLE, 100, 150);
+    state.side_two.get_active().item = Items::ROCKYHELMET;
+
+    let pivot = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 55,
+            }),
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: -16,
+            }),
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::SetSideTwoMoveSecondSwitchOutMove(SetSecondMoveSwitchOutMoveInstruction {
+                new_choice: Choices::TACKLE,
+                previous_choice: Choices::NONE,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, pivot);
+
+    state.apply_instructions(&pivot[0].instruction_list);
+    let rest_of_turn = generate_instructions_with_state_assertion(
+        &mut state,
+        &MoveChoice::Switch(PokemonIndex::P1),
+        &MoveChoice::Move(PokemonMoveIndex::M0),
+    );
+
+    let expected_instructions = vec![StateInstructions {
+        percentage: 100.0,
+        instruction_list: vec![
+            Instruction::ToggleSideOneForceSwitch,
+            Instruction::Switch(SwitchInstruction {
+                side_ref: SideReference::SideOne,
+                previous_index: PokemonIndex::P0,
+                next_index: PokemonIndex::P1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideOne,
+                damage_amount: 24,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: (100.0 * BURN_RESIDUAL_DAMAGE_PCT) as i16,
+            }),
+        ],
+    }];
+    assert_eq!(expected_instructions, rest_of_turn);
 }
 
 #[test]
@@ -18421,6 +19252,104 @@ fn test_overcoat_vs_powder_move() {
         instruction_list: vec![],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
+}
+
+#[test]
+fn leech_seed_ignores_overcoat_but_not_grass_immunity() {
+    for (types, expected_hit) in [
+        ((PokemonType::BUG, PokemonType::STEEL), 90.0),
+        ((PokemonType::GRASS, PokemonType::TYPELESS), 0.0),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().item = Items::BLUNDERPOLICY;
+        let target = state.side_two.get_active();
+        target.ability = Abilities::OVERCOAT;
+        target.types = types;
+
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::LEECHSEED,
+            Choices::SPLASH,
+        );
+        let before = format!("{state:?}");
+        let seed = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+            side_ref: SideReference::SideTwo,
+            volatile_status: PokemonVolatileStatus::LEECHSEED,
+        });
+        let used_policy = Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: SideReference::SideOne,
+            current_item: Items::BLUNDERPOLICY,
+            new_item: Items::NONE,
+        });
+        let mut hit = 0.0;
+        for branch in branches {
+            state.apply_instructions(&branch.instruction_list);
+            if branch.instruction_list.contains(&seed) {
+                hit += branch.percentage;
+            }
+            assert!(expected_hit > 0.0 || !branch.instruction_list.contains(&used_policy));
+            state.reverse_instructions(&branch.instruction_list);
+            assert_eq!(format!("{state:?}"), before);
+        }
+        assert!((hit - expected_hit).abs() < 1e-3);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn armor_cannon_lowers_the_users_defenses_only_on_a_hit() {
+    let expected = [
+        BoostInstruction {
+            side_ref: SideReference::SideOne,
+            stat: PokemonBoostableStat::Defense,
+            amount: -1,
+        },
+        BoostInstruction {
+            side_ref: SideReference::SideOne,
+            stat: PokemonBoostableStat::SpecialDefense,
+            amount: -1,
+        },
+    ];
+    for (reply, should_hit) in [(Choices::SPLASH, true), (Choices::PROTECT, false)] {
+        let mut state = State::default();
+        state.side_two.get_active().hp = 200;
+        state.side_two.get_active().maxhp = 200;
+        state.side_one.accuracy_boost = -1;
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::ARMORCANNON,
+            reply,
+        );
+
+        let before = format!("{state:?}");
+        let mut hit_seen = false;
+        let mut miss_seen = false;
+        for branch in branches {
+            let hit = branch.instruction_list.iter().any(|instruction| {
+                matches!(instruction, Instruction::Damage(hit) if hit.side_ref == SideReference::SideTwo)
+            });
+            let boosts: Vec<_> = branch
+                .instruction_list
+                .iter()
+                .filter_map(|instruction| match instruction {
+                    Instruction::Boost(boost) => Some(boost),
+                    _ => None,
+                })
+                .collect();
+            if hit {
+                assert_eq!(boosts, expected.iter().collect::<Vec<_>>());
+            } else {
+                assert!(boosts.is_empty());
+            }
+            hit_seen |= hit;
+            miss_seen |= !hit;
+            state.apply_instructions(&branch.instruction_list);
+            state.reverse_instructions(&branch.instruction_list);
+            assert_eq!(format!("{state:?}"), before);
+        }
+        assert_eq!(hit_seen, should_hit);
+        assert!(miss_seen);
+    }
 }
 
 #[test]

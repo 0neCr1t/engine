@@ -1700,6 +1700,10 @@ impl State {
             && s2_active.ability != Abilities::CLOUDNINE
     }
 
+    pub(crate) fn hail_or_snow_is_active(&self) -> bool {
+        self.weather_is_active(&Weather::HAIL) || self.weather_is_active(&Weather::SNOW)
+    }
+
     fn _state_contains_any_move(&self, moves: &[Choices]) -> bool {
         for s in [&self.side_one, &self.side_two] {
             for pkmn in s.pokemon.into_iter() {

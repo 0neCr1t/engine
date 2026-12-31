@@ -50,6 +50,9 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+  A pivot move asks for its switch after the damage that its own user takes from
+  Rough Skin, Rocky Helmet or Life Orb. If the user faints, the foe still acts,
+  the turn ends, and then the user's side chooses a replacement.
   A Pokémon that Pursuit knocks out while it leaves with a pivot move does not
   switch: the turn ends, and then its side chooses a replacement. Pursuit does not
   intercept Baton Pass or Shed Tail: it hits the replacement with its normal power.
@@ -85,6 +88,10 @@ PP" row in
   possible leads each. The order of the reserves does not matter.
 - `State::default()` gives side two's active Pokémon one more point of Speed.
   Many tests depend on this to have a fixed turn order.
+- The Protect streak belongs to the Pokémon, but the state keeps it in the side
+  conditions (per slot in doubles). It is reset at the end of a turn without a
+  stalling move. From gen4, it is also reset when the replacement of a fainted
+  Pokémon comes in; until then the state can still carry the old count.
 
 ## Damage and hits
 
