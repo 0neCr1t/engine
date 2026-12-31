@@ -9,7 +9,8 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain,
 };
 use poke_engine::instruction::{
-    ChangeSideConditionInstruction, Instruction, StateInstructions, SwitchInstruction,
+    ApplyVolatileStatusInstruction, ChangeSideConditionInstruction, Instruction,
+    RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -292,7 +293,7 @@ fn gen4_weather_priority_overrides_intimidate_speed() {
 ))]
 #[test]
 fn terrain_set_on_entry_activates_the_existing_partners_seed() {
-    use poke_engine::instruction::{ApplyVolatileStatusInstruction, ChangeItemInstruction};
+    use poke_engine::instruction::ChangeItemInstruction;
     use poke_engine::state::SideReference;
 
     for (boost, gas, embargo) in [
@@ -368,7 +369,7 @@ fn terrain_set_on_entry_activates_the_existing_partners_seed() {
 
 #[test]
 fn ally_knock_off_triggers_unburden_only_without_neutralizing_gas() {
-    use poke_engine::instruction::{ApplyVolatileStatusInstruction, ChangeItemInstruction};
+    use poke_engine::instruction::ChangeItemInstruction;
     use poke_engine::state::SideReference;
 
     for gas in [false, true] {
@@ -797,7 +798,7 @@ fn switches_during_the_turn_still_reset_the_protect_streak_at_its_end() {
     let marked_entry_and_both_streaks_end = [
         Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: SideReference::SideOne,
-            volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            volatile_status: Volatile::NEWLYSWITCHED,
         }),
         Instruction::SwapSlots(SideReference::SideOne),
         protect_streak_change(-1),
@@ -805,7 +806,7 @@ fn switches_during_the_turn_still_reset_the_protect_streak_at_its_end() {
         protect_streak_change(-1),
         Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
             side_ref: SideReference::SideOne,
-            volatile_status: PokemonVolatileStatus::NEWLYSWITCHED,
+            volatile_status: Volatile::NEWLYSWITCHED,
         }),
     ];
     let mut state = protecting_battle();
