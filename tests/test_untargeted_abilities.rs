@@ -568,6 +568,36 @@ mod gen4_and_later {
     }
 
     #[test]
+    #[cfg(any(feature = "gen7", feature = "gen8", feature = "gen9"))]
+    fn fixed_damage_moves_still_consume_cell_battery() {
+        for fixed_damage_move in [Choices::SUPERFANG, Choices::ENDEAVOR] {
+            let galvanized = |item| {
+                let mut state = holder(fixed_damage_move, Abilities::NONE, item);
+                state.side_one.get_active().ability = Abilities::GALVANIZE;
+                state.side_one.get_active().hp = 20;
+                state
+            };
+            let plain = branches(&mut galvanized(Items::NONE));
+
+            let actual = branches(&mut galvanized(Items::CELLBATTERY));
+
+            assert_ne!(actual, plain);
+            for branch in actual {
+                let hit = branch
+                    .instruction_list
+                    .iter()
+                    .any(|instruction| matches!(instruction, Instruction::Damage(_)));
+                assert_eq!(
+                    branch
+                        .instruction_list
+                        .contains(&defender_uses(Items::CELLBATTERY)),
+                    hit
+                );
+            }
+        }
+    }
+
+    #[test]
     #[cfg(not(feature = "gen4"))]
     fn damaging_moves_still_let_stench_flinch() {
         let mut state = holder(Choices::TACKLE, Abilities::NONE, Items::NONE);
