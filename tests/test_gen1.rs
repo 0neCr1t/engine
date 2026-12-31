@@ -7,9 +7,10 @@ use poke_engine::engine::generate_instructions::{
 use poke_engine::engine::state::{MoveChoice, PokemonVolatileStatus};
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, BoostInstruction, ChangeDamageDealtDamageInstruction,
-    ChangeSideConditionInstruction, ChangeStatusInstruction, DamageInstruction,
-    DecrementRestTurnsInstruction, HealInstruction, Instruction, RemoveVolatileStatusInstruction,
-    SetSleepTurnsInstruction, StateInstructions, SwitchInstruction,
+    ChangeSideConditionInstruction, ChangeStatusInstruction,
+    ChangeVolatileStatusDurationInstruction, DamageInstruction, DecrementRestTurnsInstruction,
+    HealInstruction, Instruction, RemoveVolatileStatusInstruction, SetSleepTurnsInstruction,
+    StateInstructions, SwitchInstruction,
 };
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -2097,16 +2098,30 @@ fn test_residuals_after_hurting_itself_cancel_the_slower_action() {
         .insert(PokemonVolatileStatus::CONFUSION);
 
     let branches = generate_with_round_trip(&mut state, Choices::SPLASH, Choices::SWORDSDANCE);
+    let one_more_attempt =
+        Instruction::ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status: PokemonVolatileStatus::CONFUSION,
+            amount: 1,
+        });
 
     assert_eq!(
         vec![
             StateInstructions {
                 percentage: 50.0,
-                instruction_list: vec![damage_side_one(35), damage_side_one(5)],
+                instruction_list: vec![
+                    one_more_attempt.clone(),
+                    damage_side_one(35),
+                    damage_side_one(5)
+                ],
             },
             StateInstructions {
                 percentage: 50.0,
-                instruction_list: vec![damage_side_one(6), boost_side_two_attack()],
+                instruction_list: vec![
+                    one_more_attempt,
+                    damage_side_one(6),
+                    boost_side_two_attack()
+                ],
             },
         ],
         branches

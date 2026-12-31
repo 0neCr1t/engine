@@ -3,7 +3,10 @@ use crate::define_enum_with_from_str;
 use crate::engine::abilities::Abilities;
 use crate::engine::items::Items;
 use crate::engine::state::{PokemonVolatileStatus, Terrain, Weather};
-use crate::instruction::{BoostInstruction, EnableMoveInstruction, Instruction};
+use crate::instruction::{
+    BoostInstruction, ChangeVolatileStatusDurationInstruction, EnableMoveInstruction, Instruction,
+    RemoveVolatileStatusInstruction, StateInstructions,
+};
 use crate::pokemon::PokemonName;
 use std::ops::{Index, IndexMut};
 use std::str::FromStr;
@@ -19,14 +22,27 @@ pub(crate) fn reset_yawn_duration(
     side_ref: SideReference,
     instructions: &mut Vec<Instruction>,
 ) {
-    use crate::instruction::ChangeVolatileStatusDurationInstruction;
+    reset_volatile_duration(
+        duration,
+        PokemonVolatileStatus::YAWN,
+        side_ref,
+        instructions,
+    );
+}
+
+fn reset_volatile_duration(
+    duration: &mut i8,
+    volatile_status: PokemonVolatileStatus,
+    side_ref: SideReference,
+    instructions: &mut Vec<Instruction>,
+) {
     let mut remaining = -i16::from(*duration);
     loop {
         let amount = remaining.clamp(-127, 127) as i8;
         instructions.push(Instruction::ChangeVolatileStatusDuration(
             ChangeVolatileStatusDurationInstruction {
                 side_ref,
-                volatile_status: PokemonVolatileStatus::YAWN,
+                volatile_status,
                 amount,
             },
         ));
@@ -35,6 +51,23 @@ pub(crate) fn reset_yawn_duration(
         if remaining == 0 {
             break;
         }
+    }
+}
+
+const MAX_CONFUSION_ATTEMPTS: i8 = 5;
+
+pub(crate) fn reset_confusion_duration(
+    duration: &mut i8,
+    side_ref: SideReference,
+    instructions: &mut Vec<Instruction>,
+) {
+    if *duration != 0 {
+        reset_volatile_duration(
+            duration,
+            PokemonVolatileStatus::CONFUSION,
+            side_ref,
+            instructions,
+        );
     }
 }
 
@@ -2308,6 +2341,59 @@ impl State {
             SideReference::SideOne => self.side_one.get_active().moves[move_index].pp += amount,
             SideReference::SideTwo => self.side_two.get_active().moves[move_index].pp += amount,
         }
+    }
+
+    pub(crate) fn count_confused_attempt(
+        &mut self,
+        side_ref: SideReference,
+        incoming_instructions: &mut StateInstructions,
+    ) -> Option<StateInstructions> {
+        let side = self.get_side(&side_ref);
+        let attempts = &mut side.volatile_status_durations.confusion;
+        if *attempts < 0 {
+            reset_confusion_duration(
+                attempts,
+                side_ref,
+                &mut incoming_instructions.instruction_list,
+            );
+        }
+
+        let mut confusion_ended = None;
+        if *attempts > 0 {
+            let chance_to_end = 1.0 / (MAX_CONFUSION_ATTEMPTS - *attempts).max(1) as f32;
+            let mut ended = incoming_instructions.clone();
+            ended.update_percentage(chance_to_end);
+            reset_confusion_duration(&mut attempts.clone(), side_ref, &mut ended.instruction_list);
+            ended
+                .instruction_list
+                .push(Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref,
+                        volatile_status: PokemonVolatileStatus::CONFUSION,
+                    },
+                ));
+            if chance_to_end == 1.0 {
+                *attempts = 0;
+                side.volatile_statuses
+                    .remove(&PokemonVolatileStatus::CONFUSION);
+                *incoming_instructions = ended;
+                return None;
+            }
+            incoming_instructions.update_percentage(1.0 - chance_to_end);
+            confusion_ended = Some(ended);
+        }
+
+        *attempts += 1;
+        incoming_instructions
+            .instruction_list
+            .push(Instruction::ChangeVolatileStatusDuration(
+                ChangeVolatileStatusDurationInstruction {
+                    side_ref,
+                    volatile_status: PokemonVolatileStatus::CONFUSION,
+                    amount: 1,
+                },
+            ));
+        confusion_ended
     }
 
     pub fn apply_instructions(&mut self, instructions: &Vec<Instruction>) {
