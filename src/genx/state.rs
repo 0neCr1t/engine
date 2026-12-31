@@ -1670,6 +1670,13 @@ impl State {
         }
     }
 
+    fn singles_weather_is_suppressed(&self) -> bool {
+        [&self.side_one, &self.side_two].iter().any(|side| {
+            let active = side.get_active_immutable();
+            active.hp > 0 && matches!(active.ability, Abilities::AIRLOCK | Abilities::CLOUDNINE)
+        })
+    }
+
     pub fn get_weather(&self) -> Weather {
         if self.weather.turns_remaining == 0 {
             return Weather::NONE;
@@ -1682,13 +1689,7 @@ impl State {
                 self.weather.weather_type
             };
         }
-        let s1_active = self.side_one.get_active_immutable();
-        let s2_active = self.side_two.get_active_immutable();
-        if s1_active.ability == Abilities::AIRLOCK
-            || s1_active.ability == Abilities::CLOUDNINE
-            || s2_active.ability == Abilities::AIRLOCK
-            || s2_active.ability == Abilities::CLOUDNINE
-        {
+        if self.singles_weather_is_suppressed() {
             Weather::NONE
         } else {
             self.weather.weather_type
@@ -1700,13 +1701,7 @@ impl State {
         if is_doubles_state(self) {
             return &self.weather.weather_type == weather && !weather_suppressed(self);
         }
-        let s1_active = self.side_one.get_active_immutable();
-        let s2_active = self.side_two.get_active_immutable();
-        &self.weather.weather_type == weather
-            && s1_active.ability != Abilities::AIRLOCK
-            && s1_active.ability != Abilities::CLOUDNINE
-            && s2_active.ability != Abilities::AIRLOCK
-            && s2_active.ability != Abilities::CLOUDNINE
+        &self.weather.weather_type == weather && !self.singles_weather_is_suppressed()
     }
 
     pub(crate) fn hail_or_snow_is_active(&self) -> bool {
