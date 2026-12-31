@@ -13,11 +13,23 @@ from Showdown.
 Tables copied from Showdown data are distributed under its MIT license, in
 [data/showdown-license.txt](../data/showdown-license.txt).
 
+## src/gen2/generate_instructions.rs and src/gen3/generate_instructions.rs
+
+| Function | Sources |
+| --- | --- |
+| `before_move` | `data/mods/gen2/scripts.ts:199-203`, `data/mods/gen3/scripts.ts:391-401`, `data/mods/gen4/moves.ts:1040-1056`, `sim/battle.ts:1324-1332` |
+
 ## src/gen1/damage_calc.rs
 
 | Function | Sources |
 | --- | --- |
 | `calculate_damage` | `data/mods/gen1/moves.ts:561-565,716-720,898-902`, `data/mods/gen1/scripts.ts:775-787`, `data/moves.ts:18472-18474` |
+
+## src/gen2/damage_calc.rs
+
+| Function | Sources |
+| --- | --- |
+| `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
 
 ## src/genx/abilities.rs
 
@@ -67,6 +79,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
+
+## tests/test_gen2_gen3_protect.rs
+
+| Function | Sources |
+| --- | --- |
+| `protect_blocks_move_specific_effects` | `data/mods/gen4/moves.ts:1040-1056`, `data/moves.ts:4801,12744,13141,14707,16004,18479,19880` |
+| `move_specific_effects_still_resolve_without_protect` | `data/mods/gen4/moves.ts:1103-1120`, `data/moves.ts:4790-4804,12735-12746,13133-13149,15995-16006,18468-18481,19872-19904` |
 
 ## tests/doubles_common/mod.rs
 
@@ -416,3 +435,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_seismic_toss_breaks_a_weak_substitute_without_hurting_its_owner` | `data/mods/gen1/moves.ts:716-720,835-895` |
 | `test_fixed_damage_misses_a_digging_target` | `data/mods/gen1/conditions.ts:318-327` |
 | `test_counter_returns_twice_the_seismic_toss_damage` | `data/mods/gen1/moves.ts:146-230`, `sim/battle.ts:2164-2169` |
+
+## tests/test_gen2.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_crit_keeps_stat_stages_only_when_attack_stage_is_higher` | `data/mods/gen2/scripts.ts:586-600` |
+| `test_crit_ignores_burn_and_screens_only_when_it_ignores_stat_stages` | `data/mods/gen2/scripts.ts:35-40,46-54,586-600` |
