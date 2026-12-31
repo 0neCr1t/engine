@@ -764,8 +764,24 @@ mod doubles {
         };
         if doubles_item_active(state, *position) {
             focused(state, position, ins, |state, side, ins| {
-                if apply_boost_focused(state, &stat, &1, &side, &side, ins) {
-                    consume_focused(state, side, ins);
+                let boosted = apply_boost_focused(state, &stat, &1, &side, &side, ins);
+                consume_focused(state, side, ins);
+                if effective_ability_at(state, &slot(side)) == Abilities::UNBURDEN
+                    && !state
+                        .get_side_immutable(&side)
+                        .volatile_statuses
+                        .contains(&PokemonVolatileStatus::UNBURDEN)
+                {
+                    push_and_apply(
+                        state,
+                        ins,
+                        Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                            side_ref: side,
+                            volatile_status: PokemonVolatileStatus::UNBURDEN,
+                        }),
+                    );
+                }
+                if boosted {
                     ability_opportunist_on_boosts(state, &side, &[(stat, 1)], ins);
                 }
             });

@@ -50,6 +50,9 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+  A pivot move asks for its switch after the damage that its own user takes from
+  Rough Skin, Rocky Helmet or Life Orb. If the user faints, the foe still acts,
+  the turn ends, and then the user's side chooses a replacement.
   A Pokémon that Pursuit knocks out while it leaves with a pivot move does not
   switch: the turn ends, and then its side chooses a replacement. Pursuit does not
   intercept Baton Pass or Shed Tail: it hits the replacement with its normal power.

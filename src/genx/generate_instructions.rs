@@ -3932,8 +3932,9 @@ fn move_has_no_effect(
         }
     }
 
-    #[cfg(not(any(feature = "gen4", feature = "gen5")))]
-    if choice.flags.powder
+    let grass_is_immune = choice.move_id == Choices::LEECHSEED
+        || (cfg!(not(any(feature = "gen4", feature = "gen5"))) && choice.flags.powder);
+    if grass_is_immune
         && choice.target == MoveTarget::Opponent
         && defender.has_type(&PokemonType::GRASS)
     {
@@ -5266,7 +5267,21 @@ pub(crate) fn get_effective_speed(state: &State, side_reference: &SideReference)
                 .volatile_statuses
                 .contains(&PokemonVolatileStatus::UNBURDEN) =>
         {
-            boosted_speed *= 2.0
+            #[cfg(feature = "doubles")]
+            let unburden_applies = !is_doubles_state(state)
+                || (active_pkmn.item == Items::NONE
+                    && effective_ability_at(
+                        state,
+                        &BattlePosition {
+                            side: *side_reference,
+                            slot: 0,
+                        },
+                    ) == Abilities::UNBURDEN);
+            #[cfg(not(feature = "doubles"))]
+            let unburden_applies = true;
+            if unburden_applies {
+                boosted_speed *= 2.0;
+            }
         }
         Abilities::QUICKFEET if active_pkmn.status != PokemonStatus::NONE => boosted_speed *= 1.5,
         _ => {}
@@ -8573,23 +8588,6 @@ fn run_move<const STRUGGLE: bool>(
         return;
     }
 
-    #[cfg(not(feature = "doubles"))]
-    let defer_pivot = false;
-    #[cfg(feature = "doubles")]
-    let defer_pivot = is_doubles_state(state);
-
-    if choice.flags.pivot && !defer_pivot {
-        apply_pivot_instructions(
-            state,
-            attacking_side,
-            choice,
-            defender_choice,
-            &mut instructions,
-            true,
-        );
-    }
-
-    #[cfg(feature = "doubles")]
     let start_len = final_instructions.len();
     if state
         .get_side_immutable(&attacking_side.get_other_side())
@@ -8615,8 +8613,7 @@ fn run_move<const STRUGGLE: bool>(
         final_instructions.push(instructions);
     }
 
-    #[cfg(feature = "doubles")]
-    if choice.flags.pivot && defer_pivot {
+    if choice.flags.pivot {
         for branch in final_instructions[start_len..].iter_mut() {
             state.apply_instructions(&branch.instruction_list);
             if state
