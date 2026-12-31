@@ -79,12 +79,23 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
+| `immune_to_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/mods/gen4/abilities.ts:259-268`, `sim/pokemon.ts:1691-1692` |
 
 ## src/genx/items.rs
 
 | Function | Sources |
 | --- | --- |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
+| `item_end_of_turn` | `data/items.ts:2163-2165,6377-6379`, `sim/pokemon.ts:1691-1692` |
+
+## tests/test_battle_mechanics.rs
+
+| Function | Sources |
+| --- | --- |
+| `test_status_orbs_do_not_overwrite_existing_status` | `data/items.ts:2163-2165,6377-6379`, `sim/pokemon.ts:1691-1692` |
+| `test_inactive_leafguard_and_shields_down_do_not_replace_a_status` | `data/abilities.ts:2293-2306,4267-4279`, `data/moves.ts:21154-21158`, `sim/pokemon.ts:1691-1692` |
+| `test_inactive_leafguard_and_shields_down_keep_other_status_immunities` | `data/moves.ts:12180-12186,15598-15609,18348-18351`, `sim/pokemon.ts:2299-2319` |
+| `test_leafguard_blocks_status_in_sun_and_harsh_sun` | `data/abilities.ts:2293-2300` |
 
 ## tests/test_gen2_gen3_protect.rs
 
