@@ -25687,6 +25687,145 @@ fn test_pechaberry_cures_toxic() {
     assert_status_cure_berry(Items::PECHABERRY, PokemonStatus::TOXIC);
 }
 
+fn assert_branches_reverse(state: &mut State, branches: &[StateInstructions]) {
+    let before = format!("{:?}", state);
+    for branch in branches {
+        state.apply_instructions(&branch.instruction_list);
+        state.reverse_instructions(&branch.instruction_list);
+        assert_eq!(format!("{:?}", state), before);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn test_wind_rider_is_immune_to_blizzard_and_air_cutter() {
+    for attack in [Choices::BLIZZARD, Choices::AIRCUTTER] {
+        let mut state = State::default();
+        state.side_two.get_active().ability = Abilities::WINDRIDER;
+
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, Choices::SPLASH);
+
+        let expected_instructions = vec![StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideTwo,
+                stat: PokemonBoostableStat::Attack,
+                amount: 1,
+            })],
+        }];
+        assert_eq!(expected_instructions, vec_of_instructions);
+        assert_branches_reverse(&mut state, &vec_of_instructions);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn test_sharpness_boosts_air_cutter_and_fury_cutter() {
+    for (attack, damage_amount) in [(Choices::AIRCUTTER, 71), (Choices::FURYCUTTER, 48)] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = Abilities::SHARPNESS;
+        state.side_two.get_active().hp = 200;
+        state.side_two.get_active().maxhp = 200;
+
+        let vec_of_instructions =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, Choices::SPLASH);
+
+        let expected_instructions = vec![
+            StateInstructions {
+                percentage: 5.000001,
+                instruction_list: vec![],
+            },
+            StateInstructions {
+                percentage: 95.0,
+                instruction_list: vec![Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount,
+                })],
+            },
+        ];
+        assert_eq!(expected_instructions, vec_of_instructions);
+        assert_branches_reverse(&mut state, &vec_of_instructions);
+    }
+}
+
+#[test]
+fn test_swagger_accuracy_follows_the_generation() {
+    let (miss_chance, hit_chance) =
+        if cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6")) {
+            (10.000002, 90.0)
+        } else {
+            (14.999998, 85.0)
+        };
+    let mut state = State::default();
+    state.side_two.get_active().speed = 200;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SWAGGER,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: miss_chance,
+            instruction_list: vec![],
+        },
+        StateInstructions {
+            percentage: hit_chance,
+            instruction_list: vec![
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: SideReference::SideTwo,
+                    volatile_status: PokemonVolatileStatus::CONFUSION,
+                }),
+                Instruction::Boost(BoostInstruction {
+                    side_ref: SideReference::SideTwo,
+                    stat: PokemonBoostableStat::Attack,
+                    amount: 2,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+    assert_branches_reverse(&mut state, &vec_of_instructions);
+}
+
+#[test]
+fn test_take_down_recoil_is_a_quarter_of_the_damage() {
+    let mut state = State::default();
+    state.side_one.get_active().attack = 151;
+    state.side_two.get_active().hp = 500;
+    state.side_two.get_active().maxhp = 500;
+
+    let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::TAKEDOWN,
+        Choices::SPLASH,
+    );
+
+    let expected_instructions = vec![
+        StateInstructions {
+            percentage: 14.999998,
+            instruction_list: vec![],
+        },
+        StateInstructions {
+            percentage: 85.0,
+            instruction_list: vec![
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 160,
+                }),
+                Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideOne,
+                    damage_amount: 40,
+                }),
+            ],
+        },
+    ];
+    assert_eq!(expected_instructions, vec_of_instructions);
+    assert_branches_reverse(&mut state, &vec_of_instructions);
+}
+
 #[test]
 fn test_sheer_force_leaves_moves_without_secondary_effects_unchanged() {
     let instructions = |ability: Abilities, move_id: Choices| {
