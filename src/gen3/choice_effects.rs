@@ -1,6 +1,6 @@
 use super::abilities::Abilities;
 use super::generate_instructions::add_remove_status_instructions;
-use super::items::Items;
+use super::items::{lock_received_choice_item, release_choice_lock, Items};
 use super::state::{PokemonVolatileStatus, Weather};
 use crate::choices::{Boost, Choice, Choices, Heal, MoveCategory, MoveTarget, StatBoosts};
 use crate::instruction::{
@@ -207,13 +207,20 @@ pub fn choice_after_damage_hit(
                 && defender_active.item != Items::NONE
                 && !hit_sub
             {
+                let defender_item = defender_active.item;
                 let instruction = Instruction::ChangeItem(ChangeItemInstruction {
                     side_ref: attacking_side_ref.get_other_side(),
-                    current_item: defender_active.item,
+                    current_item: defender_item,
                     new_item: Items::NONE,
                 });
                 instructions.instruction_list.push(instruction);
                 defender_active.item = Items::NONE;
+                release_choice_lock(
+                    state,
+                    &attacking_side_ref.get_other_side(),
+                    defender_item,
+                    instructions,
+                );
             }
         }
         Choices::THIEF => {
@@ -241,6 +248,14 @@ pub fn choice_after_damage_hit(
                 });
                 instructions.instruction_list.push(instruction);
                 attacker_active.item = defender_item;
+
+                release_choice_lock(
+                    state,
+                    &attacking_side_ref.get_other_side(),
+                    defender_item,
+                    instructions,
+                );
+                lock_received_choice_item(state, attacking_side_ref, choice, instructions);
             }
         }
         _ => {}
@@ -654,6 +669,14 @@ pub fn choice_special_effect(
             instructions
                 .instruction_list
                 .push(change_defender_item_instruction);
+            release_choice_lock(state, attacking_side_ref, attacker_item, instructions);
+            release_choice_lock(
+                state,
+                &attacking_side_ref.get_other_side(),
+                defender_item,
+                instructions,
+            );
+            lock_received_choice_item(state, attacking_side_ref, choice, instructions);
         }
         Choices::SUNNYDAY => {
             if state.weather.weather_type != Weather::SUN {

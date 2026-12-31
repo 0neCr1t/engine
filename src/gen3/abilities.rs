@@ -306,6 +306,7 @@ pub fn ability_on_switch_in(
                 &-1,
                 side_ref,
                 &side_ref.get_other_side(),
+                false,
                 instructions,
             );
         }

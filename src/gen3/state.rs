@@ -307,16 +307,8 @@ impl Pokemon {
         }
     }
 
-    pub fn immune_to_stats_lowered_by_opponent(
-        &self,
-        stat: &PokemonBoostableStat,
-        volatiles: &VolatileStatusBitset,
-    ) -> bool {
+    pub fn immune_to_stats_lowered_by_opponent(&self, stat: &PokemonBoostableStat) -> bool {
         if [Abilities::CLEARBODY, Abilities::WHITESMOKE].contains(&self.ability) {
-            return true;
-        }
-
-        if volatiles.contains(&PokemonVolatileStatus::SUBSTITUTE) {
             return true;
         }
 

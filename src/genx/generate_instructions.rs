@@ -2421,13 +2421,8 @@ fn generate_instructions_from_damage(
                     .instruction_list
                     .push(damage_instruction);
 
-                #[cfg(feature = "doubles")]
-                let opposing_attacker = !choice.ally_target;
-                #[cfg(not(feature = "doubles"))]
-                let opposing_attacker = true;
-
                 if knocked_out
-                    && opposing_attacker
+                    && !defer_effects
                     && defending_side
                         .volatile_statuses
                         .contains(&PokemonVolatileStatus::DESTINYBOND)
@@ -3700,12 +3695,15 @@ fn run_doubles_hit_rolls(
                     let mut total = total;
                     if per_hit_contact && !dealt.hit_sub && dealt.amount > 0 {
                         state.apply_instructions(&hit.instruction_list);
+                        let user_destiny_bonded =
+                            knocked_out_destiny_bond_foe(state, side_ref, &choice);
                         total.ally_cotton_down_triggers += u8::from(run_doubles_damaging_hit(
                             state,
                             &choice,
                             side_ref,
                             dealt.amount,
                             reactive_items,
+                            user_destiny_bonded,
                             &mut hit,
                         ));
                         state.reverse_instructions(&hit.instruction_list);
@@ -3876,10 +3874,25 @@ pub(crate) fn doubles_hit_secondaries(
 }
 
 #[cfg(feature = "doubles")]
+pub(crate) fn knocked_out_destiny_bond_foe(
+    state: &State,
+    side_ref: SideReference,
+    choice: &Choice,
+) -> bool {
+    let foe = state.get_side_immutable(&side_ref.get_other_side());
+    !choice.ally_target
+        && foe.get_active_immutable().hp == 0
+        && foe
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::DESTINYBOND)
+}
+
+#[cfg(feature = "doubles")]
 pub(crate) fn doubles_damaging_hit(
     state: &mut State,
     side_ref: SideReference,
     impact: &DoublesImpact,
+    user_destiny_bonded: bool,
     ins: &mut StateInstructions,
 ) -> bool {
     run_doubles_damaging_hit(
@@ -3888,6 +3901,7 @@ pub(crate) fn doubles_damaging_hit(
         side_ref,
         impact.hp_damage,
         impact.reactive_items,
+        user_destiny_bonded,
         ins,
     )
 }
@@ -3899,6 +3913,7 @@ fn run_doubles_damaging_hit(
     side_ref: SideReference,
     hp_damage: i16,
     reactive_items: HitItems,
+    user_destiny_bonded: bool,
     ins: &mut StateInstructions,
 ) -> bool {
     let foe_ref = side_ref.get_other_side();
@@ -3906,6 +3921,7 @@ fn run_doubles_damaging_hit(
     let user = state.get_side_immutable(&side_ref).get_active_immutable();
     if user.hp > 0 || cfg!(feature = "champions") {
         let mut choice = choice.clone();
+        choice.user_destiny_bonded = user_destiny_bonded;
         let target_ability = state
             .get_side_immutable(&foe_ref)
             .get_active_immutable()

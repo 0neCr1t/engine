@@ -1066,6 +1066,7 @@ pub fn before_move(
                 target: MoveTarget::User,
                 volatile_status: charge_volatile_status,
             });
+            choice.add_charge_turn_boost();
         }
     }
     if defending_side
@@ -1397,11 +1398,7 @@ pub fn generate_instructions_from_move(
         return;
     }
 
-    if !choice.first_move && defender_choice.flags.drag {
-        final_instructions.push(incoming_instructions);
-        return;
-    }
-
+    let first_move = choice.first_move;
     state.apply_instructions(&incoming_instructions.instruction_list);
 
     let side = state.get_side_immutable(&attacking_side);
@@ -1421,6 +1418,9 @@ pub fn generate_instructions_from_move(
             }
             _ => panic!("Encore should not be active when last used move is not a move"),
         }
+    }
+    if first_move {
+        choice.flags.drag = false;
     }
 
     if !choice.first_move
