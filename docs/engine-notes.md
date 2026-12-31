@@ -50,6 +50,9 @@ PP" row in
 - The normal order is switches, Terastallization and Mega Evolution, then moves.
   When Pursuit hits a switching foe, its user transforms first, Pursuit resolves,
   and then the foe switches.
+- When both moves have the same priority and Speed, each order gets half of the
+  probability. Resolving a move changes its `Choice`, so each order starts from
+  its own copy.
 - When both sides Mega Evolve with the same Speed, side two goes first. The
   engine does not branch on this tie.
 
