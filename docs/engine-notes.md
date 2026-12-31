@@ -189,16 +189,22 @@ Gen2:
 
 ## Expectiminimax
 
-- A finished battle scores `±(10000 + 100 * depth) + evaluation / 100`, where
-  `depth` is the number of levels left to search and is 0 at the horizon. The
-  sign is the one of `State::battle_is_over`.
+- A finished battle scores `±(10000 + 100 * turns) + evaluation / 100`, where
+  `turns` is the search depth minus the turns played. The sign is the one of
+  `State::battle_is_over`.
 - The evaluation of a legal state stays within ±5000. A win therefore beats, and
   a loss trails, every ongoing battle, and a faster win or a slower loss beats
   any difference in evaluation. The evaluation only orders results reached at
-  the same depth, such as the damage dealt before an unavoidable loss.
-- A replacement in the middle of a turn, such as the one of Parting Shot, uses up
-  a level of its own. A win in that turn can therefore score like a win one turn
-  later.
+  the same turn, such as the damage dealt before an unavoidable loss.
+- A switch request in the middle of a turn, such as the one of U-turn or Eject
+  Button, uses up no level. The search always resolves it, also at the horizon, so
+  every position is scored with the turn finished, and a win after a pivot scores
+  like any other win of that turn. In doubles this includes the switch of Emergency
+  Exit at the end of the turn.
+- The replacement of a fainted Pokémon uses up a level of its own but does not
+  count as a turn: it does not lower the score of a win or raise the one of a loss.
+  At the horizon the fainted Pokémon is scored without its replacement. A pivot
+  user that faints before it switches counts as fainted here.
 - The scores are averaged over the branches of a turn, so one percent of chance
   to win or lose is worth about 100 points, the HP of one Pokémon. Larger
   constants would make the search give up any material to avoid a remote loss.
