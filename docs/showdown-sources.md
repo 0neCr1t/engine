@@ -43,6 +43,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `calculate_damage` | `data/mods/gen2/scripts.ts:10-67,586-600` |
 
+## src/gen1/state.rs and src/gen2/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `active_is_charging_move` | `data/conditions.ts:287-323`, `data/mods/gen1/conditions.ts:305-317`, `sim/pokemon.ts:1105-1108` |
+
 ## src/gen3/generate_instructions.rs
 
 | Function | Sources |
@@ -115,6 +121,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `protect_blocks_move_specific_effects` | `data/mods/gen4/moves.ts:1040-1056`, `data/moves.ts:4801,12744,13141,14707,16004,18479,19880` |
 | `move_specific_effects_still_resolve_without_protect` | `data/mods/gen4/moves.ts:1103-1120`, `data/moves.ts:4790-4804,12735-12746,13133-13149,15995-16006,18468-18481,19872-19904` |
+
+## tests/test_gen1_gen2_two_turn_moves.rs
+
+| Function | Sources |
+| --- | --- |
+| `two_turn_moves_lock_the_user_until_they_hit` | `data/mods/gen1/moves.ts:235-249,329-342,625-638,726-749,761-772`, `data/mods/gen7/moves.ts:233-246`, `data/moves.ts:3588-3631,14785-14810,16629-16683,17228-17263` |
 
 ## tests/doubles_common/mod.rs
 
