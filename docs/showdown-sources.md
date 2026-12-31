@@ -206,6 +206,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `aura_base_power_modifier` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
 | `ability_modify_attack_being_used`, category, defense target, auras and fainted user | `data/abilities.ts:342-354,384-396,1330-1338,1771-1778,4397-4403,4741-4763,4831-4843,5090-5098`, `data/mods/champions/abilities.ts:118-124`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |
 | `ability_modify_attack_against`, defense target and gen4 absorption | `data/abilities.ts:1579-1586,1698-1705,2344-2352,2535-2542,4647-4655`, `data/mods/gen4/abilities.ts:269-273,488-492` |
+| `singles_ability`, suppression by Gastro Acid and Neutralizing Gas | `sim/pokemon.ts:879-901` |
+| `neutralizing_gas_on_start` | `data/abilities.ts:2909-2933` |
+| `singles_gastro_acid_fails` | `data/moves.ts:6442-6445` |
+| `end_neutralizing_gas`, `end_gastro_acid_target_ability` | `data/abilities.ts:2934-2965`, `data/moves.ts:6451-6457` |
+| `entry_volatile_is_active` | `sim/pokemon.ts:2005-2008` |
+| `reset_slow_start_counter`, restart when Neutralizing Gas ends | `data/abilities.ts:2934-2965,4312-4316` |
+| `neutralizing_gas_faints_on_entry` | `data/abilities.ts:2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
+| `singles_ability_start`, Download against a fainted foe | `data/abilities.ts:1017-1035`, `sim/side.ts:392-405` |
 
 ## src/genx/base_stats.rs
 
@@ -798,6 +806,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `discharge_can_paralyze_any_subset_of_three_recipients` | `data/moves.ts:3736`, `sim/battle-actions.ts:1396-1411` |
 | `explosion_without_recipients_checks_the_generation_and_damp` | `sim/battle-actions.ts:554-586`, `data/abilities.ts:811` |
 | `explosion_checks_effective_damp_once_before_the_hits` | `data/abilities.ts:811`, `sim/pokemon.ts:880-893` |
+| `gastro_acid_fails_against_abilities_that_cannot_be_suppressed` | `data/moves.ts:6442-6445`, `data/abilities.ts:970-1016,2773-2779,4534-4546,5638-5657` |
 | `fainted_foe_retargets_and_acupressure_has_generation_specific_fallback` | `sim/battle.ts:2497-2554`, `data/moves.ts:137,18347` |
 | `struggle_samples_both_live_foes_and_recoils_once` | `data/moves.ts:13087,18218`, `sim/battle.ts:2523-2554` |
 | `counter_uses_last_physical_foe_that_hit_the_actor` | `data/moves.ts:2990`, `sim/pokemon.ts:938-962` |
@@ -1162,6 +1171,20 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `psyshock_and_secret_sword_use_defense_modifiers_not_special_defense_modifiers` | `data/abilities.ts:384-396,1579-1586,1698-1705,2535-2542,3548-3565,3685-3702,4831-4843` |
 | `dark_aura_and_fairy_aura_apply_once_from_either_side_and_invert_with_aura_break` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
 | `fainted_self_ko_user_does_not_apply_field_abilities_or_count_for_supreme_overlord` | `data/abilities.ts:384-396,836-851,1267-1282,4741-4763,4831-4843`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |
+| `neutralizing_gas_suppresses_abilities_on_either_side`, `neutralizing_gas_suppresses_priority_grounding_items_and_weather_abilities` | `sim/pokemon.ts:879-901`, `data/abilities.ts:543-562,1887-1896,2097-2115,2312-2318,2466-2477,2761-2772,2906-2933,3426-3437,4437-4453,4547-4559,5375-5388` |
+| `neutralizing_gas_holder_still_suppresses_while_its_self_ko_move_hits` | `sim/pokemon.ts:879-901`, `data/abilities.ts:4684-4702`, `sim/battle-actions.ts:568-585,1039`, `sim/battle.ts:2578-2650` |
+| `gastro_acid_suppresses_huge_power_flash_fire_and_poison_heal`, `poison_heal_and_magic_guard_take_poison_damage_under_neutralizing_gas` | `sim/pokemon.ts:879-901`, `data/moves.ts:6432-6466`, `data/abilities.ts:1342-1382,1887-1896,2466-2477,3332-3344` |
+| `gastro_acid_suppresses_sticky_hold_against_magician` | `sim/pokemon.ts:879-901`, `data/abilities.ts:2478-2501,4633-4646` |
+| `abilities_that_cannot_be_suppressed_stay_active_under_neutralizing_gas`, `gastro_acid_fails_against_abilities_that_cannot_be_suppressed` | `sim/pokemon.ts:882-884`, `data/moves.ts:6442-6445`, `data/abilities.ts:588-603,970-1016,2773-2779,4534-4546,5638-5657` |
+| `neutralizing_gas_switching_out_restarts_the_foes_entry_ability`, `gastro_acid_on_the_neutralizing_gas_holder_restarts_the_foes_entry_ability`, `neutralizing_gas_holder_fainting_restarts_the_foes_entry_ability` | `data/abilities.ts:1017-1035,1088-1097,2194-2213,2934-2965`, `data/moves.ts:6451-6457`, `sim/battle-actions.ts:99-121`, `sim/battle.ts:2578-2650`, `sim/side.ts:392-405` |
+| `neutralizing_gas_holder_knocked_out_by_hazards_restarts_the_foes_entry_ability` | `data/abilities.ts:1088-1097,2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
+| `neutralizing_gas_leaving_does_not_reapply_an_active_entry_volatile` | `data/abilities.ts:2934-2965`, `sim/pokemon.ts:2005-2008` |
+| `neutralizing_gas_leaving_restarts_a_running_slow_start_without_reapplying_it` | `data/abilities.ts:2934-2965,4312-4316` |
+| `memento_from_a_neutralizing_gas_holder_ignores_the_targets_ability` | `data/moves.ts:11630-11644`, `sim/battle-actions.ts:1346`, `sim/pokemon.ts:879-901` |
+| `neutralizing_gas_holder_knocked_out_by_hazards_in_a_double_replacement_restarts_once` | `data/abilities.ts:2906-2965,4312-4316`, `sim/battle.ts:499-585` |
+| `neutralizing_gas_holder_fainting_restarts_the_foes_entry_ability_in_every_branch` | `data/abilities.ts:2934-2965`, `sim/battle.ts:2578-2650` |
+| `neutralizing_gas_entering_ends_slow_start_and_strong_weather` | `data/abilities.ts:946-969,2909-2933,4312-4347` |
+| `trace_does_not_copy_a_suppressed_neutralizing_gas` | `data/abilities.ts:2966,5130-5154` |
 | `supreme_overlord_keeps_the_count_it_had_when_it_switched_in` | `data/abilities.ts:4741-4766`, `sim/battle.ts:2618` |
 
 ## tests/test_faint_replacement_residuals.rs
