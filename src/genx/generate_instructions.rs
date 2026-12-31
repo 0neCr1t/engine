@@ -2316,7 +2316,9 @@ fn generate_instructions_from_damage(
             return result;
         }
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
-        let cannot_heal = attacking_pokemon.hp == 0 && attacking_pokemon.item == Items::SHELLBELL;
+        let cannot_heal = attacking_pokemon.hp == 0
+            && attacking_pokemon.item == Items::SHELLBELL
+            && !choice.flags.heal;
         if let Some(drain_fraction) = drain.filter(|_| !cannot_heal) {
             let drain_amount = (damage_dealt as f32 * drain_fraction) as i16;
             let heal_amount = drain_amount
@@ -6223,17 +6225,23 @@ fn add_per_active_end_of_turn_instructions(
             continue;
         }
 
-        let has_weather_ability = matches!(
-            active_pkmn.ability,
-            Abilities::SOLARPOWER | Abilities::DRYSKIN | Abilities::RAINDISH | Abilities::ICEBODY
-        );
-        if has_weather_ability {
+        let eats_berry_first =
+            active_pkmn.item == Items::SITRUSBERRY && active_pkmn.hp <= active_pkmn.maxhp / 2;
+        let weather_ability_first = !eats_berry_first
+            && matches!(
+                active_pkmn.ability,
+                Abilities::SOLARPOWER
+                    | Abilities::DRYSKIN
+                    | Abilities::RAINDISH
+                    | Abilities::ICEBODY
+            );
+        if weather_ability_first {
             ability_end_of_turn(state, side_ref, &mut incoming_instructions);
         }
         if state.get_side(side_ref).get_active().hp > 0 {
             item_end_of_turn(state, side_ref, &mut incoming_instructions);
         }
-        if !has_weather_ability && state.get_side(side_ref).get_active().hp > 0 {
+        if !weather_ability_first && state.get_side(side_ref).get_active().hp > 0 {
             ability_end_of_turn(state, side_ref, &mut incoming_instructions);
         }
     }

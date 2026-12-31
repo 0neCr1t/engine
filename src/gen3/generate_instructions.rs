@@ -1070,7 +1070,9 @@ fn generate_instructions_from_damage(
         }
 
         let attacking_pokemon = state.get_side(attacking_side_ref).get_active();
-        let cannot_heal = attacking_pokemon.hp == 0 && attacking_pokemon.item == Items::SHELLBELL;
+        let cannot_heal = attacking_pokemon.hp == 0
+            && attacking_pokemon.item == Items::SHELLBELL
+            && !choice.flags.heal;
         if let Some(drain_fraction) = drain.filter(|_| !cannot_heal) {
             let drain_amount = (damage_dealt as f32 * drain_fraction) as i16;
             let heal_amount = drain_amount

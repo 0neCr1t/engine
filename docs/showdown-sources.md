@@ -602,6 +602,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `draining_move_keeps_a_user_alive_after_contact_damage` | `sim/battle.ts:2197-2208`, `sim/battle-actions.ts:1180-1183`, `data/abilities.ts:3940-3945` |
 | `draining_move_keeps_a_user_alive_after_innards_out` | `sim/battle.ts:2197-2208`, `sim/battle-actions.ts:1180-1183`, `data/abilities.ts:2142-2148` |
 | `weather_ability_heals_before_black_sludge` | `data/conditions.ts:509,688`, `data/abilities.ts:1113-1120,1957-1961,3761-3766`, `data/items.ts:550-558`, `data/mods/gen4/conditions.ts:146-158` |
+| `sitrus_berry_is_eaten_before_a_weather_ability_heals` | `data/items.ts:5778-5788`, `data/abilities.ts:1113-1117,1957-1961,3761-3766` |
+| `shell_bell_holder_still_heals_with_a_draining_move_after_contact_damage` | `data/items.ts:5682-5687`, `sim/battle.ts:2197-2208` |
 | `solar_power_acts_before_leftovers` | `data/conditions.ts:587`, `data/abilities.ts:4404-4409`, `data/items.ts:3358-3362` |
 | `shell_bell_does_not_revive_the_user_of_explosion` | `sim/battle-actions.ts:568-571,583-585`, `sim/battle.ts:2306`, `data/items.ts:5683-5687` |
 

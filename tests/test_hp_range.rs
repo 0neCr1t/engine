@@ -11,10 +11,12 @@ use poke_engine::engine::abilities::Abilities;
 #[cfg(not(feature = "gen2"))]
 use poke_engine::instruction::HealInstruction;
 
-#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[cfg(not(feature = "gen2"))]
 use poke_engine::engine::items::Items;
 #[cfg(not(any(feature = "gen2", feature = "gen3")))]
 use poke_engine::engine::state::Weather;
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+use poke_engine::instruction::ChangeItemInstruction;
 #[cfg(not(any(feature = "gen2", feature = "gen3")))]
 use poke_engine::state::{PokemonStatus, PokemonType};
 
@@ -337,6 +339,28 @@ fn draining_move_keeps_a_user_alive_after_contact_damage() {
 
 #[cfg(not(feature = "gen2"))]
 #[test]
+fn shell_bell_holder_still_heals_with_a_draining_move_after_contact_damage() {
+    let mut state = state_with_hp((10, 300), (60, 300));
+    let user = state.side_one.get_active();
+    user.attack = 500;
+    user.special_attack = 500;
+    user.item = Items::SHELLBELL;
+    state.side_two.get_active().ability = Abilities::ROUGHSKIN;
+
+    let branches = play_turn(&mut state, Choices::LEECHLIFE, Choices::SPLASH);
+
+    assert_single_branch(
+        branches,
+        vec![
+            damage(SideReference::SideTwo, 60),
+            damage(SideReference::SideOne, 10),
+            heal(SideReference::SideOne, 7),
+        ],
+    );
+}
+
+#[cfg(not(feature = "gen2"))]
+#[test]
 fn draining_move_does_not_panic_with_an_invalid_maximum_hp() {
     let mut state = state_with_hp((10, -1), (20, 100));
     let index = PokemonMoveIndex::M0;
@@ -406,6 +430,47 @@ fn weather_ability_heals_before_black_sludge() {
 
             assert_single_branch(branches, vec![heal(side_ref, healed), damage(side_ref, 50)]);
         }
+    }
+}
+
+#[cfg(not(any(feature = "gen2", feature = "gen3")))]
+#[test]
+fn sitrus_berry_is_eaten_before_a_weather_ability_heals() {
+    for (ability, weather, healed) in [
+        (Abilities::DRYSKIN, Weather::RAIN, 50),
+        (Abilities::RAINDISH, Weather::RAIN, 25),
+        (Abilities::ICEBODY, Weather::HAIL, 25),
+    ] {
+        let mut state = state_with_hp((190, 400), (100, 100));
+        let holder = state.side_one.get_active();
+        holder.ability = ability;
+        holder.item = Items::SITRUSBERRY;
+        state.side_two.get_active().types.1 = PokemonType::ICE;
+        state.weather.weather_type = weather;
+        state.weather.turns_remaining = -1;
+
+        let branches = play_turn(&mut state, Choices::SPLASH, Choices::SPLASH);
+
+        assert_eq!(branches.len(), 1);
+        let instructions = &branches[0].instruction_list;
+        assert_eq!(
+            instructions
+                .iter()
+                .filter(|instruction| matches!(instruction, Instruction::Heal(_)))
+                .cloned()
+                .collect::<Vec<_>>(),
+            vec![
+                heal(SideReference::SideOne, 100),
+                heal(SideReference::SideOne, healed),
+            ]
+        );
+        assert!(
+            instructions.contains(&Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideOne,
+                current_item: Items::SITRUSBERRY,
+                new_item: Items::NONE,
+            }))
+        );
     }
 }
 
