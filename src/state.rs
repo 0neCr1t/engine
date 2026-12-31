@@ -39,10 +39,10 @@ pub(crate) fn reset_yawn_duration(
 }
 
 #[cfg(not(feature = "champions"))]
-const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
+pub const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (85, 85, 85, 85, 85, 85);
 
 #[cfg(feature = "champions")]
-const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (11, 11, 11, 11, 11, 11);
+pub const DEFAULT_EVS: (u8, u8, u8, u8, u8, u8) = (11, 11, 11, 11, 11, 11);
 
 #[derive(Debug, PartialEq, Copy, Clone)]
 pub enum SideReference {

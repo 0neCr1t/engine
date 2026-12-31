@@ -62,6 +62,12 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
 
+## src/state.rs
+
+| Function | Sources |
+| --- | --- |
+| `Pokemon::validate` | `sim/team-validator.ts:1316` |
+
 ## tests/doubles_common/mod.rs
 
 | Function | Sources |
