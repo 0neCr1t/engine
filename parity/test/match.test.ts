@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compareView, nearest, type Outcome, visibleDifferences } from '../src/match.ts';
-import { fieldName, type FieldValue, stateFields } from '../src/state-text.ts';
+import { fieldName, type FieldValue, stateFields as parseFields } from '../src/state-text.ts';
 import { editPokemon } from './support/mirror-bridge.ts';
 import { battleInput, play, pokemon, textOf } from './support/showdown-battle.ts';
 
-const { fields } = (() => {
+const played = (() => {
   const team = [pokemon('Charizard', ['flamethrower', 'irondefense']), pokemon('Torkoal', ['irondefense'])];
-  return { fields: stateFields(textOf(play(battleInput(team, team), []))) };
+  return play(battleInput(team, team), []);
 })();
+const stateFields = (text: string) => parseFields(text, played.battle.dex);
+const fields = stateFields(textOf(played));
 
 type Change = [owner: string, name: string, value: FieldValue];
 

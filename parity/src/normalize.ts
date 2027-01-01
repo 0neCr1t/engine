@@ -1,3 +1,4 @@
+import { lastMoveTarget } from './convert.ts';
 import { meanRoll, rollDamage, splitRolls } from './damage.ts';
 import { collapseTies } from './ties.ts';
 import { TreeRandom } from './tree-random.ts';
@@ -101,8 +102,10 @@ export function trackAttempts(battle: any): void {
       const id = typeof move === 'string' ? move : move.id;
       const last = slotOf(pokemon.lastMove?.id);
       if (pokemon.activeMoveActions === 0) pokemon.m.attempt = -1;
-      if (id === 'struggle' && last >= 0) pokemon.m.attempt = last;
-      else if (pokemon.m.attempt < 0) pokemon.m.attempt = slotOf(id);
+      if (id === 'struggle') {
+        pokemon.m.targetBeforeStruggle = lastMoveTarget(pokemon);
+        if (last >= 0) pokemon.m.attempt = last;
+      } else if (pokemon.m.attempt < 0) pokemon.m.attempt = slotOf(id);
     }
     return runMove.call(this, move, pokemon, targetLoc, options);
   };

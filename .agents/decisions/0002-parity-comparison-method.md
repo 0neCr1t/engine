@@ -28,9 +28,11 @@ ones. The two programs do not work in the same way:
 
 Showdown alone chooses and plays the decisions. The seeds of the choice, of the
 turn and of the comparison are separate, so the path depends only on the battles
-file and on the Showdown commit, never on the engine or on the leaf budget. The
-engine starts every decision from the state of Showdown converted to state text,
-so an error does not accumulate and each decision can be reproduced alone.
+file, the Showdown commit and the comparator's choice rules, never on the engine
+or on the leaf budget. The engine starts every decision from the state of
+Showdown converted to state text, so an error does not accumulate and each
+decision can be reproduced alone. `pathDigest` also includes the converted state
+text.
 
 ### Enumeration
 
@@ -73,6 +75,11 @@ a move on the same target repeat the first one, as in the engine.
 
 The two results are state text. `stateFields` splits it into named fields, and
 two outcomes are equal when all their fields are equal.
+
+The converter uses the format's move data for the last selected target. It
+carries the previous target through Struggle, as `execute_ready_move` does.
+Instruct can still repeat the previous move in the engine when Showdown rejects
+it after Struggle. The resulting differences remain visible.
 
 - **Options**: the legal options of each player are compared as sets.
 - **Outcomes**: every leaf of Showdown needs an equal engine branch. If there is
@@ -128,6 +135,10 @@ which makes the run fail. An error message of the engine can be either, and
 
 A name that the engine defines but that `convert.ts` writes in the wrong field
 does not fail: it appears as an outcome.
+
+Comparator errors use `<battle>#<decision>: <message>` once a decision has
+started. The prefix is a case for `reproduce --case`. Errors without a decision
+use `<battle>: <message>`.
 
 A decision whose branches multiply can keep the engine busy for minutes. A limit
 on time would depend on the load of the machine, so the bridge counts the memory
@@ -185,7 +196,10 @@ engine it can hide.
 | A fainted Pokémon only compares HP, item, base ability, Mega Evolution and side effects | Its other values are never read | Values left in a fainted Pokémon, if a new mechanic reads them |
 | The two states have a winner: only the Pokémon are compared, and not the slots, sides, weather, terrain or rooms | The battle is over | Nothing that can be played |
 | Only one state has a winner: only who survives is compared | The end of the turn runs on one side only | Another error of the same outcome |
-| `lastUsed` only when some move, volatile or lock present reads it; `lastTarget` only with Instruct and after a move | Nobody reads them otherwise | A new move that reads them and is not in `HISTORY_MOVES` |
+| `lastUsed` only when some move, volatile or lock present reads it | Nobody reads it otherwise | A new move that reads it and is not in `HISTORY_MOVES` |
+| `lastTarget` only with Instruct and after a move that can take a selected target | `instructed_choice` passes the stored target to move execution. No-target moves resolve without it, including a self-targeted move selected by Encore. | A reader other than Instruct, or a move that gains a selectable target beyond its dex data. The previous target is compared after Struggle when its stored move can take one. |
+| `UNBURDEN` while the holder has its own Mega Stone | The dex's `onTakeItem` checks the holder's original form through Transform. The engine treats Mega Stones as permanent, excludes them from Fling and keeps them through Mega Evolution. Unburden needs an empty item slot to affect Speed, and switching clears the volatile. | An inert volatile from a failed removal. With a removable item the volatile is compared: loss under Neutralizing Gas can leave it active once the gas leaves. |
+| The disable flag on a `NONE` move in the original Transform snapshot | A `NONE` slot cannot be selected. `restore_transform` restores enabled moves. | A stray flag on an empty original slot. An occupied slot's flag is compared. |
 | `protectStreak` of a Pokémon that entered in a paused turn | The engine writes 0 before anybody reads it | An error if the engine stops writing it |
 | `moveLock` during a rampage | `LOCKEDMOVE` already locks the move | A wrong lock flag; its effect still appears in the options |
 | `TRAPPED` together with `NORETREAT` | The engine reads `NORETREAT` first | A trap that should remain without No Retreat |

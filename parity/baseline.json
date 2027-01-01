@@ -3,6 +3,9 @@
   "showdownCommit": "7aa073fb2e466ad984fa24619312f87e42543a46",
   "suiteHash": "8ede6fb210705197be1d56bfa400c2827b80a7043ca00605a3e52e218b275a3c",
   "signatures": {
+    "engine-error: action: invalid target 'N' for move in slot N": {
+      "issue": 809
+    },
     "engine-error: state: Fairy Lock is not represented": {
       "issue": 167
     },
@@ -102,6 +105,15 @@
     "options: extra target of a charging move": {
       "issue": 229
     },
+    "options: missing coaching": {
+      "issue": 809
+    },
+    "options: missing dragoncheer": {
+      "issue": 809
+    },
+    "options: missing helpinghand": {
+      "issue": 809
+    },
     "options: missing target of a charging move": {
       "issue": 229
     },
@@ -148,7 +160,7 @@
       "issue": 153
     },
     "outcome: Bone Rush: hp": {
-      "issue": 730
+      "issue": 164
     },
     "outcome: Bounce: hp": {
       "issue": null
@@ -460,13 +472,10 @@
       "issue": 136
     },
     "outcome: Kowtow Cleave: hp": {
-      "issue": 730
+      "issue": 194
     },
     "outcome: Lash Out: hp": {
       "issue": 162
-    },
-    "outcome: Last Respects: hp": {
-      "issue": 730
     },
     "outcome: Leaf Blade: hp": {
       "issue": 170
@@ -673,7 +682,7 @@
       "issue": 164
     },
     "outcome: Shadow Claw: hp": {
-      "issue": 730
+      "issue": 58
     },
     "outcome: Shadow Sneak: species": {
       "issue": 57
@@ -775,7 +784,7 @@
       "issue": 109
     },
     "outcome: Syrup Bomb: hp": {
-      "issue": 730
+      "issue": 559
     },
     "outcome: Tearful Look: boosts": {
       "issue": null
@@ -915,12 +924,6 @@
     "outcome: end of the turn: types": {
       "issue": 166
     },
-    "outcome: fallen3: +FALLEN3": {
-      "issue": 730
-    },
-    "outcome: fallen4: +FALLEN4": {
-      "issue": 730
-    },
     "outcome: flashfire: +FLASHFIRE": {
       "issue": null
     },
@@ -986,12 +989,6 @@
     },
     "outcome: supercellslam: hp": {
       "issue": 313
-    },
-    "outcome: switch in: -FALLEN1": {
-      "issue": 730
-    },
-    "outcome: switch in: -FALLEN2": {
-      "issue": 730
     },
     "outcome: switch in: active": {
       "issue": 48
@@ -1189,7 +1186,7 @@
       "issue": 116
     },
     "probability: critical hit of Shadow Claw": {
-      "issue": 730
+      "issue": 500
     },
     "probability: critical hit of Sparkling Aria": {
       "issue": 194
@@ -1638,8 +1635,20 @@
     "pr-0029#1": [
       "outcome: Mega Evolution: weight"
     ],
+    "pr-0029#10": [
+      "options: missing dragoncheer"
+    ],
+    "pr-0029#11": [
+      "options: missing dragoncheer"
+    ],
     "pr-0029#6": [
       "probability: accuracy of Hurricane"
+    ],
+    "pr-0029#8": [
+      "engine-error: action: invalid target 'N' for move in slot N"
+    ],
+    "pr-0029#9": [
+      "engine-error: action: invalid target 'N' for move in slot N"
     ],
     "pr-0030#2": [
       "outcome: Mega Evolution: weight"
@@ -1788,9 +1797,6 @@
       "outcome: Horn Drill: hp"
     ],
     "pr-0037#2": [
-      "engine-error: state: added type is not represented"
-    ],
-    "pr-0037#4": [
       "engine-error: state: added type is not represented"
     ],
     "pr-0037#5": [
@@ -2601,10 +2607,6 @@
     "pr-0080#8": [
       "outcome: PECHABERRY: item"
     ],
-    "pr-0080#9": [
-      "outcome: fallen4: +FALLEN4",
-      "outcome: switch in: -FALLEN2"
-    ],
     "pr-0081#1": [
       "outcome: Mega Evolution: weight"
     ],
@@ -2841,10 +2843,20 @@
       "outcome: no visible cause: stats"
     ],
     "pr-0092#12": [
+      "options: missing helpinghand",
       "outcome: Power Split: stats"
+    ],
+    "pr-0092#13": [
+      "options: missing helpinghand"
+    ],
+    "pr-0092#14": [
+      "options: missing helpinghand"
     ],
     "pr-0092#15": [
       "outcome: no visible cause: stats"
+    ],
+    "pr-0092#16": [
+      "engine-error: action: invalid target 'N' for move in slot N"
     ],
     "pr-0092#3": [
       "engine-error: state: Magic Room is not represented"
@@ -2880,10 +2892,6 @@
     ],
     "pr-0093#4": [
       "outcome: Poltergeist: hp"
-    ],
-    "pr-0093#5": [
-      "outcome: fallen3: +FALLEN3",
-      "outcome: switch in: -FALLEN1"
     ],
     "pr-0093#6": [
       "probability: only in the engine: Syrup Bomb: hp"
@@ -3277,8 +3285,18 @@
     "pr-0115#11": [
       "probability: faint by the damage roll"
     ],
+    "pr-0115#13": [
+      "options: missing dragoncheer"
+    ],
+    "pr-0115#15": [
+      "options: missing dragoncheer"
+    ],
     "pr-0115#16": [
+      "options: missing dragoncheer",
       "outcome: Speed Swap: stats"
+    ],
+    "pr-0115#17": [
+      "engine-error: action: invalid target 'N' for move in slot N"
     ],
     "pr-0115#2": [
       "outcome: Guard Split: ability",
@@ -3386,12 +3404,6 @@
     "pr-0121#10": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0121#13": [
-      "outcome: Last Respects: hp"
-    ],
-    "pr-0121#14": [
-      "outcome: Last Respects: hp"
-    ],
     "pr-0121#4": [
       "outcome: Corrosive Gas: item",
       "outcome: no visible cause: hp"
@@ -3402,6 +3414,9 @@
     "pr-0122#10": [
       "outcome: Minimize: boosts",
       "probability: faint by the damage roll"
+    ],
+    "pr-0122#11": [
+      "options: missing coaching"
     ],
     "pr-0122#2": [
       "outcome: Recoil: hp"
@@ -3598,10 +3613,6 @@
     "pr-0134#11": [
       "probability: faint by the damage roll"
     ],
-    "pr-0134#2": [
-      "outcome: fallen3: +FALLEN3",
-      "outcome: switch in: -FALLEN1"
-    ],
     "pr-0134#4": [
       "outcome: Magic Powder: -TYPECHANGE"
     ],
@@ -3751,12 +3762,6 @@
     "pr-0142#11": [
       "options: extra target of a charging move"
     ],
-    "pr-0142#12": [
-      "outcome: Last Respects: hp"
-    ],
-    "pr-0142#14": [
-      "outcome: Last Respects: hp"
-    ],
     "pr-0142#5": [
       "outcome: Anger Point: boosts",
       "probability: only in the engine: Aura Sphere: hp"
@@ -3853,6 +3858,9 @@
     "pr-0148#12": [
       "options: extra target of a charging move",
       "outcome: Shell Bell: hp"
+    ],
+    "pr-0148#14": [
+      "options: missing dragoncheer"
     ],
     "pr-0148#4": [
       "outcome: Mega Evolution: weight"
@@ -4351,10 +4359,6 @@
     "pr-0171#10": [
       "outcome: Sweet Scent: boosts"
     ],
-    "pr-0171#14": [
-      "outcome: fallen4: +FALLEN4",
-      "outcome: switch in: -FALLEN2"
-    ],
     "pr-0171#15": [
       "outcome: Sweet Scent: boosts"
     ],
@@ -4595,8 +4599,15 @@
       "outcome: no visible cause: hp",
       "probability: accuracy of Sheer Cold"
     ],
+    "pr-0184#10": [
+      "options: missing dragoncheer"
+    ],
     "pr-0184#11": [
+      "engine-error: action: invalid target 'N' for move in slot N",
       "outcome: critical hits of a multi-hit move: hp"
+    ],
+    "pr-0184#12": [
+      "options: missing dragoncheer"
     ],
     "pr-0184#2": [
       "outcome: Bitter Blade: hp",
@@ -5180,8 +5191,9 @@
     "pr-0215#9": [
       "engine-error: state: added type is not represented"
     ],
-    "pr-0216#11": [
-      "options: extra move blocked by Last Resort"
+    "pr-0216#10": [
+      "options: extra move blocked by Last Resort",
+      "options: missing coaching"
     ],
     "pr-0216#2": [
       "outcome: Mega Evolution: weight"
@@ -5194,7 +5206,9 @@
       "probability: only in the engine: Brick Break: auroraveil"
     ],
     "pr-0216#9": [
-      "options: extra move blocked by Last Resort"
+      "options: extra move blocked by Last Resort",
+      "options: missing coaching",
+      "outcome: trapped: -TRAPPED"
     ],
     "pr-0217#1": [
       "outcome: Mega Evolution: weight",
