@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { choose, legalActions } from '../src/choices.ts';
+import { choose, engineAction, jointOptions, legalActions } from '../src/choices.ts';
+import { unrepresented } from '../src/convert.ts';
 import { differences } from '../src/match.ts';
+import { showdown } from '../src/showdown.ts';
 import { stateFields } from '../src/state-text.ts';
 import type { DecisionPair, PokemonSet } from '../src/types.ts';
 import { battleInput, play, pokemon, slotField, textOf } from './support/showdown-battle.ts';
@@ -20,7 +22,10 @@ const quiet = 'move 1, move 1';
 
 const start = (lead: PokemonSet, ...decisions: DecisionPair[]) => play(battleInput([lead, partner], [wall, partner]), decisions);
 const pokemonOf = (text: string, side: number, index: number) => text.split('/')[side].split('=')[index].split(',');
-const differing = (one: string, two: string) => differences({ fields: stateFields(one), probability: 1 }, { fields: stateFields(two), probability: 1 }).map(({ name }) => name);
+const differing = (one: string, two: string) => {
+  const dex = showdown().Dex.mod('champions');
+  return differences({ fields: stateFields(one, dex), probability: 1 }, { fields: stateFields(two, dex), probability: 1 }).map(({ name }) => name);
+};
 
 test('the text does not change when a battle is converted twice', () => {
   const played = start(pokemon('Charizard', ['flamethrower']), ['move 1 1, move 1', quiet]);
@@ -64,6 +69,52 @@ test('a two-turn move keeps the volatile with its own name and the last target',
   const text = textOf(start(pokemon('Charizard', ['dig']), ['move 1 2, move 1', quiet]));
   assert.equal(slotField(text, 0, 0, VOLATILES), 'DIG:');
   assert.equal(slotField(text, 0, 0, DURATIONS).split(';')[7], '2');
+});
+
+test('Expanding Force keeps the selected target under Psychic Terrain', () => {
+  const played = play(battleInput(
+    [pokemon('Gardevoir', ['expandingforce'], { ability: 'Psychic Surge' }), partner], [wall, partner],
+  ), [['move 1 2, move 1', quiet]]);
+  const [gardevoir] = played.battle.sides[0].active;
+  assert.equal(gardevoir.lastMove.target, 'allAdjacentFoes');
+  assert.equal(slotField(textOf(played), 0, 0, DURATIONS).split(';')[7], '2');
+});
+
+test('a hidden Imprison lock accepts a target even if the first foe has fainted', () => {
+  const played = start(pokemon('Grimmsnarl', ['spiritbreak']));
+  const { battle } = played;
+  const [side, foe] = battle.sides;
+  for (const pokemon of [side.active[1], foe.active[0]]) Object.assign(pokemon, { hp: 0, fainted: true });
+  side.active[0].disableMove('spiritbreak', true);
+  assert.deepEqual(side.active[0].getMoves(null, false), []);
+  assert.equal(side.active[0].getMoveRequestData().moves[0].id, 'spiritbreak');
+
+  const option = jointOptions(battle, side).find(({ action }) => action === 'struggle;none')!;
+  assert.equal(option.choice, 'move 1 1, pass');
+  assert.equal(choose(battle, [option.choice, 'pass, move 1']), null);
+  assert.equal(engineAction(battle, side), 'struggle;none');
+});
+
+test('a move restricted to an ally still offers the fainted ally slot', () => {
+  const { battle } = start(pokemon('Lucario', ['helpinghand'], { item: 'Choice Scarf' }), ['move 1 -2, move 1', quiet]);
+  const [side] = battle.sides;
+  Object.assign(side.active[1], { hp: 0, fainted: true });
+
+  const option = jointOptions(battle, side).find(({ action }) => action === 'helpinghand,-2;none');
+  assert.equal(option?.choice, 'move 1 -2, pass');
+  assert.equal(choose(battle, [option!.choice, quiet]), null);
+});
+
+test('Uproar is representable for its owner but not when called by Copycat', () => {
+  const played = play(battleInput(
+    [pokemon('Ninjask', ['uproar']), pokemon('Charizard', ['copycat'])], [wall, partner],
+  ), [['move 1, move 1', quiet]]);
+  const [owner, caller] = played.battle.sides[0].active;
+  assert.ok(owner.volatiles.uproar);
+  assert.ok(caller.volatiles.uproar);
+  assert.deepEqual(unrepresented(played.battle), ['lock into a move that the Pokemon does not have']);
+  caller.removeVolatile('uproar');
+  assert.deepEqual(unrepresented(played.battle), []);
 });
 
 test('a Pokemon that came in during the turn is marked only while that turn is paused', () => {
@@ -140,6 +191,68 @@ test('Transform: a wrong snapshot is one difference and the change of type is no
   assert.notEqual(text.replace('TRANSFORM;', 'PROTECT;'), text);
   assert.deepEqual(differing(text, text.replace('TRANSFORM;', 'PROTECT;')), ['original']);
   assert.deepEqual(differing(text, text.replace('TRANSFORMED:', 'TRANSFORMED:TYPECHANGE:')), []);
+});
+
+test('Transform only ignores a lock on an empty original move slot', () => {
+  const text = textOf(start(pokemon('Ditto', ['transform']), ['move 1 1, move 1', quiet]));
+  assert.deepEqual(differing(text, text.replace('~NONE;false;32', '~NONE;true;32')), []);
+  assert.deepEqual(differing(text, text.replace('~TRANSFORM;false;', '~TRANSFORM;true;')), ['original']);
+});
+
+test('Unburden is ignored only with its own Mega Stone', () => {
+  const played = start(pokemon('Sceptile', ['irondefense'], { ability: 'Unburden', item: 'Sceptilite' }));
+  const [sceptile] = played.battle.sides[0].active;
+  const withoutUnburden = (text: string) => text.replace('UNBURDEN:', '');
+
+  assert.equal(sceptile.takeItem(), false);
+  const own = textOf(played);
+  assert.match(own, /UNBURDEN:/);
+  assert.deepEqual(differing(own, withoutUnburden(own)), []);
+
+  for (const item of ['Lum Berry', 'Charizardite X']) {
+    assert.ok(sceptile.setItem(item));
+    const removable = textOf(played);
+    assert.deepEqual(differing(removable, withoutUnburden(removable)), ['volatiles']);
+  }
+  assert.ok(sceptile.takeItem());
+  const lost = textOf(played);
+  assert.deepEqual(differing(lost, withoutUnburden(lost)), ['volatiles']);
+});
+
+test('Unburden uses the forme before Transform to check the Mega Stone', () => {
+  for (const [species, item, copied, expected] of [
+    ['Sceptile-Mega', 'Sceptilite', wall, []],
+    ['Floette-Eternal', 'Floettite', wall, []],
+    ['Ditto', 'Sceptilite', pokemon('Sceptile', ['irondefense']), ['volatiles']],
+  ] as const) {
+    const played = play(battleInput(
+      [pokemon(species, ['irondefense'], { item }), partner], [copied, partner],
+    ), []);
+    const [holder] = played.battle.sides[0].active;
+    assert.ok(holder.transformInto(played.battle.sides[1].active[0]));
+    holder.addVolatile('unburden');
+    const text = textOf(played);
+
+    assert.match(text, /UNBURDEN:/);
+    assert.deepEqual(differing(text, text.replace('UNBURDEN:', '')), expected);
+  }
+});
+
+test('team preview keeps the original fields of unpicked Pokemon except species and HP', () => {
+  const input = battleInput([pokemon('Charizard', ['irondefense']), partner], [wall, partner]);
+  input.teams[0].push(pokemon('Garchomp', ['irondefense'], { item: 'Focus Sash' }));
+  const preview = play(input, [], []);
+  const played = play(input, []);
+  const expected = pokemonOf(textOf(preview), 0, 4);
+  expected[0] = 'NONE';
+  expected[6] = '0';
+  assert.deepEqual(pokemonOf(textOf(played), 0, 4), expected);
+
+  const [lead] = played.battle.sides[0].active;
+  lead.faint();
+  played.battle.resolveFaints();
+  const fainted = pokemonOf(textOf(played), 0, 0);
+  assert.deepEqual([fainted[0], fainted[6]], ['CHARIZARD', '0']);
 });
 
 test('Transform: a fainted Pokemon is not compared as transformed', () => {
@@ -223,6 +336,16 @@ test('last used move: Struggle does not change it', () => {
   assert.equal(slotField(textOf(played), 0, 0, LAST_USED), 'move:1');
 });
 
+test('Struggle preserves the selected target of the previous move', () => {
+  const played = start(pokemon('Charizard', ['flamethrower', 'instruct']), ['move 1 2, move 1', quiet]);
+  const [charizard] = played.battle.sides[0].active;
+  played.battle.actions.runMove('struggle', charizard, 1);
+  played.battle.actions.runMove('struggle', charizard, 1);
+  assert.equal(charizard.lastMove.id, 'struggle');
+  assert.equal(slotField(textOf(played), 0, 0, LAST_USED), 'move:0');
+  assert.equal(slotField(textOf(played), 0, 0, DURATIONS).split(';')[7], '2');
+});
+
 test('a Pokemon that has not moved since it entered keeps the switch mark', () => {
   const text = textOf(start(pokemon('Charizard', ['flamethrower']), ['switch 3, move 1', quiet]));
   assert.equal(slotField(text, 0, 0, LAST_USED), 'switch:2');
@@ -256,8 +379,11 @@ test('the last target only counts when Instruct can read it and the Pokemon has 
   const played = start(pokemon('Charizard', ['flamethrower', 'instruct']), ['move 1 1, move 1', quiet]);
   const text = textOf(played);
   const moved = text.replace(slotField(text, 0, 0, DURATIONS), '0;0;0;0;0;0;0;2');
+  const noTarget = text.replace(slotField(text, 0, 0, DURATIONS), '0;0;0;0;0;0');
   assert.notEqual(moved, text);
   assert.deepEqual(differing(text, moved), ['lastTarget']);
+  assert.deepEqual(differing(noTarget, moved), ['lastTarget']);
+  assert.deepEqual(differing(text.replace('FLAMETHROWER;', 'MOONLIGHT;'), moved.replace('FLAMETHROWER;', 'MOONLIGHT;')), []);
   assert.deepEqual(differing(text.replaceAll('INSTRUCT;', 'TACKLE;'), moved.replaceAll('INSTRUCT;', 'TACKLE;')), []);
   const entered = (value: string) => value.replace(slotField(text, 0, 0, LAST_USED), 'switch:0');
   assert.deepEqual(differing(entered(text), entered(moved)), []);

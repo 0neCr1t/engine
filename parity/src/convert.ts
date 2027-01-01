@@ -183,8 +183,8 @@ export function unrepresented(battle: any): string[] {
       if (!pokemon || pokemon.fainted) continue;
       check(pokemon.volatiles, (id) => VOLATILES.has(id) || CONVERTED_VOLATILES.has(id));
       if (pokemon.addedType) found.add('added type');
-      const { lockedmove, twoturnmove } = pokemon.volatiles;
-      const locked = lockedmove?.move ?? twoturnmove?.move;
+      const { lockedmove, twoturnmove, uproar } = pokemon.volatiles;
+      const locked = lockedmove?.move ?? twoturnmove?.move ?? (uproar ? 'uproar' : null);
       if (locked && !pokemon.hasMove(locked)) found.add('lock into a move that the Pokemon does not have');
     }
   }
@@ -222,6 +222,14 @@ const hasLeft = (source: any) => !source.isActive || source.hp <= 0 || !source.a
 
 const syrupTurns = (state: any) => (state ? clamp(state.duration - 1, 0, 3) : 0);
 
+export function lastMoveTarget(pokemon: any): number {
+  const { lastMove } = pokemon;
+  if (pokemon.fainted || !lastMove) return 0;
+  if (lastMove.id === 'struggle') return pokemon.m.targetBeforeStruggle ?? 0;
+  const move = pokemon.battle.dex.moves.get(lastMove.id);
+  return isTargeted(targetType(pokemon, move)) ? pokemon.lastMoveTargetLoc ?? 0 : 0;
+}
+
 function durationsText(pokemon: any, volatiles: any): string {
   const counted = (id: string, length: number) =>
     volatiles[id]?.duration === undefined ? 0 : clamp(length - volatiles[id].duration, 0, length);
@@ -237,8 +245,7 @@ function durationsText(pokemon: any, volatiles: any): string {
   ];
   const { allyswitch, disable } = volatiles;
   const partiallytrapped = volatiles.partiallytrapped && !hasLeft(volatiles.partiallytrapped.source) ? volatiles.partiallytrapped : undefined;
-  const lastTarget =
-    !pokemon.fainted && pokemon.lastMove && isTargeted(targetType(pokemon, pokemon.lastMove)) ? pokemon.lastMoveTargetLoc ?? 0 : 0;
+  const lastTarget = lastMoveTarget(pokemon);
   if (allyswitch || lastTarget) {
     const streak = allyswitch ? tripled(allyswitch.counter) : 0;
     parts.push(allyswitch?.duration === 2 ? -streak || 0 : streak);
@@ -376,6 +383,7 @@ function sideText(context: TextContext, battle: any, side: any): string {
     const pokemon = side.pokemon.find((candidate: any) => candidate.m.roster === roster);
     if (pokemon) return pokemonText(pokemon);
     const fields = bench.split(',');
+    fields[0] = 'NONE';
     fields[6] = '0';
     return fields.join();
   });

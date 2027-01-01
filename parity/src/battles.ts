@@ -298,12 +298,10 @@ export function readTextFile(file: string, maxBytes: number): string {
 export function findTeamProblems(battle: BattleInput, { Dex, TeamValidator }: TeamRules): string[] {
   const format = Dex.formats.get(battle.format);
   if (!format.exists || format.effectType !== 'Format') {
-    return [`battle "${battle.id}": format: "${battle.format}" does not exist in Showdown`];
+    return [`format: "${battle.format}" does not exist in Showdown`];
   }
   const validator = TeamValidator.get(battle.format);
   return battle.teams.flatMap((team, index) =>
-    (validator.validateTeam(structuredClone(team)) ?? []).map(
-      (problem) => `battle "${battle.id}": teams[${index}]: ${problem}`,
-    ),
+    (validator.validateTeam(structuredClone(team)) ?? []).map((problem) => `teams[${index}]: ${problem}`),
   );
 }

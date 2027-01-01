@@ -13,7 +13,7 @@ import { MAX_LEAF_BUDGET, currentProgram, readShard, runBattles } from './runner
 import type { Shard } from './runner.ts';
 import { InputError } from './types.ts';
 import type { BattleInput, EngineBridge } from './types.ts';
-import { MAX_FIXED_SUITE, compareChecked, messageOf, serveBattles } from './worker.ts';
+import { MAX_FIXED_SUITE, comparatorError, compareChecked, messageOf, serveBattles } from './worker.ts';
 import type { CompareBattle } from './worker.ts';
 
 const HELP = `Usage: parity <command> [options]
@@ -175,7 +175,7 @@ async function validate(argv: string[], modules: Modules): Promise<number> {
   for (const { battle } of readBattles(file)) {
     const problems = findTeamProblems(battle, teamRules);
     if (problems.length > 0) illegal++;
-    for (const problem of problems) console.error(problem);
+    for (const problem of problems) console.error(comparatorError(battle.id, problem));
   }
   console.log(`${battles - illegal} of ${battles} battles are valid`);
   return illegal > 0 ? 2 : 0;
