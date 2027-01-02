@@ -3,8 +3,37 @@ use super::turn::execute_ally_move;
 use crate::choices::{Choice, Choices, MoveCategory};
 use crate::engine::abilities::{effective_ability_at, neutralizing_gas_on_end, Abilities};
 use crate::engine::choice_effects::trigger_ability_start_focused;
+use crate::engine::generate_instructions::retry_trace;
 use crate::instruction::{Instruction, StateInstructions};
 use crate::state::{BattlePosition, PokemonSideCondition, SideReference, State};
+
+pub(super) fn start_skill_swap_trace(
+    state: &mut State,
+    actor: BattlePosition,
+    target: BattlePosition,
+    ins: StateInstructions,
+) -> Vec<StateInstructions> {
+    let mut branches = vec![ins];
+    for pos in [target, actor] {
+        branches = branches
+            .into_iter()
+            .flat_map(|mut branch| {
+                state.apply_instructions(&branch.instruction_list);
+                focused(state, &mut branch, &pos, |state, ins| {
+                    trigger_ability_start_focused(state, &pos.side, ins);
+                });
+                let starts_trace = effective_ability_at(state, &pos) == Abilities::TRACE;
+                state.reverse_instructions(&branch.instruction_list);
+                if starts_trace {
+                    retry_trace(state, &[pos], vec![branch], None)
+                } else {
+                    vec![branch]
+                }
+            })
+            .collect();
+    }
+    branches
+}
 
 pub fn run_ally_ability_start_hooks(
     state: &mut State,

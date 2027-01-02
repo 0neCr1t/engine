@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem::discriminant;
 
-use super::ally::run_ally_ability_start_hooks;
+use super::ally::{run_ally_ability_start_hooks, start_skill_swap_trace};
 use super::focus::{
     focused, focused_with_live_foe, with_focus, with_move_pair, wrap_actor, wrap_move_pair,
 };
@@ -33,9 +33,10 @@ use crate::engine::generate_instructions::{
     install_switch, mark_newly_switched, mark_post_turn_switch, mega_evolve,
     modify_choice_priority, move_priority, place_position_effect, place_trap_source,
     prepare_doubles_move, protection_volatile, push_and_apply, remove_doubles_guards,
-    remove_residual_volatile, reset_damage_dealt, retry_trace, roster_source_code,
-    set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
-    DoublesImpact, DoublesRecipient, DYNAMIC_ORDER, STANCE_CHANGE_BEFORE_STATUS,
+    remove_residual_volatile, reset_damage_dealt, retry_trace, retry_trace_after_activation,
+    roster_source_code, set_doubles_side_condition, settle_trace, spend_doubles_pp,
+    white_herb_after_move, DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
+    STANCE_CHANGE_BEFORE_STATUS,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, change_held_item,
@@ -583,18 +584,17 @@ fn can_mega(state: &State, side_ref: &SideReference) -> bool {
     side.can_use_mega() && side.get_active_immutable().can_mega_evolve()
 }
 
-fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) {
+fn transform(turn: &Turn, state: &mut State, mut branch: Branch, index: usize) -> Vec<Branch> {
     branch.transformed |= bit(index);
     let position = position(index);
-    let actor = match &turn.actors[index] {
-        Some(actor) => actor,
-        None => return,
+    let Some(actor) = &turn.actors[index] else {
+        return vec![branch];
     };
     let boost_start = branch.ins.instruction_list.len();
     state.apply_instructions(&branch.ins.instruction_list);
+    let previous_terrain = state.terrain.terrain_type;
+    let mut mega_evolved = false;
     if acts(state, &position, actor) {
-        let previous_terrain = state.terrain.terrain_type;
-        let mut mega_evolved = false;
         focused_with_live_foe(state, &mut branch.ins, &position, |state, ins| {
             if actor.mega && can_mega(state, &position.side) {
                 mega_evolve(state, position.side, ins);
@@ -610,26 +610,51 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
                 );
             }
         });
-        if mega_evolved && state.terrain.terrain_type != previous_terrain {
-            for holder in state.live_active_positions() {
-                activate_terrain_seed(state, &holder, &mut branch.ins);
-            }
-        }
-        if cfg!(feature = "gen7") && mega_evolved {
-            let (updated, prankster) = key(state, position, &actor.choice);
-            branch.keys[index].priority = updated.priority;
-            branch.keys[index].speed = updated.speed;
-            if prankster {
-                branch.prankster_boosted |= bit(index);
-            } else {
-                branch.prankster_boosted &= !bit(index);
-            }
-        }
     }
+    if !mega_evolved {
+        state.reverse_instructions(&branch.ins.instruction_list);
+        if is_doubles_state(state) {
+            resolve_foe_boosts(state, &mut branch.ins, boost_start);
+        }
+        return vec![branch];
+    }
+    let starts_trace =
+        is_doubles_state(state) && effective_ability_at(state, &position) == Abilities::TRACE;
     state.reverse_instructions(&branch.ins.instruction_list);
-    if is_doubles_state(state) {
-        resolve_foe_boosts(state, &mut branch.ins, boost_start);
+    let mut outcomes = vec![std::mem::take(&mut branch.ins)];
+    if starts_trace {
+        outcomes = retry_trace(state, &[position], outcomes, None);
     }
+    outcomes
+        .into_iter()
+        .map(|ins| {
+            let mut branch = Branch {
+                ins,
+                ..branch.clone()
+            };
+            state.apply_instructions(&branch.ins.instruction_list);
+            if state.terrain.terrain_type != previous_terrain {
+                for holder in state.live_active_positions() {
+                    activate_terrain_seed(state, &holder, &mut branch.ins);
+                }
+            }
+            if cfg!(feature = "gen7") {
+                let (updated, prankster) = key(state, position, &actor.choice);
+                branch.keys[index].priority = updated.priority;
+                branch.keys[index].speed = updated.speed;
+                if prankster {
+                    branch.prankster_boosted |= bit(index);
+                } else {
+                    branch.prankster_boosted &= !bit(index);
+                }
+            }
+            state.reverse_instructions(&branch.ins.instruction_list);
+            if is_doubles_state(state) {
+                resolve_foe_boosts(state, &mut branch.ins, boost_start);
+            }
+            branch
+        })
+        .collect()
 }
 
 fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
@@ -1837,6 +1862,12 @@ fn run_target_set(
                 }
                 let psychic_blocked = aimed_at_pokemon
                     && psychic_terrain_blocks_target(state, actor, target, &hit_choice);
+                let swaps_trace = choice.move_id == Choices::SKILLSWAP
+                    && [actor, target].iter().any(|position| {
+                        state
+                            .active_at(position)
+                            .is_some_and(|p| p.ability == Abilities::TRACE)
+                    });
                 let mut results = with_move_pair(state, actor, pair_target, |state| {
                     if hit_choice.move_id == Choices::CURSE {
                         if !aimed_at_pokemon {
@@ -1868,6 +1899,10 @@ fn run_target_set(
                 let mut results = results.into_iter().peekable();
                 let mut branch = Some(branch);
                 while let Some(result) = results.next() {
+                    let starts_trace = swaps_trace
+                        && result.ins.instruction_list.iter().any(|instruction| {
+                            matches!(instruction, Instruction::ChangeAbility(_))
+                        });
                     let mut next_branch = if results.peek().is_none() {
                         branch.take().unwrap()
                     } else {
@@ -1895,7 +1930,8 @@ fn run_target_set(
                         }
                         state.reverse_instructions(&next_branch.ins.instruction_list);
                     }
-                    if aimed_at_pokemon
+                    if !starts_trace
+                        && aimed_at_pokemon
                         && (target.side == actor.side || choice.move_id == Choices::TRANSFORM)
                     {
                         run_ally_ability_start_hooks(
@@ -1927,7 +1963,19 @@ fn run_target_set(
                         }
                         next_branch.impacts.push((pair_target, impact));
                     }
-                    next.push(next_branch);
+                    if starts_trace {
+                        let ins = std::mem::take(&mut next_branch.ins);
+                        next.extend(
+                            start_skill_swap_trace(state, actor, target, ins)
+                                .into_iter()
+                                .map(|ins| MoveBranch {
+                                    ins,
+                                    ..next_branch.clone()
+                                }),
+                        );
+                    } else {
+                        next.push(next_branch);
+                    }
                 }
             }
             branches = next;
@@ -2711,7 +2759,10 @@ fn move_step(
         return;
     };
     if (actor.mega || actor.tera) && branch.transformed & bit(index) == 0 {
-        transform(turn, state, &mut branch, index);
+        for branch in transform(turn, state, branch, index) {
+            move_step(turn, state, branch, index, forced_target, out);
+        }
+        return;
     }
     branch.pending &= !bit(index);
     branch.immediate &= !bit(index);
@@ -2790,58 +2841,99 @@ fn move_step(
             &action_choice,
             next.faints_first,
         );
-        state.apply_instructions(&next.ins.instruction_list);
-        if next.ins.instruction_list[action_start..]
-            .iter()
-            .any(|i| matches!(i, Instruction::ToggleTrickRoom(t) if !t.currently_active))
-        {
-            for holder in state.live_active_positions() {
-                activate_room_service(state, &holder, &mut next.ins);
+        if let Some(retried) = retry_trace_after_activation(state, &mut next.ins, action_start) {
+            for ins in retried {
+                let next = Branch {
+                    ins,
+                    ..next.clone()
+                };
+                finish_move_step(
+                    turn,
+                    state,
+                    next,
+                    position,
+                    &action_choice,
+                    action_start,
+                    boost_start,
+                    out,
+                );
             }
-        }
-        if next.ins.instruction_list[action_start..]
-            .iter()
-            .any(|i| matches!(i, Instruction::ChangeTerrain(_)))
-        {
-            for holder in state.live_active_positions() {
-                activate_terrain_seed(state, &holder, &mut next.ins);
-            }
-        }
-        if is_doubles_state(state) && next.ins.instruction_list.len() > boost_start {
-            state.reverse_instructions(&next.ins.instruction_list);
-            resolve_foe_boosts(state, &mut next.ins, boost_start);
-            state.apply_instructions(&next.ins.instruction_list);
-        }
-        let ejects = if is_doubles_state(state)
-            && next.ins.instruction_list[action_start..].iter().any(
-                |instruction| matches!(instruction, Instruction::Boost(boost) if boost.amount < 0),
-            )
-            && (0..4).map(self::position).any(|pos| {
-                state
-                    .active_at(&pos)
-                    .is_some_and(|p| p.item == Items::EJECTPACK)
-            }) {
-            eject_pack_branches(
-                state,
-                &next.ins,
-                action_start,
-                Some(action_choice.move_id),
-                action_choice.flags.pivot.then_some(position),
-                |_, _| {},
-            )
         } else {
-            state.reverse_instructions(&next.ins.instruction_list);
-            continue_after_move(turn, state, next, out);
-            continue;
-        };
-        state.reverse_instructions(&next.ins.instruction_list);
-        for ins in ejects {
-            let next = Branch {
-                ins,
-                ..next.clone()
-            };
-            continue_after_move(turn, state, next, out);
+            finish_move_step(
+                turn,
+                state,
+                next,
+                position,
+                &action_choice,
+                action_start,
+                boost_start,
+                out,
+            );
         }
+    }
+}
+
+fn finish_move_step(
+    turn: &Turn,
+    state: &mut State,
+    mut next: Branch,
+    position: BattlePosition,
+    choice: &Choice,
+    action_start: usize,
+    boost_start: usize,
+    out: &mut Vec<StateInstructions>,
+) {
+    state.apply_instructions(&next.ins.instruction_list);
+    if next.ins.instruction_list[action_start..]
+        .iter()
+        .any(|i| matches!(i, Instruction::ToggleTrickRoom(t) if !t.currently_active))
+    {
+        for holder in state.live_active_positions() {
+            activate_room_service(state, &holder, &mut next.ins);
+        }
+    }
+    if next.ins.instruction_list[action_start..]
+        .iter()
+        .any(|i| matches!(i, Instruction::ChangeTerrain(_)))
+    {
+        for holder in state.live_active_positions() {
+            activate_terrain_seed(state, &holder, &mut next.ins);
+        }
+    }
+    if is_doubles_state(state) && next.ins.instruction_list.len() > boost_start {
+        state.reverse_instructions(&next.ins.instruction_list);
+        resolve_foe_boosts(state, &mut next.ins, boost_start);
+        state.apply_instructions(&next.ins.instruction_list);
+    }
+    let ejects = if is_doubles_state(state)
+        && next.ins.instruction_list[action_start..]
+            .iter()
+            .any(|instruction| matches!(instruction, Instruction::Boost(boost) if boost.amount < 0))
+        && (0..4).map(self::position).any(|pos| {
+            state
+                .active_at(&pos)
+                .is_some_and(|p| p.item == Items::EJECTPACK)
+        }) {
+        eject_pack_branches(
+            state,
+            &next.ins,
+            action_start,
+            Some(choice.move_id),
+            choice.flags.pivot.then_some(position),
+            |_, _| {},
+        )
+    } else {
+        state.reverse_instructions(&next.ins.instruction_list);
+        continue_after_move(turn, state, next, out);
+        return;
+    };
+    state.reverse_instructions(&next.ins.instruction_list);
+    for ins in ejects {
+        let next = Branch {
+            ins,
+            ..next.clone()
+        };
+        continue_after_move(turn, state, next, out);
     }
 }
 
@@ -3274,15 +3366,19 @@ fn resolve(turn: &Turn, state: &mut State, mut branch: Branch, out: &mut Vec<Sta
                 state.reverse_instructions(&branch.ins.instruction_list);
             }
             if candidates != 0 {
-                for (mut branch, index) in split(branch, candidates, true) {
-                    transform(turn, state, &mut branch, index);
-                    resolve(turn, state, branch, out);
+                for (branch, index) in split(branch, candidates, true) {
+                    for branch in transform(turn, state, branch, index) {
+                        resolve(turn, state, branch, out);
+                    }
                 }
                 return;
             }
             for index in 0..4 {
                 if mask(turn, |actor| actor.tera) & !branch.transformed & bit(index) != 0 {
-                    transform(turn, state, &mut branch, index);
+                    for branch in transform(turn, state, branch, index) {
+                        resolve(turn, state, branch, out);
+                    }
+                    return;
                 }
             }
             branch.phase = Phase::Moves;

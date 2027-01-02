@@ -227,6 +227,7 @@ pub fn modify_choice(
             attacker_choice.base_power *= bp_boost
         }
         Choices::CLANGOROUSSOUL => {
+            attacker_choice.accuracy = f32::INFINITY;
             let attacker = attacking_side.get_active_immutable();
             if attacker.hp > attacker.maxhp / 3 {
                 attacker_choice.heal = Some(Heal {
@@ -502,12 +503,16 @@ pub fn modify_choice(
             }
             Terrain::NONE => {}
         },
+        Choices::OBSTRUCT => {
+            attacker_choice.accuracy = f32::INFINITY;
+        }
+        #[cfg(not(any(feature = "gen4", feature = "gen5")))]
         Choices::TOXIC => {
             if attacking_side
                 .get_active_immutable()
                 .has_type(&PokemonType::POISON)
             {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             }
         }
         Choices::WEATHERBALL => {
@@ -548,14 +553,14 @@ pub fn modify_choice(
         }
         Choices::BLIZZARD => {
             if state.hail_or_snow_is_active() {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             }
         }
         Choices::HURRICANE | Choices::THUNDER => {
             if state.weather_is_active(&Weather::RAIN)
                 || state.weather_is_active(&Weather::HEAVYRAIN)
             {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             } else if state.weather_is_active(&Weather::SUN)
                 || state.weather_is_active(&Weather::HARSHSUN)
             {
@@ -3060,7 +3065,7 @@ fn choice_special_effect_doubles(
             {
                 set_ability_focused(state, attacking_side_ref, dst_ab, instructions);
                 set_ability_focused(state, &def_ref, src_ab, instructions);
-                if !choice.ally_target {
+                if !choice.ally_target && src_ab != Abilities::TRACE && dst_ab != Abilities::TRACE {
                     trigger_ability_start_focused(state, &def_ref, instructions);
                     trigger_ability_start_focused(state, attacking_side_ref, instructions);
                 }
