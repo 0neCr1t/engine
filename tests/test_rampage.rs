@@ -192,6 +192,51 @@ fn rampage_fatigue_restores_options_and_preserves_choice_band() {
     }
 }
 
+#[cfg(not(feature = "gen3"))]
+#[test]
+fn fatigue_uses_lum_berry_in_singles() {
+    use poke_engine::instruction::ChangeItemInstruction;
+
+    for item in [Items::LUMBERRY, Items::NONE] {
+        let mut state = battle(Choices::PETALDANCE, Choices::AMNESIA);
+        state.side_one.get_active().item = item;
+        start_rampage(&mut state);
+        play(&mut state, &MOVE, &[duration(1)], Some(true));
+
+        for (instructions, after) in outcomes(&mut state) {
+            let mut expected = vec![duration(-2), unlock(), apply(V::CONFUSION)];
+            if item == Items::LUMBERRY {
+                expected.push(Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref: USER,
+                        volatile_status: V::CONFUSION,
+                    },
+                ));
+                expected.push(Instruction::ChangeItem(ChangeItemInstruction {
+                    side_ref: USER,
+                    current_item: Items::LUMBERRY,
+                    new_item: Items::NONE,
+                }));
+            }
+            let fatigue_start = instructions.iter().position(|i| *i == expected[0]).unwrap();
+            assert_eq!(
+                &instructions[fatigue_start..fatigue_start + expected.len()],
+                expected.as_slice(),
+            );
+            let foe_boost = instructions
+                .iter()
+                .position(|i| matches!(i, Instruction::Boost(boost) if boost.side_ref != USER))
+                .unwrap();
+            assert_eq!(fatigue_start < foe_boost, !cfg!(feature = "gen4"));
+            assert_eq!(after.side_one.get_active_immutable().item, Items::NONE);
+            assert_eq!(
+                after.side_one.volatile_statuses.contains(&V::CONFUSION),
+                item == Items::NONE
+            );
+        }
+    }
+}
+
 #[test]
 fn rampage_failed_first_use_and_interrupted_second_use() {
     for (move_id, foe_type, foe_move) in [

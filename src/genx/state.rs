@@ -1340,6 +1340,14 @@ impl Side {
     }
 
     pub fn trapped(&self, opponent_active: &Pokemon) -> bool {
+        self.trapped_with_partial_trap(opponent_active, true)
+    }
+
+    pub(crate) fn trapped_with_partial_trap(
+        &self,
+        opponent_active: &Pokemon,
+        partial_trap_active: bool,
+    ) -> bool {
         let active_pkmn = self.get_active_immutable();
         if self
             .volatile_statuses
@@ -1352,9 +1360,10 @@ impl Side {
         }
         if active_pkmn.item == Items::SHEDSHELL || active_pkmn.has_type(&PokemonType::GHOST) {
             return false;
-        } else if self
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+        } else if (partial_trap_active
+            && self
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED))
             || self
                 .volatile_statuses
                 .contains(&PokemonVolatileStatus::TRAPPED)

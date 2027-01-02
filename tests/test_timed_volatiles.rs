@@ -727,6 +727,75 @@ mod doubles {
         }
     }
 
+    #[test]
+    fn a_departed_source_prevents_retrapping_until_the_residual() {
+        use poke_engine::instruction::Instruction;
+
+        for source_faints in [false, true] {
+            let mut state = double_battle();
+            trap(&mut state, 0);
+            teach(&mut state.side_one, 1, M1, Choices::WHIRLPOOL);
+
+            let mut inactive_source = state.clone();
+            inactive_source.side_one.active_index = P2;
+            inactive_source.validate().unwrap();
+            assert!(texts(&inactive_source, B).contains(&"switch eevee;splash".to_string()));
+            assert!(!texts(&state, B).contains(&"switch eevee;splash".to_string()));
+
+            let (one, two) = if source_faints {
+                state.side_one.pokemon[P0].hp = 1;
+                state.side_two.pokemon[P1].speed = 300;
+                teach(&mut state.side_two, 1, M1, Choices::TACKLE);
+                ("splash;whirlpool,0", "splash;tackle,0")
+            } else {
+                ("switch eevee;whirlpool,0", "splash;splash")
+            };
+            state.validate().unwrap();
+            let hp = state.side_two.pokemon[P0].hp;
+            let original = format!("{state:?}");
+            let one = select(&state, A, one);
+            let two = select(&state, B, two);
+            let branches = generate_instructions_from_side_actions(&mut state, &one, &two, false);
+            let mut hits = 0;
+            for branch in branches {
+                let effects = &branch.instruction_list;
+                assert!(!effects.iter().any(|i| matches!(
+                    i,
+                    Instruction::ApplyVolatileStatus(status)
+                        if status.volatile_status == V::PARTIALLYTRAPPED
+                )));
+                assert_eq!(
+                    effects
+                        .iter()
+                        .filter(|i| matches!(i, Instruction::RemoveVolatileStatus(status)
+                            if status.side_ref == B && status.volatile_status == V::PARTIALLYTRAPPED))
+                        .count(),
+                    1
+                );
+                let target_damage: Vec<_> = effects
+                    .iter()
+                    .filter_map(|i| match i {
+                        Instruction::Damage(damage) if damage.side_ref == B => {
+                            Some(damage.damage_amount)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert!(target_damage.len() <= 1);
+                hits += usize::from(!target_damage.is_empty());
+                state.apply_instructions(effects);
+                assert_free(&state);
+                assert_eq!(
+                    state.side_two.pokemon[P0].hp,
+                    hp - target_damage.iter().sum::<i16>()
+                );
+                state.reverse_instructions(effects);
+                assert_eq!(format!("{state:?}"), original);
+            }
+            assert!(hits > 0);
+        }
+    }
+
     #[cfg(not(feature = "gen4"))]
     #[test]
     fn a_trap_survives_an_ally_switch_of_its_source() {
@@ -1231,6 +1300,90 @@ mod doubles {
             let options = texts(&state, A);
             for action in ["splash", "outrage", "tackle,0", "roost", "switch eevee"] {
                 assert!(options.contains(&joint(slot, action)));
+            }
+        }
+    }
+
+    #[test]
+    fn fatigue_uses_lum_berry_in_either_slot() {
+        use poke_engine::instruction::{
+            ApplyVolatileStatusInstruction, BoostInstruction, ChangeItemInstruction,
+            ChangeVolatileStatusDurationInstruction, Instruction, RemoveVolatileStatusInstruction,
+        };
+        use poke_engine::state::PokemonBoostableStat;
+
+        let amnesia = Instruction::Boost(BoostInstruction {
+            side_ref: B,
+            stat: PokemonBoostableStat::SpecialDefense,
+            amount: 2,
+        });
+
+        for slot in 0..2 {
+            for item in [Items::LUMBERRY, Items::NONE] {
+                let mut state = double_battle();
+                teach(&mut state.side_one, slot, M1, Choices::PETALDANCE);
+                teach(&mut state.side_two, 0, M1, Choices::AMNESIA);
+                state.side_one.pokemon.pkmn[slot].item = item;
+                state.validate().unwrap();
+                let action = joint(slot, "petaldance");
+                for _ in 0..2 {
+                    play(&mut state, &action, "splash;splash");
+                }
+                let one = select(&state, A, &action);
+                let two = select(&state, B, "amnesia;splash");
+                let before = format!("{state:?}");
+                let mut expected = vec![
+                    Instruction::ChangeVolatileStatusDuration(
+                        ChangeVolatileStatusDurationInstruction {
+                            side_ref: A,
+                            volatile_status: V::LOCKEDMOVE,
+                            amount: -2,
+                        },
+                    ),
+                    Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                        side_ref: A,
+                        volatile_status: V::LOCKEDMOVE,
+                    }),
+                    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                        side_ref: A,
+                        volatile_status: V::CONFUSION,
+                    }),
+                ];
+                if item == Items::LUMBERRY {
+                    expected.extend([
+                        Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                            side_ref: A,
+                            volatile_status: V::CONFUSION,
+                        }),
+                        Instruction::ChangeItem(ChangeItemInstruction {
+                            side_ref: A,
+                            current_item: Items::LUMBERRY,
+                            new_item: Items::NONE,
+                        }),
+                    ]);
+                }
+
+                let branches =
+                    generate_instructions_from_side_actions(&mut state, &one, &two, false);
+                for branch in branches {
+                    let effects = &branch.instruction_list;
+                    let fatigue_start = effects.iter().position(|i| *i == expected[0]).unwrap();
+                    let foe_boost = effects.iter().position(|i| *i == amnesia).unwrap();
+                    assert_eq!(
+                        &effects[fatigue_start..fatigue_start + expected.len()],
+                        expected.as_slice()
+                    );
+                    assert_eq!(fatigue_start < foe_boost, !cfg!(feature = "gen4"));
+                    state.apply_instructions(effects);
+                    let user = focused(&state, A, slot);
+                    assert_eq!(
+                        user.volatile_statuses.contains(&V::CONFUSION),
+                        item == Items::NONE
+                    );
+                    assert_eq!(user.get_active_immutable().item, Items::NONE);
+                    state.reverse_instructions(effects);
+                    assert_eq!(format!("{state:?}"), before);
+                }
             }
         }
     }
