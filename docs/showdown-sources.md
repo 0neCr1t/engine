@@ -256,12 +256,14 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `neutralizing_gas_faints_on_entry` | `data/abilities.ts:2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
 | `restart_abilities_after_neutralizing_gas`, `ability_on_faint_with_entry_order`, Terrain Seed reactions | `data/abilities.ts:2934-2965,3042-3059`, `sim/battle-actions.ts:120-134`, `sim/battle.ts:2611-2623`, `sim/field.ts:130-156` |
 | `singles_ability_start`, Download against a fainted foe | `data/abilities.ts:1017-1035`, `sim/side.ts:392-405` |
+| `apply_stance_change`, `ability_on_switch_out`, Stance Change | `data/abilities.ts:4534-4545`, `data/mods/gen6/abilities.ts:87-97`, `sim/pokemon.ts:1414,1581`, `data/mods/champions/scripts.ts:229,348` |
 
 ## src/genx/base_stats.rs
 
 | Function | Sources |
 | --- | --- |
 | `base_stats` and `mega_evolve_target` | `data/pokedex.ts`, `data/mods/gen6/pokedex.ts:18-21`, `megaStone` in `data/items.ts` |
+| `base_stats`, Aegislash | `data/pokedex.ts:12803-12834`, `data/mods/gen7/pokedex.ts:182-189` |
 
 ## src/genx/choice_effects.rs
 
@@ -316,6 +318,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `record_missing_fallen_counts` | `data/abilities.ts:4743-4750`, `sim/battle.ts:2618` |
 | `clear_damage_dealt` | `sim/battle.ts:1737-1744` |
 | `quick_draw_and_claw_emit_at_most_two_paths_before_turn_deduplication` | `data/abilities.ts:3736-3745`, `data/items.ts:5015-5028` |
+| `run_target_set`, Stance Change | `data/abilities.ts:4534-4545`, `sim/battle-actions.ts:503`, `data/moves.ts:9924-9926` |
 
 ## src/genx/generate_instructions.rs
 
@@ -375,6 +378,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `generate_instructions_from_move`, recharge while the foe is replaced | `data/conditions.ts:364-378`, `data/mods/gen4/conditions.ts:126-133` |
 | `loaf_from_truant`, `start_truant_rest`, Truant from gen5 | `data/abilities.ts:5193-5213`, `data/conditions.ts:320-322,364-378`, `sim/pokemon.ts:879-901`, `sim/battle.ts:896-904` |
 | `generate_instructions_from_move`, `residual_truant`, `mark_arriving_truant`, Truant in gen4 | `data/mods/gen4/abilities.ts:568-581`, `data/mods/gen4/conditions.ts:38-53,87-98`, `data/abilities.ts:5194-5199`, `sim/battle.ts:629,1799`, `sim/battle-actions.ts:157`, `sim/pokemon.ts:879-901,1373,1963-1966` |
+| `STANCE_CHANGE_BEFORE_STATUS`, `prepare_doubles_move`, `generate_instructions_for_attempted_move`, `existing_status_conditions`, `generate_instructions_after_status_checks`, Stance Change | `data/abilities.ts:4534-4545`, `data/mods/gen6/abilities.ts:87-97`, `sim/battle-actions.ts:312,503`, `data/moves.ts:9924-9926` |
 | `doubles_may_move_again`, `get_instructions_from_volatile_statuses`, Flinch after acting | `data/conditions.ts:198-206`, `data/abilities.ts:2154-2157`, `data/moves.ts:9646-9672` |
 
 ## src/genx/items.rs
@@ -1334,3 +1338,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `replacement_protosynthesis_waits_for_the_sun_of_a_slower_replacement` | `data/abilities.ts:3514-3530` |
 | `white_herb_of_the_leaving_pokemon_reacts_to_the_faster_switch` | `data/items.ts:7718-7726` |
 | `pursuit_terastallizes_only_its_user`, `end_of_turn_after_pursuit_starts_with_the_pursuer_on_a_speed_tie` | `data/moves.ts:14378-14385`, `sim/battle.ts:419-425` |
+
+## tests/test_stance_change.rs
+
+| Function | Sources |
+| --- | --- |
+| `stance_change_shadow_ball_switches_to_blade_and_exposes_blade_defenses`, `stance_change_kings_shield_returns_to_shield_and_swords_dance_keeps_forme`, `stance_change_kings_shield_still_reverts_when_consecutive_protect_fails`, `stance_change_status_blocking_order_by_generation`, `stance_change_reverts_to_shield_on_switch_out`, `transformed_pokemon_does_not_trigger_stance_change`, `stance_change_doubles_both_slots_ally_hit_suppression_and_switch_out`, `stance_change_doubles_status_order_and_transformed_user` | `data/abilities.ts:4534-4545`, `data/mods/gen6/abilities.ts:87-97`, `data/pokedex.ts:12803-12834`, `data/mods/gen7/pokedex.ts:182-189`, `data/moves.ts:9924-9926`, `sim/battle-actions.ts:312,503`, `sim/pokemon.ts:1581`, `data/mods/champions/scripts.ts:229,348` |

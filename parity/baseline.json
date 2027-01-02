@@ -165,9 +165,6 @@
     "outcome: Charge: hp": {
       "issue": 170
     },
-    "outcome: Charm: species": {
-      "issue": null
-    },
     "outcome: Cheek Pouch: hp": {
       "issue": null
     },
@@ -273,9 +270,6 @@
     "outcome: Endure: hp": {
       "issue": null
     },
-    "outcome: Endure: species": {
-      "issue": null
-    },
     "outcome: Eruption: hp": {
       "issue": 233
     },
@@ -286,12 +280,6 @@
       "issue": null
     },
     "outcome: Extreme Speed: hp": {
-      "issue": null
-    },
-    "outcome: Feint: hp": {
-      "issue": null
-    },
-    "outcome: Feint: species": {
       "issue": null
     },
     "outcome: Fell Stinger: action": {
@@ -305,9 +293,6 @@
     },
     "outcome: Final Gambit: hp": {
       "issue": 194
-    },
-    "outcome: Fire Fang: species": {
-      "issue": null
     },
     "outcome: Fire Punch: hp": {
       "issue": null
@@ -366,9 +351,6 @@
     "outcome: Gigaton Hammer: hp": {
       "issue": null
     },
-    "outcome: Glaive Rush: species": {
-      "issue": null
-    },
     "outcome: Grass Knot: action": {
       "issue": null
     },
@@ -392,9 +374,6 @@
     },
     "outcome: Guillotine: hp": {
       "issue": 164
-    },
-    "outcome: Gunk Shot: species": {
-      "issue": null
     },
     "outcome: HABANBERRY: item": {
       "issue": null
@@ -468,9 +447,6 @@
     "outcome: Leech Life: hp": {
       "issue": null
     },
-    "outcome: Leech Life: species": {
-      "issue": null
-    },
     "outcome: Leftovers: hp": {
       "issue": null
     },
@@ -492,9 +468,6 @@
     "outcome: Mega Evolution of Medicham: stats": {
       "issue": null
     },
-    "outcome: Mega Evolution of Tyranitar: species": {
-      "issue": null
-    },
     "outcome: Mega Evolution: weight": {
       "issue": 208
     },
@@ -512,9 +485,6 @@
     },
     "outcome: Minimize: boosts": {
       "issue": 109
-    },
-    "outcome: Minimize: species": {
-      "issue": null
     },
     "outcome: Mirror Coat: hp": {
       "issue": null
@@ -536,9 +506,6 @@
     },
     "outcome: NORMALGEM: item": {
       "issue": 174
-    },
-    "outcome: Night Slash: hp": {
-      "issue": null
     },
     "outcome: ORANBERRY: item": {
       "issue": 213
@@ -598,9 +565,6 @@
       "issue": null
     },
     "outcome: Psyshock: hp": {
-      "issue": null
-    },
-    "outcome: Pure Power: hp": {
       "issue": null
     },
     "outcome: RAWSTBERRY: item": {
@@ -726,9 +690,6 @@
     "outcome: Smart Strike: hp": {
       "issue": null
     },
-    "outcome: Smart Strike: species": {
-      "issue": null
-    },
     "outcome: Snap Trap: hp": {
       "issue": null
     },
@@ -768,9 +729,6 @@
     "outcome: Stomping Tantrum: hp": {
       "issue": null
     },
-    "outcome: Stomping Tantrum: species": {
-      "issue": null
-    },
     "outcome: Stone Edge: hp": {
       "issue": null
     },
@@ -784,9 +742,6 @@
       "issue": null
     },
     "outcome: Stuff Cheeks: boosts": {
-      "issue": null
-    },
-    "outcome: Stun Spore: species": {
       "issue": null
     },
     "outcome: Sucker Punch: hp": {
@@ -813,9 +768,6 @@
     "outcome: Thunder Fang: hp": {
       "issue": null
     },
-    "outcome: Thunder Punch: species": {
-      "issue": null
-    },
     "outcome: Thunder Wave: status": {
       "issue": null
     },
@@ -840,9 +792,6 @@
     "outcome: Tri Attack: hp": {
       "issue": null
     },
-    "outcome: Tri Attack: species": {
-      "issue": null
-    },
     "outcome: Tri Attack: status": {
       "issue": null
     },
@@ -851,9 +800,6 @@
     },
     "outcome: Triple Axel: hp": {
       "issue": 194
-    },
-    "outcome: Triple Axel: species": {
-      "issue": null
     },
     "outcome: Upper Hand: hp": {
       "issue": null
@@ -1052,9 +998,6 @@
     },
     "outcome: slowstart: SLOWSTART turns": {
       "issue": 429
-    },
-    "outcome: start of the turn: species": {
-      "issue": null
     },
     "outcome: stealeat: item": {
       "issue": 165
@@ -1416,9 +1359,6 @@
     "probability: only in the engine: cannot move: Focus Punch: action": {
       "issue": 219
     },
-    "probability: only in the engine: cannot move: paralysis: action": {
-      "issue": 118
-    },
     "probability: only in the engine: drain: hp": {
       "issue": null
     },
@@ -1508,8 +1448,7 @@
       "engine-error: state: Revival Blessing is not represented"
     ],
     "pr-0004#1": [
-      "outcome: Glaive Rush: species",
-      "outcome: Upper Hand: hp"
+      "probability: faint by the damage roll"
     ],
     "pr-0004#11": [
       "outcome: Wide Guard: action"
@@ -2097,7 +2036,7 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0033#15": [
-      "outcome: Gunk Shot: species"
+      "outcome: Grassy Terrain: hp"
     ],
     "pr-0033#2": [
       "outcome: Simple Beam: ability"
@@ -2265,9 +2204,6 @@
     ],
     "pr-0042#3": [
       "outcome: Recoil: hp"
-    ],
-    "pr-0042#5": [
-      "outcome: Thunder Punch: species"
     ],
     "pr-0042#6": [
       "outcome: Tail Slap: hp",
@@ -2970,7 +2906,6 @@
     "pr-0077#12": [
       "outcome: Rough Skin: hp",
       "outcome: Slash: hp",
-      "outcome: Triple Axel: species",
       "probability: critical hit of Slash"
     ],
     "pr-0077#13": [
@@ -3166,11 +3101,7 @@
       "probability: faint by the damage roll"
     ],
     "pr-0087#11": [
-      "outcome: start of the turn: species",
       "outcome: trapped: +TRAPPED"
-    ],
-    "pr-0087#12": [
-      "outcome: start of the turn: species"
     ],
     "pr-0087#2": [
       "outcome: Mega Evolution: weight",
@@ -3204,7 +3135,7 @@
       "probability: accuracy of Thunder"
     ],
     "pr-0087#9": [
-      "outcome: start of the turn: species"
+      "outcome: Rivalry: hp"
     ],
     "pr-0088#1": [
       "outcome: Mega Evolution: weight"
@@ -3424,7 +3355,6 @@
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE"
     ],
     "pr-0099#1": [
-      "outcome: Mega Evolution of Tyranitar: species",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0099#2": [
@@ -3436,16 +3366,10 @@
     "pr-0099#3": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0099#5": [
-      "outcome: start of the turn: species"
-    ],
     "pr-0099#6": [
       "outcome: trapped: -TRAPPED"
     ],
     "pr-0099#8": [
-      "outcome: Fire Fang: species",
-      "outcome: Night Slash: hp",
-      "outcome: Stone Edge: hp",
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0100#1": [
@@ -3798,13 +3722,6 @@
       "outcome: Crush Grip: hp",
       "outcome: Scald: hp"
     ],
-    "pr-0118#12": [
-      "outcome: Feint: hp",
-      "outcome: Feint: species"
-    ],
-    "pr-0118#13": [
-      "outcome: start of the turn: species"
-    ],
     "pr-0118#2": [
       "outcome: Mega Evolution: weight"
     ],
@@ -3812,7 +3729,6 @@
       "probability: only in the engine: Belch: hp"
     ],
     "pr-0118#4": [
-      "outcome: Charm: species",
       "outcome: ORANBERRY: item"
     ],
     "pr-0118#9": [
@@ -4068,7 +3984,6 @@
     ],
     "pr-0131#9": [
       "outcome: Minimize: boosts",
-      "outcome: Minimize: species",
       "outcome: end of the turn: hp"
     ],
     "pr-0132#1": [
@@ -4421,18 +4336,6 @@
     "pr-0154#11": [
       "outcome: Acid Spray: hp"
     ],
-    "pr-0154#13": [
-      "outcome: Feint: hp",
-      "outcome: Pure Power: hp",
-      "outcome: Smart Strike: species"
-    ],
-    "pr-0154#14": [
-      "outcome: start of the turn: species"
-    ],
-    "pr-0154#15": [
-      "outcome: Leech Life: species",
-      "outcome: drain: hp"
-    ],
     "pr-0154#3": [
       "outcome: Power Swap: boosts"
     ],
@@ -4670,20 +4573,8 @@
       "outcome: Minimize: boosts",
       "probability: accuracy of Fire Blast"
     ],
-    "pr-0167#14": [
-      "outcome: Stomping Tantrum: species"
-    ],
     "pr-0167#15": [
       "outcome: Stomping Tantrum: hp"
-    ],
-    "pr-0167#16": [
-      "outcome: Endure: species",
-      "outcome: drain: hp"
-    ],
-    "pr-0167#17": [
-      "outcome: Feint: hp",
-      "outcome: Stun Spore: species",
-      "probability: only in the engine: cannot move: paralysis: action"
     ],
     "pr-0167#2": [
       "outcome: Round: hp"
@@ -5029,9 +4920,6 @@
     ],
     "pr-0186#3": [
       "outcome: NORMALGEM: item"
-    ],
-    "pr-0186#7": [
-      "outcome: Tri Attack: species"
     ],
     "pr-0187#1": [
       "engine-error: state: added type is not represented"

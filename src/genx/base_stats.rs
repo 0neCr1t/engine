@@ -4,6 +4,16 @@ use crate::pokemon::PokemonName;
 use crate::state::PokemonType;
 
 const ALAKAZAM_MEGA_SPECIAL_DEFENSE: i16 = if cfg!(feature = "gen6") { 95 } else { 105 };
+const AEGISLASH_HIGH_STAT: i16 = if cfg!(any(
+    feature = "gen4",
+    feature = "gen5",
+    feature = "gen6",
+    feature = "gen7"
+)) {
+    150
+} else {
+    140
+};
 
 pub struct MegaEvolveData {
     pub id: PokemonName,
@@ -23,6 +33,10 @@ impl PokemonName {
             PokemonName::PALAFINHERO => (100, 160, 97, 106, 87, 100),
             PokemonName::EISCUE => (75, 80, 110, 65, 90, 50),
             PokemonName::EISCUENOICE => (75, 80, 70, 65, 50, 130),
+            PokemonName::AEGISLASH => (60, 50, AEGISLASH_HIGH_STAT, 50, AEGISLASH_HIGH_STAT, 60),
+            PokemonName::AEGISLASHBLADE => {
+                (60, AEGISLASH_HIGH_STAT, 50, AEGISLASH_HIGH_STAT, 50, 60)
+            }
             PokemonName::DITTO => (48, 48, 48, 48, 48, 48),
             PokemonName::ROCKRUFFDUSK => (45, 65, 40, 30, 40, 60),
 

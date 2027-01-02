@@ -19,7 +19,7 @@ use super::items::{change_held_item, get_choice_move_disable_instructions, Items
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
-    VolatileStatus,
+    VolatileStatus, MOVES,
 };
 use crate::define_enum_with_from_str;
 use crate::instruction::{
@@ -3417,6 +3417,76 @@ fn ability_on_switch_in_common(
     }
 }
 
+pub(crate) fn apply_stance_change(
+    state: &mut State,
+    choice: &Choice,
+    side_ref: &SideReference,
+    instructions: &mut StateInstructions,
+) {
+    if choice.move_id == Choices::NONE || choice.category == MoveCategory::Switch {
+        return;
+    }
+    if effective_ability_focused(state, side_ref) != Abilities::STANCECHANGE {
+        return;
+    }
+    let category = MOVES
+        .get(&choice.move_id)
+        .map_or(choice.category, |move_data| move_data.category);
+    let target_forme = if choice.move_id == Choices::KINGSSHIELD {
+        PokemonName::AEGISLASH
+    } else if matches!(category, MoveCategory::Physical | MoveCategory::Special) {
+        PokemonName::AEGISLASHBLADE
+    } else {
+        return;
+    };
+    let attacking_side = state.get_side_immutable(side_ref);
+    let active_pkmn = attacking_side.get_active_immutable();
+    if !matches!(
+        active_pkmn.id,
+        PokemonName::AEGISLASH | PokemonName::AEGISLASHBLADE
+    ) || is_transformed(state, active_pkmn, &attacking_side.volatile_statuses)
+        || active_pkmn.id == target_forme
+    {
+        return;
+    }
+    let attacking_side = state.get_side(side_ref);
+    let active_pkmn = attacking_side.get_active();
+    instructions
+        .instruction_list
+        .push(Instruction::FormeChange(FormeChangeInstruction {
+            side_ref: *side_ref,
+            name_change: target_forme as i16 - active_pkmn.id as i16,
+        }));
+    active_pkmn.id = target_forme;
+    let forme_types = (PokemonType::STEEL, PokemonType::GHOST);
+    if active_pkmn.types != forme_types {
+        instructions
+            .instruction_list
+            .push(Instruction::ChangeType(ChangeType {
+                side_ref: *side_ref,
+                new_types: forme_types,
+                old_types: active_pkmn.types,
+            }));
+        active_pkmn.types = forme_types;
+    }
+    if attacking_side
+        .volatile_statuses
+        .remove_with_check(&PokemonVolatileStatus::TYPECHANGE)
+    {
+        instructions
+            .instruction_list
+            .push(Instruction::RemoveVolatileStatus(
+                RemoveVolatileStatusInstruction {
+                    side_ref: *side_ref,
+                    volatile_status: PokemonVolatileStatus::TYPECHANGE,
+                },
+            ));
+    }
+    attacking_side
+        .get_active()
+        .recalculate_stats(side_ref, instructions);
+}
+
 pub fn ability_before_move(
     state: &mut State,
     choice: &mut Choice,
@@ -4326,6 +4396,22 @@ pub fn ability_on_switch_out(
             active_pkmn.id = PokemonName::DITTO;
             active_pkmn.recalculate_stats(side_ref, instructions);
         }
+    }
+
+    #[cfg(feature = "doubles")]
+    let revert_aegislash = !was_transformed || restored;
+    #[cfg(not(feature = "doubles"))]
+    let revert_aegislash = true;
+    let active_pkmn = state.get_side(side_ref).get_active();
+    if revert_aegislash && active_pkmn.id == PokemonName::AEGISLASHBLADE {
+        instructions
+            .instruction_list
+            .push(Instruction::FormeChange(FormeChangeInstruction {
+                side_ref: *side_ref,
+                name_change: PokemonName::AEGISLASH as i16 - active_pkmn.id as i16,
+            }));
+        active_pkmn.id = PokemonName::AEGISLASH;
+        active_pkmn.recalculate_stats(side_ref, instructions);
     }
 
     let active_pkmn = state.get_side(side_ref).get_active();

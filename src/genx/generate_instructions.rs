@@ -1,13 +1,13 @@
 use super::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_modify_attack_against, ability_modify_attack_being_used, ability_on_switch_in,
-    ability_on_switch_out, ability_unless_singles_suppressed, break_blocking_forme,
-    dark_type_blocks_prankster, effective_ability_focused, end_fainted_neutralizing_gas,
-    end_fainted_strong_weather, end_gastro_acid_target_ability, focused_abilities,
-    forget_supreme_overlord_fallen, ignores_target_ability_with, living_neutralizing_gas_holders,
-    living_neutralizing_gas_holders_after, magic_bounce_active, move_modifier_abilities,
-    neutralizing_gas_faints_on_entry, neutralizing_gas_switches_out, reflected_move,
-    remove_unburden, singles_gastro_acid_fails, usable_ability, Abilities,
+    ability_on_switch_out, ability_unless_singles_suppressed, apply_stance_change,
+    break_blocking_forme, dark_type_blocks_prankster, effective_ability_focused,
+    end_fainted_neutralizing_gas, end_fainted_strong_weather, end_gastro_acid_target_ability,
+    focused_abilities, forget_supreme_overlord_fallen, ignores_target_ability_with,
+    living_neutralizing_gas_holders, living_neutralizing_gas_holders_after, magic_bounce_active,
+    move_modifier_abilities, neutralizing_gas_faints_on_entry, neutralizing_gas_switches_out,
+    reflected_move, remove_unburden, singles_gastro_acid_fails, usable_ability, Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
@@ -213,6 +213,9 @@ const PROTECT_VOLATILES: [PokemonVolatileStatus; 8] = [
 ];
 
 const TYPE_IMMUNITY_PRECEDES_PROTECT: bool =
+    cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"));
+
+pub(crate) const STANCE_CHANGE_BEFORE_STATUS: bool =
     cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"));
 
 #[cfg(feature = "doubles")]
@@ -2951,6 +2954,9 @@ pub(crate) fn prepare_doubles_move(
             choice.priority = original_priority;
         }
     }
+    if STANCE_CHANGE_BEFORE_STATUS {
+        apply_stance_change(state, choice, &side_ref, &mut ins);
+    }
     if actor_cannot_move(state.get_side_immutable(&side_ref), choice) {
         if !external {
             mark_attempted_action(state, choice, side_ref, &mut ins);
@@ -5281,11 +5287,29 @@ fn existing_status_conditions<const CHECK_STALL: bool>(
         }
     }
 
-    if CHECK_STALL && attacking_side.side_conditions.protect > 0 {
+    let protect_streak = attacking_side.side_conditions.protect;
+    let sleeping = attacking_side.get_active_immutable().status == PokemonStatus::SLEEP;
+    if CHECK_STALL && protect_streak > 0 {
         if let Some(vs) = &attacker_choice.volatile_status {
             if PROTECT_VOLATILES.contains(&vs.volatile_status) {
-                let protect_success_chance =
-                    CONSECUTIVE_PROTECT_CHANCE.powi(attacking_side.side_conditions.protect as i32);
+                if !STANCE_CHANGE_BEFORE_STATUS
+                    && attacker_choice.move_id == Choices::KINGSSHIELD
+                    && !sleeping
+                {
+                    let start = incoming_instructions.instruction_list.len();
+                    apply_stance_change(
+                        state,
+                        attacker_choice,
+                        attacking_side_ref,
+                        incoming_instructions,
+                    );
+                    if let Some(ended) = &mut confusion_ended {
+                        ended
+                            .instruction_list
+                            .extend_from_slice(&incoming_instructions.instruction_list[start..]);
+                    }
+                }
+                let protect_success_chance = CONSECUTIVE_PROTECT_CHANCE.powi(protect_streak as i32);
                 for attempt in std::iter::once(incoming_instructions).chain(&mut confusion_ended) {
                     let mut protect_fail_instruction = attempt.clone();
                     protect_fail_instruction.update_percentage(1.0 - protect_success_chance);
@@ -5771,6 +5795,10 @@ fn generate_instructions_for_attempted_move<const STRUGGLE: bool>(
         }
     }
 
+    if STANCE_CHANGE_BEFORE_STATUS && !choice.sleep_talk_move {
+        apply_stance_change(state, choice, &attacking_side, &mut incoming_instructions);
+    }
+
     if state
         .get_side_immutable(&attacking_side)
         .move_blocked_by_volatile(choice)
@@ -5893,7 +5921,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
     choice: &mut Choice,
     defender_choice: &Choice,
     attacking_side: SideReference,
-    incoming_instructions: StateInstructions,
+    mut incoming_instructions: StateInstructions,
     protected: bool,
     mut final_instructions: &mut Vec<StateInstructions>,
     branch_on_damage: bool,
@@ -5931,6 +5959,10 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
             final_instructions.push(incoming_instructions);
         }
         return;
+    }
+
+    if !STANCE_CHANGE_BEFORE_STATUS && incoming_instructions.percentage > 0.0 {
+        apply_stance_change(state, choice, &attacking_side, &mut incoming_instructions);
     }
 
     if !protected

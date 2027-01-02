@@ -11,11 +11,11 @@ use super::targets::MoveTargetCategory;
 use crate::choices::{Choice, Choices, Heal, MoveCategory, MoveTarget, VolatileStatus, MOVES};
 use crate::decision::SideAction;
 use crate::engine::abilities::{
-    ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations, cotton_down_on_foes,
-    effective_ability_at, extra_pressure_pp, ignores_target_ability_with, is_commanded,
-    is_commanding, is_dance_move, is_semi_invulnerable_for_bounce, record_supreme_overlord_fallen,
-    reflected_move, resolve_foe_boosts, sheer_force_eligible, slot_volatiles,
-    telepathy_blocks_ally_move, Abilities,
+    ability_on_ally_use_item, any_active_has_damp, apply_stance_change, collect_dancer_activations,
+    cotton_down_on_foes, effective_ability_at, extra_pressure_pp, ignores_target_ability_with,
+    is_commanded, is_commanding, is_dance_move, is_semi_invulnerable_for_bounce,
+    record_supreme_overlord_fallen, reflected_move, resolve_foe_boosts, sheer_force_eligible,
+    slot_volatiles, telepathy_blocks_ally_move, Abilities,
 };
 use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
 use crate::engine::damage_calc::is_semi_invulnerable;
@@ -36,6 +36,7 @@ use crate::engine::generate_instructions::{
     remove_residual_volatile, reset_damage_dealt, retry_trace, retry_trace_after_activation,
     roster_source_code, set_doubles_side_condition, settle_trace, spend_doubles_pp,
     white_herb_after_move, DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
+    STANCE_CHANGE_BEFORE_STATUS,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, change_held_item,
@@ -1668,6 +1669,9 @@ fn run_target_set(
     focused(state, &mut ins, &actor, |state, ins| {
         if let Some((index, base)) = base_pp {
             spend_doubles_pp(state, actor.side, index, base + pressure, ins);
+        }
+        if !STANCE_CHANGE_BEFORE_STATUS {
+            apply_stance_change(state, &choice, &actor.side, ins);
         }
         charging = !damp && charge_doubles_move(state, &mut choice, actor.side, ins);
         let early_self_ko = explosive
