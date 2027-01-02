@@ -16,8 +16,7 @@
   imported and carry their own license files. Change them only to fix a reference
   that does not apply to this repository. The `AGENTS.md` inside
   `rust-unsafe-checker` is part of that skill, not a second index.
-- [parity-run](skills/parity-run/SKILL.md) belongs to this repository. Claude Code
-  finds it through `.claude/skills/parity-run/SKILL.md`, which only links to it.
+- [parity-run](skills/parity-run/SKILL.md) belongs to this repository.
 
 ## Accuracy
 
