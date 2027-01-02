@@ -13,8 +13,8 @@ use crate::decision::SideAction;
 use crate::engine::abilities::{
     ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations, cotton_down_on_foes,
     effective_ability_at, extra_pressure_pp, ignores_target_ability_with, is_commanded,
-    is_commanding, is_dance_move, record_supreme_overlord_fallen, sheer_force_eligible,
-    slot_volatiles, telepathy_blocks_ally_move, Abilities,
+    is_commanding, is_dance_move, is_semi_invulnerable_for_bounce, record_supreme_overlord_fallen,
+    reflected_move, sheer_force_eligible, slot_volatiles, telepathy_blocks_ally_move, Abilities,
 };
 use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
 use crate::engine::damage_calc::is_semi_invulnerable;
@@ -24,16 +24,17 @@ use crate::engine::generate_instructions::{
     break_doubles_protection, charge_doubles_move, clear_linked_residuals,
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
-    doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active, doubles_may_move_again,
-    doubles_move_is_locked, doubles_move_type, end_interrupted_rampage, finish_doubles_move,
-    focused_action_speed, generate_doubles_hit, generate_doubles_switch_in,
-    generate_instructions_from_move, generate_instructions_from_move_impl,
-    generate_instructions_from_switch, has_stalling_shield, install_switch, mark_newly_switched,
-    mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
-    place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
-    push_and_apply, remove_doubles_guards, remove_residual_volatile, reset_damage_dealt,
-    retry_trace, roster_source_code, set_doubles_side_condition, settle_trace, spend_doubles_pp,
-    white_herb_after_move, DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
+    doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active,
+    doubles_magic_bounce_active, doubles_may_move_again, doubles_move_is_locked, doubles_move_type,
+    end_interrupted_rampage, finish_doubles_move, focused_action_speed, generate_doubles_hit,
+    generate_doubles_switch_in, generate_instructions_from_move,
+    generate_instructions_from_move_impl, generate_instructions_from_switch, has_stalling_shield,
+    install_switch, mark_newly_switched, mark_post_turn_switch, mega_evolve,
+    modify_choice_priority, move_priority, place_position_effect, place_trap_source,
+    prepare_doubles_move, protection_volatile, push_and_apply, remove_doubles_guards,
+    remove_residual_volatile, reset_damage_dealt, retry_trace, roster_source_code,
+    set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
+    DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, change_held_item,
@@ -1533,6 +1534,75 @@ fn run_ally_switch(
     outcomes
 }
 
+fn psychic_terrain_blocks_target(
+    state: &mut State,
+    actor: BattlePosition,
+    target: BattlePosition,
+    choice: &Choice,
+) -> bool {
+    actor.side != target.side
+        && choice.priority > 0
+        && state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
+        && with_focus(state, &target, |state| {
+            let volatiles = &state.get_side_immutable(&target.side).volatile_statuses;
+            !is_semi_invulnerable(volatiles)
+                && !volatiles.contains(&PokemonVolatileStatus::SKYDROP)
+                && doubles_active_is_grounded(state, &target.side)
+        })
+}
+
+fn magic_bounce_reflectors(
+    state: &mut State,
+    actor: BattlePosition,
+    choice: &Choice,
+    targets: &MoveTargets,
+    field_or_side: bool,
+) -> Vec<BattlePosition> {
+    use MoveTargetCategory::FoeSide;
+
+    let mut reflectors = Vec::new();
+    let first_foe = state.get_side_immutable(&actor.side.get_other_side());
+    let first_foe_blocks = targets.category == FoeSide
+        && !cfg!(feature = "gen5")
+        && first_foe.get_active_immutable().hp > 0
+        && is_semi_invulnerable_for_bounce(&first_foe.volatile_statuses);
+    if choice.flags.reflectable
+        && !choice.has_bounced
+        && !first_foe_blocks
+        && (!field_or_side || targets.category == FoeSide)
+    {
+        for &target in &targets.apparent {
+            if actor == target || !eligible_recipient(state, target) {
+                continue;
+            }
+            let psychic_blocked =
+                !field_or_side && psychic_terrain_blocks_target(state, actor, target, choice);
+            let reflected = with_move_pair(state, actor, target, |state| {
+                doubles_magic_bounce_active(
+                    state,
+                    actor.side,
+                    choice,
+                    targets.category,
+                    actor.side == target.side,
+                    psychic_blocked,
+                )
+            });
+            if reflected {
+                reflectors.push(target);
+            }
+        }
+        reflectors.sort_by_key(|target| {
+            std::cmp::Reverse(with_focus(state, target, |state| {
+                focused_action_speed(state, &target.side)
+            }))
+        });
+        if field_or_side {
+            reflectors.truncate(1);
+        }
+    }
+    reflectors
+}
+
 fn run_target_set(
     state: &mut State,
     actor: BattlePosition,
@@ -1630,13 +1700,17 @@ fn run_target_set(
             .find(|target| eligible_recipient(state, *target))
             .unwrap_or(foe_position(actor, 0))
     };
-    let recipients = if field_or_side {
+    let auxiliary = auxiliary();
+    let reflectors = magic_bounce_reflectors(state, actor, &choice, &targets, field_or_side);
+    let recipients = if field_or_side && reflectors.is_empty() {
         std::slice::from_ref(&actor)
+    } else if field_or_side {
+        &[]
     } else {
         targets.apparent.as_slice()
     };
-    let auxiliary = auxiliary();
     if !field_or_side
+        && reflectors.is_empty()
         && recipients
             .iter()
             .all(|target| state.active_at(target).is_none() || is_commanding(state, target))
@@ -1646,18 +1720,47 @@ fn run_target_set(
         });
     }
     state.reverse_instructions(&ins.instruction_list);
-    let smart = is_smart_target(&choice, &targets);
-    choice.spread_hit = targets.apparent.len() > 1 && !smart;
-    let start = MoveBranch {
+    let mut starts = vec![MoveBranch {
         ins,
         impacts: Vec::new(),
-    };
+    }];
+    for &reflector in &reflectors {
+        starts = starts
+            .into_iter()
+            .flat_map(|branch| {
+                execute_ready_move(
+                    state,
+                    reflector,
+                    reflected_move(&choice),
+                    target_slot(reflector, actor),
+                    None,
+                    None,
+                    branch_on_damage,
+                    true,
+                    false,
+                    false,
+                    branch.ins,
+                    queued,
+                )
+                .into_iter()
+                .map(|outcome| MoveBranch {
+                    ins: outcome.ins,
+                    impacts: Vec::new(),
+                })
+            })
+            .collect();
+    }
+    let smart = is_smart_target(&choice, &targets);
+    choice.spread_hit = targets.apparent.len() > 1 && !smart;
     let hit_recipients = |state: &mut State,
                           mut branches: Vec<MoveBranch>,
                           recipients: &[BattlePosition],
                           choice: &Choice,
                           single_hit: bool| {
         for &target in recipients {
+            if reflectors.contains(&target) {
+                continue;
+            }
             let pair_target = if actor == target { auxiliary } else { target };
             let mut next = Vec::new();
             for branch in branches {
@@ -1724,15 +1827,7 @@ fn run_target_set(
                     continue;
                 }
                 let psychic_blocked = aimed_at_pokemon
-                    && actor.side != target.side
-                    && hit_choice.priority > 0
-                    && state.terrain_is_active(&Terrain::PSYCHICTERRAIN)
-                    && with_focus(state, &target, |state| {
-                        let volatiles = &state.get_side_immutable(&target.side).volatile_statuses;
-                        !is_semi_invulnerable(volatiles)
-                            && !volatiles.contains(&PokemonVolatileStatus::SKYDROP)
-                            && doubles_active_is_grounded(state, &target.side)
-                    });
+                    && psychic_terrain_blocks_target(state, actor, target, &hit_choice);
                 let mut results = with_move_pair(state, actor, pair_target, |state| {
                     if hit_choice.move_id == Choices::CURSE {
                         if !aimed_at_pokemon {
@@ -1830,8 +1925,8 @@ fn run_target_set(
         }
         branches
     };
-    let retry_start = smart.then(|| start.clone());
-    let mut branches = hit_recipients(state, vec![start], recipients, &choice, smart);
+    let retry_start = smart.then(|| starts[0].clone());
+    let mut branches = hit_recipients(state, starts, recipients, &choice, smart);
     if let Some(start) = retry_start {
         let mut survivors: Vec<(BattlePosition, f32)> = Vec::new();
         branches.retain(|branch| {

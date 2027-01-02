@@ -4942,13 +4942,12 @@ pub fn telepathy_blocks_ally_move(
     }
 }
 
-#[cfg(feature = "doubles")]
-fn is_semi_invulnerable_for_bounce(vs: &crate::state::VolatileStatusBitset) -> bool {
+pub(crate) fn is_semi_invulnerable_for_bounce(vs: &crate::state::VolatileStatusBitset) -> bool {
     super::damage_calc::is_semi_invulnerable(vs) || vs.contains(&PokemonVolatileStatus::SKYDROP)
 }
 
 #[cfg(feature = "doubles")]
-fn is_priority_blocked_by_foe_ability(
+pub(crate) fn is_priority_blocked_by_foe_ability(
     abilities: [Abilities; 2],
     attacking_ability: Abilities,
     choice: &Choice,
@@ -4987,50 +4986,30 @@ fn is_priority_blocked_by_foe_ability(
     })
 }
 
-pub(crate) fn magic_bounce_reflect(attacker_choice: &mut Choice) {
-    attacker_choice.target = MoveTarget::User;
-    attacker_choice.prankster_boosted = false;
-    if let Some(side_condition) = &mut attacker_choice.side_condition {
-        if side_condition.target == MoveTarget::Opponent {
-            side_condition.target = MoveTarget::User;
-        }
-    }
-    if let Some(status) = &mut attacker_choice.status {
-        if status.target == MoveTarget::Opponent {
-            status.target = MoveTarget::User;
-        }
-    }
-    if let Some(volatile_status) = &mut attacker_choice.volatile_status {
-        if volatile_status.target == MoveTarget::Opponent {
-            volatile_status.target = MoveTarget::User;
-        }
-    }
+pub(crate) fn reflected_move(choice: &Choice) -> Choice {
+    let mut reflected = crate::choices::MOVES[&choice.move_id].clone();
+    reflected.has_bounced = true;
+    reflected.priority = choice.priority;
+    reflected.first_move = false;
+    reflected
 }
 
-#[cfg(feature = "doubles")]
-pub(crate) fn foe_side_magic_bounce_active(
-    defending_side: &Side,
-    abilities: [Abilities; 2],
-    attacking_ability: Abilities,
+pub(crate) fn magic_bounce_active(
+    state: &State,
+    attacker: &SideReference,
     choice: &Choice,
+    ignore_semi_invulnerable: bool,
 ) -> bool {
-    use super::doubles::targets::{move_target_category, MoveTargetCategory};
-
-    if !choice.flags.reflectable
-        || move_target_category(choice.move_id) != MoveTargetCategory::FoeSide
-    {
+    if !choice.flags.reflectable || choice.has_bounced {
         return false;
     }
-    if !cfg!(feature = "gen5")
+    let (source, target) = move_modifier_abilities(state, attacker);
+    let defending_side = state.get_side_immutable(&attacker.get_other_side());
+    let volatiles = &defending_side.volatile_statuses;
+    target == Abilities::MAGICBOUNCE
         && defending_side.get_active_immutable().hp > 0
-        && is_semi_invulnerable_for_bounce(&defending_side.volatile_statuses)
-    {
-        return false;
-    }
-    abilities.iter().any(|ability| {
-        *ability == Abilities::MAGICBOUNCE
-            && !ignores_target_ability_with(attacking_ability, choice, ability)
-    })
+        && !ignores_target_ability_with(source, choice, &target)
+        && (ignore_semi_invulnerable || !is_semi_invulnerable_for_bounce(volatiles))
 }
 
 pub(crate) fn dark_type_blocks_prankster(
@@ -5602,14 +5581,10 @@ pub fn ability_modify_attack_against(
     if attacker_choice.target == MoveTarget::User {
         return;
     }
-    if !is_doubles {
-        let is_reflected =
-            target_ability == Abilities::MAGICBOUNCE && attacker_choice.flags.reflectable;
-        if starts_charging(attacker_choice, attacking_side)
-            || !(attacker_choice.aims_at_opponent() || is_reflected)
-        {
-            return;
-        }
+    if !is_doubles
+        && (starts_charging(attacker_choice, attacking_side) || !attacker_choice.aims_at_opponent())
+    {
+        return;
     }
     #[cfg(feature = "doubles")]
     if is_doubles {
@@ -5621,15 +5596,6 @@ pub fn ability_modify_attack_against(
         if is_priority_blocked_by_foe_ability(abilities, attacking_ability, attacker_choice) {
             attacker_choice.remove_all_effects();
             attacker_choice.move_id = Choices::NONE;
-            return;
-        }
-        if foe_side_magic_bounce_active(
-            defending_side,
-            abilities,
-            attacking_ability,
-            attacker_choice,
-        ) {
-            magic_bounce_reflect(attacker_choice);
             return;
         }
     }
@@ -6059,16 +6025,6 @@ pub fn ability_modify_attack_against(
                 })
             }
         }
-        Abilities::MAGICBOUNCE => {
-            #[cfg(feature = "doubles")]
-            let blocked_semi_invuln =
-                is_doubles && is_semi_invulnerable_for_bounce(&defending_side.volatile_statuses);
-            #[cfg(not(feature = "doubles"))]
-            let blocked_semi_invuln = false;
-            if attacker_choice.flags.reflectable && !blocked_semi_invuln {
-                magic_bounce_reflect(attacker_choice);
-            }
-        }
         #[cfg(not(feature = "gen4"))]
         Abilities::STORMDRAIN => {
             if attacker_choice.move_type == PokemonType::WATER {
@@ -6197,7 +6153,9 @@ pub fn ability_modify_attack_against(
             }
         }
         Abilities::OVERCOAT => {
-            if attacker_choice.flags.powder {
+            if attacker_choice.flags.powder
+                && !(attacker_choice.has_bounced && cfg!(feature = "gen5"))
+            {
                 attacker_choice.remove_all_effects();
                 attacker_choice.accuracy = 0.0
             }
