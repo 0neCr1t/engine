@@ -6,11 +6,11 @@ use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::doubles::preview::generate_instructions_for_vgc_team_preview;
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
-    MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain,
+    MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain, Weather,
 };
 use poke_engine::instruction::{
-    ApplyVolatileStatusInstruction, ChangeSideConditionInstruction, Instruction,
-    RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
+    ApplyVolatileStatusInstruction, ChangeAbilityInstruction, ChangeSideConditionInstruction,
+    Instruction, RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
 };
 #[cfg(not(feature = "gen4"))]
 use poke_engine::instruction::{ChangeItemInstruction, DamageInstruction};
@@ -2427,6 +2427,311 @@ fn entering_imposter_that_copies_trace_copies_an_ability() {
         assert_eq!(
             after.side_one.pokemon[PokemonIndex::P1].ability,
             Abilities::INTIMIDATE
+        );
+    }
+}
+
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "champions",
+    feature = "bss"
+))]
+#[test]
+fn mega_trace_copies_and_starts_either_foe_ability() {
+    let mega = SlotChoice {
+        choice: MoveChoice::MoveMega(PokemonMoveIndex::M0),
+        target: SlotTarget::None,
+    };
+    for (index, actions) in [
+        (PokemonIndex::P0, [mega, SlotChoice::NONE]),
+        (PokemonIndex::P1, [SlotChoice::NONE, mega]),
+    ] {
+        for right_ability in [Abilities::DOWNLOAD, Abilities::INTIMIDATE] {
+            let mut state = battle();
+            let alakazam = &mut state.side_one.pokemon[index];
+            alakazam.id = PokemonName::ALAKAZAM;
+            alakazam.item = Items::ALAKAZITE;
+            alakazam.ability = Abilities::INNERFOCUS;
+            alakazam.base_ability = Abilities::INNERFOCUS;
+            alakazam.replace_move(PokemonMoveIndex::M0, Choices::SPLASH);
+            state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::INTIMIDATE;
+            state.side_two.pokemon[PokemonIndex::P1].ability = right_ability;
+
+            let branches = turn(&mut state, actions, PASS);
+
+            let unique = right_ability != Abilities::INTIMIDATE;
+            assert_eq!(branches.len(), if unique { 2 } else { 1 });
+            let mut copied = Vec::new();
+            for branch in &branches {
+                assert_eq!(branch.percentage, if unique { 50.0 } else { 100.0 });
+                let after = apply(&state, branch);
+                let ability = after.side_one.pokemon[index].ability;
+                let changes: Vec<_> = branch
+                    .instruction_list
+                    .iter()
+                    .filter_map(|instruction| match instruction {
+                        Instruction::ChangeAbility(change) => {
+                            Some((change.side_ref, change.ability_change))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    changes,
+                    [
+                        (
+                            SideReference::SideOne,
+                            Abilities::TRACE as i16 - Abilities::INNERFOCUS as i16
+                        ),
+                        (
+                            SideReference::SideOne,
+                            ability as i16 - Abilities::TRACE as i16
+                        ),
+                    ]
+                );
+                assert_eq!(after.side_one.pokemon[index].base_ability, Abilities::TRACE);
+                let drop = -i8::from(ability == Abilities::INTIMIDATE);
+                assert_eq!(after.side_two.attack_boost, drop);
+                assert_eq!(after.side_two.slot_b.as_ref().unwrap().attack_boost, drop);
+                if ability == Abilities::DOWNLOAD {
+                    let mut ally = after.side_one;
+                    if index == PokemonIndex::P1 {
+                        ally.swap_slots();
+                    }
+                    assert_eq!(ally.special_attack_boost + ally.attack_boost, 1);
+                }
+                copied.push(ability);
+            }
+            assert!(copied.contains(&Abilities::INTIMIDATE));
+            assert!(copied.contains(&right_ability));
+        }
+    }
+}
+
+#[test]
+fn skill_swap_starts_trace_in_the_recipients_real_slot() {
+    for target in [SlotTarget::Own(1), SlotTarget::Foe(1)] {
+        let mut state = battle();
+        let user = state.side_one.get_active();
+        user.ability = Abilities::TRACE;
+        user.replace_move(PokemonMoveIndex::M0, Choices::SKILLSWAP);
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::INTIMIDATE;
+        state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::INTIMIDATE;
+        state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::INTIMIDATE;
+        let (recipient, foe) = match target {
+            SlotTarget::Own(1) => (SideReference::SideOne, SideReference::SideTwo),
+            _ => (SideReference::SideTwo, SideReference::SideOne),
+        };
+        state.get_side(&recipient).pokemon[PokemonIndex::P1].ability = Abilities::PRESSURE;
+
+        let branches = turn(&mut state, [action(target), SlotChoice::NONE], PASS);
+
+        assert_eq!(
+            branches.len(),
+            if recipient == SideReference::SideOne {
+                1
+            } else {
+                2
+            }
+        );
+        for branch in &branches {
+            let after = apply(&state, branch);
+            let copied = after.get_side_immutable(&recipient).pokemon[PokemonIndex::P1].ability;
+            assert!(matches!(
+                copied,
+                Abilities::INTIMIDATE | Abilities::PRESSURE
+            ));
+            let change = Instruction::ChangeAbility(ChangeAbilityInstruction {
+                side_ref: recipient,
+                ability_change: copied as i16 - Abilities::TRACE as i16,
+            });
+            assert!(branch.instruction_list.contains(&change));
+            let targets = after.get_side_immutable(&foe);
+            assert_eq!(
+                targets.attack_boost,
+                -i8::from(copied == Abilities::INTIMIDATE)
+            );
+            assert_eq!(
+                targets.slot_b.as_ref().unwrap().attack_boost,
+                targets.attack_boost
+            );
+        }
+    }
+}
+
+#[test]
+fn skill_swap_starts_the_ability_copied_by_trace_before_the_users_new_ability() {
+    let mut state = battle();
+    let user = state.side_one.get_active();
+    user.ability = Abilities::TRACE;
+    user.replace_move(PokemonMoveIndex::M0, Choices::SKILLSWAP);
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::DROUGHT;
+    state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::DRIZZLE;
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::PRESSURE;
+
+    let branches = turn(
+        &mut state,
+        [action(SlotTarget::Own(1)), SlotChoice::NONE],
+        PASS,
+    );
+
+    assert_eq!(branches.len(), 2);
+    assert!(branches.iter().all(|branch| branch.percentage == 50.0));
+    let weathers: Vec<Vec<_>> = branches
+        .iter()
+        .map(|branch| {
+            branch
+                .instruction_list
+                .iter()
+                .filter_map(|instruction| match instruction {
+                    Instruction::ChangeWeather(change) => Some(change.new_weather),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    assert!(weathers.contains(&vec![Weather::RAIN, Weather::SUN]));
+    assert!(weathers.contains(&vec![Weather::SUN]));
+}
+
+#[cfg(any(
+    feature = "gen8",
+    feature = "gen9",
+    feature = "terastallization",
+    feature = "champions",
+    feature = "bss"
+))]
+#[test]
+fn trace_restarts_when_neutralizing_gas_faints_switches_or_loses_its_ability() {
+    for action_id in [Choices::TACKLE, Choices::NONE, Choices::ENTRAINMENT] {
+        let mut state = battle();
+        let user = state.side_one.get_active();
+        user.ability = Abilities::TRACE;
+        user.replace_move(PokemonMoveIndex::M0, action_id);
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        state.side_one.pokemon[PokemonIndex::P2].hp = 160;
+        state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::INTIMIDATE;
+        let opposing_partner = &mut state.side_two.pokemon[PokemonIndex::P1];
+        opposing_partner.ability = Abilities::PRESSURE;
+        opposing_partner.replace_move(PokemonMoveIndex::M0, Choices::ENTRAINMENT);
+
+        let (one, two) = match action_id {
+            Choices::TACKLE => {
+                state.side_one.pokemon[PokemonIndex::P1].hp = 1;
+                ([action(SlotTarget::Own(1)), SlotChoice::NONE], PASS)
+            }
+            Choices::NONE => ([SlotChoice::NONE, switch(PokemonIndex::P2)], PASS),
+            _ => (PASS, [SlotChoice::NONE, action(SlotTarget::Foe(1))]),
+        };
+        let branches = turn(&mut state, one, two);
+
+        assert_eq!(branches.len(), 2);
+        for branch in &branches {
+            assert_eq!(branch.percentage, 50.0);
+            let after = apply(&state, branch);
+            let copied = after.side_one.pokemon[PokemonIndex::P0].ability;
+            assert!(matches!(
+                copied,
+                Abilities::INTIMIDATE | Abilities::PRESSURE
+            ));
+            let change = Instruction::ChangeAbility(ChangeAbilityInstruction {
+                side_ref: SideReference::SideOne,
+                ability_change: copied as i16 - Abilities::TRACE as i16,
+            });
+            assert!(branch.instruction_list.contains(&change));
+            let drop = -i8::from(copied == Abilities::INTIMIDATE);
+            assert_eq!(after.side_two.attack_boost, drop);
+            assert_eq!(after.side_two.slot_b.as_ref().unwrap().attack_boost, drop);
+        }
+    }
+}
+
+#[cfg(any(
+    feature = "gen8",
+    feature = "gen9",
+    feature = "terastallization",
+    feature = "champions",
+    feature = "bss"
+))]
+#[test]
+fn trace_restarts_before_the_neutralizing_gas_replacement_enters() {
+    let mut state = battle();
+    state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+    state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::INTIMIDATE;
+    state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+    state.side_two.pokemon[PokemonIndex::P2].ability = Abilities::PRESSURE;
+    state.side_two.pokemon[PokemonIndex::P2].hp = 160;
+
+    let branches = turn(
+        &mut state,
+        PASS,
+        [SlotChoice::NONE, switch(PokemonIndex::P2)],
+    );
+
+    assert_eq!(branches.len(), 1);
+    let branch = &branches[0];
+    let copy = Instruction::ChangeAbility(ChangeAbilityInstruction {
+        side_ref: SideReference::SideOne,
+        ability_change: Abilities::INTIMIDATE as i16 - Abilities::TRACE as i16,
+    });
+    let copy_index = branch
+        .instruction_list
+        .iter()
+        .position(|i| *i == copy)
+        .unwrap();
+    let switch_index = branch
+        .instruction_list
+        .iter()
+        .position(|i| matches!(i, Instruction::Switch(_)))
+        .unwrap();
+    assert!(copy_index < switch_index);
+    let after = apply(&state, branch);
+    assert_eq!(after.side_two.attack_boost, -1);
+    assert_eq!(after.side_two.slot_b.as_ref().unwrap().attack_boost, 0);
+}
+
+#[cfg(not(any(
+    feature = "gen4",
+    feature = "gen5",
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8"
+)))]
+#[test]
+fn trace_restart_respects_another_gas_carrier_and_ability_shield() {
+    for (ally_ability, item) in [
+        (Abilities::NEUTRALIZINGGAS, Items::NONE),
+        (Abilities::NONE, Items::ABILITYSHIELD),
+    ] {
+        let mut state = battle();
+        state.side_one.pokemon[PokemonIndex::P0].ability = ally_ability;
+        state.side_one.pokemon[PokemonIndex::P1].ability = Abilities::TRACE;
+        state.side_one.pokemon[PokemonIndex::P1].item = item;
+        state.side_two.pokemon[PokemonIndex::P0].ability = Abilities::INTIMIDATE;
+        state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::NEUTRALIZINGGAS;
+        state.side_two.pokemon[PokemonIndex::P1].base_ability = Abilities::NEUTRALIZINGGAS;
+        state.side_two.pokemon[PokemonIndex::P2].hp = 160;
+
+        let branches = turn(
+            &mut state,
+            PASS,
+            [SlotChoice::NONE, switch(PokemonIndex::P2)],
+        );
+
+        assert_eq!(branches.len(), 1);
+        assert!(
+            !branches[0]
+                .instruction_list
+                .iter()
+                .any(|instruction| matches!(instruction, Instruction::ChangeAbility(_))),
+            "{ally_ability:?}, {item:?}: {:?}",
+            branches[0]
+        );
+        let after = apply(&state, &branches[0]);
+        assert_eq!(
+            after.side_one.pokemon[PokemonIndex::P1].ability,
+            Abilities::TRACE
         );
     }
 }

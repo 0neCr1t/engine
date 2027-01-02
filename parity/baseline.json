@@ -837,9 +837,6 @@
     "outcome: Toxic: action": {
       "issue": null
     },
-    "outcome: Trace: ability": {
-      "issue": 69
-    },
     "outcome: Tri Attack: hp": {
       "issue": null
     },
@@ -1824,9 +1821,6 @@
     "pr-0018#4": [
       "probability: only in the engine: unseen effect on STICKYHOLD: boosts"
     ],
-    "pr-0019#1": [
-      "outcome: Trace: ability"
-    ],
     "pr-0019#14": [
       "probability: faint by the damage roll"
     ],
@@ -2258,8 +2252,7 @@
       "probability: critical hit of Assurance"
     ],
     "pr-0042#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Trace: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0042#10": [
       "engine-error: state: Gravity is not represented"
@@ -2630,8 +2623,7 @@
       "probability: only in the engine: Hammer Arm: boosts"
     ],
     "pr-0061#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Trace: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0061#3": [
       "probability: faint by the damage roll"
@@ -3350,8 +3342,7 @@
     ],
     "pr-0096#1": [
       "outcome: Attract: +ATTRACT",
-      "outcome: Mega Evolution: weight",
-      "outcome: Trace: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0096#10": [
       "outcome: Shadow Claw: hp"

@@ -3065,7 +3065,7 @@ fn choice_special_effect_doubles(
             {
                 set_ability_focused(state, attacking_side_ref, dst_ab, instructions);
                 set_ability_focused(state, &def_ref, src_ab, instructions);
-                if !choice.ally_target {
+                if !choice.ally_target && src_ab != Abilities::TRACE && dst_ab != Abilities::TRACE {
                     trigger_ability_start_focused(state, &def_ref, instructions);
                     trigger_ability_start_focused(state, attacking_side_ref, instructions);
                 }

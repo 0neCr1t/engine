@@ -14,8 +14,8 @@ use super::abilities::{
     ability_before_doubles_move, ability_before_doubles_recipient, ability_end_of_turn_branches,
     ability_on_faint_with_entry_order, ability_on_switch_in_at_branches, any_active_has_ability,
     effective_ability_at, effective_move_user_ability, effective_partner_ability, foe_has_unnerve,
-    is_priority_blocked_by_foe_ability, resolve_foe_boosts, sheer_force_eligible, slot_volatiles,
-    trace_candidates,
+    is_priority_blocked_by_foe_ability, neutralizing_gas_active, resolve_foe_boosts,
+    sheer_force_eligible, slot_volatiles, trace_candidates,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -944,6 +944,68 @@ pub(crate) fn retry_trace(
         retried.extend(outcomes);
     }
     retried
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn retry_trace_after_activation(
+    state: &mut State,
+    branch: &mut StateInstructions,
+    start: usize,
+) -> Option<Vec<StateInstructions>> {
+    let (prefix, action) = branch.instruction_list.split_at(start);
+    let changed_ability = action.iter().any(|instruction| {
+        matches!(
+            instruction,
+            Instruction::ChangeAbility(_) | Instruction::Transform(_)
+        )
+    });
+    if !is_doubles_state(state)
+        || (!changed_ability
+            && !action.iter().any(|instruction| {
+                matches!(instruction, Instruction::Damage(_) | Instruction::Heal(_))
+            }))
+    {
+        return None;
+    }
+
+    for instruction in prefix {
+        state.apply_one_instruction(instruction);
+    }
+    let mut positions = [BattlePosition {
+        side: SideReference::SideOne,
+        slot: 0,
+    }; 4];
+    let mut count = 0;
+    if changed_ability || neutralizing_gas_active(state) {
+        for side in RESIDUAL_SIDES {
+            for slot in 0..2 {
+                let position = BattlePosition { side: *side, slot };
+                if state.active_at(&position).is_some_and(|pokemon| {
+                    if pokemon.ability == Abilities::TRACE {
+                        effective_ability_at(state, &position) != Abilities::TRACE
+                    } else {
+                        changed_ability
+                    }
+                }) {
+                    positions[count] = position;
+                    count += 1;
+                }
+            }
+        }
+    }
+    for instruction in prefix.iter().rev() {
+        state.reverse_one_instruction(instruction);
+    }
+    if count == 0 {
+        return None;
+    }
+    state.apply_instructions(&branch.instruction_list);
+    let positions = &positions[..count];
+    let can_copy = positions
+        .iter()
+        .any(|position| !trace_candidates(state, position).is_empty());
+    state.reverse_instructions(&branch.instruction_list);
+    can_copy.then(|| retry_trace(state, positions, vec![std::mem::take(branch)], None))
 }
 
 #[cfg(feature = "doubles")]
@@ -9072,12 +9134,13 @@ fn run_residual_order(
     steps: &[Residual],
 ) -> Vec<StateInstructions> {
     let mut outcomes = vec![base];
+    let mut next = Vec::new();
     for pos in order {
         for &step in steps {
-            outcomes = outcomes
-                .into_iter()
-                .flat_map(|branch| run_residual_slot(state, branch, &pos, step))
-                .collect();
+            for branch in outcomes.drain(..) {
+                run_residual_slot(state, branch, &pos, step, &mut next);
+            }
+            std::mem::swap(&mut outcomes, &mut next);
         }
     }
     outcomes
@@ -9135,23 +9198,25 @@ fn run_residual_slot(
     mut base: StateInstructions,
     pos: &BattlePosition,
     event: Residual,
-) -> Vec<StateInstructions> {
+    out: &mut Vec<StateInstructions>,
+) {
     state.apply_instructions(&base.instruction_list);
     if (!matches!(event, Residual::WeatherChip | Residual::Perish) && state.battle_has_ended())
         || !residual_pending(state, pos, event)
     {
         state.reverse_instructions(&base.instruction_list);
-        return vec![base];
+        out.push(base);
+        return;
     }
     if matches!(event, Residual::Harvest) {
-        let outcomes = doubles_harvest(state, &base, pos);
+        out.extend(doubles_harvest(state, &base, pos));
         state.reverse_instructions(&base.instruction_list);
-        return outcomes;
+        return;
     }
     if matches!(event, Residual::Moody) {
-        let outcome = doubles_moody(state, &base, pos);
+        out.extend(doubles_moody(state, &base, pos));
         state.reverse_instructions(&base.instruction_list);
-        return outcome;
+        return;
     }
     if matches!(event, Residual::StatusCure)
         && effective_ability_at(state, pos) == Abilities::HEALER
@@ -9169,7 +9234,8 @@ fn run_residual_slot(
             outcome.instruction_list.extend(suffix.instruction_list);
         }
         state.reverse_instructions(&base.instruction_list);
-        return outcomes;
+        out.extend(outcomes);
+        return;
     }
     if matches!(event, Residual::StatusCure)
         && effective_ability_at(state, pos) == Abilities::SHEDSKIN
@@ -9181,7 +9247,8 @@ fn run_residual_slot(
             ability_end_of_turn(state, &pos.side, ins)
         });
         state.reverse_instructions(&base.instruction_list);
-        return vec![base, uncured];
+        out.extend([base, uncured]);
+        return;
     }
 
     let residual_start = base.instruction_list.len();
@@ -9232,7 +9299,11 @@ fn run_residual_slot(
         }
     }
     state.reverse_instructions(&base.instruction_list);
-    vec![base]
+    if let Some(retried) = retry_trace_after_activation(state, &mut base, residual_start) {
+        out.extend(retried);
+    } else {
+        out.push(base);
+    }
 }
 
 #[cfg(feature = "doubles")]

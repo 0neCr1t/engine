@@ -739,6 +739,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `waiting_trace_splits_over_two_copyable_entrants` | `data/abilities.ts:5150-5157` |
 | `waiting_trace_without_a_copy_does_not_repeat_pastel_veil` | `data/abilities.ts:3191-3207,5147-5153` |
 | `entering_imposter_that_copies_trace_copies_an_ability` | `sim/pokemon.ts:1373`, `data/abilities.ts:5131-5146` |
+| `mega_trace_copies_and_starts_either_foe_ability` | `sim/battle-actions.ts:1956-1978`, `sim/pokemon.ts:1505-1512`, `data/abilities.ts:2194-2224,5130-5157` |
+| `skill_swap_starts_trace_in_the_recipients_real_slot`, `skill_swap_starts_the_ability_copied_by_trace_before_the_users_new_ability` | `sim/battle.ts:1335-1368`, `data/abilities.ts:5130-5157` |
+| `trace_restarts_when_neutralizing_gas_faints_switches_or_loses_its_ability`, `trace_restarts_before_the_neutralizing_gas_replacement_enters`, `trace_restart_respects_another_gas_carrier_and_ability_shield` | `data/abilities.ts:2934-2965,5130-5157`, `sim/pokemon.ts:1950-1973` |
 | `waiting_trace_copies_a_foe_that_faints_to_entry_hazards_from_gen5` | `data/abilities.ts:5144-5156`, `sim/battle.ts:2943-2944,2989-2990` |
 | `simultaneous_replacements_install_both_before_weather` | `sim/battle-actions.ts:230-244`, `data/abilities.ts:1078,1088` |
 | `switch_in_weather_does_not_reorder_mega_evolutions` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
