@@ -7,7 +7,8 @@ use super::generate_instructions::{
 };
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_focused, apply_boost_instruction,
-    get_active_protosynthesis, get_active_quarkdrive, push_and_apply, set_terrain, set_weather,
+    get_active_protosynthesis, get_active_quarkdrive, push_and_apply, set_terrain_from,
+    set_weather, set_weather_from,
 };
 #[cfg(feature = "doubles")]
 use super::items::{
@@ -832,7 +833,9 @@ fn neutralizing_gas_active_excluding(
             return true;
         }
     }
-    state.ally_view_foes.contains(&Abilities::NEUTRALIZINGGAS)
+    state
+        .ally_view_foes
+        .is_some_and(|foes| foes.contains(&Abilities::NEUTRALIZINGGAS))
 }
 
 #[cfg(feature = "doubles")]
@@ -991,6 +994,7 @@ pub fn weather_suppressed(state: &State) -> bool {
     }) || state
         .ally_view_foes
         .iter()
+        .flatten()
         .any(|a| matches!(a, Abilities::AIRLOCK | Abilities::CLOUDNINE))
 }
 
@@ -999,7 +1003,9 @@ pub fn any_active_has_ability(state: &State, ability: Abilities) -> bool {
     ACTIVE_POSITIONS
         .iter()
         .any(|pos| effective_ability_at(state, pos) == ability)
-        || state.ally_view_foes.contains(&ability)
+        || state
+            .ally_view_foes
+            .is_some_and(|foes| foes.contains(&ability))
 }
 
 #[cfg(feature = "doubles")]
@@ -1024,16 +1030,13 @@ pub fn any_active_has_damp(state: &State, attacker: &BattlePosition, choice: &Ch
 
 #[cfg(feature = "doubles")]
 pub fn foe_has_unnerve(state: &State, side_ref: &SideReference) -> bool {
-    let foe_side = side_ref.get_other_side();
-    (0..2).any(|slot| {
+    let foes = state.ally_view_foes.unwrap_or_else(|| {
+        let side = side_ref.get_other_side();
+        [0, 1].map(|slot| effective_ability_at(state, &BattlePosition { side, slot }))
+    });
+    IntoIterator::into_iter(foes).any(|ability| {
         matches!(
-            effective_ability_at(
-                state,
-                &BattlePosition {
-                    side: foe_side,
-                    slot,
-                },
-            ),
+            ability,
             Abilities::UNNERVE | Abilities::ASONEGLASTRIER | Abilities::ASONESPECTRIER
         )
     })
@@ -3349,7 +3352,13 @@ fn ability_on_switch_in_common(
             if state.weather.weather_type != Weather::SUN
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SUN, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SUN,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::DELTASTREAM => {
@@ -3364,24 +3373,30 @@ fn ability_on_switch_in_common(
         }
         Abilities::MISTYSURGE => {
             if state.terrain.terrain_type != Terrain::MISTYTERRAIN {
-                set_terrain(state, Terrain::MISTYTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::MISTYTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::SANDSTREAM => {
             if state.weather.weather_type != Weather::SAND
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SAND, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SAND,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::GRASSYSURGE => {
             if state.terrain.terrain_type != Terrain::GRASSYTERRAIN {
-                set_terrain(state, Terrain::GRASSYTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::GRASSYTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::ELECTRICSURGE | Abilities::HADRONENGINE => {
             if state.terrain.terrain_type != Terrain::ELECTRICTERRAIN {
-                set_terrain(state, Terrain::ELECTRICTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::ELECTRICTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::PRIMORDIALSEA => {
@@ -3472,19 +3487,31 @@ fn ability_on_switch_in_common(
             if state.weather.weather_type != weather_type
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, weather_type, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    weather_type,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::PSYCHICSURGE => {
             if state.terrain.terrain_type != Terrain::PSYCHICTERRAIN {
-                set_terrain(state, Terrain::PSYCHICTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::PSYCHICTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::DRIZZLE => {
             if state.weather.weather_type != Weather::RAIN
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::RAIN, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::RAIN,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::SUPREMEOVERLORD => {
@@ -4023,29 +4050,51 @@ pub fn ability_after_damage_hit(
                 && state.weather.weather_type != Weather::SAND
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SAND, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SAND,
+                    WEATHER_ABILITY_TURNS,
+                    side_ref.get_other_side(),
+                    instructions,
+                );
             }
         }
         Abilities::SEEDSOWER => {
             if damage_dealt > 0 && state.terrain.terrain_type != Terrain::GRASSYTERRAIN {
-                set_terrain(state, Terrain::GRASSYTERRAIN, 5, instructions);
+                set_terrain_from(
+                    state,
+                    Terrain::GRASSYTERRAIN,
+                    side_ref.get_other_side(),
+                    instructions,
+                );
             }
         }
         Abilities::TOXICDEBRIS => {
+            let (hazard_side, hazard_ref) = (attacking_side, *side_ref);
+            #[cfg(feature = "doubles")]
+            let (hazard_side, hazard_ref) = if choice.ally_target {
+                (defending_side, side_ref.get_other_side())
+            } else {
+                (hazard_side, hazard_ref)
+            };
+            #[cfg(feature = "doubles")]
+            let defer_layer_limit = choice.ally_target;
+            #[cfg(not(feature = "doubles"))]
+            let defer_layer_limit = false;
             if damage_dealt > 0
                 && choice.category == MoveCategory::Physical
-                && attacking_side.side_conditions.toxic_spikes < 2
+                && (defer_layer_limit || hazard_side.side_conditions.toxic_spikes < 2)
             {
                 instructions
                     .instruction_list
                     .push(Instruction::ChangeSideCondition(
                         ChangeSideConditionInstruction {
-                            side_ref: *side_ref,
+                            side_ref: hazard_ref,
                             side_condition: PokemonSideCondition::ToxicSpikes,
                             amount: 1,
                         },
                     ));
-                attacking_side.side_conditions.toxic_spikes += 1;
+                hazard_side.side_conditions.toxic_spikes += 1;
             }
         }
         Abilities::BERSERK => {

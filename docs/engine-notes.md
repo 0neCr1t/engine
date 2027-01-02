@@ -587,8 +587,23 @@ Gen2:
 - Every virtual loss must be undone, also when a node is not expanded because the
   battle is over or neither side can act.
 
-## Item size in doubles builds
+## Held item representation
 
-With `doubles` there are more than 256 items. `Items` stores its index in two
-separate bytes instead of a `u16`, so that it needs no alignment and
-`Instruction` stays small.
+The shared gen4 through gen9 and Champions engines store each item ID in two
+byte-aligned bytes. Both singles and doubles need more than 256 IDs to load
+every Champions item. This keeps `Instruction` at two machine words.
+
+Light Clay extends Reflect, Light Screen and Aurora Veil to eight turns.
+Damp Rock, Heat Rock, Icy Rock and Smooth Rock extend their matching weather
+to eight turns. Terrain Extender extends each terrain from gen7 onward.
+The setter must hold the active item. Permanent weather from entry abilities
+in gen4 and gen5 stays permanent. Scope Lens raises the critical-hit stage by
+one, with the odds for the selected generation.
+
+The engine can load every Champions item. The held effects of Big Root,
+Binding Band, Bright Powder, Focus Band, King's Rock, Leek, Leppa Berry,
+Metronome, Oran Berry, Persim Berry and Zoom Lens remain unmodeled. Singles
+also loads Eject Button, Mental Herb, Mirror Herb, Quick Claw and Red Card,
+whose held effects run in doubles. The doubles Fling table covers the power
+of these items. The newly supported Fling powers do not include the additional
+on-hit effects of King's Rock, Leppa Berry, Oran Berry and Persim Berry.

@@ -1059,10 +1059,10 @@ fn finish_target_secondaries(
             let mut effects = with_move_pair(state, actor, *target, |state| {
                 doubles_hit_secondaries(state, actor.side, hit)
             });
-            state.reverse_instructions(&start.instruction_list);
             for effect in &mut effects {
-                wrap_move_pair(actor, *target, effect);
+                wrap_move_pair(state, actor, *target, effect);
             }
+            state.reverse_instructions(&start.instruction_list);
             next.extend(join(
                 &start.instruction_list,
                 start.percentage,
@@ -1140,7 +1140,7 @@ fn finalize_move_branch(
                 state.reverse_instructions(&effects.instruction_list);
                 (effects, ally_cotton_down)
             });
-            wrap_move_pair(actor, *target, &mut effects);
+            wrap_move_pair(state, actor, *target, &mut effects);
             state.apply_instructions(&effects.instruction_list);
             ins.instruction_list.extend(effects.instruction_list);
             if ally_cotton_down {
@@ -1158,7 +1158,7 @@ fn finalize_move_branch(
             state.reverse_instructions(&effects.instruction_list);
             effects
         });
-        wrap_move_pair(actor, *target, &mut effects);
+        wrap_move_pair(state, actor, *target, &mut effects);
         state.apply_instructions(&effects.instruction_list);
         ins.instruction_list.extend(effects.instruction_list);
     }
@@ -1258,12 +1258,22 @@ fn finalize_move_branch(
             .or(red_card)
         {
             Some((dragger, dragged)) => {
-                let mut effects = with_move_pair(state, dragger, dragged, |state| {
-                    doubles_drag(state, dragger.side)
-                });
-                for effect in &mut effects {
-                    wrap_move_pair(dragger, dragged, effect);
-                }
+                let effects = if dragger.side == dragged.side {
+                    let mut effects =
+                        with_focus(state, &dragged, |state| doubles_drag(state, dragged.side));
+                    for effect in &mut effects {
+                        wrap_actor(dragged, effect);
+                    }
+                    effects
+                } else {
+                    let mut effects = with_move_pair(state, dragger, dragged, |state| {
+                        doubles_drag(state, dragged.side)
+                    });
+                    for effect in &mut effects {
+                        wrap_move_pair(state, dragger, dragged, effect);
+                    }
+                    effects
+                };
                 results.push((
                     Some(dragged),
                     join(&base.instruction_list, base.percentage, effects, &[]),
@@ -1783,7 +1793,7 @@ fn run_target_set(
                 }
                 let psychic_blocked = aimed_at_pokemon
                     && psychic_terrain_blocks_target(state, actor, target, &hit_choice);
-                let results = with_move_pair(state, actor, pair_target, |state| {
+                let mut results = with_move_pair(state, actor, pair_target, |state| {
                     if hit_choice.move_id == Choices::CURSE {
                         if !aimed_at_pokemon {
                             hit_choice.target = MoveTarget::User;
@@ -1807,11 +1817,13 @@ fn run_target_set(
                         },
                     )
                 });
+                for result in &mut results {
+                    wrap_move_pair(state, actor, pair_target, &mut result.ins);
+                }
                 state.reverse_instructions(&branch.ins.instruction_list);
                 let mut results = results.into_iter().peekable();
                 let mut branch = Some(branch);
-                while let Some(mut result) = results.next() {
-                    wrap_move_pair(actor, pair_target, &mut result.ins);
+                while let Some(result) = results.next() {
                     let mut next_branch = if results.peek().is_none() {
                         branch.take().unwrap()
                     } else {
