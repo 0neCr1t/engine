@@ -357,6 +357,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `add_end_of_turn_instructions`, Speed and residual order in singles | `sim/battle.ts:408-427,480-585,973-1030,2869-2875`, `sim/pokemon.ts:662-669`, `data/mods/gen4/conditions.ts:2-6,55-64,106-114,134-158`, `data/mods/gen4/moves.ts:737-744,1019-1025,1518-1533,1550-1556`, `data/mods/gen4/items.ts:19-23,233-237,456-459`, `data/mods/gen4/abilities.ts:27-34,220-229,417-421,451-455` |
 | `singles_residual`, recovery, weather and late items | `data/conditions.ts:15,133,155,228,381,509,541,587,623,658,688`, `data/abilities.ts:320-331,1926-1937,3332-3340,4188-4199`, `data/items.ts:550-551,3358-3359,5778-5782,6375-6379`, `data/moves.ts:7717-7726,10223-10238,13272-13279,15650-15657,20946-20953,21165-21178` |
 | `singles_residual`, partial trap of a fainted trapper | `data/conditions.ts:222-245`, `data/mods/gen5/conditions.ts:14-22` |
+| `active_trap_source`, `residual_on_focused_slot`, partial trap after its source leaves | `data/conditions.ts:233-251`, `data/mods/gen5/conditions.ts:14-22`, `sim/battle-actions.ts:157`, `sim/battle.ts:1799`, `sim/pokemon.ts:2005-2007` |
+| `finish_rampage_after_move`, Lum Berry after fatigue | `data/conditions.ts:268-281`, `data/mods/gen4/conditions.ts:115-118`, `data/items.ts:3569-3577`, `sim/battle-actions.ts:365-369` |
 | `singles_status_residual`, Toxic counter under Magic Guard | `data/conditions.ts:138-160`, `data/abilities.ts:2466-2472` |
 | `residual_events`, effects that share an order | `sim/battle.ts:419-425`, `data/moves.ts:7717-7718`, `data/abilities.ts:321-322,1819-1820,1927-1928,4189-4190,4455-4456`, `data/items.ts:550-551,2161-2162,3358-3359,6375-6376` |
 | `get_effective_speed` (Unburden) | `data/abilities.ts:5259-5264`, `sim/pokemon.ts:879-897` |
@@ -1286,6 +1288,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `a_forme_that_absorbs_the_hit_keeps_the_rampage` | `data/abilities.ts:970-978,1980-1987` |
 | `losing_the_choice_item_during_a_rampage_leaves_no_disabled_move`, `a_traded_choice_item_keeps_no_old_lock_when_the_rampage_stops` | `data/conditions.ts:324-363`, `data/items.ts:971-1041` |
 | `fatigue_still_confuses_a_user_paralyzed_after_its_confusion_ends`, `a_loafing_user_is_judged_after_the_foe_moved` | `data/conditions.ts:20-45,162-193,278-281` |
+| `fatigue_uses_lum_berry_in_singles` | `data/conditions.ts:273-281`, `data/mods/gen4/conditions.ts:115-118`, `data/items.ts:3569-3577` |
 
 ## tests/test_timed_volatiles.rs
 
@@ -1297,6 +1300,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `a_nullified_rampage_ends_its_lock` | `data/abilities.ts:5566-5584`, `data/conditions.ts:273-277` |
 | `a_forme_that_absorbs_the_hit_keeps_the_rampage_in_doubles` | `data/abilities.ts:970-978,1980-1987` |
 | `fatigue_still_confuses_a_paralyzed_slot_after_its_confusion_ends` | `data/conditions.ts:20-45,162-193,278-281` |
+| `fatigue_uses_lum_berry_in_either_slot` | `data/conditions.ts:273-281`, `data/mods/gen4/conditions.ts:115-118`, `data/items.ts:3569-3577` |
+| `a_departed_source_prevents_retrapping_until_the_residual` | `data/conditions.ts:233-251`, `data/mods/gen5/conditions.ts:14-22`, `sim/pokemon.ts:2005-2007` |
 | `a_traded_choice_item_keeps_no_old_lock_in_doubles` | `data/conditions.ts:324-363`, `data/items.ts:971-1041` |
 
 ## tests/test_singles_ability_modifiers.rs

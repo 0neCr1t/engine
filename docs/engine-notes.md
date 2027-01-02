@@ -409,8 +409,10 @@ These notes apply to gen4 and later unless they name another generation.
   Bulbapedia. Dark Aura and Fairy Aura are on it only in gen6 and gen7.
 - **Berries:** a move that inflicts a status uses up Lum Berry, or Chesto Berry
   for sleep, at once. The engine checks the other cases before the holder moves
-  and at the end of the turn. In gen3 it checks them only at the end of the turn,
-  so a Pokémon that wakes up or thaws during the turn keeps its berry.
+  and at the end of the turn. From gen4, fatigue from a rampage checks Lum Berry
+  when the lock ends. This happens after the final move from gen5 and during
+  residuals in gen4. In gen3 the engine checks berries only at the end of the
+  turn, so a Pokémon that wakes up or thaws during the turn keeps its berry.
 - **Taunt and Encore**, from gen5, count the moves that the Pokémon tries to use
   and end on the third. The game ends them at the end of a turn.
 - **Choice lock:** the `disabled` flags of the other moves hold it, and they

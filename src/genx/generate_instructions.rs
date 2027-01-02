@@ -59,7 +59,7 @@ use super::damage_calc::{
 #[cfg(feature = "doubles")]
 use super::items::{
     ability_shield_active, activate_room_service, covert_cloak_filters, eject_pack_branches,
-    item_blocks_move, item_consumed, safety_goggles_applies,
+    item_blocks_move, item_consumed, safety_goggles_applies, update_doubles_item,
 };
 use super::items::{
     activate_focused_terrain_seed, change_held_item, focused_has_item, item_before_move,
@@ -4732,7 +4732,39 @@ fn end_rampage(
     let active = state.get_side_immutable(&side_ref).get_active_immutable();
     let keep_move_disables = ability == Abilities::GORILLATACTICS || active.item.is_choice();
     let fatigue = fatigue && active.hp > 0 && ability != Abilities::OWNTEMPO;
+    let check_lum_berry = fatigue && active.item == Items::LUMBERRY;
     state.end_rampage(side_ref, ins, keep_move_disables, fatigue);
+    if check_lum_berry {
+        #[cfg(feature = "doubles")]
+        if is_doubles_state(state) {
+            update_doubles_item(
+                state,
+                &BattlePosition {
+                    side: side_ref,
+                    slot: 0,
+                },
+                ins,
+            );
+            return;
+        }
+        super::items::cure_singles_rampage_confusion(state, side_ref, ins);
+    }
+}
+
+pub(crate) fn finish_rampage_after_move(
+    state: &mut State,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    let side = state.get_side_immutable(&side_ref);
+    if !cfg!(feature = "gen4")
+        && side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+        && side.volatile_status_durations.lockedmove >= 2
+    {
+        end_rampage(state, side_ref, ins, true);
+    }
 }
 
 fn abort_blocked_move(
@@ -8293,6 +8325,21 @@ pub(crate) fn roster_source_code(side: SideReference, index: PokemonIndex) -> i8
 }
 
 #[cfg(feature = "doubles")]
+pub(crate) fn active_trap_source(state: &State, source: i8) -> Option<BattlePosition> {
+    let side = if source <= 6 {
+        SideReference::SideOne
+    } else {
+        SideReference::SideTwo
+    };
+    let team = state.get_side_immutable(&side);
+    (0..2).find_map(|slot| {
+        let index = team.active_index_of(slot)?;
+        (roster_source_code(side, index) == source && team.pokemon[index].hp > 0)
+            .then_some(BattlePosition { side, slot })
+    })
+}
+
+#[cfg(feature = "doubles")]
 pub(crate) fn clear_linked_residuals(state: &mut State, source: i8, ins: &mut StateInstructions) {
     for pos in state.live_active_positions() {
         focused(state, ins, &pos, |state, ins| {
@@ -8302,27 +8349,6 @@ pub(crate) fn clear_linked_residuals(state: &mut State, source: i8, ins: &mut St
                 .occupant_effects;
             let syrup = effects.syrup_bomb_source == source;
             let octolock = effects.octolock_source == source;
-            let trap = state
-                .get_side_immutable(&pos.side)
-                .volatile_status_durations
-                .timed[TRAP_SOURCE]
-                == source;
-            if trap {
-                remove_residual_volatile(
-                    state,
-                    pos.side,
-                    PokemonVolatileStatus::PARTIALLYTRAPPED,
-                    ins,
-                );
-                let side = state.get_side(&pos.side);
-                side.set_timed_volatile(
-                    PokemonVolatileStatus::PARTIALLYTRAPPED,
-                    0,
-                    pos.side,
-                    &mut ins.instruction_list,
-                );
-                set_doubles_condition(state, pos.side, PokemonSideCondition::TrapSource, 0, ins);
-            }
             if syrup {
                 remove_syrup_bomb(state, pos.side, ins);
             }
@@ -9571,6 +9597,22 @@ fn residual_on_focused_slot(
             V::PARTIALLYTRAPPED,
             ins,
         );
+        let source = state
+            .get_side_immutable(&side_ref)
+            .volatile_status_durations
+            .timed[TRAP_SOURCE];
+        if source != 0
+            && active_trap_source(state, source).is_none_or(|position| {
+                slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+                    .is_some_and(|volatiles| volatiles.contains(&V::NEWLYSWITCHED))
+            })
+        {
+            let side = state.get_side(&side_ref);
+            if side.volatile_statuses.contains(&V::PARTIALLYTRAPPED) {
+                free_partially_trapped(side, side_ref, ins);
+            }
+            set_doubles_condition(state, side_ref, PokemonSideCondition::TrapSource, 0, ins);
+        }
     }
     let side = state.get_side_immutable(&side_ref);
     let active = side.get_active_immutable();
@@ -10084,6 +10126,14 @@ fn run_move<const STRUGGLE: bool>(
     } else {
         state.reverse_instructions(&instructions.instruction_list);
         final_instructions.push(instructions);
+    }
+
+    if choice.move_id.is_rampage() {
+        for branch in &mut final_instructions[start_len..] {
+            state.apply_instructions(&branch.instruction_list);
+            finish_rampage_after_move(state, attacking_side, branch);
+            state.reverse_instructions(&branch.instruction_list);
+        }
     }
 
     if choice.flags.pivot && pivot_succeeds {
