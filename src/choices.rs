@@ -20835,6 +20835,8 @@ pub struct Choice {
     #[cfg(feature = "doubles")]
     pub ally_target: bool,
     #[cfg(feature = "doubles")]
+    pub allow_late_flinch: bool,
+    #[cfg(feature = "doubles")]
     pub user_destiny_bonded: bool,
     #[cfg(feature = "doubles")]
     pub earlier_hits_damage: i16,
@@ -21027,6 +21029,8 @@ impl Default for Choice {
             spread_hit: false,
             #[cfg(feature = "doubles")]
             ally_target: false,
+            #[cfg(feature = "doubles")]
+            allow_late_flinch: false,
             #[cfg(feature = "doubles")]
             user_destiny_bonded: false,
             #[cfg(feature = "doubles")]
