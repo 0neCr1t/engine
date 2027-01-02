@@ -222,9 +222,6 @@
     "outcome: Corrosive Gas: item": {
       "issue": 165
     },
-    "outcome: Covet: hp": {
-      "issue": 53
-    },
     "outcome: Cross Poison: hp": {
       "issue": null
     },
@@ -1304,9 +1301,6 @@
     },
     "probability: only in the engine: unseen effect on SUPERSWEETSYRUP: boosts": {
       "issue": 158
-    },
-    "probability: target of Drill Peck": {
-      "issue": 53
     }
   },
   "cases": {
@@ -4898,8 +4892,7 @@
       "outcome: Fell Stinger: boosts"
     ],
     "pr-0199#5": [
-      "outcome: Covet: hp",
-      "probability: target of Drill Peck"
+      "probability: faint by the damage roll"
     ],
     "pr-0200#1": [
       "outcome: Mega Evolution: weight",

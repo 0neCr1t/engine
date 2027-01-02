@@ -288,9 +288,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `finalize_move_branch` | `sim/battle-actions.ts:1039,1066`, `data/items.ts:1692,5172`, `data/moves.ts:3503-3513`, `data/mods/champions/scripts.ts:689,718` |
 | `apply_field_move` | `data/moves.ts:13247-13262`, `data/abilities.ts:4437-4443` |
 | `run_target_set` | `sim/battle-actions.ts:673`, `sim/battle-actions.ts:959` |
-| `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791` |
+| `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791`, `sim/battle-actions.ts:284-292`, `sim/battle.ts:2523-2548` |
 | `execute_ready_move` | `sim/battle-actions.ts:353,403` |
-| `apply_move_effect` | `data/moves.ts:15506-15524`, `sim/battle-queue.ts:282` |
+| `apply_move_effect` | `data/moves.ts:15506-15524`, `sim/battle-queue.ts:282,301-306`, `data/mods/champions/moves.ts:289-320` |
 | `run_target_set`, faint order of Final Gambit | `data/moves.ts:5307-5326`, `sim/battle.ts:2677-2683` |
 | `move_step` | `data/items.ts:5348-5353`, `data/items.ts:4941-4945`, `data/items.ts:1744-1748` |
 | `transform` | `sim/battle-actions.ts:1956-1973`, `data/pokedex.ts:837-850`, `data/abilities.ts:1179-1186`, `sim/field.ts:130-156` |
@@ -305,6 +305,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `prepare_doubles_move`, `encore_and_taunt_before_move` | `data/moves.ts:4730`, `sim/battle-actions.ts:284-292` |
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
 | `check_move_hit_or_miss`, `generate_instructions_from_move`, `prepare_doubles_move`, Glaive Rush exposure | `data/moves.ts:6653-6684`, `sim/battle-actions.ts:312,802` |
 | `generate_instructions_from_switch_pair`, `switch_in_replacements`, `moves_first` on two switches | `sim/battle-queue.ts:177-183`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:419-425,464-471,967-1031,2731`, `sim/pokemon.ts:662-669`, `data/mods/gen4/scripts.ts:6`, `data/mods/champions/scripts.ts:219`, `data/abilities.ts:3515`, `data/items.ts:7718-7726` |
