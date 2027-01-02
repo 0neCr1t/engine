@@ -44,6 +44,7 @@ repository.
 | --- | --- |
 | Designing ownership, borrowing or lifetimes, or fixing a borrow-checker error | [.agents/skills/rust-ownership/SKILL.md](.agents/skills/rust-ownership/SKILL.md) |
 | Proposing, writing or reviewing `unsafe` code or a foreign function interface | [.agents/skills/rust-unsafe-checker/SKILL.md](.agents/skills/rust-unsafe-checker/SKILL.md) |
+| Preparing a massive run of the parity comparator with agents that review it | [.agents/skills/parity-run/SKILL.md](.agents/skills/parity-run/SKILL.md) |
 
 ## For people
 

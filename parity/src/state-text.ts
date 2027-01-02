@@ -1,4 +1,4 @@
-import { SIDE_CONDITIONS } from './convert.ts';
+import { isTargeted, SIDE_CONDITIONS } from './convert.ts';
 
 export type FieldValue = string | number | boolean;
 export type Fields = FieldValue[];
@@ -39,7 +39,8 @@ function createWriter(): Writer {
 const statsText = (f: string[]) => f.slice(13, 18).join('/');
 
 function restoredText(f: string[]): string {
-  return [f[0], f[2], f[3], f[8], statsText(f), Number(f[21]), ...f.slice(22, 26)].join();
+  const moves = f.slice(22, 26).map((move) => move.replace(/^NONE;true;/, 'NONE;false;'));
+  return [f[0], f[2], f[3], f[8], statsText(f), Number(f[21]), ...moves].join();
 }
 
 function addPokemon(writer: Writer, key: string, text: string, rampaging: boolean): boolean {
@@ -86,6 +87,16 @@ interface SlotContext {
   mayMoveAgain: boolean;
   paused: boolean;
   poisoned: boolean;
+  holder: string[];
+  species: string;
+  dex: any;
+}
+
+function holdsOwnMegaStone({ holder, species, dex }: SlotContext): boolean {
+  const item = dex.items.get(holder[10]);
+  if (!item.megaStone || typeof item.onTakeItem !== 'function') return false;
+  const baseSpecies = dex.species.get(species);
+  return baseSpecies.exists && item.onTakeItem(item, { baseSpecies }) === false;
 }
 
 function addSlot(writer: Writer, context: SlotContext): void {
@@ -96,6 +107,7 @@ function addSlot(writer: Writer, context: SlotContext): void {
   if (present.includes('NORETREAT')) ignored.add('TRAPPED');
   if (present.includes('TRANSFORMED')) ignored.add('TYPECHANGE');
   if (context.paused && !context.mayMoveAgain && text[16] === 'NONE') ignored.add('FLINCH');
+  if (present.includes('UNBURDEN') && holdsOwnMegaStone(context)) ignored.add('UNBURDEN');
   const volatiles = present.filter((name) => !ignored.has(name)).sort();
   const has = (name: string) => volatiles.includes(name);
   const [base, timers = ''] = text[2].split(';t:');
@@ -105,7 +117,13 @@ function addSlot(writer: Writer, context: SlotContext): void {
   DURATIONS.forEach((name, i) => add(`${name}Turns`, Number(durations[i])));
   add('allySwitchStreak', Number(durations[6] ?? 0));
   const hasMoved = text[20].startsWith('move:');
-  add('lastTarget', context.targetHistory && hasMoved ? Number(durations[7] ?? 0) : 0);
+  let lastTarget = 0;
+  if (context.targetHistory && alive && hasMoved) {
+    const index = Number(text[20].slice('move:'.length));
+    const move = context.dex.moves.get(context.holder[22 + index]?.split(';')[0]);
+    if (!move.exists || isTargeted(move.target)) lastTarget = Number(durations[7] ?? 0);
+  }
+  add('lastTarget', lastTarget);
   const timed = timers.split(':');
   TIMERS.forEach((name, i) => add(`${name}Turns`, Number(timed[i] || 0)));
   add('substitute', has('SUBSTITUTE') ? Number(text[3]) : 0);
@@ -131,9 +149,10 @@ interface History {
   paused: boolean;
   history: boolean;
   targetHistory: boolean;
+  dex: any;
 }
 
-function addSide(writer: Writer, n: number, text: string, { mayMoveAgain, paused, history, targetHistory }: History): void {
+function addSide(writer: Writer, n: number, text: string, { mayMoveAgain, paused, history, targetHistory, dex }: History): void {
   const f = text.split('=');
   const [conditions, effects = EMPTY_EFFECTS] = f[7].split(';d:');
   const values = conditions.split(';');
@@ -144,6 +163,8 @@ function addSide(writer: Writer, n: number, text: string, { mayMoveAgain, paused
   const condition = (name: string) => values[SIDE_CONDITIONS.indexOf(name)];
   slotTexts.forEach((slot, index) => {
     const roster = Number(slot[0]);
+    const [current, original] = f[roster].split(',t:');
+    const holder = current.split(',');
     addSlot(writer, {
       key: `${n}:${index}!`,
       alive: alive[roster],
@@ -156,7 +177,10 @@ function addSide(writer: Writer, n: number, text: string, { mayMoveAgain, paused
       targetHistory,
       mayMoveAgain,
       paused,
-      poisoned: f[roster].split(',')[18] === 'TOXIC',
+      poisoned: holder[18] === 'TOXIC',
+      holder,
+      species: original?.split('~', 1)[0] ?? holder[0],
+      dex,
     });
     writer.add(`${n}:${index}!`, 'healingWish', shared[1 + index]);
     writer.add(`${n}:${index}!`, 'futureSight', `${shared[3 + 2 * index]}/${shared[4 + 2 * index]}`);
@@ -168,7 +192,7 @@ function addSide(writer: Writer, n: number, text: string, { mayMoveAgain, paused
   writer.add(`${n}`, 'residualSwitch', shared[0]);
 }
 
-export function stateFields(text: string): Fields {
+export function stateFields(text: string, dex: any): Fields {
   const writer = createWriter();
   const parts = text.split('/');
   const targetHistory = TARGET_HISTORY_MOVES.test(text);
@@ -177,6 +201,7 @@ export function stateFields(text: string): Fields {
     paused: parts.slice(0, 2).some((side) => [22, 44].some((index) => side.split('=')[index] === 'true')),
     history: HISTORY_MOVES.test(text),
     targetHistory,
+    dex,
   };
   addSide(writer, 0, parts[0], context);
   addSide(writer, 1, parts[1], context);

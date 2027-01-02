@@ -46,7 +46,7 @@ export function failedResult(battle: BattleInput, comparatorErrors: string[]): B
     stats: { ...EMPTY_STATS },
     divergences: [],
     inconclusiveDecisions: [],
-    comparatorErrors,
+    comparatorErrors: comparatorErrors.map((message) => comparatorError(battle.id, message)),
   };
 }
 
@@ -83,6 +83,10 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export function comparatorError(id: string, message: string, decision?: number): string {
+  return `${id}${decision === undefined ? '' : `#${decision}`}: ${message}`;
+}
+
 export async function compareChecked(
   battle: BattleInput,
   { compareBattle, bridge, teamRules }: Comparator,
@@ -93,7 +97,7 @@ export async function compareChecked(
     if (problems.length > 0) return failedResult(battle, problems);
     return await compareBattle(battle, bridge, options);
   } catch (error) {
-    return failedResult(battle, [`battle "${battle.id}": ${messageOf(error)}`]);
+    return failedResult(battle, [messageOf(error)]);
   }
 }
 

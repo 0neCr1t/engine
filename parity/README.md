@@ -9,7 +9,8 @@ the original game. It answers three questions:
 - What changes for the engine when Showdown changes?
 
 The battles come from a JSON file. Showdown alone decides how they go, so their
-path depends only on that file and on the Showdown commit, never on the engine.
+path depends only on that file, the Showdown commit and the comparator's choice
+rules, never on the engine or on the leaf budget.
 At each decision the state of Showdown is converted to engine state text, and the
 legal options, the outcomes and their probabilities are compared.
 [ADR 0002](../.agents/decisions/0002-parity-comparison-method.md) explains the
@@ -218,14 +219,18 @@ A **signature** names a kind of difference without the data of one battle. A
 **case** is `<battle id>#<decision>`, with decisions counted from 0. A signature
 counts once for each case.
 
+Comparator errors start with the case followed by `: `. Pass the case to
+`reproduce --case`. Errors without a decision start with the battle ID instead.
+
 | Section | Contents |
 | --- | --- |
 | `new` | Divergences that the baseline does not have |
 | `known` | Divergences of the baseline |
 | `resolved` | Cases of the baseline that no longer appear in a decision that was compared and whose probability check was conclusive. They are a notice, not a failure |
 
-`pathDigest` identifies the path of all the battles. It must be the same for two
-versions of the engine with the same battles and Showdown commit.
+`pathDigest` identifies the path of all the battles and includes the converted
+state text. It must be the same for two versions of the engine with the same
+battles, Showdown commit, comparator choice rules and state conversion.
 
 `--leaf-budget` limits the outcomes explored for each decision. A smaller budget
 is faster and leaves more probability unexplored, so it can miss rare outcomes
