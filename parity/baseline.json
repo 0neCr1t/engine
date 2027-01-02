@@ -612,9 +612,6 @@
     "outcome: Pure Power: hp": {
       "issue": null
     },
-    "outcome: Quick Attack: hp": {
-      "issue": null
-    },
     "outcome: RAWSTBERRY: item": {
       "issue": null
     },
@@ -676,9 +673,6 @@
       "issue": null
     },
     "outcome: Scald: hp": {
-      "issue": null
-    },
-    "outcome: Scald: status": {
       "issue": null
     },
     "outcome: Screech: boosts": {
@@ -805,9 +799,6 @@
       "issue": null
     },
     "outcome: Sucker Punch: hp": {
-      "issue": null
-    },
-    "outcome: Superpower: hp": {
       "issue": null
     },
     "outcome: Sweet Scent: boosts": {
@@ -961,9 +952,6 @@
       "issue": null
     },
     "outcome: cannot move: paralysis: hp": {
-      "issue": null
-    },
-    "outcome: cannot move: recharge: hp": {
       "issue": null
     },
     "outcome: charge: +CHARGE": {
@@ -2676,13 +2664,6 @@
     "pr-0061#3": [
       "probability: faint by the damage roll"
     ],
-    "pr-0061#4": [
-      "outcome: Frost Breath: hp",
-      "outcome: cannot move: recharge: hp"
-    ],
-    "pr-0061#6": [
-      "outcome: Superpower: hp"
-    ],
     "pr-0062#1": [
       "outcome: Charge: hp",
       "outcome: Electromorphosis: -CHARGE",
@@ -2971,12 +2952,6 @@
     ],
     "pr-0074#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0074#10": [
-      "outcome: Grassy Terrain: hp",
-      "outcome: Scald: status",
-      "outcome: Seed Sower: terrain",
-      "probability: Scald: status"
     ],
     "pr-0074#14": [
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE"
@@ -5075,14 +5050,8 @@
     "pr-0185#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0185#3": [
-      "outcome: Quick Attack: hp"
-    ],
     "pr-0185#5": [
       "outcome: Color Change: -TYPECHANGE"
-    ],
-    "pr-0185#6": [
-      "engine-error: state: Wonder Room is not represented"
     ],
     "pr-0185#8": [
       "outcome: critical hits of a multi-hit move: hp"

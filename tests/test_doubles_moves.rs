@@ -26,9 +26,7 @@ use poke_engine::state::{
 };
 
 use PokemonIndex::{P0, P1, P2, P3};
-use PokemonMoveIndex::M0;
-#[cfg(feature = "champions")]
-use PokemonMoveIndex::M1;
+use PokemonMoveIndex::{M0, M1};
 use SideReference::{SideOne as A, SideTwo as B};
 
 const PASS: SlotChoice = SlotChoice::NONE;
@@ -79,7 +77,6 @@ fn set_move(state: &mut State, side: SideReference, index: PokemonIndex, attack:
     pokemon.moves[&M0].pp = 12;
 }
 
-#[cfg(feature = "champions")]
 fn set_move_slot(
     state: &mut State,
     side: SideReference,
@@ -4509,6 +4506,313 @@ fn ally_moves_reach_a_substituted_ally() {
         } else {
             assert_eq!(effects(&mut protected), reached, "{attack:?}");
         }
+    }
+}
+
+fn encore_setup(last_move: Choices, chosen_move: Choices) -> State {
+    let mut state = battle();
+    state.side_one.pokemon[P0].speed = 160;
+    state.side_one.pokemon[P1].speed = 120;
+    state.side_two.pokemon[P0].speed = 50;
+    state.side_two.pokemon[P1].speed = 40;
+    set_move(&mut state, A, P0, Choices::ENCORE);
+    set_move_slot(&mut state, B, P0, M0, last_move);
+    set_move_slot(&mut state, B, P0, M1, chosen_move);
+    state.side_two.last_used_move = LastUsedMove::Move(M0);
+    state
+}
+
+#[test]
+fn encore_overriding_a_move_splits_single_target_hits_across_live_foes() {
+    let mut state = encore_setup(Choices::TACKLE, Choices::DRAGONCLAW);
+    let chosen = SlotChoice {
+        choice: MoveChoice::Move(M1),
+        target: SlotTarget::Foe(1),
+    };
+
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), PASS],
+        [chosen, PASS],
+        false,
+    );
+
+    assert_eq!(branches.len(), 2);
+    let mut hit_slot_0 = 0.0;
+    let mut hit_slot_1 = 0.0;
+    for branch in &branches {
+        let after = apply(&state, branch);
+        let d0 = state.side_one.pokemon[P0].hp - after.side_one.pokemon[P0].hp;
+        let d1 = state.side_one.pokemon[P1].hp - after.side_one.pokemon[P1].hp;
+        assert!((d0 > 0) ^ (d1 > 0), "{:?}", branch.instruction_list);
+        if d0 > 0 {
+            hit_slot_0 += branch.percentage;
+        } else {
+            hit_slot_1 += branch.percentage;
+        }
+    }
+    assert!((hit_slot_0 - 50.0).abs() < 0.01);
+    assert!((hit_slot_1 - 50.0).abs() < 0.01);
+
+    let mut second_slot = battle();
+    second_slot.side_one.pokemon[P0].speed = 160;
+    second_slot.side_two.pokemon[P1].speed = 50;
+    set_move(&mut second_slot, A, P0, Choices::ENCORE);
+    set_move_slot(&mut second_slot, B, P1, M0, Choices::TACKLE);
+    set_move_slot(&mut second_slot, B, P1, M1, Choices::DRAGONCLAW);
+    second_slot.side_two.slot_b.as_mut().unwrap().last_used_move = LastUsedMove::Move(M0);
+    let second_branches = simulate(
+        &mut second_slot,
+        [action(SlotTarget::Foe(1)), PASS],
+        [
+            PASS,
+            SlotChoice {
+                choice: MoveChoice::Move(M1),
+                target: SlotTarget::Foe(0),
+            },
+        ],
+        false,
+    );
+    assert_eq!(second_branches.len(), 2);
+    assert!(second_branches
+        .iter()
+        .all(|branch| (branch.percentage - 50.0).abs() < 0.01));
+
+    if cfg!(any(
+        feature = "gen8",
+        feature = "gen9",
+        feature = "champions"
+    )) {
+        let mut stalwart = encore_setup(Choices::TACKLE, Choices::DRAGONCLAW);
+        stalwart.side_two.pokemon[P0].ability = Abilities::STALWART;
+        let stalwart_branches = simulate(
+            &mut stalwart,
+            [action(SlotTarget::Foe(0)), PASS],
+            [chosen, PASS],
+            false,
+        );
+        assert_eq!(stalwart_branches.len(), 2);
+        assert!(stalwart_branches
+            .iter()
+            .all(|branch| (branch.percentage - 50.0).abs() < 0.01));
+    }
+}
+
+#[test]
+fn encore_with_one_live_foe_or_same_move_keeps_single_target() {
+    let mut lone_foe = encore_setup(Choices::TACKLE, Choices::DRAGONCLAW);
+    lone_foe.side_one.pokemon[P1].hp = 0;
+
+    let branches = simulate(
+        &mut lone_foe,
+        [action(SlotTarget::Foe(0)), PASS],
+        [
+            SlotChoice {
+                choice: MoveChoice::Move(M1),
+                target: SlotTarget::Foe(0),
+            },
+            PASS,
+        ],
+        false,
+    );
+
+    assert_eq!(branches.len(), 1);
+    let after = apply(&lone_foe, &branches[0]);
+    assert!(after.side_one.pokemon[P0].hp < lone_foe.side_one.pokemon[P0].hp);
+
+    let mut same_move = encore_setup(Choices::TACKLE, Choices::DRAGONCLAW);
+
+    let same_branches = simulate(
+        &mut same_move,
+        [action(SlotTarget::Foe(0)), PASS],
+        [action(SlotTarget::Foe(1)), PASS],
+        false,
+    );
+
+    assert_eq!(same_branches.len(), 1);
+    let after_same = apply(&same_move, &same_branches[0]);
+    assert_eq!(after_same.side_one.pokemon[P0].hp, 200);
+    assert!(after_same.side_one.pokemon[P1].hp < 200);
+}
+
+#[test]
+fn champions_encore_reorders_forced_move_unless_mental_herb_cures_it() {
+    let mut state = encore_setup(Choices::PROTECT, Choices::DRAGONCLAW);
+    set_move(&mut state, A, P1, Choices::TACKLE);
+    let chosen = SlotChoice {
+        choice: MoveChoice::Move(M1),
+        target: SlotTarget::Foe(1),
+    };
+
+    let branches = simulate(
+        &mut state,
+        [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(0))],
+        [chosen, PASS],
+        false,
+    );
+
+    assert_eq!(branches.len(), 1);
+    let after = apply(&state, &branches[0]);
+    if cfg!(feature = "champions") {
+        assert_eq!(after.side_two.pokemon[P0].hp, 200);
+        assert_eq!(after.side_two.side_conditions.protect, 1);
+        assert_eq!(
+            branches[0].instruction_list,
+            vec![
+                Instruction::DecrementPP(DecrementPPInstruction {
+                    side_ref: A,
+                    move_index: M0,
+                    amount: 1,
+                }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: B,
+                    volatile_status: PokemonVolatileStatus::ENCORE,
+                }),
+                Instruction::ChangeVolatileStatusDuration(
+                    ChangeVolatileStatusDurationInstruction {
+                        side_ref: B,
+                        volatile_status: PokemonVolatileStatus::ENCORE,
+                        amount: 1,
+                    },
+                ),
+                Instruction::DecrementPP(DecrementPPInstruction {
+                    side_ref: B,
+                    move_index: M0,
+                    amount: 1,
+                }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: B,
+                    volatile_status: PokemonVolatileStatus::PROTECT,
+                }),
+                Instruction::SwapSlots(A),
+                Instruction::DecrementPP(DecrementPPInstruction {
+                    side_ref: A,
+                    move_index: M0,
+                    amount: 1,
+                }),
+                Instruction::SwapSlots(A),
+                Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+                    side_ref: B,
+                    volatile_status: PokemonVolatileStatus::PROTECT,
+                }),
+                Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                    side_ref: B,
+                    side_condition: PokemonSideCondition::Protect,
+                    amount: 1,
+                }),
+            ]
+        );
+    } else {
+        assert!(after.side_two.pokemon[P0].hp < 200);
+        assert_eq!(after.side_two.side_conditions.protect, 0);
+        let damage = state.side_two.pokemon[P0].hp - after.side_two.pokemon[P0].hp;
+        let mut expected = vec![
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: A,
+                move_index: M0,
+                amount: 1,
+            }),
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: B,
+                volatile_status: PokemonVolatileStatus::ENCORE,
+            }),
+            Instruction::SwapSlots(A),
+            Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: A,
+                move_index: M0,
+                amount: 1,
+            }),
+            Instruction::Damage(DamageInstruction {
+                side_ref: B,
+                damage_amount: damage,
+            }),
+            Instruction::SwapSlots(A),
+        ];
+        if !cfg!(feature = "gen4") {
+            expected.push(Instruction::ChangeVolatileStatusDuration(
+                ChangeVolatileStatusDurationInstruction {
+                    side_ref: B,
+                    volatile_status: PokemonVolatileStatus::ENCORE,
+                    amount: 1,
+                },
+            ));
+        }
+        expected.push(Instruction::DecrementPP(DecrementPPInstruction {
+            side_ref: B,
+            move_index: M0,
+            amount: 1,
+        }));
+        assert_eq!(branches[0].instruction_list, expected);
+    }
+
+    if cfg!(feature = "champions") {
+        let mut herb = encore_setup(Choices::PROTECT, Choices::DRAGONCLAW);
+        set_move(&mut herb, A, P1, Choices::TACKLE);
+        herb.side_two.pokemon[P0].item = Items::MENTALHERB;
+        let herb_branches = simulate(
+            &mut herb,
+            [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(0))],
+            [chosen, PASS],
+            false,
+        );
+        assert_eq!(herb_branches.len(), 1);
+        let after_herb = apply(&herb, &herb_branches[0]);
+        assert!(after_herb.side_two.pokemon[P0].hp < 200);
+        assert!(after_herb.side_one.pokemon[P1].hp < 200);
+        assert_eq!(after_herb.side_one.pokemon[P0].hp, 200);
+        assert_eq!(after_herb.side_two.pokemon[P0].item, Items::NONE);
+        assert!(!after_herb
+            .side_two
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::ENCORE));
+
+        let mut suppressed = encore_setup(Choices::PROTECT, Choices::DRAGONCLAW);
+        set_move(&mut suppressed, A, P1, Choices::TACKLE);
+        suppressed.side_two.pokemon[P0].item = Items::MENTALHERB;
+        suppressed.side_two.pokemon[P0].ability = Abilities::KLUTZ;
+        let suppressed_branches = simulate(
+            &mut suppressed,
+            [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(0))],
+            [chosen, PASS],
+            false,
+        );
+        assert_eq!(suppressed_branches.len(), 1);
+        let after_suppressed = apply(&suppressed, &suppressed_branches[0]);
+        assert_eq!(after_suppressed.side_two.pokemon[P0].hp, 200);
+        assert_eq!(
+            after_suppressed.side_two.pokemon[P0].item,
+            Items::MENTALHERB
+        );
+        assert_eq!(after_suppressed.side_two.side_conditions.protect, 1);
+    }
+
+    let mut ally = battle();
+    ally.side_one.pokemon[P0].speed = 160;
+    ally.side_two.pokemon[P0].speed = 120;
+    ally.side_one.pokemon[P1].speed = 50;
+    set_move(&mut ally, A, P0, Choices::ENCORE);
+    set_move_slot(&mut ally, A, P1, M0, Choices::PROTECT);
+    set_move_slot(&mut ally, A, P1, M1, Choices::DRAGONCLAW);
+    ally.side_one.slot_b.as_mut().unwrap().last_used_move = LastUsedMove::Move(M0);
+    set_move(&mut ally, B, P0, Choices::TACKLE);
+    let ally_branches = simulate(
+        &mut ally,
+        [
+            action(SlotTarget::Own(1)),
+            SlotChoice {
+                choice: MoveChoice::Move(M1),
+                target: SlotTarget::Foe(0),
+            },
+        ],
+        [action(SlotTarget::Foe(1)), PASS],
+        false,
+    );
+    assert_eq!(ally_branches.len(), 1);
+    let after_ally = apply(&ally, &ally_branches[0]);
+    if cfg!(feature = "champions") {
+        assert_eq!(after_ally.side_one.pokemon[P1].hp, 200);
+    } else {
+        assert!(after_ally.side_one.pokemon[P1].hp < 200);
     }
 }
 

@@ -2749,6 +2749,7 @@ fn generate_instructions_from_damage(
 pub(crate) struct DoublesMoveAttempt {
     pub ready: Vec<StateInstructions>,
     pub stopped: Vec<StateInstructions>,
+    pub encored: bool,
 }
 
 fn champions_stalwart(state: &State, side_ref: &SideReference) -> bool {
@@ -2842,6 +2843,7 @@ pub(crate) fn prepare_doubles_move(
         return DoublesMoveAttempt {
             ready: Vec::new(),
             stopped: vec![ins],
+            encored: false,
         };
     }
     if stop {
@@ -2849,6 +2851,7 @@ pub(crate) fn prepare_doubles_move(
         return DoublesMoveAttempt {
             ready: Vec::new(),
             stopped: vec![ins],
+            encored: false,
         };
     }
 
@@ -2868,10 +2871,20 @@ pub(crate) fn prepare_doubles_move(
         );
     }
 
-    if struggle {
-        encore_and_taunt_before_move::<true>(state, choice, side_ref, &mut ins);
+    let original_first_move = choice.first_move;
+    let original_priority = choice.priority;
+    let encored = if struggle {
+        encore_and_taunt_before_move::<true>(state, choice, side_ref, &mut ins)
     } else {
-        encore_and_taunt_before_move::<false>(state, choice, side_ref, &mut ins);
+        encore_and_taunt_before_move::<false>(state, choice, side_ref, &mut ins)
+    };
+    if encored {
+        choice.first_move = original_first_move;
+        if cfg!(feature = "champions") {
+            modify_choice_priority(state, &side_ref, choice);
+        } else {
+            choice.priority = original_priority;
+        }
     }
     if actor_cannot_move(state.get_side_immutable(&side_ref), choice) {
         if !external {
@@ -2881,6 +2894,7 @@ pub(crate) fn prepare_doubles_move(
         return DoublesMoveAttempt {
             ready: Vec::new(),
             stopped,
+            encored,
         };
     }
 
@@ -3009,7 +3023,11 @@ pub(crate) fn prepare_doubles_move(
         state.reverse_instructions(&ins.instruction_list);
         ready.push(ins);
     }
-    DoublesMoveAttempt { ready, stopped }
+    DoublesMoveAttempt {
+        ready,
+        stopped,
+        encored,
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -5274,10 +5292,12 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
     choice: &mut Choice,
     attacking_side: SideReference,
     incoming_instructions: &mut StateInstructions,
-) {
+) -> bool {
+    let mut replaced = false;
     if !STRUGGLE {
         if let Some(encored) = encored_choice(state, &attacking_side, choice) {
             *choice = encored;
+            replaced = true;
         }
     }
     let side = state.get_side(&attacking_side);
@@ -5371,6 +5391,7 @@ pub(crate) fn encore_and_taunt_before_move<const STRUGGLE: bool>(
             ),
         }
     }
+    replaced
 }
 
 fn push_glaive_rush_removal(

@@ -122,6 +122,7 @@ struct Branch {
     gen4_custap: u8,
     fractional_advanced: u8,
     prankster_boosted: u8,
+    encored_move: [Option<PokemonMoveIndex>; 4],
     faints_first: Option<BattlePosition>,
 }
 
@@ -134,6 +135,38 @@ impl Branch {
         let index = actor_index(&position);
         index ^ usize::from((self.swapped & bit(index)) != 0)
     }
+
+    fn choice_for(&self, state: &State, index: usize, actor: &Actor) -> Choice {
+        let Some(move_index) = self.encored_move[index] else {
+            return actor.choice.clone();
+        };
+        let side = state.get_side_immutable(&self.actor_position(index).side);
+        let mut choice = side.pokemon[actor.occupant].moves[&move_index]
+            .choice
+            .clone();
+        choice.move_index = move_index;
+        choice
+    }
+
+    fn target_for(&self, index: usize, actor: &Actor) -> SlotTarget {
+        if self.encored_move[index].is_some() {
+            SlotTarget::None
+        } else {
+            actor.target
+        }
+    }
+
+    fn target_occupant_for(
+        &self,
+        index: usize,
+        actor: &Actor,
+    ) -> Option<(SideReference, PokemonIndex)> {
+        if self.encored_move[index].is_some() {
+            None
+        } else {
+            actor.target_occupant
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -141,6 +174,7 @@ enum MoveEffect {
     AllySwitch,
     AfterYou(BattlePosition),
     Quash(BattlePosition),
+    Encore(BattlePosition),
     Instruct(BattlePosition),
     Dance(Choices, BattlePosition),
     Round,
@@ -418,12 +452,12 @@ fn resume(
     new_actor(state, position, &SlotChoice { choice, target })
 }
 
-fn key(state: &mut State, position: BattlePosition, actor: &Actor) -> (Key, bool) {
+fn key(state: &mut State, position: BattlePosition, choice: &Choice) -> (Key, bool) {
     let side_ref = position.side;
     with_focus(state, &position, |state| {
         let speed = focused_action_speed(state, &side_ref);
         let active = state.get_side_immutable(&side_ref).get_active_immutable();
-        let (priority, prankster_boosted) = move_priority(state, &side_ref, &actor.choice);
+        let (priority, prankster_boosted) = move_priority(state, &side_ref, choice);
         (
             Key {
                 priority,
@@ -447,7 +481,8 @@ fn compute_applied_keys(turn: &Turn, state: &mut State, branch: &mut Branch) {
     for (index, actor) in turn.actors.iter().enumerate() {
         if let Some(actor) = actor {
             if branch.pending & bit(index) != 0 {
-                let (action_key, prankster) = key(state, branch.actor_position(index), actor);
+                let choice = branch.choice_for(state, index, actor);
+                let (action_key, prankster) = key(state, branch.actor_position(index), &choice);
                 branch.keys[index] = action_key;
                 branch.keys[index].advanced |= branch.fractional_advanced & bit(index) != 0;
                 if prankster {
@@ -581,7 +616,7 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
             }
         }
         if cfg!(feature = "gen7") && mega_evolved {
-            let (updated, prankster) = key(state, position, actor);
+            let (updated, prankster) = key(state, position, &actor.choice);
             branch.keys[index].priority = updated.priority;
             branch.keys[index].speed = updated.speed;
             if prankster {
@@ -1931,10 +1966,27 @@ fn run_target_set(
     for branch in branches {
         let round = (choice.move_id == Choices::ROUND).then_some(MoveEffect::Round);
         let effect = round.or_else(|| {
-            branch.impacts.first().and_then(|(target, _)| {
+            branch.impacts.first().and_then(|(target, impact)| {
                 Some(match choice.move_id {
                     Choices::AFTERYOU => MoveEffect::AfterYou(*target),
                     Choices::QUASH => MoveEffect::Quash(*target),
+                    Choices::ENCORE
+                        if cfg!(feature = "champions")
+                            && branch.ins.instruction_list.iter().any(|instruction| {
+                                matches!(
+                                    instruction,
+                                    Instruction::ApplyVolatileStatus(effect)
+                                        if effect.volatile_status
+                                            == PokemonVolatileStatus::ENCORE
+                                )
+                            }) =>
+                    {
+                        MoveEffect::Encore(if impact.choice.target == MoveTarget::User {
+                            actor
+                        } else {
+                            *target
+                        })
+                    }
                     Choices::INSTRUCT => MoveEffect::Instruct(*target),
                     Choices::FINALGAMBIT => MoveEffect::FaintsFirst(actor),
                     _ if !external
@@ -2012,6 +2064,11 @@ fn execute_move(
     let mut attempt = with_focus(state, &actor, |state| {
         prepare_doubles_move(state, &mut choice, actor.side, external)
     });
+    let (selected, original_target) = if attempt.encored {
+        (SlotTarget::None, None)
+    } else {
+        (selected, original_target)
+    };
     for stopped in &mut attempt.stopped {
         wrap_actor(actor, stopped);
     }
@@ -2257,8 +2314,10 @@ fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool 
                 }
                 _ => continue,
             };
-            let saved = if actor.choice.move_id != Choices::NONE {
-                actor.choice.move_id
+            let choice = branch.choice_for(state, index, actor);
+            let target = branch.target_for(index, actor);
+            let saved = if choice.move_id != Choices::NONE {
+                choice.move_id
             } else if with_focus(state, &position, |state| {
                 state
                     .get_side_immutable(&position.side)
@@ -2269,7 +2328,7 @@ fn stop_after_move(turn: &Turn, state: &mut State, branch: &mut Branch) -> bool 
             } else {
                 continue;
             };
-            set_saved_action(state, &mut branch.ins, &position, saved, actor.target);
+            set_saved_action(state, &mut branch.ins, &position, saved, target);
             if is_doubles_state(state) && branch.quashed & bit(index) != 0 {
                 focused(state, &mut branch.ins, &position, |state, ins| {
                     push_and_apply(
@@ -2299,7 +2358,7 @@ fn queued_target(
     if let Some(actor) = &turn.actors[index] {
         context.newly_switched = is_switch(actor) || !acts(state, &target, actor);
         if !context.newly_switched || is_switch(actor) {
-            context.choice = actor.choice.clone();
+            context.choice = branch.choice_for(state, index, actor);
             context.choice.flags.drag = false;
             context.choice.priority = branch.keys[index].priority;
             context.choice.prankster_boosted = branch.prankster_boosted & bit(index) != 0;
@@ -2517,6 +2576,41 @@ fn apply_move_effect(
                 }
             }
         }
+        MoveEffect::Encore(target) => {
+            let index = branch.actor_at(target);
+            let queued = queued_target(turn, &branch, state, target);
+            if queued.pending
+                && queued.choice.move_id != Choices::NONE
+                && slot_volatiles(state.get_side_immutable(&target.side), target.slot)
+                    .is_some_and(|volatiles| volatiles.contains(&PokemonVolatileStatus::ENCORE))
+            {
+                if let LastUsedMove::Move(move_index) = with_focus(state, &target, |state| {
+                    state.get_side_immutable(&target.side).last_used_move
+                }) {
+                    if let Some(actor) = &turn.actors[index] {
+                        let encored_id = state.get_side_immutable(&target.side).pokemon
+                            [actor.occupant]
+                            .moves[&move_index]
+                            .id;
+                        if queued.choice.move_id != encored_id {
+                            branch.encored_move[index] = Some(move_index);
+                            branch.immediate &= !bit(index);
+                            branch.round &= !bit(index);
+                            branch.quashed &= !bit(index);
+                            branch.fractional_advanced &= !bit(index);
+                            let choice = branch.choice_for(state, index, actor);
+                            let (action_key, prankster) = key(state, target, &choice);
+                            branch.keys[index] = action_key;
+                            if prankster {
+                                branch.prankster_boosted |= bit(index);
+                            } else {
+                                branch.prankster_boosted &= !bit(index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         MoveEffect::Round => {
             for target in state.live_active_positions() {
                 let queued = queued_target(turn, &branch, state, target);
@@ -2623,6 +2717,7 @@ fn move_step(
 
     state.apply_instructions(&branch.ins.instruction_list);
     let active = acts(state, &position, actor);
+    let action_choice = branch.choice_for(state, index, actor);
     let others_pending = turn.actors.iter().enumerate().any(|(other, actor)| {
         branch.pending & bit(other) != 0
             && actor.as_ref().is_some_and(|actor| {
@@ -2632,7 +2727,9 @@ fn move_step(
                         .is_some_and(|statuses| {
                             statuses.contains(&PokemonVolatileStatus::MUSTRECHARGE)
                         });
-                (!is_doubles_state(state) || actor.choice.move_id != Choices::NONE || recharging)
+                (!is_doubles_state(state)
+                    || branch.choice_for(state, other, actor).move_id != Choices::NONE
+                    || recharging)
                     && acts(state, &position, actor)
             })
     });
@@ -2655,7 +2752,7 @@ fn move_step(
             })
             .collect()
     } else {
-        let mut choice = actor.choice.clone();
+        let mut choice = action_choice.clone();
         if is_commanded(state, &position) {
             choice.flags.pivot = false;
         }
@@ -2669,8 +2766,8 @@ fn move_step(
             state,
             position,
             choice,
-            actor.target,
-            actor.target_occupant,
+            branch.target_for(index, actor),
+            branch.target_occupant_for(index, actor),
             forced_target,
             turn.branch_on_damage,
             false,
@@ -2687,7 +2784,7 @@ fn move_step(
             &mut next.ins,
             action_start,
             position,
-            &actor.choice,
+            &action_choice,
             next.faints_first,
         );
         state.apply_instructions(&next.ins.instruction_list);
@@ -2725,8 +2822,8 @@ fn move_step(
                 state,
                 &next.ins,
                 action_start,
-                Some(actor.choice.move_id),
-                actor.choice.flags.pivot.then_some(position),
+                Some(action_choice.move_id),
+                action_choice.flags.pivot.then_some(position),
                 |_, _| {},
             )
         } else {
@@ -3420,6 +3517,7 @@ fn resolve_side_actions(
         gen4_custap: 0,
         fractional_advanced: 0,
         prankster_boosted: 0,
+        encored_move: [None; 4],
         faints_first: None,
     };
     compute_keys(&turn, state, &mut branch);
