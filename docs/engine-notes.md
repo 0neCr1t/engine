@@ -392,6 +392,8 @@ These notes apply to gen4 and later unless they name another generation.
   Direct stage assignments such as Haze and Transform become ordinary boost
   instructions after the copy check. The copied stages are appended after the
   phase is scanned, so they cannot trigger another copy from that phase.
+  At entry, Costar reads its partner's stages before Opportunist applies copies
+  from the same entry phase.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that
