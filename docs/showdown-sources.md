@@ -248,6 +248,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `entry_volatile_is_active` | `sim/pokemon.ts:2005-2008` |
 | `reset_slow_start_counter`, restart when Neutralizing Gas ends | `data/abilities.ts:2934-2965,4312-4316` |
 | `neutralizing_gas_faints_on_entry` | `data/abilities.ts:2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
+| `restart_abilities_after_neutralizing_gas`, `ability_on_faint_with_entry_order`, Terrain Seed reactions | `data/abilities.ts:2934-2965,3042-3059`, `sim/battle-actions.ts:120-134`, `sim/battle.ts:2611-2623`, `sim/field.ts:130-156` |
 | `singles_ability_start`, Download against a fainted foe | `data/abilities.ts:1017-1035`, `sim/side.ts:392-405` |
 
 ## src/genx/base_stats.rs
@@ -310,6 +311,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `generate_instructions_from_side_conditions`, Light Clay | `data/moves.ts:842-850,10331-10339,14856-14864` |
 | `set_weather_from`, `set_terrain_from` | `data/conditions.ts:480-489,550-559,632-641,670-679,700-709`, `data/moves.ts:4514-4521,7690-7697,12172-12179,14111-14118`, `sim/field.ts:46-87,128-155` |
 | `crit_rate`, Scope Lens | `data/items.ts:5580-5590`, `data/moves.ts:4086,5998`, `sim/battle-actions.ts:1680-1704` |
+| `generate_doubles_switch_in`, `entry_ability_branches`, `activate_entry_terrain_seeds` | `data/items.ts:1733-1738,1811-1828,2607-2624,4220-4237,4929-4946`, `sim/field.ts:130-156`, `sim/battle-actions.ts:230-244` |
 | `check_move_hit_or_miss`, `generate_instructions_from_move`, `prepare_doubles_move`, Glaive Rush exposure | `data/moves.ts:6653-6684`, `sim/battle-actions.ts:312,802` |
 | `generate_instructions_from_switch_pair`, `switch_in_replacements`, `moves_first` on two switches | `sim/battle-queue.ts:177-183`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:419-425,464-471,967-1031,2731`, `sim/pokemon.ts:662-669`, `data/mods/gen4/scripts.ts:6`, `data/mods/champions/scripts.ts:219`, `data/abilities.ts:3515`, `data/items.ts:7718-7726` |
 | `install_switch`, Protect streak of a fainted Pokémon | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
@@ -332,6 +334,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `finish_protected_move` | `sim/battle-actions.ts:618-651,709-719`, `data/moves.ts:8904-8919` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
+| `expire_terrain` | `sim/battle.ts:499-567,1205-1234`, `data/moves.ts:4551,7726,12208,14149` |
 | `add_end_of_turn_instructions`, Speed and residual order in singles | `sim/battle.ts:408-427,480-585,973-1030,2869-2875`, `sim/pokemon.ts:662-669`, `data/mods/gen4/conditions.ts:2-6,55-64,106-114,134-158`, `data/mods/gen4/moves.ts:737-744,1019-1025,1518-1533,1550-1556`, `data/mods/gen4/items.ts:19-23,233-237,456-459`, `data/mods/gen4/abilities.ts:27-34,220-229,417-421,451-455` |
 | `singles_residual`, recovery, weather and late items | `data/conditions.ts:15,133,155,228,381,509,541,587,623,658,688`, `data/abilities.ts:320-331,1926-1937,3332-3340,4188-4199`, `data/items.ts:550-551,3358-3359,5778-5782,6375-6379`, `data/moves.ts:7717-7726,10223-10238,13272-13279,15650-15657,20946-20953,21165-21178` |
 | `singles_residual`, partial trap of a fainted trapper | `data/conditions.ts:222-245`, `data/mods/gen5/conditions.ts:14-22` |
@@ -709,6 +712,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `simultaneous_replacements_install_both_before_weather` | `sim/battle-actions.ts:230-244`, `data/abilities.ts:1078,1088` |
 | `switch_in_weather_does_not_reorder_mega_evolutions` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
 | `gen4_weather_priority_overrides_intimidate_speed` | `data/mods/gen4/abilities.ts:103,234` |
+| `unchanged_terrain_only_activates_the_entrants_seed`, `terrain_seeds_react_to_each_simultaneous_entry_ability` | `sim/field.ts:130-156`, `data/abilities.ts:1179-1184,1708-1713,3581-3586`, `data/items.ts:1811-1828,2607-2624,4929-4946` |
+| `terrain_seed_reacts_when_neutralizing_gas_switches_out`, `terrain_seeds_react_to_each_surge_when_neutralizing_gas_faints_on_entry` | `sim/battle-actions.ts:120-134`, `sim/battle.ts:2611-2623`, `data/abilities.ts:2934-2965,3042-3059`, `data/moves.ts:17830-17841`, `sim/field.ts:130-156`, `data/items.ts:1811-1828,2607-2624` |
+| `terrain_started_by_a_copied_surge_keeps_its_first_turn` | `sim/battle.ts:499-567`, `data/abilities.ts:3401-3408,3788-3795`, `data/conditions.ts:123-137`, `data/moves.ts:4551,7726,12208,14149` |
 | File level | `data/abilities.ts:1708-1718`, `data/items.ts:2607-2627`, `data/abilities.ts:1250-1266`, `sim/battle.ts:2945-2952`, `data/mods/champions/abilities.ts:26-34` |
 | `booster_energy_boost_survives_sun_expiration_after_reload` | `data/items.ts:634-659`, `data/abilities.ts:3514-3558` |
 | `two_replacements_use_distinct_reserves_and_both_take_hazards` | `sim/side.ts:1345`, `data/moves.ts:17507,17821,17942` |
@@ -811,7 +817,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `red_card_consumes_against_suction_cups_but_not_without_a_bench` | `data/items.ts:5172-5193`, `data/abilities.ts:4705-4711` |
 | `eject_pack_observes_both_intimidate_drops_and_respects_parting_shot` | `data/items.ts:1717-1770`, `data/abilities.ts:2194-2213` |
 | `white_herb_restores_its_slot_and_intimidate_uses_one_orb` | `data/items.ts:7705-7720`, `data/abilities.ts:2194-2213` |
-| File level | `data/items.ts:1074-1096`, `data/abilities.ts:2194-2213`, `data/items.ts:4170-4219`, `sim/battle.ts:982-999`, `data/items.ts:634-661`, `data/abilities.ts:3514-3566,3651-3707`, `data/items.ts:2-21`, `sim/pokemon.ts:880-906`, `sim/battle.ts:1335-1350` |
+| File level | `data/items.ts:1076-1096`, `data/abilities.ts:2194-2213`, `data/items.ts:4170-4219`, `sim/battle.ts:982-999`, `data/items.ts:634-661`, `data/abilities.ts:3514-3566,3651-3707`, `data/items.ts:2-21`, `sim/pokemon.ts:880-906`, `sim/battle.ts:1335-1350` |
 | `mental_herb_clears_supported_volatiles_and_durations` | `data/items.ts:3909-3945`, `data/mods/gen4/items.ts:303-319` |
 | `spread_weakness_policy_applies_to_the_ally_and_both_foes` | `data/items.ts:7622-7639`, `sim/battle.ts:805-807` |
 | `white_herb_checks_the_second_foe_after_a_spread_move` | `data/items.ts:7684-7738`, `sim/battle-actions.ts:1068-1076` |
@@ -843,7 +849,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `a_protected_target_keeps_the_field_effects` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458-3485,12332,13990,14707-14722` |
 | `crafty_shield_stops_defog` | `data/moves.ts:3146,3458` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |
-| `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:468` |
+| `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/mods/champions/scripts.ts:471-478` |
 | `ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target` | `sim/battle.ts:2489-2496`, `data/moves.ts:137,302,591,2593` |
 | `ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place` | `data/moves.ts:302`, `sim/battle.ts:1621` |
 | `ally_switch_streak_follows_the_user_and_resets_after_a_failed_roll` | `data/moves.ts:330-346` |
@@ -852,7 +858,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | File level | `data/moves.ts:9646`, `sim/battle-queue.ts:282`, `data/moves.ts:9653-9676`, `sim/pokemon.ts:925-935`, `data/items.ts:1256-1268`, `data/abilities.ts:4849-4870`, `data/moves.ts:14113-14157`, `data/items.ts:1247`, `sim/battle-actions.ts:376-402`, `data/abilities.ts:829`, `sim/battle-actions.ts:505-535`, `data/abilities.ts:4647-4667`, `data/moves.ts:20815`, `data/mods/gen6/moves.ts:168`, `data/moves.ts:18698` |
 | `quick_draw_branches_at_thirty_percent_and_preempts_custap_on_activation` | `data/abilities.ts:3736`, `data/items.ts:1247` |
 | `custap_uses_fractional_priority_and_respects_unnerve_in_the_other_slot` | `sim/battle-queue.ts:249`, `data/items.ts:1247-1268` |
-| `commander_removes_tatsugiri_from_actions_and_champions_spread_scaling` | `data/abilities.ts:604`, `data/conditions.ts:813`, `data/mods/champions/scripts.ts:44-132`, `data/moves.ts:708` |
+| `commander_removes_tatsugiri_from_actions_and_champions_spread_scaling` | `data/abilities.ts:604`, `data/conditions.ts:813`, `data/mods/champions/scripts.ts:44-132`, `data/mods/champions/moves.ts:708` |
 | `telepathy_uses_real_foe_gas_and_pressure_counts_redirected_recipients` | `data/abilities.ts:4943`, `sim/pokemon.ts:867-874` |
 | `spread_bypasses_position_redirection_and_finishes_canonical` | `data/moves.ts:6045`, `data/abilities.ts:2344`, `sim/pokemon.ts:812-874` |
 | `feint_clears_an_ally_shield_in_gen5_and_its_side_guard_from_gen6` | `sim/battle-actions.ts:821-845` |
