@@ -25,15 +25,15 @@ use crate::engine::generate_instructions::{
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
     doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active, doubles_move_is_locked,
-    doubles_move_type, end_interrupted_rampage, finish_doubles_move, focused_action_speed,
-    generate_doubles_hit, generate_doubles_switch_in, generate_instructions_from_move,
-    generate_instructions_from_move_impl, generate_instructions_from_switch, has_stalling_shield,
-    install_switch, mark_newly_switched, mark_post_turn_switch, mega_evolve,
-    modify_choice_priority, move_priority, place_position_effect, place_trap_source,
-    prepare_doubles_move, protection_volatile, push_and_apply, remove_doubles_guards,
-    remove_residual_volatile, reset_damage_dealt, retry_trace, roster_source_code,
-    set_doubles_side_condition, settle_trace, spend_doubles_pp, white_herb_after_move,
-    DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
+    doubles_move_type, end_interrupted_rampage, finish_doubles_move, finish_rampage_after_move,
+    focused_action_speed, generate_doubles_hit, generate_doubles_switch_in,
+    generate_instructions_from_move, generate_instructions_from_move_impl,
+    generate_instructions_from_switch, has_stalling_shield, install_switch, mark_newly_switched,
+    mark_post_turn_switch, mega_evolve, modify_choice_priority, move_priority,
+    place_position_effect, place_trap_source, prepare_doubles_move, protection_volatile,
+    push_and_apply, remove_doubles_guards, remove_residual_volatile, reset_damage_dealt,
+    retry_trace, roster_source_code, set_doubles_side_condition, settle_trace, spend_doubles_pp,
+    white_herb_after_move, DoublesImpact, DoublesRecipient, DYNAMIC_ORDER,
 };
 use crate::engine::items::{
     activate_room_service, activate_terrain_seed, after_hit_switch_items, change_held_item,
@@ -1845,14 +1845,21 @@ fn run_target_set(
             })
         });
         for instructions in finish_target_secondaries(state, actor, branch.ins, &branch.impacts) {
-            out.extend(
+            for mut ins in
                 finalize_move_branch(state, actor, &choice, instructions, &branch.impacts)
-                    .into_iter()
-                    .map(|ins| MoveOutcome {
-                        ins,
-                        effect: effect.clone(),
-                    }),
-            );
+            {
+                if choice.move_id.is_rampage() {
+                    state.apply_instructions(&ins.instruction_list);
+                    focused(state, &mut ins, &actor, |state, ins| {
+                        finish_rampage_after_move(state, actor.side, ins);
+                    });
+                    state.reverse_instructions(&ins.instruction_list);
+                }
+                out.push(MoveOutcome {
+                    ins,
+                    effect: effect.clone(),
+                });
+            }
         }
     }
     out

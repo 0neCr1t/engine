@@ -3,7 +3,8 @@ use super::abilities::{ability_unless_singles_suppressed, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
     apply_boost_focused, apply_boost_unless_singles_suppressed, forme_absorbs_move,
-    immune_to_status, push_and_apply, survival_ability, unburden_ability_active,
+    immune_to_status, push_and_apply, remove_residual_volatile, survival_ability,
+    unburden_ability_active,
 };
 use super::state::Terrain;
 use crate::choices::{Choice, Choices, Effect, MoveCategory, MoveTarget, Secondary, StatBoosts};
@@ -16,7 +17,8 @@ use crate::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
 use crate::state::{is_doubles_state, BattlePosition};
 use crate::state::{
-    Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType, SideReference, State,
+    reset_confusion_duration, Pokemon, PokemonBoostableStat, PokemonStatus, PokemonType,
+    SideReference, State,
 };
 use std::cmp;
 
@@ -1317,6 +1319,48 @@ fn lum_berry(side_ref: &SideReference, state: &mut State, instructions: &mut Sta
     });
     push_and_apply(state, instructions, status);
     change_held_item(state, *side_ref, Items::NONE, instructions);
+}
+
+pub(super) fn cure_singles_rampage_confusion(
+    state: &mut State,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    let side = state.get_side_immutable(&side_ref);
+    let foe_ref = side_ref.get_other_side();
+    let foe = state.get_side_immutable(&foe_ref).get_active_immutable();
+    if !side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::CONFUSION)
+        || side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::EMBARGO)
+        || survival_ability(state, side_ref) == Abilities::KLUTZ
+        || (foe.hp > 0
+            && matches!(
+                survival_ability(state, foe_ref),
+                Abilities::UNNERVE | Abilities::ASONEGLASTRIER | Abilities::ASONESPECTRIER
+            ))
+    {
+        return;
+    }
+    let side = state.get_side(&side_ref);
+    reset_confusion_duration(
+        &mut side.volatile_status_durations.confusion,
+        side_ref,
+        &mut ins.instruction_list,
+    );
+    remove_residual_volatile(state, side_ref, PokemonVolatileStatus::CONFUSION, ins);
+    if state
+        .get_side_immutable(&side_ref)
+        .get_active_immutable()
+        .status
+        == PokemonStatus::NONE
+    {
+        change_held_item(state, side_ref, Items::NONE, ins);
+    } else {
+        lum_berry(&side_ref, state, ins);
+    }
 }
 
 fn sitrus_berry(side_ref: &SideReference, state: &mut State, instructions: &mut StateInstructions) {
