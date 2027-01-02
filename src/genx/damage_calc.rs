@@ -1763,13 +1763,14 @@ pub fn calculate_damage_16_rolls(
     let attacker = attacking_side.get_active_immutable();
     let defender = defending_side.get_active_immutable();
     let defending_side_ref = attacking_side_ref.get_other_side();
+    let ally_view_foes = state.ally_view_foes.unwrap_or([Abilities::NONE; 2]);
     let abilities = [
         effective_move_user_ability(state, attacking_side_ref),
         effective_partner_ability(state, attacking_side_ref),
         effective_ability_focused(state, &defending_side_ref),
         effective_partner_ability(state, &defending_side_ref),
-        state.ally_view_foes[0],
-        state.ally_view_foes[1],
+        ally_view_foes[0],
+        ally_view_foes[1],
     ];
     let def_ab = if ignores_target_ability_with(abilities[0], choice, &abilities[2]) {
         Abilities::NONE

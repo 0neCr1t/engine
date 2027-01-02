@@ -828,7 +828,9 @@ fn neutralizing_gas_active_excluding(
             return true;
         }
     }
-    state.ally_view_foes.contains(&Abilities::NEUTRALIZINGGAS)
+    state
+        .ally_view_foes
+        .is_some_and(|foes| foes.contains(&Abilities::NEUTRALIZINGGAS))
 }
 
 #[cfg(feature = "doubles")]
@@ -987,6 +989,7 @@ pub fn weather_suppressed(state: &State) -> bool {
     }) || state
         .ally_view_foes
         .iter()
+        .flatten()
         .any(|a| matches!(a, Abilities::AIRLOCK | Abilities::CLOUDNINE))
 }
 
@@ -995,7 +998,9 @@ pub fn any_active_has_ability(state: &State, ability: Abilities) -> bool {
     ACTIVE_POSITIONS
         .iter()
         .any(|pos| effective_ability_at(state, pos) == ability)
-        || state.ally_view_foes.contains(&ability)
+        || state
+            .ally_view_foes
+            .is_some_and(|foes| foes.contains(&ability))
 }
 
 #[cfg(feature = "doubles")]
@@ -1020,16 +1025,13 @@ pub fn any_active_has_damp(state: &State, attacker: &BattlePosition, choice: &Ch
 
 #[cfg(feature = "doubles")]
 pub fn foe_has_unnerve(state: &State, side_ref: &SideReference) -> bool {
-    let foe_side = side_ref.get_other_side();
-    (0..2).any(|slot| {
+    let foes = state.ally_view_foes.unwrap_or_else(|| {
+        let side = side_ref.get_other_side();
+        [0, 1].map(|slot| effective_ability_at(state, &BattlePosition { side, slot }))
+    });
+    IntoIterator::into_iter(foes).any(|ability| {
         matches!(
-            effective_ability_at(
-                state,
-                &BattlePosition {
-                    side: foe_side,
-                    slot,
-                },
-            ),
+            ability,
             Abilities::UNNERVE | Abilities::ASONEGLASTRIER | Abilities::ASONESPECTRIER
         )
     })
@@ -3992,20 +3994,31 @@ pub fn ability_after_damage_hit(
             }
         }
         Abilities::TOXICDEBRIS => {
+            let (hazard_side, hazard_ref) = (attacking_side, *side_ref);
+            #[cfg(feature = "doubles")]
+            let (hazard_side, hazard_ref) = if choice.ally_target {
+                (defending_side, side_ref.get_other_side())
+            } else {
+                (hazard_side, hazard_ref)
+            };
+            #[cfg(feature = "doubles")]
+            let defer_layer_limit = choice.ally_target;
+            #[cfg(not(feature = "doubles"))]
+            let defer_layer_limit = false;
             if damage_dealt > 0
                 && choice.category == MoveCategory::Physical
-                && attacking_side.side_conditions.toxic_spikes < 2
+                && (defer_layer_limit || hazard_side.side_conditions.toxic_spikes < 2)
             {
                 instructions
                     .instruction_list
                     .push(Instruction::ChangeSideCondition(
                         ChangeSideConditionInstruction {
-                            side_ref: *side_ref,
+                            side_ref: hazard_ref,
                             side_condition: PokemonSideCondition::ToxicSpikes,
                             amount: 1,
                         },
                     ));
-                attacking_side.side_conditions.toxic_spikes += 1;
+                hazard_side.side_conditions.toxic_spikes += 1;
             }
         }
         Abilities::BERSERK => {

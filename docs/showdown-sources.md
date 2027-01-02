@@ -624,6 +624,16 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_special_order_raises_special_attack_after_mega_evolution_and_entry` | `data/abilities.ts:4467-4476`, `sim/pokemon.ts:1505-1512` |
 | `test_greninja_bond_can_mega_evolve_in_either_doubles_slot` | `data/items.ts:2637-2645` |
 
+## tests/test_doubles_ally_effects.rs
+
+| Test | Source |
+| --- | --- |
+| `ally_drag_entry_uses_real_foes_and_reverses_every_branch` | `sim/battle-actions.ts:216-228,1413-1428`, `sim/battle.ts:2883-2887`, `data/abilities.ts:1017-1029,2194-2207`, `data/items.ts:4170-4187,7684-7724` |
+| `ally_drag_screen_cleaner_clears_all_screens_on_both_sides` | `data/abilities.ts:4100-4113` |
+| `ally_hazards_use_the_real_foe_side_and_layer_limits` | `data/abilities.ts:5116-5124`, `data/moves.ts:2223-2246,18076-18099` |
+| `ally_resist_berries_check_only_real_foes_for_unnerve` | `data/abilities.ts:5270-5287`, `data/items.ts:5716-5738` |
+| `allied_stat_drops_do_not_trigger_defiant_or_competitive` | `data/abilities.ts:645-659,901-915` |
+
 ## tests/test_doubles_bugfix.rs
 
 | Function | Sources |
