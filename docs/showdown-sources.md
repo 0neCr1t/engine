@@ -299,9 +299,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `finalize_move_branch` | `sim/battle-actions.ts:1039,1066`, `data/items.ts:1692,5172`, `data/moves.ts:3503-3513`, `data/mods/champions/scripts.ts:689,718` |
 | `apply_field_move` | `data/moves.ts:13247-13262`, `data/abilities.ts:4437-4443` |
 | `run_target_set` | `sim/battle-actions.ts:673`, `sim/battle-actions.ts:959` |
-| `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791` |
+| `execute_move` | `data/moves.ts:6070`, `data/moves.ts:14627`, `data/moves.ts:17791`, `sim/battle-actions.ts:284-292`, `sim/battle.ts:2523-2548` |
 | `execute_ready_move` | `sim/battle-actions.ts:353,403` |
-| `apply_move_effect` | `data/moves.ts:15506-15524`, `sim/battle-queue.ts:282` |
+| `apply_move_effect` | `data/moves.ts:15506-15524`, `sim/battle-queue.ts:282,301-306`, `data/mods/champions/moves.ts:289-320` |
 | `run_target_set`, faint order of Final Gambit | `data/moves.ts:5307-5326`, `sim/battle.ts:2677-2683` |
 | `move_step` | `data/items.ts:5348-5353`, `data/items.ts:4941-4945`, `data/items.ts:1744-1748` |
 | `transform` | `sim/battle-actions.ts:1956-1973`, `data/pokedex.ts:837-850`, `data/abilities.ts:1179-1186`, `sim/field.ts:130-156` |
@@ -316,6 +316,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `prepare_doubles_move`, `encore_and_taunt_before_move` | `data/moves.ts:4730`, `sim/battle-actions.ts:284-292` |
+| `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
 | `resolve_singles_hit`, reflected status and pivot effects | `sim/battle-actions.ts:616-651`, `data/moves.ts:3651-3692,13170-13189,15598,19598-19613`, `data/mods/gen6/moves.ts:84-90`, `data/mods/champions/moves.ts:216-228,1011-1014` |
 | `generate_instructions_from_side_conditions`, Light Clay | `data/moves.ts:842-850,10331-10339,14856-14864` |
 | `set_weather_from`, `set_terrain_from` | `data/conditions.ts:480-489,550-559,632-641,670-679,700-709`, `data/moves.ts:4514-4521,7690-7697,12172-12179,14111-14118`, `sim/field.ts:46-87,128-155` |
