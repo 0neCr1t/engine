@@ -81,28 +81,28 @@ fn set_last_used_move_as_move(
     switching_side_ref: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
-    if side
+    let last_used_move = if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::FLINCH)
     {
-        return;
-    }
-    match side.last_used_move {
-        LastUsedMove::Move(last_used_move) => {
-            if last_used_move == used_move {
-                return;
-            }
+        if side.last_used_move.has_attempted_move() {
+            return;
         }
-        _ => {}
+        LastUsedMove::Attempted
+    } else {
+        LastUsedMove::Move(used_move)
+    };
+    if side.last_used_move == last_used_move {
+        return;
     }
     incoming_instructions
         .instruction_list
         .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
             side_ref: switching_side_ref,
-            last_used_move: LastUsedMove::Move(used_move),
+            last_used_move,
             previous_last_used_move: side.last_used_move,
         }));
-    side.last_used_move = LastUsedMove::Move(used_move);
+    side.last_used_move = last_used_move;
 }
 
 fn generate_instructions_from_switch(
@@ -1248,12 +1248,11 @@ fn move_has_no_effect(state: &State, choice: &Choice, attacking_side_ref: &SideR
             .get_side_immutable(&attacking_side_ref.get_other_side())
             .last_used_move
         {
-            LastUsedMove::None => true,
             LastUsedMove::Move(_) => false,
-            LastUsedMove::Switch(_) => true,
+            _ => true,
         };
     }
-    false
+    choice.move_id == Choices::DISABLE && defending_side.last_used_move == LastUsedMove::Attempted
 }
 
 fn cannot_use_move(state: &State, choice: &Choice, attacking_side_ref: &SideReference) -> bool {
@@ -1808,6 +1807,19 @@ pub fn generate_instructions_from_move(
     }
 
     if cannot_use_move(state, &choice, &attacking_side) {
+        if state.use_last_used_move
+            && state
+                .get_side_immutable(&attacking_side)
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::FLINCH)
+        {
+            set_last_used_move_as_move(
+                state.get_side(&attacking_side),
+                choice.move_index,
+                attacking_side,
+                &mut incoming_instructions,
+            );
+        }
         end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);

@@ -275,39 +275,37 @@ pub(crate) fn set_last_used_move_as_move(
     used_move: PokemonMoveIndex,
     switching_side_ref: SideReference,
     incoming_instructions: &mut StateInstructions,
+    doubles_battle: bool,
 ) {
-    if side
+    let last_used_move = if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::FLINCH)
     {
-        if matches!(side.last_used_move, LastUsedMove::Switch(_)) {
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
-                    side_ref: switching_side_ref,
-                    last_used_move: LastUsedMove::None,
-                    previous_last_used_move: side.last_used_move,
-                }));
-            side.last_used_move = LastUsedMove::None;
-        }
-        return;
-    }
-    match side.last_used_move {
-        LastUsedMove::Move(last_used_move) => {
-            if last_used_move == used_move {
+        if doubles_battle {
+            if !matches!(side.last_used_move, LastUsedMove::Switch(_)) {
                 return;
             }
+            LastUsedMove::None
+        } else {
+            if side.last_used_move.has_attempted_move() {
+                return;
+            }
+            LastUsedMove::Attempted
         }
-        _ => {}
+    } else {
+        LastUsedMove::Move(used_move)
+    };
+    if side.last_used_move == last_used_move {
+        return;
     }
     incoming_instructions
         .instruction_list
         .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
             side_ref: switching_side_ref,
-            last_used_move: LastUsedMove::Move(used_move),
+            last_used_move,
             previous_last_used_move: side.last_used_move,
         }));
-    side.last_used_move = LastUsedMove::Move(used_move);
+    side.last_used_move = last_used_move;
 }
 
 pub(crate) fn install_switch(
@@ -1546,9 +1544,13 @@ pub(crate) fn get_instructions_from_volatile_statuses(
     };
     let target_ability = ability_unless_singles_suppressed(state, &target_side);
     #[cfg(feature = "doubles")]
+    let doubles_battle = is_doubles_state(state);
+    #[cfg(not(feature = "doubles"))]
+    let doubles_battle = false;
+    #[cfg(feature = "doubles")]
     let allow_late_flinch = volatile_status.volatile_status == PokemonVolatileStatus::FLINCH
         && !attacker_choice.first_move
-        && is_doubles_state(state)
+        && doubles_battle
         && (attacker_choice.allow_late_flinch || doubles_may_move_again(state));
     #[cfg(not(feature = "doubles"))]
     let allow_late_flinch = false;
@@ -1584,6 +1586,7 @@ pub(crate) fn get_instructions_from_volatile_statuses(
                 attacker_choice.move_index,
                 target_side,
                 incoming_instructions,
+                doubles_battle,
             );
         }
         let duration = match volatile_status.volatile_status {
@@ -3089,6 +3092,7 @@ pub(crate) fn prepare_doubles_move(
                 choice.move_index,
                 side_ref,
                 &mut ins,
+                true,
             );
         }
         state.reverse_instructions(&ins.instruction_list);
@@ -4582,12 +4586,11 @@ fn move_has_no_effect(
             .get_side_immutable(&attacking_side_ref.get_other_side())
             .last_used_move
         {
-            LastUsedMove::None => true,
             LastUsedMove::Move(index) => {
                 defender.moves[&index].id == Choices::TRANSFORM
                     || defender.copied_move_is_unused(&index)
             }
-            LastUsedMove::Switch(_) => true,
+            _ => true,
         };
     }
     check_psychic_terrain && psychic_terrain_blocks(state, choice, attacking_side_ref)
@@ -5809,6 +5812,7 @@ fn generate_instructions_for_attempted_move<const STRUGGLE: bool>(
                 choice.move_index,
                 attacking_side,
                 &mut incoming_instructions,
+                false,
             );
         }
         let heal_blocked = choice.flags.heal
@@ -5845,6 +5849,7 @@ fn generate_instructions_for_attempted_move<const STRUGGLE: bool>(
             choice.move_index,
             attacking_side,
             &mut incoming_instructions,
+            false,
         );
     }
 

@@ -1076,9 +1076,8 @@ fn move_has_no_effect(state: &State, choice: &Choice, attacking_side_ref: &SideR
             .get_side_immutable(&attacking_side_ref.get_other_side())
             .last_used_move
         {
-            LastUsedMove::None => true,
             LastUsedMove::Move(_) => false,
-            LastUsedMove::Switch(_) => true,
+            _ => true,
         };
     }
     false

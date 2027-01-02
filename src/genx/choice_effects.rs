@@ -40,10 +40,10 @@ use crate::instruction::{
 };
 use crate::pokemon::PokemonName;
 #[cfg(feature = "doubles")]
-use crate::state::{is_doubles_state, BattlePosition, PokemonIndex, PokemonNature};
+use crate::state::{is_doubles_state, BattlePosition, LastUsedMove, PokemonIndex, PokemonNature};
 use crate::state::{
-    pokemon_index_iter, LastUsedMove, Pokemon, PokemonBoostableStat, PokemonSideCondition,
-    PokemonStatus, PokemonType, Side, SideReference, State,
+    pokemon_index_iter, Pokemon, PokemonBoostableStat, PokemonSideCondition, PokemonStatus,
+    PokemonType, Side, SideReference, State,
 };
 use std::cmp;
 
@@ -285,15 +285,11 @@ pub fn modify_choice(
         }
         Choices::FAKEOUT | Choices::FIRSTIMPRESSION => {
             #[cfg(feature = "doubles")]
-            if !is_doubles_state(state) {
-                if matches!(attacking_side.last_used_move, LastUsedMove::Move(_)) {
-                    attacker_choice.remove_all_effects();
-                }
-            }
+            let doubles_battle = is_doubles_state(state);
             #[cfg(not(feature = "doubles"))]
-            match attacking_side.last_used_move {
-                LastUsedMove::Move(_) => attacker_choice.remove_all_effects(),
-                _ => {}
+            let doubles_battle = false;
+            if !doubles_battle && attacking_side.last_used_move.has_attempted_move() {
+                attacker_choice.remove_all_effects();
             }
         }
         Choices::GROWTH => {
