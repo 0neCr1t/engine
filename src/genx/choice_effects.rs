@@ -81,6 +81,58 @@ fn target_weight_kg(state: &State, choice: &Choice, attacking_side_ref: &SideRef
     weight_kg(target.get_active_immutable(), ability)
 }
 
+pub(super) fn variable_move_type(
+    state: &State,
+    move_id: Choices,
+    side_ref: &SideReference,
+) -> Option<PokemonType> {
+    let active = || state.get_side_immutable(side_ref).get_active_immutable();
+    match move_id {
+        Choices::AURAWHEEL if active().id == PokemonName::MORPEKOHANGRY => Some(PokemonType::DARK),
+        Choices::IVYCUDGEL => match active().item {
+            Items::WELLSPRINGMASK => Some(PokemonType::WATER),
+            Items::HEARTHFLAMEMASK => Some(PokemonType::FIRE),
+            Items::CORNERSTONEMASK => Some(PokemonType::ROCK),
+            _ => None,
+        },
+        Choices::RAGINGBULL => match active().id {
+            PokemonName::TAUROSPALDEACOMBAT => Some(PokemonType::FIGHTING),
+            PokemonName::TAUROSPALDEABLAZE => Some(PokemonType::FIRE),
+            PokemonName::TAUROSPALDEAAQUA => Some(PokemonType::WATER),
+            _ => None,
+        },
+        Choices::JUDGMENT | Choices::MULTIATTACK => Some(active().types.0),
+        Choices::REVELATIONDANCE => {
+            let user = active();
+            Some(if user.terastallized {
+                user.tera_type
+            } else {
+                user.types.0
+            })
+        }
+        Choices::TERRAINPULSE => match state.terrain.terrain_type {
+            Terrain::ELECTRICTERRAIN => Some(PokemonType::ELECTRIC),
+            Terrain::GRASSYTERRAIN => Some(PokemonType::GRASS),
+            Terrain::MISTYTERRAIN => Some(PokemonType::FAIRY),
+            Terrain::PSYCHICTERRAIN => Some(PokemonType::PSYCHIC),
+            Terrain::NONE => None,
+        },
+        Choices::WEATHERBALL => {
+            if ability_unless_singles_suppressed(state, side_ref) == Abilities::MEGASOL {
+                return Some(PokemonType::FIRE);
+            }
+            match state.weather.weather_type {
+                Weather::SUN | Weather::HARSHSUN => Some(PokemonType::FIRE),
+                Weather::RAIN | Weather::HEAVYRAIN => Some(PokemonType::WATER),
+                Weather::SAND => Some(PokemonType::ROCK),
+                Weather::HAIL | Weather::SNOW => Some(PokemonType::ICE),
+                Weather::NONE | Weather::DELTASTREAM => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 pub fn modify_choice(
     state: &State,
     attacker_choice: &mut Choice,
@@ -173,24 +225,15 @@ pub fn modify_choice(
                 attacker_choice.base_power = 200.0;
             }
         }
-        Choices::AURAWHEEL => {
-            if attacking_side.get_active_immutable().id == PokemonName::MORPEKOHANGRY {
-                attacker_choice.move_type = PokemonType::DARK;
-            }
-        }
-        Choices::IVYCUDGEL => {
-            let attacker = attacking_side.get_active_immutable();
-            match attacker.item {
-                Items::WELLSPRINGMASK => {
-                    attacker_choice.move_type = PokemonType::WATER;
-                }
-                Items::HEARTHFLAMEMASK => {
-                    attacker_choice.move_type = PokemonType::FIRE;
-                }
-                Items::CORNERSTONEMASK => {
-                    attacker_choice.move_type = PokemonType::ROCK;
-                }
-                _ => {}
+        Choices::AURAWHEEL
+        | Choices::IVYCUDGEL
+        | Choices::JUDGMENT
+        | Choices::MULTIATTACK
+        | Choices::REVELATIONDANCE => {
+            if let Some(move_type) =
+                variable_move_type(state, attacker_choice.move_id, attacking_side_ref)
+            {
+                attacker_choice.move_type = move_type;
             }
         }
         Choices::RAGINGBULL => {
@@ -199,17 +242,10 @@ pub fn modify_choice(
             {
                 attacker_choice.base_power *= 2.0;
             }
-            match attacking_side.get_active_immutable().id {
-                PokemonName::TAUROSPALDEACOMBAT => {
-                    attacker_choice.move_type = PokemonType::FIGHTING;
-                }
-                PokemonName::TAUROSPALDEABLAZE => {
-                    attacker_choice.move_type = PokemonType::FIRE;
-                }
-                PokemonName::TAUROSPALDEAAQUA => {
-                    attacker_choice.move_type = PokemonType::WATER;
-                }
-                _ => {}
+            if let Some(move_type) =
+                variable_move_type(state, attacker_choice.move_id, attacking_side_ref)
+            {
+                attacker_choice.move_type = move_type;
             }
         }
         Choices::BOLTBEAK | Choices::FISHIOUSREND => {
@@ -229,7 +265,7 @@ pub fn modify_choice(
         Choices::CLANGOROUSSOUL => {
             attacker_choice.accuracy = f32::INFINITY;
             let attacker = attacking_side.get_active_immutable();
-            if attacker.hp > attacker.maxhp / 3 {
+            if attacker.maxhp > 1 && i32::from(attacker.hp) * 100 > i32::from(attacker.maxhp) * 33 {
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::User,
                     amount: -0.33,
@@ -318,12 +354,6 @@ pub fn modify_choice(
                 attacker_choice.base_power *= 3.0;
             }
         }
-        Choices::JUDGMENT => {
-            attacker_choice.move_type = attacking_side.get_active_immutable().types.0;
-        }
-        Choices::MULTIATTACK => {
-            attacker_choice.move_type = attacking_side.get_active_immutable().types.0;
-        }
         Choices::MISTYEXPLOSION => {
             if state.terrain.terrain_type == Terrain::MISTYTERRAIN {
                 attacker_choice.base_power *= 1.5;
@@ -382,13 +412,6 @@ pub fn modify_choice(
         Choices::PURSUIT if is_doubles_state(state) => {
             if defender_choice.category == MoveCategory::Switch {
                 attacker_choice.base_power *= 2.0;
-            }
-        }
-        Choices::REVELATIONDANCE => {
-            if attacking_side.get_active_immutable().terastallized {
-                attacker_choice.move_type = attacking_side.get_active_immutable().tera_type;
-            } else {
-                attacker_choice.move_type = attacking_side.get_active_immutable().types.0;
             }
         }
         Choices::RISINGVOLTAGE => {
@@ -480,25 +503,14 @@ pub fn modify_choice(
                 attacker_choice.category = MoveCategory::Physical;
             }
         }
-        Choices::TERRAINPULSE => match state.terrain.terrain_type {
-            Terrain::ELECTRICTERRAIN => {
-                attacker_choice.move_type = PokemonType::ELECTRIC;
+        Choices::TERRAINPULSE => {
+            if let Some(move_type) =
+                variable_move_type(state, attacker_choice.move_id, attacking_side_ref)
+            {
+                attacker_choice.move_type = move_type;
                 attacker_choice.base_power *= 2.0;
             }
-            Terrain::GRASSYTERRAIN => {
-                attacker_choice.move_type = PokemonType::GRASS;
-                attacker_choice.base_power *= 2.0;
-            }
-            Terrain::MISTYTERRAIN => {
-                attacker_choice.move_type = PokemonType::FAIRY;
-                attacker_choice.base_power *= 2.0;
-            }
-            Terrain::PSYCHICTERRAIN => {
-                attacker_choice.move_type = PokemonType::PSYCHIC;
-                attacker_choice.base_power *= 2.0;
-            }
-            Terrain::NONE => {}
-        },
+        }
         Choices::OBSTRUCT => {
             attacker_choice.accuracy = f32::INFINITY;
         }
@@ -512,29 +524,11 @@ pub fn modify_choice(
             }
         }
         Choices::WEATHERBALL => {
-            if ability_unless_singles_suppressed(state, attacking_side_ref) == Abilities::MEGASOL {
+            if let Some(move_type) =
+                variable_move_type(state, attacker_choice.move_id, attacking_side_ref)
+            {
+                attacker_choice.move_type = move_type;
                 attacker_choice.base_power = 100.0;
-                attacker_choice.move_type = PokemonType::FIRE;
-            } else {
-                match state.weather.weather_type {
-                    Weather::SUN | Weather::HARSHSUN => {
-                        attacker_choice.base_power = 100.0;
-                        attacker_choice.move_type = PokemonType::FIRE;
-                    }
-                    Weather::RAIN | Weather::HEAVYRAIN => {
-                        attacker_choice.base_power = 100.0;
-                        attacker_choice.move_type = PokemonType::WATER;
-                    }
-                    Weather::SAND => {
-                        attacker_choice.base_power = 100.0;
-                        attacker_choice.move_type = PokemonType::ROCK;
-                    }
-                    Weather::HAIL | Weather::SNOW => {
-                        attacker_choice.base_power = 100.0;
-                        attacker_choice.move_type = PokemonType::ICE;
-                    }
-                    Weather::NONE | Weather::DELTASTREAM => {}
-                }
             }
         }
         Choices::SOLARBEAM | Choices::SOLARBLADE => {

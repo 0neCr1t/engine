@@ -3,9 +3,11 @@ use std::borrow::Cow;
 use super::targets::{move_target_category, MoveTargetCategory};
 use crate::choices::Choices;
 use crate::decision::SideAction;
+use crate::engine::generate_instructions::active_trap_source;
 use crate::engine::state::{MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget};
 use crate::state::{
-    pokemon_index_iter, LastUsedMove, Pokemon, PokemonIndex, PokemonType, Side, State,
+    pokemon_index_iter, LastUsedMove, Pokemon, PokemonIndex, PokemonType, Side, SideReference,
+    State, TRAP_SOURCE,
 };
 
 pub(super) const STRUGGLE: SlotChoice = SlotChoice {
@@ -118,8 +120,8 @@ fn get_side_options(state: &State, is_root: bool) -> (Vec<SideAction>, Vec<SideA
     }
 
     (
-        normal_side_options(&state.side_one, &state.side_two, is_root),
-        normal_side_options(&state.side_two, &state.side_one, is_root),
+        normal_side_options(state, SideReference::SideOne, is_root),
+        normal_side_options(state, SideReference::SideTwo, is_root),
     )
 }
 
@@ -292,9 +294,9 @@ fn wrap_single(choice: MoveChoice) -> SideAction {
     ]
 }
 
-fn normal_side_options(side: &Side, opp: &Side, is_root: bool) -> Vec<SideAction> {
-    let (s0, fallback0) = normal_slot_options(side, opp, 0, is_root);
-    let (s1, fallback1) = normal_slot_options(side, opp, 1, is_root);
+fn normal_side_options(state: &State, side_ref: SideReference, is_root: bool) -> Vec<SideAction> {
+    let (s0, fallback0) = normal_slot_options(state, side_ref, 0, is_root);
+    let (s1, fallback1) = normal_slot_options(state, side_ref, 1, is_root);
     if let ([a], [b]) = (s0.as_slice(), s1.as_slice()) {
         if matches!(a.choice, MoveChoice::Switch(_)) && a.choice == b.choice {
             return vec![[*a, fallback1], [fallback0, *b]];
@@ -331,11 +333,12 @@ fn slow_uturn_slot_options(
 }
 
 fn normal_slot_options(
-    side: &Side,
-    opp: &Side,
+    state: &State,
+    side_ref: SideReference,
     slot: usize,
     is_root: bool,
 ) -> (Vec<SlotChoice>, SlotChoice) {
+    let (side, opp) = state.get_both_sides_immutable(&side_ref);
     if !targetable_slot(side, slot) {
         return (vec![SlotChoice::NONE], SlotChoice::NONE);
     }
@@ -368,7 +371,9 @@ fn normal_slot_options(
     }
 
     let (mut out, fallback) = available_move_slot_options(&focused, side, opp, slot);
-    let trapped = is_slot_trapped(&focused, opp)
+    let source = focused.volatile_status_durations.timed[TRAP_SOURCE];
+    let partial_trap_active = source == 0 || active_trap_source(state, source).is_some();
+    let trapped = is_slot_trapped(&focused, opp, partial_trap_active)
         || (is_root && (focused.force_trapped || focused.slow_uturn_move));
     if !trapped
         && !focused
@@ -485,21 +490,21 @@ fn targetable_slot(side: &Side, slot: usize) -> bool {
             .is_some_and(|volatiles| volatiles.contains(&PokemonVolatileStatus::COMMANDING))
 }
 
-fn is_slot_trapped(focused: &Side, opp: &Side) -> bool {
+fn is_slot_trapped(focused: &Side, opp: &Side, partial_trap_active: bool) -> bool {
     let mut any_live_foe = false;
     for foe_slot in 0..2 {
         if let Some(foe_idx) = opp.active_index_of(foe_slot) {
             let foe = &opp.pokemon[foe_idx];
             if foe.hp > 0 {
                 any_live_foe = true;
-                if focused.trapped(foe) {
+                if focused.trapped_with_partial_trap(foe, partial_trap_active) {
                     return true;
                 }
             }
         }
     }
     if !any_live_foe {
-        return focused.trapped(&Pokemon::default());
+        return focused.trapped_with_partial_trap(&Pokemon::default(), partial_trap_active);
     }
     false
 }
