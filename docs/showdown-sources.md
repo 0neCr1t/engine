@@ -226,6 +226,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `supreme_overlord_fallen`, `record_supreme_overlord_fallen` | `data/abilities.ts:2906-2960,4741-4766`, `sim/battle.ts:629,1035-1046,2618`, `sim/pokemon.ts:879-899` |
 | `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
 | `ability_on_switch_in` and `ability_on_switch_in_doubles_dispatch`, Special Order | `data/abilities.ts:4467-4476` |
+| `ability_on_switch_in_common` and `ability_after_damage_hit`, weather and terrain duration | `data/abilities.ts:1077-1092,1177-1182,1706-1711,1781-1787,2679-2684,3087-3093,3579-3584,3987-4001,4118-4123,4386-4391` |
 | `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
 | `ability_end_of_turn` | `data/abilities.ts:1957-1961` |
 | `ability_end_of_turn`, Solar Power | `data/abilities.ts:4404-4409` |
@@ -306,6 +307,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
+| `generate_instructions_from_side_conditions`, Light Clay | `data/moves.ts:842-850,10331-10339,14856-14864` |
+| `set_weather_from`, `set_terrain_from` | `data/conditions.ts:480-489,550-559,632-641,670-679,700-709`, `data/moves.ts:4514-4521,7690-7697,12172-12179,14111-14118`, `sim/field.ts:46-87,128-155` |
+| `crit_rate`, Scope Lens | `data/items.ts:5580-5590`, `data/moves.ts:4086,5998`, `sim/battle-actions.ts:1680-1704` |
 | `check_move_hit_or_miss`, `generate_instructions_from_move`, `prepare_doubles_move`, Glaive Rush exposure | `data/moves.ts:6653-6684`, `sim/battle-actions.ts:312,802` |
 | `generate_instructions_from_switch_pair`, `switch_in_replacements`, `moves_first` on two switches | `sim/battle-queue.ts:177-183`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:419-425,464-471,967-1031,2731`, `sim/pokemon.ts:662-669`, `data/mods/gen4/scripts.ts:6`, `data/mods/champions/scripts.ts:219`, `data/abilities.ts:3515`, `data/items.ts:7718-7726` |
 | `install_switch`, Protect streak of a fainted Pokémon | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
@@ -358,6 +362,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `change_held_item`, `unburden_activation` | `data/abilities.ts:5247-5257`, `sim/pokemon.ts:1827,1867,1873-1887` |
+| `define_items`, Champions item names | `data/mods/champions/items.ts`, `data/items.ts` |
+| `focused_has_item` | `sim/pokemon.ts:900-907,1917-1924` |
 | `activate_focused_terrain_seed` | `data/items.ts:1811,2607,4220,4929`, `sim/field.ts:130-156`, `sim/pokemon.ts:1833-1867` |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
 | `activate_terrain_seed` | `data/items.ts:1811-1830`, `sim/pokemon.ts:1857-1866`, `data/abilities.ts:5247-5252` |
@@ -786,6 +792,15 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `spore_and_sleep_powder_stay_blocked_by_overcoat_and_safety_goggles` | `data/abilities.ts:3109-3124`, `data/items.ts:5484-5501` |
 | `drain_punch_heals_from_damage_to_substitute` | `data/moves.ts:18372`, `data/abilities.ts:2403`, `data/mods/gen4/moves.ts:1335`, `data/mods/gen5/moves.ts:878` |
 | `scrappy_and_minds_eye_hit_ghosts_in_doubles` | `data/abilities.ts:2620,4080`, `sim/pokemon.ts:2258-2266` |
+
+## tests/test_champions_items.rs
+
+| Test | Sources |
+| --- | --- |
+| `all_champions_items_round_trip_through_state_text` | `data/mods/champions/items.ts`, `sim/dex-items.ts` |
+| `duration_items_extend_the_users_moves_and_respect_suppression`, `second_slot_uses_its_own_item_even_with_a_klutz_suppressor` | `data/moves.ts:846,4517,10335,14860`, `data/conditions.ts:485,555,637,675,705`, `sim/pokemon.ts:879-907,1917-1924` |
+| `entry_abilities_use_the_holders_duration_item` | `data/abilities.ts:1077-1083`, `data/conditions.ts:480-489,500-503`, `sim/field.ts:46-87` |
+| `scope_lens_changes_crit_branches_and_stacks_with_high_crit_moves` | `data/items.ts:5580-5590`, `sim/battle-actions.ts:1680-1704`, `sim/pokemon.ts:900-907` |
 
 ## tests/test_doubles_items.rs
 

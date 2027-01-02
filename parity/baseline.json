@@ -30,60 +30,6 @@
     "engine-error: state: invalid poke_engine::engine::abilities::Abilities: SPECIALORDER": {
       "issue": 62
     },
-    "engine-error: state: invalid poke_engine::engine::items::Items: BIGROOT": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: BINDINGBAND": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: BRIGHTPOWDER": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: DAMPROCK": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: FOCUSBAND": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: HEATROCK": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: ICYROCK": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: KINGSROCK": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: LEEK": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: LEPPABERRY": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: LIGHTCLAY": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: METRONOME": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: ORANBERRY": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: PERSIMBERRY": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: SCOPELENS": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: SMOOTHROCK": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: TERRAINEXTENDER": {
-      "issue": 63
-    },
-    "engine-error: state: invalid poke_engine::engine::items::Items: ZOOMLENS": {
-      "issue": 63
-    },
     "options: extra move blocked by Last Resort": {
       "issue": 154
     },
@@ -339,6 +285,9 @@
     "outcome: Flame Charge: hp": {
       "issue": 354
     },
+    "outcome: Flatter: +CONFUSION": {
+      "issue": 106
+    },
     "outcome: Flip Turn: hp": {
       "issue": null
     },
@@ -572,6 +521,9 @@
     },
     "outcome: PECHABERRY: item": {
       "issue": 165
+    },
+    "outcome: PERSIMBERRY: item": {
+      "issue": 213
     },
     "outcome: Petal Blizzard: hp": {
       "issue": 153
@@ -1146,6 +1098,9 @@
     "probability: critical hit of Bind": {
       "issue": 158
     },
+    "probability: critical hit of Covet": {
+      "issue": 116
+    },
     "probability: critical hit of Dire Claw": {
       "issue": 159
     },
@@ -1310,125 +1265,33 @@
     }
   },
   "cases": {
-    "pr-0001#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: LEEK"
-    ],
     "pr-0001#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: LEEK"
-    ],
-    "pr-0002#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: BIGROOT"
-    ],
-    "pr-0002#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: BIGROOT"
-    ],
-    "pr-0003#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: BINDINGBAND"
-    ],
-    "pr-0003#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: BINDINGBAND"
-    ],
-    "pr-0003#2": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: BINDINGBAND"
-    ],
-    "pr-0004#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: BRIGHTPOWDER"
-    ],
-    "pr-0004#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: BRIGHTPOWDER"
-    ],
-    "pr-0004#2": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: BRIGHTPOWDER"
-    ],
-    "pr-0005#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: DAMPROCK"
+      "options: extra move blocked by Last Resort",
+      "probability: critical hit of Covet"
     ],
     "pr-0005#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: DAMPROCK"
-    ],
-    "pr-0006#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: FOCUSBAND"
+      "outcome: Flatter: +CONFUSION"
     ],
     "pr-0006#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: FOCUSBAND"
-    ],
-    "pr-0007#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: HEATROCK"
-    ],
-    "pr-0007#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: HEATROCK"
-    ],
-    "pr-0008#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: ICYROCK"
-    ],
-    "pr-0008#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: ICYROCK"
-    ],
-    "pr-0009#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: KINGSROCK"
+      "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0009#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: KINGSROCK"
-    ],
-    "pr-0010#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: LEPPABERRY"
+      "outcome: Defog: boosts"
     ],
     "pr-0010#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: LEPPABERRY"
-    ],
-    "pr-0011#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: LIGHTCLAY"
-    ],
-    "pr-0011#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: LIGHTCLAY"
-    ],
-    "pr-0012#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: METRONOME"
-    ],
-    "pr-0012#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: METRONOME"
-    ],
-    "pr-0013#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: ORANBERRY"
-    ],
-    "pr-0013#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: ORANBERRY"
-    ],
-    "pr-0014#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: PERSIMBERRY"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0014#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: PERSIMBERRY"
-    ],
-    "pr-0015#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: SCOPELENS"
-    ],
-    "pr-0015#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: SCOPELENS"
-    ],
-    "pr-0015#2": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: SCOPELENS"
-    ],
-    "pr-0016#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: SMOOTHROCK"
+      "outcome: Mega Evolution: weight",
+      "outcome: PERSIMBERRY: item",
+      "outcome: Rest: status"
     ],
     "pr-0016#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: SMOOTHROCK"
-    ],
-    "pr-0016#2": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: SMOOTHROCK"
-    ],
-    "pr-0017#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: TERRAINEXTENDER"
+      "probability: critical hits of a multi-hit move"
     ],
     "pr-0017#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: TERRAINEXTENDER"
-    ],
-    "pr-0018#0": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: ZOOMLENS"
-    ],
-    "pr-0018#1": [
-      "engine-error: state: invalid poke_engine::engine::items::Items: ZOOMLENS"
+      "outcome: Snore: hp",
+      "probability: only in the engine: flinch by Snore: action"
     ],
     "pr-0019#1": [
       "engine-error: state: Gravity is not represented"

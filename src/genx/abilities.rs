@@ -3,7 +3,8 @@ use super::choice_effects::starts_charging;
 use super::damage_calc::type_effectiveness_modifier;
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_focused, apply_boost_instruction,
-    get_active_protosynthesis, get_active_quarkdrive, push_and_apply, set_terrain, set_weather,
+    get_active_protosynthesis, get_active_quarkdrive, push_and_apply, set_terrain_from,
+    set_weather, set_weather_from,
 };
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{combine_duplicate_instructions, get_effective_speed};
@@ -3309,7 +3310,13 @@ fn ability_on_switch_in_common(
             if state.weather.weather_type != Weather::SUN
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SUN, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SUN,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::DELTASTREAM => {
@@ -3324,24 +3331,30 @@ fn ability_on_switch_in_common(
         }
         Abilities::MISTYSURGE => {
             if state.terrain.terrain_type != Terrain::MISTYTERRAIN {
-                set_terrain(state, Terrain::MISTYTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::MISTYTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::SANDSTREAM => {
             if state.weather.weather_type != Weather::SAND
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SAND, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SAND,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::GRASSYSURGE => {
             if state.terrain.terrain_type != Terrain::GRASSYTERRAIN {
-                set_terrain(state, Terrain::GRASSYTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::GRASSYTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::ELECTRICSURGE | Abilities::HADRONENGINE => {
             if state.terrain.terrain_type != Terrain::ELECTRICTERRAIN {
-                set_terrain(state, Terrain::ELECTRICTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::ELECTRICTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::PRIMORDIALSEA => {
@@ -3432,19 +3445,31 @@ fn ability_on_switch_in_common(
             if state.weather.weather_type != weather_type
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, weather_type, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    weather_type,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::PSYCHICSURGE => {
             if state.terrain.terrain_type != Terrain::PSYCHICTERRAIN {
-                set_terrain(state, Terrain::PSYCHICTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::PSYCHICTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::DRIZZLE => {
             if state.weather.weather_type != Weather::RAIN
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::RAIN, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::RAIN,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::SUPREMEOVERLORD => {
@@ -3983,12 +4008,23 @@ pub fn ability_after_damage_hit(
                 && state.weather.weather_type != Weather::SAND
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SAND, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SAND,
+                    WEATHER_ABILITY_TURNS,
+                    side_ref.get_other_side(),
+                    instructions,
+                );
             }
         }
         Abilities::SEEDSOWER => {
             if damage_dealt > 0 && state.terrain.terrain_type != Terrain::GRASSYTERRAIN {
-                set_terrain(state, Terrain::GRASSYTERRAIN, 5, instructions);
+                set_terrain_from(
+                    state,
+                    Terrain::GRASSYTERRAIN,
+                    side_ref.get_other_side(),
+                    instructions,
+                );
             }
         }
         Abilities::TOXICDEBRIS => {
