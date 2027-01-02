@@ -12,10 +12,10 @@ use super::abilities::{
 #[cfg(feature = "doubles")]
 use super::abilities::{
     ability_before_doubles_move, ability_before_doubles_recipient, ability_end_of_turn_branches,
-    ability_on_faint_with_entry_order, ability_on_switch_in_at_branches,
-    ability_opportunist_on_boosts, any_active_has_ability, effective_ability_at,
-    effective_move_user_ability, effective_partner_ability, foe_has_unnerve,
-    is_priority_blocked_by_foe_ability, sheer_force_eligible, slot_volatiles, trace_candidates,
+    ability_on_faint_with_entry_order, ability_on_switch_in_at_branches, any_active_has_ability,
+    effective_ability_at, effective_move_user_ability, effective_partner_ability, foe_has_unnerve,
+    is_priority_blocked_by_foe_ability, resolve_foe_boosts, sheer_force_eligible, slot_volatiles,
+    trace_candidates,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -776,7 +776,7 @@ fn switch_in_singles_hazards(
 }
 
 #[cfg(feature = "doubles")]
-fn doubles_action_speed(state: &mut State, position: &BattlePosition) -> i16 {
+pub(crate) fn doubles_action_speed(state: &mut State, position: &BattlePosition) -> i16 {
     with_focus(state, position, |state| {
         focused_action_speed(state, &position.side)
     })
@@ -963,6 +963,7 @@ pub(crate) fn generate_doubles_switch_in(
     state: &mut State,
     base: StateInstructions,
     entrants: &[BattlePosition],
+    entry_start: usize,
     hazards: bool,
 ) -> Vec<StateInstructions> {
     state.apply_instructions(&base.instruction_list);
@@ -1092,26 +1093,9 @@ pub(crate) fn generate_doubles_switch_in(
                     });
                 }
             }
-            let seed_boosts = branch.instruction_list[base.instruction_list.len()..]
-                .windows(2)
-                .filter_map(|pair| match pair {
-                    [Instruction::Boost(boost), Instruction::ChangeItem(item)]
-                        if matches!(
-                            item.current_item,
-                            Items::ELECTRICSEED
-                                | Items::GRASSYSEED
-                                | Items::MISTYSEED
-                                | Items::PSYCHICSEED
-                        ) =>
-                    {
-                        Some((boost.side_ref, boost.stat, boost.amount))
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            for (side_ref, stat, amount) in seed_boosts {
-                ability_opportunist_on_boosts(state, &side_ref, &[(stat, amount)], &mut branch);
-            }
+            state.reverse_instructions(&branch.instruction_list);
+            resolve_foe_boosts(state, &mut branch, entry_start);
+            state.apply_instructions(&branch.instruction_list);
             doubles_emergency_exit(state, &original_hp, false, &mut branch);
             let start = base.instruction_list.len();
             branches.extend(eject_pack_branches(
@@ -8714,6 +8698,7 @@ enum Residual {
 #[derive(Clone, Copy)]
 enum ResidualEvent {
     Field(fn(&mut State, &mut StateInstructions)),
+    CopyFoeBoosts,
     Slot(&'static [Residual]),
 }
 
@@ -8836,6 +8821,7 @@ fn residual_events() -> &'static [ResidualEvent] {
         Field(decrement_trick_room),
         Field(expire_terrain),
         Slot(&[BadDreams, Harvest, SlowStart, SpeedBoost, Moody, Orb]),
+        ResidualEvent::CopyFoeBoosts,
         Slot(&[Form]),
         Slot(&[Berry]),
         Slot(&[Cleanup]),
@@ -8991,6 +8977,7 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
     speeds.sort_by_key(|(_, speed)| std::cmp::Reverse(*speed));
     let mut branches = vec![StateInstructions::default()];
     let mut next = Vec::new();
+    let mut boost_copies_resolved = false;
     for &event in residual_events() {
         for mut branch in branches.drain(..) {
             state.apply_instructions(&branch.instruction_list);
@@ -9000,6 +8987,11 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
                 continue;
             }
             match event {
+                ResidualEvent::CopyFoeBoosts => {
+                    state.reverse_instructions(&branch.instruction_list);
+                    resolve_foe_boosts(state, &mut branch, 0);
+                    next.push(branch);
+                }
                 ResidualEvent::Field(step) => {
                     step(state, &mut branch);
                     state.reverse_instructions(&branch.instruction_list);
@@ -9044,11 +9036,15 @@ pub(crate) fn add_doubles_end_of_turn_instructions(state: &mut State) -> Vec<Sta
                 }
             }
         }
+        boost_copies_resolved |= matches!(event, ResidualEvent::CopyFoeBoosts);
         combine_duplicate_instructions(&mut next);
         std::mem::swap(&mut branches, &mut next);
     }
     let mut finished = Vec::with_capacity(branches.len());
     for mut branch in branches {
+        if !boost_copies_resolved {
+            resolve_foe_boosts(state, &mut branch, 0);
+        }
         state.apply_instructions(&branch.instruction_list);
         doubles_emergency_exit(state, &original_hp, false, &mut branch);
         finished.extend(eject_pack_branches(
@@ -9388,23 +9384,11 @@ fn doubles_moody(
                 ..base.clone()
             };
             focused(state, &mut outcome, pos, |state, ins| {
-                let boosts = [(*raise, 2), (drop, -1)]
-                    .iter()
-                    .filter_map(|(stat, amount)| stat.map(|stat| (stat, *amount)))
-                    .collect::<Vec<_>>();
-                let mut applied = Vec::new();
-                for (stat, amount) in boosts {
-                    let before = state
-                        .get_side_immutable(&pos.side)
-                        .get_boost_from_boost_enum(&stat);
-                    if apply_boost_focused(state, &stat, &amount, &pos.side, &pos.side, ins) {
-                        let after = state
-                            .get_side_immutable(&pos.side)
-                            .get_boost_from_boost_enum(&stat);
-                        applied.push((stat, after - before));
+                for (stat, amount) in [(*raise, 2), (drop, -1)] {
+                    if let Some(stat) = stat {
+                        apply_boost_focused(state, &stat, &amount, &pos.side, &pos.side, ins);
                     }
                 }
-                ability_opportunist_on_boosts(state, &pos.side, &applied, ins);
             });
             for instruction in outcome.instruction_list[start..].iter().rev() {
                 state.reverse_one_instruction(instruction);
@@ -9635,15 +9619,7 @@ fn residual_on_focused_slot(
         }
         Perish => residual_perish(state.get_side(&side_ref), &side_ref, ins),
         Roost => remove_residual_volatile(state, side_ref, V::ROOST, ins),
-        SpeedBoost => {
-            ability_end_of_turn(state, &side_ref, ins);
-            ability_opportunist_on_boosts(
-                state,
-                &side_ref,
-                &[(PokemonBoostableStat::Speed, 1)],
-                ins,
-            );
-        }
+        SpeedBoost => ability_end_of_turn(state, &side_ref, ins),
         SlowStart => residual_slow_start(state.get_side(&side_ref), &side_ref, ins),
         BadDreams => ability_end_of_turn(state, &side_ref, ins),
         Cleanup => {
@@ -10110,10 +10086,19 @@ pub(crate) fn white_herb_after_move(
     side_ref: SideReference,
     state_instructions: &mut StateInstructions,
 ) {
+    #[cfg(feature = "doubles")]
+    let (doubles, start) = (
+        is_doubles_state(state),
+        state_instructions.instruction_list.len(),
+    );
     let side = state.get_side(&side_ref);
     if side.get_active_immutable().item == Items::WHITEHERB
         && side.reset_negative_boosts(side_ref, state_instructions)
     {
+        #[cfg(feature = "doubles")]
+        if doubles {
+            state_instructions.mark_set_boosts(start);
+        }
         change_held_item(state, side_ref, Items::NONE, state_instructions);
     }
 }
