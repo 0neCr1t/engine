@@ -210,8 +210,8 @@
     "outcome: Color Change: -TYPECHANGE": {
       "issue": 498
     },
-    "outcome: Comeuppance: species": {
-      "issue": 57
+    "outcome: Comeuppance: hp": {
+      "issue": 100
     },
     "outcome: Conversion 2: -TYPECHANGE": {
       "issue": 166
@@ -543,9 +543,6 @@
     "outcome: Moxie: boosts": {
       "issue": 164
     },
-    "outcome: Mud Shot: species": {
-      "issue": 57
-    },
     "outcome: Mystical Fire: boosts": {
       "issue": 192
     },
@@ -648,9 +645,6 @@
     "outcome: Rest: status": {
       "issue": 155
     },
-    "outcome: Reversal: species": {
-      "issue": 57
-    },
     "outcome: Rising Voltage: hp": {
       "issue": 194
     },
@@ -675,6 +669,9 @@
     "outcome: SITRUSBERRY: item": {
       "issue": 368
     },
+    "outcome: Sacred Sword: hp": {
+      "issue": 100
+    },
     "outcome: Sandstorm: hp": {
       "issue": null
     },
@@ -683,9 +680,6 @@
     },
     "outcome: Shadow Claw: hp": {
       "issue": 58
-    },
-    "outcome: Shadow Sneak: species": {
-      "issue": 57
     },
     "outcome: Shed Tail: hp": {
       "issue": 364
@@ -1697,9 +1691,6 @@
     "pr-0032#14": [
       "outcome: Shell Bell: hp"
     ],
-    "pr-0032#3": [
-      "outcome: Shadow Sneak: species"
-    ],
     "pr-0032#6": [
       "outcome: critical hits of a multi-hit move: hp"
     ],
@@ -2326,9 +2317,7 @@
     ],
     "pr-0065#2": [
       "outcome: Cursed Body: -DISABLE",
-      "outcome: Mega Evolution: weight",
-      "outcome: Mud Shot: species",
-      "outcome: Pyro Ball: hp"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0065#4": [
       "engine-error: state: Lock-On is not represented"
@@ -3788,8 +3777,7 @@
       "options: extra move blocked by a locked move"
     ],
     "pr-0144#2": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Reversal: species"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0144#6": [
       "outcome: Mega Evolution: weight",
@@ -5034,7 +5022,8 @@
       "options: extra move blocked by Last Resort"
     ],
     "pr-0208#2": [
-      "outcome: Comeuppance: species"
+      "outcome: Comeuppance: hp",
+      "outcome: Sacred Sword: hp"
     ],
     "pr-0208#9": [
       "options: extra move blocked by Last Resort",
