@@ -1928,6 +1928,20 @@ fn plate_type(item: Items) -> Option<PokemonType> {
     }
 }
 
+pub(super) fn judgment_plate_type(state: &State, side_ref: &SideReference) -> Option<PokemonType> {
+    let side = state.get_side_immutable(side_ref);
+    let plate = plate_type(side.get_active_immutable().item)?;
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return focused_item_active(state, *side_ref).then_some(plate);
+    }
+    (!side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::EMBARGO)
+        && ability_unless_singles_suppressed(state, side_ref) != Abilities::KLUTZ)
+        .then_some(plate)
+}
+
 pub(crate) fn type_boost_item_multiplier(
     attacker: &Pokemon,
     move_type: &PokemonType,
@@ -2008,7 +2022,7 @@ pub fn item_modify_attack_being_used(
     let attacker = attacking_side.get_active_immutable();
     let attacker_ability = ability_unless_singles_suppressed(state, attacking_side_ref);
     if attacking_choice.move_id == Choices::JUDGMENT {
-        if let Some(pt) = plate_type(attacker.item) {
+        if let Some(pt) = judgment_plate_type(state, attacking_side_ref) {
             attacking_choice.move_type = pt;
         }
     }

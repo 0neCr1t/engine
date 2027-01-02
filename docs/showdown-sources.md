@@ -237,6 +237,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `ability_modify_attack_against`, moves that do not reach the foe in singles | `sim/battle-actions.ts:554-560,900-909`, `data/abilities.ts:2450-2460` |
 | `ability_modify_attack_being_used`, Stench and Toxic Chain | `data/abilities.ts:4613-4627,5102-5110` |
 | `ability_before_move_against` and `break_blocking_forme`, Disguise and Ice Face | `data/abilities.ts:970-1016,1970-2026`, `data/mods/gen7/abilities.ts:2-25` |
+| `ability_before_move_impl`, Protean and Libero | `sim/battle-actions.ts:494-503,656-658`, `data/abilities.ts:2319-2334,3498-3513`, `data/mods/gen8/abilities.ts:556-567,776-787` |
 | `ability_after_damage_hit`, reactions on a knockout hit | `data/abilities.ts:78-89,725-741,811-828,1746-1770,2141-2153,2225-2236,2388-2402,2466-2477,2780-2794,3228-3239,3939-3950,3989-3997,4120-4128,5116-5129`, `data/items.ts:2-21`, `sim/battle-actions.ts:1182-1190`, `data/mods/champions/scripts.ts:582-590`, `sim/pokemon.ts:879-899` |
 | `ability_modify_attack_against`, reactions to a damaging hit | `data/abilities.ts:2250-2255,3772-3777,4477-4481,4569-4574,5002-5007,5430-5435`, `sim/battle-actions.ts:1171-1191` |
 | `aura_base_power_modifier` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
@@ -269,6 +270,8 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `modify_choice`, Clangorous Soul | `data/moves.ts:2510-2526`, `data/mods/champions/moves.ts:121-124` |
+| `variable_move_type` | `data/moves.ts:775-810,9763-9788,9825-9844,12499-12520,14638-14674,15038-15057,19272-19303,20699-20744` |
 | `choice_special_effect` | `data/moves.ts:13142-13149` |
 | `modify_choice` | `data/moves.ts:912-915,1500-1502` |
 | `modify_choice` | `data/moves.ts:1500-1502` |
@@ -390,6 +393,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `change_held_item`, `unburden_activation` | `data/abilities.ts:5247-5257`, `sim/pokemon.ts:1827,1867,1873-1887` |
 | `define_items`, Champions item names | `data/mods/champions/items.ts`, `data/items.ts` |
 | `focused_has_item` | `sim/pokemon.ts:900-907,1917-1924` |
+| `judgment_plate_type` | `data/moves.ts:9825-9844`, `sim/pokemon.ts:900-907` |
 | `activate_focused_terrain_seed` | `data/items.ts:1811,2607,4220,4929`, `sim/field.ts:130-156`, `sim/pokemon.ts:1833-1867` |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
 | `activate_terrain_seed` | `data/items.ts:1811-1830`, `sim/pokemon.ts:1857-1866`, `data/abilities.ts:5247-5252` |
@@ -402,6 +406,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `Pokemon::item_can_be_removed_with`, Sticky Hold after a knockout | `data/abilities.ts:2478-2501,4633-4646`, `data/mods/gen4/abilities.ts:479-487`, `data/moves.ts:19318-19333`, `sim/pokemon.ts:1873-1887` |
 | `choice_lock_suspended` | `data/conditions.ts:349-363`, `sim/pokemon.ts:900-907` |
 
 ## src/genx/state.rs and src/gen3/state.rs
