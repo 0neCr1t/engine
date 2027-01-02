@@ -490,6 +490,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_pressure_charges_extra_pp_for_hazards_and_field_moves_but_sticky_web` | `data/abilities.ts:3438-3450`, `data/moves.ts:17942-17963`, `sim/pokemon.ts:866-874` |
 | `test_air_balloon_pops_on_the_blocked_hit`, `test_life_orb_and_rocky_helmet_apply_to_the_blocked_hit` | `data/items.ts:185-210,3424-3442,5321-5335` |
 | `test_weakness_policy_stays_on_the_blocked_hit` | `data/abilities.ts:970-1016`, `data/items.ts:7622-7640` |
+| `drag_resolves_the_wish_in_the_incoming_slot`, `test_pending_healing_wish_activates_when_dragged_in` | `data/moves.ts:8371-8385,10587-10605,15162-15173,17830-17840`, `data/items.ts:5172-5191`, `data/mods/gen7/moves.ts:323-336,542-558`, `data/mods/gen4/moves.ts:650-672,779-807,1281-1294`, `sim/battle-actions.ts:194-238`, `sim/battle.ts:2879-2888` |
 
 ## tests/test_choice_lock.rs
 
@@ -789,6 +790,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `double_ko_is_terminal_in_every_generation` | `sim/battle.ts:2677-2681` |
 | `residual_speed_ties_branch_only_when_observable` | `sim/battle.ts:499-585` |
 | `preview_drop_of_a_damaged_reserve_is_reversible` | `sim/side.ts:1042`, `sim/battle.ts:2741-2743` |
+| `costar_copies_the_opportunist_boost_only_on_a_later_entry` | `data/abilities.ts:698-719,1017-1034,3042-3058`, `sim/battle-actions.ts:228-240` |
 
 ## tests/test_doubles_helpers.rs
 

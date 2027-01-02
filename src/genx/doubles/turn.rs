@@ -1326,14 +1326,14 @@ fn finalize_move_branch(
             Some((dragger, dragged)) => {
                 let effects = if dragger.side == dragged.side {
                     let mut effects =
-                        with_focus(state, &dragged, |state| doubles_drag(state, dragged.side));
+                        with_focus(state, &dragged, |state| doubles_drag(state, dragged));
                     for effect in &mut effects {
                         wrap_actor(dragged, effect);
                     }
                     effects
                 } else {
                     let mut effects = with_move_pair(state, dragger, dragged, |state| {
-                        doubles_drag(state, dragged.side)
+                        doubles_drag(state, dragged)
                     });
                     for effect in &mut effects {
                         wrap_move_pair(state, dragger, dragged, effect);

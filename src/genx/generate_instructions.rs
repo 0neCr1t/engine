@@ -561,6 +561,23 @@ pub(crate) fn generate_instructions_from_switch(
     switching_side_ref: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    generate_instructions_from_switch_at(
+        state,
+        new_pokemon_index,
+        switching_side_ref,
+        incoming_instructions,
+        #[cfg(feature = "doubles")]
+        None,
+    );
+}
+
+fn generate_instructions_from_switch_at(
+    state: &mut State,
+    new_pokemon_index: PokemonIndex,
+    switching_side_ref: SideReference,
+    incoming_instructions: &mut StateInstructions,
+    #[cfg(feature = "doubles")] dragged_position: Option<BattlePosition>,
+) {
     let enters_during_turn = state
         .get_side_immutable(&switching_side_ref)
         .get_active_immutable()
@@ -575,9 +592,27 @@ pub(crate) fn generate_instructions_from_switch(
     if enters_during_turn {
         mark_newly_switched(state, switching_side_ref, incoming_instructions);
     }
-    switch_in_healing_wish(state, switching_side_ref, incoming_instructions);
+    let apply_healing_wish = |state: &mut State, instructions: &mut StateInstructions| {
+        #[cfg(feature = "doubles")]
+        if let Some(position) = dragged_position {
+            doubles_entry_healing_wish(state, &position, instructions);
+            return;
+        }
+        switch_in_healing_wish(state, switching_side_ref, instructions);
+    };
+    #[cfg(feature = "doubles")]
+    let heal_after_hazards = cfg!(feature = "gen4") && dragged_position.is_some();
+    #[cfg(not(feature = "doubles"))]
+    let heal_after_hazards = false;
+
+    if !heal_after_hazards {
+        apply_healing_wish(state, incoming_instructions);
+    }
     switch_in_singles_hazards(state, switching_side_ref, incoming_instructions);
     if state.get_side(&switching_side_ref).get_active().hp > 0 {
+        if heal_after_hazards {
+            apply_healing_wish(state, incoming_instructions);
+        }
         ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
     } else {
         neutralizing_gas_faints_on_entry(state, switching_side_ref, incoming_instructions);
@@ -2308,6 +2343,7 @@ fn get_instructions_from_drag(
     dragged_side: SideReference,
     incoming_instructions: StateInstructions,
     frozen_instructions: &mut Vec<StateInstructions>,
+    #[cfg(feature = "doubles")] dragged_position: Option<BattlePosition>,
 ) {
     let defending_side = state.get_side(&dragged_side);
     if defending_side.get_active_immutable().hp == 0 {
@@ -2332,7 +2368,14 @@ fn get_instructions_from_drag(
     for pkmn_id in defending_side_alive_reserve_indices {
         let mut cloned_instructions = incoming_instructions.clone();
         state.apply_instructions(&cloned_instructions.instruction_list);
-        generate_instructions_from_switch(state, pkmn_id, dragged_side, &mut cloned_instructions);
+        generate_instructions_from_switch_at(
+            state,
+            pkmn_id,
+            dragged_side,
+            &mut cloned_instructions,
+            #[cfg(feature = "doubles")]
+            dragged_position,
+        );
         state.reverse_instructions(&cloned_instructions.instruction_list);
         cloned_instructions.update_percentage(1.0 / num_alive_reserve as f32);
         frozen_instructions.push(cloned_instructions);
@@ -4481,18 +4524,24 @@ pub(crate) fn finish_doubles_move(
 #[cfg(feature = "doubles")]
 pub(crate) fn doubles_drag(
     state: &mut State,
-    dragged_side: SideReference,
+    dragged_position: BattlePosition,
 ) -> Vec<StateInstructions> {
     let mut out = Vec::new();
     if state
-        .get_side_immutable(&dragged_side)
+        .get_side_immutable(&dragged_position.side)
         .get_active_immutable()
         .ability
         == Abilities::GUARDDOG
     {
         out.push(StateInstructions::default());
     } else {
-        get_instructions_from_drag(state, dragged_side, StateInstructions::default(), &mut out);
+        get_instructions_from_drag(
+            state,
+            dragged_position.side,
+            StateInstructions::default(),
+            &mut out,
+            Some(dragged_position),
+        );
     }
     out
 }
@@ -10001,7 +10050,14 @@ fn run_move<const STRUGGLE: bool>(
         && ability_unless_singles_suppressed(state, &attacking_side.get_other_side())
             != Abilities::GUARDDOG
     {
-        get_instructions_from_drag(state, target, instructions, final_instructions);
+        get_instructions_from_drag(
+            state,
+            target,
+            instructions,
+            final_instructions,
+            #[cfg(feature = "doubles")]
+            None,
+        );
         return;
     }
 
