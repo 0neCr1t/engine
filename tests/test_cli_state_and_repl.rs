@@ -7,6 +7,19 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 fn run_with_timeout(args: &[&str], input: &str, timeout: Duration) -> (ExitStatus, String, String) {
+    let (status, stdout, stderr) = run_with_bytes(args, input.as_bytes(), timeout);
+    (
+        status,
+        String::from_utf8_lossy(&stdout).into_owned(),
+        String::from_utf8_lossy(&stderr).into_owned(),
+    )
+}
+
+fn run_with_bytes(
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+) -> (ExitStatus, Vec<u8>, Vec<u8>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_poke-engine"))
         .args(args)
         .stdin(Stdio::piped())
@@ -15,7 +28,7 @@ fn run_with_timeout(args: &[&str], input: &str, timeout: Duration) -> (ExitStatu
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(input.as_bytes()).unwrap();
+    stdin.write_all(input).unwrap();
     drop(stdin);
 
     let mut stdout_pipe = child.stdout.take().unwrap();
@@ -46,9 +59,11 @@ fn run_with_timeout(args: &[&str], input: &str, timeout: Duration) -> (ExitStatu
         }
     };
 
-    let stdout = String::from_utf8_lossy(&stdout_handle.join().unwrap()).into_owned();
-    let stderr = String::from_utf8_lossy(&stderr_handle.join().unwrap()).into_owned();
-    (status, stdout, stderr)
+    (
+        status,
+        stdout_handle.join().unwrap(),
+        stderr_handle.join().unwrap(),
+    )
 }
 
 fn state_for_moves(hp_one: i16, hp_two: i16, move_one: Choices, move_two: Choices) -> State {
@@ -308,4 +323,155 @@ fn cli_global_state_option_works_before_and_after_subcommand() {
         run_with_timeout(&["--state", &serialized], "ser\n", timeout);
     assert_eq!(repl_status.code(), Some(0), "{}", repl_err);
     assert_eq!(serialized_lines(&repl_out, &serialized), 1, "{}", repl_out);
+}
+
+#[test]
+fn cli_state_and_action_errors_use_stderr_and_keep_stdout_empty() {
+    let timeout = Duration::from_secs(5);
+    let (status, stdout, stderr) = run_with_timeout(
+        &[
+            "generate-instructions",
+            "-s",
+            "basura",
+            "-o",
+            "tackle",
+            "-t",
+            "tackle",
+        ],
+        "",
+        timeout,
+    );
+    assert_eq!(status.code(), Some(1));
+    assert!(stdout.is_empty(), "{}", stdout);
+    assert!(stderr.starts_with("Invalid state:"), "{}", stderr);
+
+    let serialized = state_for_moves(300, 300, Choices::TACKLE, Choices::SPLASH).serialize();
+    let (status, stdout, stderr) = run_with_timeout(
+        &[
+            "generate-instructions",
+            "-s",
+            &serialized,
+            "-o",
+            "notamove",
+            "-t",
+            "splash",
+        ],
+        "",
+        timeout,
+    );
+    assert_eq!(status.code(), Some(1));
+    assert!(stdout.is_empty(), "{}", stdout);
+    assert!(
+        stderr.contains("Invalid move choice for side one: notamove"),
+        "{}",
+        stderr
+    );
+
+    let (status, stdout, stderr) = run_with_timeout(
+        &[
+            "generate-instructions",
+            "-s",
+            &serialized,
+            "-o",
+            "tackle",
+            "-t",
+            "notamove",
+        ],
+        "",
+        timeout,
+    );
+    assert_eq!(status.code(), Some(1));
+    assert!(stdout.is_empty(), "{}", stdout);
+    assert!(
+        stderr.contains("Invalid move choice for side two: notamove"),
+        "{}",
+        stderr
+    );
+
+    let (status, stdout, stderr) = run_with_timeout(
+        &[
+            "generate-instructions",
+            "-s",
+            &serialized,
+            "-o",
+            "tackle",
+            "-t",
+            "splash",
+        ],
+        "",
+        timeout,
+    );
+    assert_eq!(status.code(), Some(0));
+    assert!(stdout.contains("StateInstruction:"), "{}", stdout);
+    assert!(stderr.is_empty(), "{}", stderr);
+}
+
+#[test]
+fn repl_continues_after_invalid_utf8_line_and_exits_zero_on_eof() {
+    let default_serialized = State::default().serialize();
+    let timeout = Duration::from_secs(5);
+    let mut input = vec![0xff, b'\n'];
+    input.extend_from_slice(b"ser\n");
+    let (status, stdout, stderr) = run_with_bytes(&[], &input, timeout);
+    let stdout = String::from_utf8_lossy(&stdout);
+    let stderr = String::from_utf8_lossy(&stderr);
+    assert_eq!(status.code(), Some(0), "{}", stdout);
+    assert!(stdout.contains("Error reading input:"), "{}", stdout);
+    assert_eq!(
+        serialized_lines(&stdout, &default_serialized),
+        1,
+        "{}",
+        stdout
+    );
+    assert!(stderr.is_empty(), "{}", stderr);
+}
+
+#[cfg(unix)]
+#[test]
+fn repl_exits_nonzero_on_persistent_read_error() {
+    use std::fs::File;
+
+    let stdin = File::open(".").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_poke-engine"))
+        .stdin(Stdio::from(stdin))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout_pipe = child.stdout.take().unwrap();
+    let mut stderr_pipe = child.stderr.take().unwrap();
+    let stdout_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout_pipe.read_to_end(&mut buf);
+        buf
+    });
+    let stderr_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr_pipe.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        match child.try_wait().unwrap() {
+            Some(status) => break status,
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
+                panic!("poke-engine did not exit after a persistent read error");
+            }
+            None => thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    let stdout = String::from_utf8_lossy(&stdout_handle.join().unwrap()).into_owned();
+    let stderr = String::from_utf8_lossy(&stderr_handle.join().unwrap()).into_owned();
+    assert_eq!(status.code(), Some(1), "{}", stdout);
+    assert_eq!(
+        stdout.matches("Error reading input:").count(),
+        1,
+        "{}",
+        stdout
+    );
+    assert!(stderr.is_empty(), "{}", stderr);
 }
