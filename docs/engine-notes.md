@@ -230,8 +230,10 @@ In gen4 and later, held-item loss records Unburden as a reversible volatile.
 The Speed multiplier requires an empty item slot and an effective Unburden
 ability. Gaining an item pauses the multiplier. An ability-ending effect or a
 switch clears the volatile. Focus Sash follows the consumption timing described
-above. Terrain Seeds are consumed when the terrain matches, including at the
-stat cap.
+above. Terrain Seeds are consumed when their holder enters matching terrain or
+when matching terrain starts, including at the stat cap. On a doubles switch,
+Neutralizing Gas ends before the outgoing Pokémon's boosts are cleared, so its
+own Terrain Seed can activate without passing its boost to the replacement.
 
 ### Shields and type immunity
 

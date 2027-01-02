@@ -248,6 +248,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `entry_volatile_is_active` | `sim/pokemon.ts:2005-2008` |
 | `reset_slow_start_counter`, restart when Neutralizing Gas ends | `data/abilities.ts:2934-2965,4312-4316` |
 | `neutralizing_gas_faints_on_entry` | `data/abilities.ts:2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
+| `restart_abilities_after_neutralizing_gas`, `ability_on_faint_with_entry_order`, Terrain Seed reactions | `data/abilities.ts:2934-2965,3042-3059`, `sim/battle-actions.ts:120-134`, `sim/battle.ts:2611-2623`, `sim/field.ts:130-156` |
 | `singles_ability_start`, Download against a fainted foe | `data/abilities.ts:1017-1035`, `sim/side.ts:392-405` |
 
 ## src/genx/base_stats.rs
@@ -308,7 +309,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | `resolve_singles_hit`, reflected status and pivot effects | `sim/battle-actions.ts:616-651`, `data/moves.ts:3651-3692,13170-13189,15598,19598-19613`, `data/mods/gen6/moves.ts:84-90`, `data/mods/champions/moves.ts:216-228,1011-1014` |
-| `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
+| `generate_doubles_switch_in`, `entry_ability_branches`, `activate_entry_terrain_seeds` | `data/items.ts:1733-1738,1811-1828,2607-2624,4220-4237,4929-4946`, `sim/field.ts:130-156`, `sim/battle-actions.ts:230-244` |
 | `check_move_hit_or_miss`, `generate_instructions_from_move`, `prepare_doubles_move`, Glaive Rush exposure | `data/moves.ts:6653-6684`, `sim/battle-actions.ts:312,802` |
 | `generate_instructions_from_switch_pair`, `switch_in_replacements`, `moves_first` on two switches | `sim/battle-queue.ts:177-183`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:419-425,464-471,967-1031,2731`, `sim/pokemon.ts:662-669`, `data/mods/gen4/scripts.ts:6`, `data/mods/champions/scripts.ts:219`, `data/abilities.ts:3515`, `data/items.ts:7718-7726` |
 | `install_switch`, Protect streak of a fainted Pokémon | `data/conditions.ts:443-466`, `sim/battle.ts:2629`, `sim/pokemon.ts:1556` |
@@ -331,6 +332,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `finish_protected_move` | `sim/battle-actions.ts:618-651,709-719`, `data/moves.ts:8904-8919` |
 | `uncloaked_secondaries` | `data/items.ts:1213-1222` |
 | `add_doubles_end_of_turn_instructions` | `data/items.ts:1749-1754` |
+| `expire_terrain` | `sim/battle.ts:499-567,1205-1234`, `data/moves.ts:4551,7726,12208,14149` |
 | `add_end_of_turn_instructions`, Speed and residual order in singles | `sim/battle.ts:408-427,480-585,973-1030,2869-2875`, `sim/pokemon.ts:662-669`, `data/mods/gen4/conditions.ts:2-6,55-64,106-114,134-158`, `data/mods/gen4/moves.ts:737-744,1019-1025,1518-1533,1550-1556`, `data/mods/gen4/items.ts:19-23,233-237,456-459`, `data/mods/gen4/abilities.ts:27-34,220-229,417-421,451-455` |
 | `singles_residual`, recovery, weather and late items | `data/conditions.ts:15,133,155,228,381,509,541,587,623,658,688`, `data/abilities.ts:320-331,1926-1937,3332-3340,4188-4199`, `data/items.ts:550-551,3358-3359,5778-5782,6375-6379`, `data/moves.ts:7717-7726,10223-10238,13272-13279,15650-15657,20946-20953,21165-21178` |
 | `singles_residual`, partial trap of a fainted trapper | `data/conditions.ts:222-245`, `data/mods/gen5/conditions.ts:14-22` |
@@ -706,6 +708,9 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `simultaneous_replacements_install_both_before_weather` | `sim/battle-actions.ts:230-244`, `data/abilities.ts:1078,1088` |
 | `switch_in_weather_does_not_reorder_mega_evolutions` | `sim/battle.ts:2993-3002`, `sim/battle-queue.ts:183-189` |
 | `gen4_weather_priority_overrides_intimidate_speed` | `data/mods/gen4/abilities.ts:103,234` |
+| `unchanged_terrain_only_activates_the_entrants_seed`, `terrain_seeds_react_to_each_simultaneous_entry_ability` | `sim/field.ts:130-156`, `data/abilities.ts:1179-1184,1708-1713,3581-3586`, `data/items.ts:1811-1828,2607-2624,4929-4946` |
+| `terrain_seed_reacts_when_neutralizing_gas_switches_out`, `terrain_seeds_react_to_each_surge_when_neutralizing_gas_faints_on_entry` | `sim/battle-actions.ts:120-134`, `sim/battle.ts:2611-2623`, `data/abilities.ts:2934-2965,3042-3059`, `data/moves.ts:17830-17841`, `sim/field.ts:130-156`, `data/items.ts:1811-1828,2607-2624` |
+| `terrain_started_by_a_copied_surge_keeps_its_first_turn` | `sim/battle.ts:499-567`, `data/abilities.ts:3401-3408,3788-3795`, `data/conditions.ts:123-137`, `data/moves.ts:4551,7726,12208,14149` |
 | File level | `data/abilities.ts:1708-1718`, `data/items.ts:2607-2627`, `data/abilities.ts:1250-1266`, `sim/battle.ts:2945-2952`, `data/mods/champions/abilities.ts:26-34` |
 | `booster_energy_boost_survives_sun_expiration_after_reload` | `data/items.ts:634-659`, `data/abilities.ts:3514-3558` |
 | `two_replacements_use_distinct_reserves_and_both_take_hazards` | `sim/side.ts:1345`, `data/moves.ts:17507,17821,17942` |
