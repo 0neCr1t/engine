@@ -284,21 +284,23 @@ macro_rules! define_items {
     (@items $($item:ident),+ $(,)?) => {
         #[cfg(not(feature = "doubles"))]
         define_items! {
-            @champions $($item),+, EJECTBUTTON, MENTALHERB, MIRRORHERB, QUICKCLAW, REDCARD
+            @champions [ABILITYSHIELD, SAFETYGOGGLES]
+            $($item),+, EJECTBUTTON, MENTALHERB, MIRRORHERB, QUICKCLAW, REDCARD
         }
         #[cfg(feature = "doubles")]
         define_items! {
-            @champions $($item),+,
+            @champions [] $($item),+,
             ABILITYSHIELD, EJECTBUTTON, EJECTPACK, MENTALHERB, MIRRORHERB,
             QUICKCLAW, REDCARD, ROOMSERVICE, SAFETYGOGGLES
         }
     };
-    (@champions $($item:ident),+) => {
+    (@champions [$($extra:ident),*] $($item:ident),+) => {
         define_items! {
             @storage $($item),+,
             LEEK, BIGROOT, BINDINGBAND, BRIGHTPOWDER, DAMPROCK, FOCUSBAND,
             HEATROCK, ICYROCK, KINGSROCK, LEPPABERRY, LIGHTCLAY, METRONOME,
             ORANBERRY, PERSIMBERRY, SCOPELENS, SMOOTHROCK, TERRAINEXTENDER, ZOOMLENS
+            $(, $extra)*
         }
     };
     (@storage $($item:ident),+) => {

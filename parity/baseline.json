@@ -93,16 +93,10 @@
     "outcome: Aqua Tail: action": {
       "issue": null
     },
-    "outcome: Aqua Tail: hp": {
-      "issue": null
-    },
     "outcome: Aqua Tail: status": {
       "issue": null
     },
     "outcome: Assurance: hp": {
-      "issue": null
-    },
-    "outcome: Attract without the move: ability": {
       "issue": null
     },
     "outcome: Attract: +ATTRACT": {
@@ -182,9 +176,6 @@
     },
     "outcome: Conversion 2: types": {
       "issue": 166
-    },
-    "outcome: Conversion: -TYPECHANGE": {
-      "issue": null
     },
     "outcome: Corrosive Gas: item": {
       "issue": 165
@@ -272,9 +263,6 @@
     },
     "outcome: Eruption: hp": {
       "issue": 233
-    },
-    "outcome: Explosion: hp": {
-      "issue": 166
     },
     "outcome: Extrasensory: hp": {
       "issue": null
@@ -459,15 +447,6 @@
     "outcome: Luster Purge: hp": {
       "issue": null
     },
-    "outcome: Magic Powder: -TYPECHANGE": {
-      "issue": 166
-    },
-    "outcome: Magic Powder: types": {
-      "issue": null
-    },
-    "outcome: Mega Evolution of Medicham: stats": {
-      "issue": null
-    },
     "outcome: Mega Evolution: weight": {
       "issue": 208
     },
@@ -555,13 +534,7 @@
     "outcome: Psych Up: action": {
       "issue": null
     },
-    "outcome: Psych Up: boosts": {
-      "issue": 166
-    },
     "outcome: Psychic Noise: hp": {
-      "issue": null
-    },
-    "outcome: Psyshield Bash: hp": {
       "issue": null
     },
     "outcome: Psyshock: hp": {
@@ -584,12 +557,6 @@
     },
     "outcome: Recover: hp": {
       "issue": null
-    },
-    "outcome: Reflect Type: -TYPECHANGE": {
-      "issue": null
-    },
-    "outcome: Reflect Type: types": {
-      "issue": 166
     },
     "outcome: Rest: status": {
       "issue": 155
@@ -660,17 +627,11 @@
     "outcome: Shell Side Arm: hp": {
       "issue": 135
     },
-    "outcome: Simple Beam: ability": {
-      "issue": 166
-    },
     "outcome: Sitrus Berry: hp": {
       "issue": null
     },
     "outcome: Skill Swap without the move: ability": {
       "issue": 125
-    },
-    "outcome: Skitter Smack: boosts": {
-      "issue": null
     },
     "outcome: Skitter Smack: hp": {
       "issue": null
@@ -695,12 +656,6 @@
     },
     "outcome: Snore: hp": {
       "issue": 153
-    },
-    "outcome: Soak: -TYPECHANGE": {
-      "issue": 166
-    },
-    "outcome: Soak: types": {
-      "issue": 166
     },
     "outcome: Solar Beam: hp": {
       "issue": null
@@ -777,9 +732,6 @@
     "outcome: Thunder: status": {
       "issue": null
     },
-    "outcome: Topsy-Turvy: boosts": {
-      "issue": 166
-    },
     "outcome: Torment: +TORMENT": {
       "issue": null
     },
@@ -848,9 +800,6 @@
     },
     "outcome: Wood Hammer: hp": {
       "issue": 194
-    },
-    "outcome: Worry Seed: ability": {
-      "issue": 166
     },
     "outcome: Wrap: hp": {
       "issue": null
@@ -930,9 +879,6 @@
     "outcome: end of the turn: -UPROAR": {
       "issue": 292
     },
-    "outcome: end of the turn: boosts": {
-      "issue": 109
-    },
     "outcome: end of the turn: hp": {
       "issue": null
     },
@@ -966,9 +912,6 @@
     "outcome: no visible cause: safeguard": {
       "issue": null
     },
-    "outcome: no visible cause: species": {
-      "issue": null
-    },
     "outcome: no visible cause: stats": {
       "issue": 166
     },
@@ -985,9 +928,6 @@
       "issue": 796
     },
     "outcome: poison: hp": {
-      "issue": null
-    },
-    "outcome: powertrick: +POWERTRICK": {
       "issue": null
     },
     "outcome: rounding of a healing move: hp": {
@@ -1028,9 +968,6 @@
     },
     "outcome: typechange: +TYPECHANGE": {
       "issue": 170
-    },
-    "outcome: unseen effect on ARMORTAIL: boosts": {
-      "issue": null
     },
     "outcome: unseen effect on COMPOUNDEYES: boosts": {
       "issue": null
@@ -1362,9 +1299,6 @@
     "probability: only in the engine: cannot move: Focus Punch: action": {
       "issue": 219
     },
-    "probability: only in the engine: drain: hp": {
-      "issue": null
-    },
     "probability: only in the engine: flinch by Snore: action": {
       "issue": 153
     },
@@ -1616,8 +1550,7 @@
       "probability: critical hit of Hurricane"
     ],
     "pr-0013#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Worry Seed: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0013#11": [
       "options: extra target of a charging move",
@@ -1628,9 +1561,6 @@
     ],
     "pr-0013#15": [
       "options: extra target of a charging move"
-    ],
-    "pr-0013#2": [
-      "outcome: Worry Seed: ability"
     ],
     "pr-0013#6": [
       "options: extra target of a charging move"
@@ -1644,12 +1574,6 @@
     ],
     "pr-0014#15": [
       "outcome: Electrify: +ELECTRIFY"
-    ],
-    "pr-0014#3": [
-      "outcome: Power Swap: boosts"
-    ],
-    "pr-0014#4": [
-      "outcome: Power Swap: boosts"
     ],
     "pr-0014#7": [
       "options: extra target of a charging move",
@@ -1682,20 +1606,16 @@
     ],
     "pr-0016#1": [
       "outcome: Guard Split: stats",
-      "outcome: Soak: -TYPECHANGE"
+      "outcome: typechange: +TYPECHANGE"
     ],
     "pr-0016#10": [
-      "outcome: Gigaton Hammer: hp",
-      "outcome: Soak: -TYPECHANGE"
+      "outcome: Gigaton Hammer: hp"
     ],
     "pr-0016#11": [
       "outcome: Smack Down: +SMACKDOWN"
     ],
     "pr-0016#13": [
-      "outcome: Skill Swap without the move: ability",
-      "outcome: Soak: -TYPECHANGE",
-      "outcome: Soak: types",
-      "outcome: no visible cause: hp"
+      "outcome: Skill Swap without the move: ability"
     ],
     "pr-0016#14": [
       "outcome: Guard Split: stats",
@@ -1819,9 +1739,6 @@
       "outcome: Grassy Terrain: hp",
       "outcome: Power Split: stats"
     ],
-    "pr-0022#3": [
-      "outcome: Simple Beam: ability"
-    ],
     "pr-0022#5": [
       "outcome: Mega Evolution: weight"
     ],
@@ -1930,7 +1847,7 @@
     ],
     "pr-0026#6": [
       "options: extra move blocked by Last Resort",
-      "outcome: Topsy-Turvy: boosts"
+      "probability: faint by the damage roll"
     ],
     "pr-0026#7": [
       "options: extra move blocked by Last Resort"
@@ -1970,8 +1887,7 @@
       "outcome: charge: +CHARGE"
     ],
     "pr-0028#16": [
-      "outcome: Horn Drill: hp",
-      "outcome: Soak: -TYPECHANGE"
+      "outcome: Horn Drill: hp"
     ],
     "pr-0028#2": [
       "options: extra target of a charging move"
@@ -1995,9 +1911,6 @@
     ],
     "pr-0029#5": [
       "outcome: trapped: +TRAPPED"
-    ],
-    "pr-0029#7": [
-      "outcome: Worry Seed: ability"
     ],
     "pr-0030#1": [
       "outcome: Mega Evolution: weight"
@@ -2040,9 +1953,6 @@
     ],
     "pr-0033#15": [
       "outcome: Grassy Terrain: hp"
-    ],
-    "pr-0033#2": [
-      "outcome: Simple Beam: ability"
     ],
     "pr-0033#9": [
       "probability: accuracy of Crabhammer"
@@ -2093,9 +2003,7 @@
     ],
     "pr-0035#6": [
       "options: extra target of a charging move",
-      "outcome: Attract without the move: ability",
-      "outcome: cannot move: Attract: action",
-      "outcome: no visible cause: ability"
+      "outcome: cannot move: Attract: action"
     ],
     "pr-0035#7": [
       "outcome: attract: +ATTRACT",
@@ -2323,12 +2231,6 @@
     "pr-0047#2": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0047#6": [
-      "outcome: Magic Powder: -TYPECHANGE"
-    ],
-    "pr-0047#9": [
-      "outcome: end of the turn: -TYPECHANGE"
-    ],
     "pr-0048#5": [
       "engine-error: state: Metronome is not represented"
     ],
@@ -2484,9 +2386,6 @@
     "pr-0056#13": [
       "outcome: Close Combat: boosts"
     ],
-    "pr-0056#9": [
-      "outcome: Simple Beam: ability"
-    ],
     "pr-0057#1": [
       "outcome: Mortal Spin: hp"
     ],
@@ -2575,9 +2474,7 @@
       "outcome: drain: hp"
     ],
     "pr-0062#10": [
-      "outcome: Psyshield Bash: hp",
-      "outcome: Skill Swap without the move: ability",
-      "outcome: Soak: -TYPECHANGE"
+      "outcome: Skill Swap without the move: ability"
     ],
     "pr-0062#11": [
       "outcome: Skill Swap without the move: ability"
@@ -2590,9 +2487,7 @@
       "outcome: trapped: ability"
     ],
     "pr-0062#3": [
-      "outcome: Aqua Tail: hp",
       "outcome: Guard Split: stats",
-      "outcome: Soak: -TYPECHANGE",
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0062#5": [
@@ -2617,9 +2512,6 @@
     ],
     "pr-0063#11": [
       "outcome: Shell Bell: hp"
-    ],
-    "pr-0063#13": [
-      "outcome: Topsy-Turvy: boosts"
     ],
     "pr-0063#14": [
       "options: extra target of a charging move"
@@ -2762,8 +2654,7 @@
       "outcome: Protean: -TYPECHANGE"
     ],
     "pr-0069#14": [
-      "outcome: Worry Seed: ability",
-      "outcome: burn: hp"
+      "probability: faint by the damage roll"
     ],
     "pr-0069#4": [
       "outcome: Mega Evolution: weight"
@@ -2802,10 +2693,6 @@
     "pr-0071#4": [
       "outcome: Color Change: -TYPECHANGE"
     ],
-    "pr-0071#8": [
-      "outcome: no visible cause: ability",
-      "outcome: unseen effect on ARMORTAIL: boosts"
-    ],
     "pr-0071#9": [
       "options: extra target of a charging move",
       "outcome: Fissure: hp",
@@ -2821,18 +2708,8 @@
     "pr-0072#2": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0072#6": [
-      "outcome: Payback: hp",
-      "probability: only in the engine: drain: hp"
-    ],
-    "pr-0073#1": [
-      "outcome: Conversion: -TYPECHANGE"
-    ],
     "pr-0073#11": [
       "engine-error: state: Fairy Lock is not represented"
-    ],
-    "pr-0073#12": [
-      "outcome: Conversion: -TYPECHANGE"
     ],
     "pr-0073#14": [
       "engine-error: state: Fairy Lock is not represented"
@@ -2844,9 +2721,6 @@
     ],
     "pr-0073#7": [
       "engine-error: state: Fairy Lock is not represented"
-    ],
-    "pr-0073#8": [
-      "outcome: Simple Beam: ability"
     ],
     "pr-0074#1": [
       "outcome: Mega Evolution: weight"
@@ -2994,9 +2868,7 @@
       "outcome: drain: hp"
     ],
     "pr-0080#14": [
-      "outcome: Power Swap: boosts",
-      "outcome: Shell Bell: hp",
-      "outcome: Skitter Smack: boosts"
+      "outcome: Shell Bell: hp"
     ],
     "pr-0080#2": [
       "outcome: critical hits of a multi-hit move: hp"
@@ -3056,8 +2928,7 @@
       "outcome: Fissure: hp"
     ],
     "pr-0083#6": [
-      "options: extra switch blocked by octolock",
-      "outcome: end of the turn: boosts"
+      "options: extra switch blocked by octolock"
     ],
     "pr-0083#7": [
       "options: extra switch blocked by octolock",
@@ -3210,8 +3081,7 @@
       "probability: faint by the damage roll"
     ],
     "pr-0091#9": [
-      "outcome: Guillotine: hp",
-      "outcome: Psych Up: boosts"
+      "outcome: Guillotine: hp"
     ],
     "pr-0092#1": [
       "outcome: Mega Evolution: weight"
@@ -3243,10 +3113,6 @@
     ],
     "pr-0094#12": [
       "probability: faint by the damage roll"
-    ],
-    "pr-0094#5": [
-      "outcome: Grassy Terrain: hp",
-      "outcome: Worry Seed: ability"
     ],
     "pr-0094#7": [
       "probability: faint by the damage roll"
@@ -3343,12 +3209,8 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0098#6": [
-      "outcome: Worry Seed: ability",
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE",
       "outcome: lockedmove: +LOCKEDMOVE"
-    ],
-    "pr-0098#7": [
-      "outcome: Worry Seed: ability"
     ],
     "pr-0098#8": [
       "outcome: critical hits of a multi-hit move: hp"
@@ -3388,7 +3250,6 @@
       "outcome: Solar Beam: hp"
     ],
     "pr-0100#2": [
-      "outcome: Soak: -TYPECHANGE",
       "outcome: cannot move: flinch: action",
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE",
       "probability: Scorching Sands: status"
@@ -3398,8 +3259,7 @@
       "outcome: cannot move: flinch: action"
     ],
     "pr-0100#4": [
-      "outcome: Eruption: hp",
-      "outcome: Soak: -TYPECHANGE"
+      "outcome: Eruption: hp"
     ],
     "pr-0100#7": [
       "outcome: cannot move: flinch: action",
@@ -3454,10 +3314,6 @@
       "outcome: Sheer Cold: hp",
       "outcome: no visible cause: hp"
     ],
-    "pr-0104#4": [
-      "outcome: Reflect Type: -TYPECHANGE",
-      "outcome: end of the turn: -TYPECHANGE"
-    ],
     "pr-0104#7": [
       "outcome: Mega Evolution: weight"
     ],
@@ -3475,9 +3331,6 @@
     "pr-0105#2": [
       "options: extra target of a charging move",
       "outcome: Spit Up: hp"
-    ],
-    "pr-0105#4": [
-      "outcome: no visible cause: ability"
     ],
     "pr-0105#5": [
       "options: extra target of a charging move",
@@ -3704,12 +3557,10 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0117#10": [
-      "options: extra target of a charging move",
-      "outcome: Worry Seed: ability"
+      "options: extra target of a charging move"
     ],
     "pr-0117#13": [
-      "options: extra target of a charging move",
-      "outcome: Worry Seed: ability"
+      "options: extra target of a charging move"
     ],
     "pr-0117#14": [
       "outcome: Guillotine: hp"
@@ -3751,29 +3602,22 @@
       "outcome: poison: hp"
     ],
     "pr-0120#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Power Swap: boosts"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0120#12": [
-      "options: extra target of a charging move",
-      "outcome: Power Swap: boosts"
-    ],
-    "pr-0120#13": [
-      "outcome: Power Swap: boosts"
+      "options: extra target of a charging move"
     ],
     "pr-0120#14": [
       "options: extra target of a charging move"
     ],
     "pr-0120#2": [
-      "options: extra target of a charging move",
-      "outcome: Power Swap: boosts"
+      "options: extra target of a charging move"
     ],
     "pr-0120#4": [
       "options: extra target of a charging move"
     ],
     "pr-0120#8": [
-      "options: extra target of a charging move",
-      "outcome: Power Swap: boosts"
+      "options: extra target of a charging move"
     ],
     "pr-0121#1": [
       "outcome: Mega Evolution: weight",
@@ -3794,9 +3638,6 @@
     ],
     "pr-0122#12": [
       "outcome: bad poison: hp"
-    ],
-    "pr-0122#13": [
-      "outcome: no visible cause: stats"
     ],
     "pr-0122#14": [
       "outcome: Recoil: hp"
@@ -3901,10 +3742,6 @@
     ],
     "pr-0127#4": [
       "outcome: Sheer Cold: hp"
-    ],
-    "pr-0127#6": [
-      "outcome: Giga Drain: hp",
-      "outcome: Soak: -TYPECHANGE"
     ],
     "pr-0128#1": [
       "outcome: Mega Evolution: weight"
@@ -4159,9 +3996,6 @@
       "outcome: no visible cause: hp",
       "probability: accuracy of Horn Drill"
     ],
-    "pr-0141#4": [
-      "outcome: Worry Seed: ability"
-    ],
     "pr-0142#5": [
       "outcome: Shell Bell: hp"
     ],
@@ -4339,9 +4173,6 @@
     "pr-0154#11": [
       "outcome: Acid Spray: hp"
     ],
-    "pr-0154#3": [
-      "outcome: Power Swap: boosts"
-    ],
     "pr-0154#6": [
       "outcome: critical hits of a multi-hit move: hp"
     ],
@@ -4354,8 +4185,7 @@
       "probability: critical hit of Dire Claw"
     ],
     "pr-0155#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Soak: -TYPECHANGE"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0155#10": [
       "outcome: Corrosive Gas: item"
@@ -4370,17 +4200,10 @@
     "pr-0155#4": [
       "outcome: trapped: -TRAPPED"
     ],
-    "pr-0155#5": [
-      "outcome: Soak: -TYPECHANGE"
-    ],
     "pr-0155#6": [
       "outcome: trapped: +TRAPPED",
       "probability: accuracy of Draco Meteor",
       "probability: only in the engine: Belch: hp"
-    ],
-    "pr-0155#8": [
-      "outcome: Sandstorm: hp",
-      "outcome: Soak: -TYPECHANGE"
     ],
     "pr-0156#1": [
       "outcome: Speed Swap: stats"
@@ -4450,9 +4273,6 @@
     "pr-0160#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0160#7": [
-      "outcome: Guard Swap: boosts"
-    ],
     "pr-0160#8": [
       "outcome: Sweet Scent: boosts",
       "probability: accuracy of Make It Rain"
@@ -4479,13 +4299,10 @@
       "outcome: poison: hp"
     ],
     "pr-0162#1": [
-      "outcome: Mega Evolution of Medicham: stats",
       "outcome: Mega Evolution: weight"
     ],
     "pr-0162#3": [
-      "options: extra target of a charging move",
-      "outcome: no visible cause: stats",
-      "outcome: powertrick: +POWERTRICK"
+      "options: extra target of a charging move"
     ],
     "pr-0162#7": [
       "options: extra target of a charging move"
@@ -4586,7 +4403,6 @@
       "outcome: steelbeam: hp"
     ],
     "pr-0168#7": [
-      "outcome: Psych Up: boosts",
       "outcome: burn: hp"
     ],
     "pr-0169#1": [
@@ -4644,7 +4460,6 @@
       "outcome: Fissure: hp"
     ],
     "pr-0172#12": [
-      "outcome: end of the turn: -TYPECHANGE",
       "probability: critical hit of Circle Throw"
     ],
     "pr-0172#13": [
@@ -4714,19 +4529,14 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0176#11": [
-      "options: extra target of a charging move",
-      "outcome: Guard Swap: boosts"
+      "options: extra target of a charging move"
     ],
     "pr-0176#2": [
       "outcome: Mega Evolution: weight"
     ],
     "pr-0176#3": [
       "options: extra target of a charging move",
-      "outcome: Corrosive Gas: item",
-      "outcome: Psych Up: boosts"
-    ],
-    "pr-0176#6": [
-      "outcome: Guard Swap: boosts"
+      "outcome: Corrosive Gas: item"
     ],
     "pr-0176#8": [
       "outcome: CHILANBERRY: item",
@@ -4819,8 +4629,7 @@
       "options: extra move blocked by Last Resort"
     ],
     "pr-0180#6": [
-      "options: extra move blocked by Last Resort",
-      "outcome: no visible cause: species"
+      "options: extra move blocked by Last Resort"
     ],
     "pr-0180#7": [
       "options: extra move blocked by Last Resort",
@@ -4837,12 +4646,7 @@
     "pr-0181#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0181#10": [
-      "outcome: end of the turn: -TYPECHANGE"
-    ],
     "pr-0181#11": [
-      "outcome: Explosion: hp",
-      "outcome: Reflect Type: types",
       "outcome: trapped: +TRAPPED"
     ],
     "pr-0181#15": [
@@ -5114,9 +4918,6 @@
     "pr-0198#11": [
       "engine-error: state: Lock-On is not represented"
     ],
-    "pr-0198#13": [
-      "outcome: Reflect Type: types"
-    ],
     "pr-0198#15": [
       "options: extra move blocked by Last Resort",
       "outcome: Power Split: stats",
@@ -5131,8 +4932,6 @@
     ],
     "pr-0198#2": [
       "outcome: Light of Ruin: hp",
-      "outcome: Reflect Type: -TYPECHANGE",
-      "outcome: end of the turn: -TYPECHANGE",
       "probability: critical hit of Cross Poison"
     ],
     "pr-0198#4": [
@@ -5153,28 +4952,18 @@
       "outcome: no visible cause: hp",
       "probability: Copycat"
     ],
-    "pr-0199#1": [
-      "outcome: Magic Powder: -TYPECHANGE"
-    ],
     "pr-0199#11": [
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0199#13": [
-      "outcome: Magic Powder: -TYPECHANGE"
     ],
     "pr-0199#14": [
       "options: extra target of a charging move"
     ],
     "pr-0199#2": [
-      "outcome: Magic Powder: types",
       "outcome: Mega Evolution: weight",
       "outcome: typechange: +TYPECHANGE"
     ],
     "pr-0199#4": [
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0200#1": [
-      "outcome: Power Swap: boosts"
     ],
     "pr-0200#10": [
       "outcome: critical hits of a multi-hit move: hp"
@@ -5207,7 +4996,7 @@
     ],
     "pr-0200#3": [
       "outcome: Horn Drill: hp",
-      "outcome: Power Swap: boosts"
+      "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0200#5": [
       "outcome: Shed Tail: hp"
