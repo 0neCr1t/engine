@@ -1209,9 +1209,6 @@
     "probability: only in the engine: Accelerock: hp": {
       "issue": 170
     },
-    "probability: only in the engine: Aerial Ace: hp": {
-      "issue": null
-    },
     "probability: only in the engine: Aura Sphere: hp": {
       "issue": 170
     },
@@ -1266,14 +1263,8 @@
     "probability: only in the engine: Snore: hp": {
       "issue": 153
     },
-    "probability: only in the engine: Stealth Rock: stealthrock": {
-      "issue": 111
-    },
     "probability: only in the engine: Swagger: boosts": {
       "issue": 158
-    },
-    "probability: only in the engine: Syrup Bomb: hp": {
-      "issue": 111
     },
     "probability: only in the engine: Torch Song: boosts": {
       "issue": 307
@@ -2894,7 +2885,7 @@
       "outcome: Poltergeist: hp"
     ],
     "pr-0093#6": [
-      "probability: only in the engine: Syrup Bomb: hp"
+      "probability: accuracy of Syrup Bomb"
     ],
     "pr-0094#10": [
       "outcome: SHUCABERRY: item"
@@ -2970,11 +2961,7 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0098#6": [
-      "outcome: Recoil: hp",
-      "probability: only in the engine: Aerial Ace: hp"
-    ],
-    "pr-0098#7": [
-      "probability: only in the engine: Aerial Ace: hp"
+      "outcome: Recoil: hp"
     ],
     "pr-0098#9": [
       "outcome: cannot move: Focus Punch: action",
@@ -4188,9 +4175,6 @@
       "outcome: Cursed Body: -DISABLE",
       "outcome: critical hits of a multi-hit move: hp",
       "probability: Sludge Wave: status"
-    ],
-    "pr-0163#7": [
-      "probability: only in the engine: Stealth Rock: stealthrock"
     ],
     "pr-0164#2": [
       "outcome: Mega Evolution: weight",

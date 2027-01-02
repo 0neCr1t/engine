@@ -2186,13 +2186,23 @@ fn spread_stat_drop_moves_apply_per_recipient_with_immunities() {
     iw.side_two.pokemon[P1].ability = Abilities::WINDRIDER;
     set_move(&mut iw, A, P0, Choices::ICYWIND);
     let iw_out = simulate(&mut iw, [SPREAD, PASS], [PASS, PASS], false);
-    let iw_hit = iw_out
-        .iter()
-        .find(|b| apply(&iw, b).side_two.speed_boost == -1)
-        .expect("Icy Wind hit branch");
-    let iw_after = apply(&iw, iw_hit);
-    assert_eq!(iw_after.side_two.pokemon[P1].hp, 200);
-    assert_eq!(iw_after.side_two.slot_b.as_ref().unwrap().attack_boost, 1);
+    let mut wind_rider_chance = 0.0;
+    let mut other_foe_hit = false;
+    for branch in &iw_out {
+        let after = apply(&iw, branch);
+        assert_eq!(after.side_two.pokemon[P1].hp, 200);
+        other_foe_hit |= after.side_two.speed_boost == -1;
+        if after.side_two.slot_b.as_ref().unwrap().attack_boost == 1 {
+            wind_rider_chance += branch.percentage;
+        }
+    }
+    assert!(other_foe_hit);
+    let expected_chance = if cfg!(feature = "gen4") {
+        MOVES[&Choices::ICYWIND].accuracy
+    } else {
+        100.0
+    };
+    assert!((wind_rider_chance - expected_chance).abs() < 0.0001);
 
     let mut ew = battle();
     ew.side_two.pokemon[P1].types = (PokemonType::GROUND, PokemonType::TYPELESS);

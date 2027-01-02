@@ -3795,6 +3795,7 @@ fn test_destinybond_against_toxic_damage_does_not_kill_opponent() {
     state.side_one.get_active().hp = 1;
 
     state.side_two.get_active().types.0 = PokemonType::POISON;
+    state.side_two.get_active().ability = Abilities::NOGUARD;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -17398,9 +17399,9 @@ fn test_poisontype_using_toxic() {
         Choices::SPLASH,
     );
 
-    let expected_instructions = vec![StateInstructions {
-        percentage: 100.0,
-        instruction_list: vec![
+    let expected_instructions = with_miss(
+        poison_toxic_hit_chance(1.0),
+        vec![
             Instruction::ChangeStatus(ChangeStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
@@ -17417,7 +17418,7 @@ fn test_poisontype_using_toxic() {
                 amount: 1,
             }),
         ],
-    }];
+    );
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
@@ -17434,9 +17435,9 @@ fn test_corrosion_can_toxic_steel_type() {
         Choices::SPLASH,
     );
 
-    let expected_instructions = vec![StateInstructions {
-        percentage: 100.0,
-        instruction_list: vec![
+    let expected_instructions = with_miss(
+        poison_toxic_hit_chance(1.0),
+        vec![
             Instruction::ChangeStatus(ChangeStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
@@ -17453,7 +17454,7 @@ fn test_corrosion_can_toxic_steel_type() {
                 amount: 1,
             }),
         ],
-    }];
+    );
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
@@ -17470,9 +17471,9 @@ fn test_corrosion_can_toxic_poison_type() {
         Choices::SPLASH,
     );
 
-    let expected_instructions = vec![StateInstructions {
-        percentage: 100.0,
-        instruction_list: vec![
+    let expected_instructions = with_miss(
+        poison_toxic_hit_chance(1.0),
+        vec![
             Instruction::ChangeStatus(ChangeStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
@@ -17489,7 +17490,7 @@ fn test_corrosion_can_toxic_poison_type() {
                 amount: 1,
             }),
         ],
-    }];
+    );
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
@@ -17619,8 +17620,297 @@ fn test_lowered_accuracy() {
 }
 
 #[test]
+fn guaranteed_accuracy_ignores_singles_accuracy_drops() {
+    for (attack, reply) in [
+        (Choices::SWORDSDANCE, Choices::SPLASH),
+        (Choices::PROTECT, Choices::TACKLE),
+        (Choices::AERIALACE, Choices::SPLASH),
+        (Choices::SAFEGUARD, Choices::SPLASH),
+        (Choices::REFLECT, Choices::SPLASH),
+        (Choices::LIGHTSCREEN, Choices::SPLASH),
+        (Choices::STEALTHROCK, Choices::SPLASH),
+        (Choices::TAILWIND, Choices::SPLASH),
+        (Choices::WISH, Choices::SPLASH),
+        (Choices::RAINDANCE, Choices::SPLASH),
+        (Choices::SUNNYDAY, Choices::SPLASH),
+        (Choices::SANDSTORM, Choices::SPLASH),
+        (Choices::HAIL, Choices::SPLASH),
+        (Choices::SNOWSCAPE, Choices::SPLASH),
+    ] {
+        let mut state = State::default();
+        let expected = set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, reply);
+        assert_eq!(expected.len(), 1, "{attack:?}");
+        assert_eq!(expected[0].percentage, 100.0, "{attack:?}");
+        assert!(!expected[0].instruction_list.is_empty(), "{:?}", attack);
+        for stage in [-1, -6] {
+            state.side_one.accuracy_boost = stage;
+            assert_eq!(
+                set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, reply),
+                expected,
+                "{attack:?} at {stage}",
+            );
+        }
+    }
+}
+
+#[test]
+fn hustle_keeps_guaranteed_accuracy_and_reduces_numeric_accuracy() {
+    let mut state = State::default();
+    state.side_one.get_active().ability = Abilities::HUSTLE;
+    for (attack, hit_chance) in [(Choices::AERIALACE, 100.0), (Choices::TACKLE, 80.0)] {
+        let branches =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, Choices::SPLASH);
+        assert!(matches!(
+            &branches.last().unwrap().instruction_list[..],
+            [Instruction::Damage(DamageInstruction {
+                side_ref: SideReference::SideTwo,
+                damage_amount: 1..,
+            })]
+        ));
+        assert_eq!(
+            branches,
+            with_miss(
+                hit_chance,
+                branches.last().unwrap().instruction_list.clone()
+            ),
+            "{attack:?}",
+        );
+    }
+}
+
+#[test]
+fn no_guard_bypasses_accuracy_for_both_participants_until_suppressed() {
+    for holder in [SideReference::SideOne, SideReference::SideTwo] {
+        let mut state = State::default();
+        state.side_one.accuracy_boost = -2;
+        state.get_side(&holder).get_active().ability = Abilities::NOGUARD;
+        let damage = damage_to(SideReference::SideTwo, 48);
+        assert_eq!(
+            set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                Choices::TACKLE,
+                Choices::SPLASH,
+            ),
+            with_miss(100.0, vec![damage.clone()]),
+        );
+
+        state
+            .get_side(&holder)
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::GASTROACID);
+        assert_eq!(
+            set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                Choices::TACKLE,
+                Choices::SPLASH,
+            ),
+            with_miss(100.0 * (3.0 / 5.0), vec![damage]),
+        );
+    }
+}
+
+#[test]
+fn weather_accuracy_bypasses_stages_until_weather_is_suppressed() {
+    for (attack, weather) in [
+        (Choices::THUNDER, Weather::RAIN),
+        (Choices::HURRICANE, Weather::RAIN),
+        (Choices::BLIZZARD, Weather::HAIL),
+        (Choices::BLIZZARD, Weather::SNOW),
+    ] {
+        let mut state = State::default();
+        state.weather = StateWeather {
+            weather_type: weather,
+            turns_remaining: 3,
+        };
+        let turn = |state: &mut State| {
+            set_moves_on_pkmn_and_call_generate_instructions(state, attack, Choices::SPLASH)
+        };
+        let expected = turn(&mut state);
+        let damage_probability = |branches: &[StateInstructions]| {
+            branches
+                .iter()
+                .filter(|branch| {
+                    matches!(
+                        branch.instruction_list.first(),
+                        Some(Instruction::Damage(_))
+                    )
+                })
+                .map(|branch| branch.percentage)
+                .sum::<f32>()
+        };
+        assert!(
+            (damage_probability(&expected) - 100.0).abs() < 0.0001,
+            "{:?}",
+            attack
+        );
+
+        state.side_one.accuracy_boost = -1;
+        assert_eq!(turn(&mut state), expected, "{attack:?}");
+
+        state.side_two.get_active().ability = Abilities::CLOUDNINE;
+        assert!(
+            (damage_probability(&turn(&mut state)) - 52.5).abs() < 0.0001,
+            "{:?}",
+            attack
+        );
+    }
+}
+
+#[test]
+fn absorption_checks_accuracy_only_in_gen4() {
+    for (attack, ability, effect) in [
+        (
+            Choices::HYDROPUMP,
+            Abilities::WATERABSORB,
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideTwo,
+                heal_amount: 25,
+            }),
+        ),
+        (
+            Choices::FIREBLAST,
+            Abilities::FLASHFIRE,
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                volatile_status: PokemonVolatileStatus::FLASHFIRE,
+            }),
+        ),
+        (
+            Choices::THUNDER,
+            Abilities::VOLTABSORB,
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideTwo,
+                heal_amount: 25,
+            }),
+        ),
+    ] {
+        let mut state = State::default();
+        state.side_one.accuracy_boost = -1;
+        state.side_two.get_active().ability = ability;
+        state.side_two.get_active().hp = 50;
+        let hit_chance = if cfg!(feature = "gen4") {
+            100.0 * ((MOVES[&attack].accuracy / 100.0) * 0.75)
+        } else {
+            100.0
+        };
+        assert_eq!(
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, Choices::SPLASH),
+            with_miss(hit_chance, vec![effect]),
+            "{attack:?} against {ability:?}",
+        );
+    }
+}
+
+#[test]
+fn wonder_skin_keeps_guaranteed_status_accuracy() {
+    let mut state = State::default();
+    state.side_one.accuracy_boost = -1;
+    state.side_two.get_active().ability = Abilities::WONDERSKIN;
+    assert_eq!(
+        set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::YAWN,
+            Choices::SPLASH,
+        ),
+        with_miss(
+            100.0,
+            vec![
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: SideReference::SideTwo,
+                    volatile_status: PokemonVolatileStatus::YAWN,
+                }),
+                Instruction::ChangeVolatileStatusDuration(
+                    ChangeVolatileStatusDurationInstruction {
+                        side_ref: SideReference::SideTwo,
+                        volatile_status: PokemonVolatileStatus::YAWN,
+                        amount: 1,
+                    }
+                ),
+            ]
+        ),
+    );
+}
+
+#[test]
+fn charging_bypasses_accuracy_but_release_checks_it() {
+    for (attack, volatile_status) in [
+        (Choices::SOLARBEAM, PokemonVolatileStatus::SOLARBEAM),
+        (Choices::FLY, PokemonVolatileStatus::FLY),
+        (Choices::DIG, PokemonVolatileStatus::DIG),
+        (Choices::PHANTOMFORCE, PokemonVolatileStatus::PHANTOMFORCE),
+        (Choices::METEORBEAM, PokemonVolatileStatus::METEORBEAM),
+    ] {
+        let mut state = State::default();
+        state.side_one.accuracy_boost = -1;
+        state.side_two.get_active().types = (PokemonType::PSYCHIC, PokemonType::TYPELESS);
+        state.side_two.get_active().hp = 300;
+        state.side_two.get_active().maxhp = 300;
+        let turn = |state: &mut State| {
+            set_moves_on_pkmn_and_call_generate_instructions(state, attack, Choices::SPLASH)
+        };
+        let mut charge = Vec::new();
+        if attack == Choices::METEORBEAM {
+            charge.push(Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideOne,
+                stat: PokemonBoostableStat::SpecialAttack,
+                amount: 1,
+            }));
+        }
+        charge.push(Instruction::ApplyVolatileStatus(
+            ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideOne,
+                volatile_status,
+            },
+        ));
+        assert_eq!(
+            turn(&mut state),
+            with_miss(100.0, charge.clone()),
+            "{attack:?}"
+        );
+        state.apply_instructions(&charge);
+
+        let hit = (MOVES[&attack].accuracy / 100.0) * 0.75;
+        let release = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
+            side_ref: SideReference::SideOne,
+            volatile_status,
+        });
+        let branches = turn(&mut state);
+        assert_eq!(branches.len(), 2, "{attack:?}");
+        assert_eq!(branches[0].percentage, 100.0 * (1.0 - hit), "{attack:?}");
+        assert_eq!(
+            branches[0].instruction_list,
+            [release.clone()],
+            "{attack:?}"
+        );
+        assert_eq!(branches[1].percentage, 100.0 * hit, "{attack:?}");
+        assert_eq!(branches[1].instruction_list[0], release, "{attack:?}");
+        assert!(
+            matches!(
+                &branches[1].instruction_list[1..],
+                [Instruction::Damage(DamageInstruction {
+                    side_ref: SideReference::SideTwo,
+                    damage_amount: 1..,
+                })]
+            ),
+            "{:?}: {:?}",
+            attack,
+            branches
+        );
+    }
+}
+
+fn poison_toxic_hit_chance(stage_multiplier: f32) -> f32 {
+    if cfg!(any(feature = "gen4", feature = "gen5")) {
+        100.0 * ((MOVES[&Choices::TOXIC].accuracy / 100.0) * stage_multiplier)
+    } else {
+        100.0
+    }
+}
+
+#[test]
 fn test_toxic_into_shedinja() {
     let mut state = State::default();
+    state.side_one.accuracy_boost = -1;
     state.side_one.get_active().types.0 = PokemonType::POISON;
     state.side_two.get_active().id = PokemonName::SHEDINJA;
     state.side_two.get_active().hp = 1;
@@ -17633,9 +17923,9 @@ fn test_toxic_into_shedinja() {
         Choices::SPLASH,
     );
 
-    let expected_instructions = vec![StateInstructions {
-        percentage: 100.0,
-        instruction_list: vec![
+    let expected_instructions = with_miss(
+        poison_toxic_hit_chance(0.75),
+        vec![
             Instruction::ChangeStatus(ChangeStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
@@ -17652,7 +17942,7 @@ fn test_toxic_into_shedinja() {
                 amount: 1,
             }),
         ],
-    }];
+    );
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 

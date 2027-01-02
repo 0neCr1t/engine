@@ -214,6 +214,17 @@ The number of hits is fixed instead of branching:
 Accuracy is checked once per move, not once per hit. `Choice::multi_accuracy`
 only excludes moves from the minimum power of Terastallized moves.
 
+### Guaranteed accuracy
+
+Gen4 and later store Showdown's `accuracy: true` as positive infinity in
+`MOVES`. The table retains numeric accuracy for moves such as Tackle and for
+Roar and Whirlwind before gen6. The turn engine also bypasses the accuracy roll
+on the first charging turn, with No Guard, with the appropriate weather for
+Blizzard, Hurricane and Thunder, and for Poison-type users of Toxic from gen6.
+Hustle and Wonder Skin leave guaranteed accuracy intact. Absorption preserves
+the move's accuracy in gen4 and bypasses the roll from gen5, reflecting the
+order of Showdown's accuracy and `TryHit` events.
+
 ### Lethal hits
 
 Survival effects check the incoming damage against the target's current HP.
