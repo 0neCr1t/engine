@@ -415,10 +415,18 @@ mod gen4_and_later {
     fn will_o_wisp_still_raises_the_defense_of_well_baked_body() {
         let mut state = damaged_defender(Choices::WILLOWISP, Abilities::WELLBAKEDBODY);
 
-        assert_eq!(
-            branches(&mut state),
-            certain(vec![defender_boost(PokemonBoostableStat::Defense, 2)])
-        );
+        let mut expected = certain(vec![defender_boost(PokemonBoostableStat::Defense, 2)]);
+        if cfg!(feature = "gen4") {
+            expected[0].percentage = 75.0;
+            expected.insert(
+                0,
+                StateInstructions {
+                    percentage: 25.0,
+                    instruction_list: vec![],
+                },
+            );
+        }
+        assert_eq!(branches(&mut state), expected);
     }
 
     #[test]

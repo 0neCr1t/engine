@@ -38,7 +38,7 @@ pub fn generate_instructions_for_vgc_team_preview(
     for (side_ref, selection) in [(SideReference::SideOne, s1), (SideReference::SideTwo, s2)] {
         team_preview_faint_unselected(state, side_ref, &selection, &mut switches);
     }
-    let mut branches = generate_doubles_switch_in(state, switches, &leads, false);
+    let mut branches = generate_doubles_switch_in(state, switches, &leads, 0, false);
     for branch in &mut branches {
         branch.instruction_list.push(Instruction::ToggleTeamPreview);
     }

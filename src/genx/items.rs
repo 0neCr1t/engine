@@ -285,20 +285,25 @@ macro_rules! define_items {
     } };
     (@items $($item:ident),+ $(,)?) => {
         #[cfg(not(feature = "doubles"))]
-        crate::define_enum_with_from_str! {
-            #[repr(u8)]
-            #[derive(Debug, PartialEq, Clone, Copy)]
-            Items { $($item),+ },
-            default = UNKNOWNITEM
+        define_items! {
+            @champions $($item),+, EJECTBUTTON, MENTALHERB, MIRRORHERB, QUICKCLAW, REDCARD
         }
         #[cfg(feature = "doubles")]
         define_items! {
-            @doubles $($item),+,
+            @champions $($item),+,
             ABILITYSHIELD, EJECTBUTTON, EJECTPACK, MENTALHERB, MIRRORHERB,
             QUICKCLAW, REDCARD, ROOMSERVICE, SAFETYGOGGLES
         }
     };
-    (@doubles $($item:ident),+) => {
+    (@champions $($item:ident),+) => {
+        define_items! {
+            @storage $($item),+,
+            LEEK, BIGROOT, BINDINGBAND, BRIGHTPOWDER, DAMPROCK, FOCUSBAND,
+            HEATROCK, ICYROCK, KINGSROCK, LEPPABERRY, LIGHTCLAY, METRONOME,
+            ORANBERRY, PERSIMBERRY, SCOPELENS, SMOOTHROCK, TERRAINEXTENDER, ZOOMLENS
+        }
+    };
+    (@storage $($item:ident),+) => {
         mod item_ids {
             crate::define_enum_with_from_str! {
                 #[repr(u16)]
@@ -315,7 +320,7 @@ macro_rules! define_items {
         impl Items {
             $(pub const $item: Self = Self((ItemId::$item as u16).to_le_bytes());)+
 
-            #[cfg(test)]
+            #[cfg(all(test, feature = "doubles"))]
             pub(super) const ALL: &[Self] = &[$(Self::$item),+];
 
             pub fn try_from_str(input: &str) -> Option<Self> {
@@ -366,6 +371,21 @@ impl Items {
     }
 }
 
+pub(super) fn focused_has_item(state: &State, side_ref: SideReference, item: Items) -> bool {
+    let side = state.get_side_immutable(&side_ref);
+    if side.get_active_immutable().item != item {
+        return false;
+    }
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return doubles::focused_item_active(state, side_ref);
+    }
+    !side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::EMBARGO)
+        && survival_ability(state, side_ref) != Abilities::KLUTZ
+}
+
 #[cfg(feature = "doubles")]
 pub use doubles::*;
 
@@ -373,9 +393,9 @@ pub use doubles::*;
 mod doubles {
     use super::*;
     use crate::engine::abilities::{
-        ability_on_ally_use_item, ability_opportunist_on_boosts, effective_ability_at,
-        foe_has_unnerve, is_commanded, is_commanding, protosynthesis_volatile_from_side,
-        quarkdrive_volatile_from_side, slot_volatiles,
+        ability_on_ally_use_item, effective_ability_at, foe_has_unnerve, is_commanded,
+        is_commanding, protosynthesis_volatile_from_side, quarkdrive_volatile_from_side,
+        slot_volatiles,
     };
     use crate::engine::generate_instructions::{
         apply_boost_focused, doubles_item_active, get_active_protosynthesis, get_active_quarkdrive,
@@ -729,7 +749,9 @@ mod doubles {
     ) {
         if has_active_item(state, position, Items::WHITEHERB) {
             focused(state, position, ins, |state, side, ins| {
+                let start = ins.instruction_list.len();
                 if state.get_side(&side).reset_negative_boosts(side, ins) {
+                    ins.mark_set_boosts(start);
                     consume_focused(state, side, ins);
                 }
             });
@@ -762,9 +784,7 @@ mod doubles {
         ins: &mut StateInstructions,
     ) {
         focused(state, position, ins, |state, side, ins| {
-            if let Some((stat, true)) = activate_focused_terrain_seed(state, side, ins) {
-                ability_opportunist_on_boosts(state, &side, &[(stat, 1)], ins);
-            }
+            activate_focused_terrain_seed(state, side, ins);
         });
     }
 

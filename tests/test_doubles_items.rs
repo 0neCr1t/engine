@@ -412,45 +412,225 @@ fn room_service_on_active_trick_room_affects_both_sides() {
     replay(&mut state, &before, &ins);
 }
 
-#[cfg(not(any(
-    feature = "gen4",
-    feature = "gen5",
-    feature = "gen6",
-    feature = "gen7",
-    feature = "gen8"
-)))]
-#[test]
-fn mirror_herb_copies_only_positive_foe_boosts_after_opportunist() {
-    use poke_engine::engine::abilities::ability_opportunist_on_boosts;
-    use poke_engine::engine::generate_instructions::apply_boost_focused;
-    use poke_engine::state::PokemonBoostableStat;
+#[cfg(any(feature = "gen9", feature = "champions"))]
+mod foe_boosts {
+    use super::*;
+    use poke_engine::state::PokemonBoostableStat::{self, Attack, Defense, SpecialAttack, Speed};
 
-    let mut state = battle();
-    state.side_two.pokemon[P0].ability = Abilities::OPPORTUNIST;
-    state.side_two.pokemon[P1].item = Items::MIRRORHERB;
-    state.side_one.pokemon[P1].item = Items::MIRRORHERB;
-    state.validate().unwrap();
-    let before = format!("{state:?}");
-    let mut ins = StateInstructions::default();
-    let boosts = [
-        (PokemonBoostableStat::SpecialAttack, 2),
-        (PokemonBoostableStat::Speed, -1),
-    ];
-    for (stat, amount) in &boosts {
-        apply_boost_focused(&mut state, stat, amount, &A, &A, &mut ins);
+    const IDLE: [SlotChoice; 2] = [SlotChoice::NONE; 2];
+
+    fn check_turn(
+        state: &mut State,
+        actions: [SlotChoice; 2],
+        expected_boosts: &[(BattlePosition, PokemonBoostableStat, i8)],
+        expected_consumption: &[BattlePosition],
+    ) {
+        state.validate().unwrap();
+        let before = format!("{state:?}");
+        let branches = generate_instructions_from_side_actions(state, &actions, &IDLE, false);
+        assert_eq!(format!("{state:?}"), before);
+        assert!(!branches.is_empty());
+        for branch in branches {
+            let mut slots = [0; 2];
+            let mut boosts = Vec::new();
+            let mut consumed = Vec::new();
+            let position = |side, slots: [usize; 2]| BattlePosition {
+                side,
+                slot: slots[usize::from(side == B)],
+            };
+            for instruction in &branch.instruction_list {
+                match instruction {
+                    Instruction::SwapSlots(side) => slots[usize::from(*side == B)] ^= 1,
+                    Instruction::Boost(boost) => {
+                        boosts.push((position(boost.side_ref, slots), boost.stat, boost.amount));
+                    }
+                    Instruction::ChangeItem(item) if item.current_item == Items::MIRRORHERB => {
+                        assert_eq!(item.new_item, Items::NONE);
+                        consumed.push(position(item.side_ref, slots));
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(slots, [0, 0]);
+            assert_eq!(boosts, expected_boosts);
+            assert_eq!(consumed, expected_consumption);
+            state.apply_instructions(&branch.instruction_list);
+            replay(state, &before, &branch);
+            state.reverse_instructions(&branch.instruction_list);
+        }
     }
-    let before_opportunist = ins.instruction_list.len();
-    ability_opportunist_on_boosts(&mut state, &A, &boosts, &mut ins);
-    assert_eq!(state.side_two.special_attack_boost, 2);
-    let slot = state.side_two.slot_b.as_ref().unwrap();
-    assert_eq!(slot.special_attack_boost, 2);
-    assert_eq!(slot.speed_boost, 0);
-    assert_eq!(state.active_at(&B1).unwrap().item, Items::NONE);
-    assert_eq!(state.active_at(&A1).unwrap().item, Items::MIRRORHERB);
-    let copied = &ins.instruction_list[before_opportunist..];
-    assert!(matches!(copied[0], Instruction::Boost(ref b) if b.side_ref == B));
-    assert!(copied[1..].contains(&Instruction::SwapSlots(B)));
-    replay(&mut state, &before, &ins);
+
+    fn set_copiers(state: &mut State) {
+        state.side_two.pokemon[P0].ability = Abilities::OPPORTUNIST;
+        state.side_two.pokemon[P1].item = Items::MIRRORHERB;
+    }
+
+    fn use_move(target: SlotTarget) -> SlotChoice {
+        SlotChoice {
+            choice: MoveChoice::Move(PokemonMoveIndex::M0),
+            target,
+        }
+    }
+
+    #[test]
+    fn swords_dance_copies_foe_boosts_without_a_chain() {
+        let mut state = battle();
+        set_copiers(&mut state);
+        state.side_one.pokemon[P1].ability = Abilities::OPPORTUNIST;
+        state.side_one.pokemon[P1].item = Items::MIRRORHERB;
+        place_move(&mut state, Choices::SWORDSDANCE, A0);
+
+        check_turn(
+            &mut state,
+            [use_move(SlotTarget::None), SlotChoice::NONE],
+            &[(A0, Attack, 2), (B0, Attack, 2), (B1, Attack, 2)],
+            &[B1],
+        );
+    }
+
+    #[test]
+    fn coaching_and_ally_hit_reactions_copy_to_the_opposing_side() {
+        let mut state = battle();
+        set_copiers(&mut state);
+        place_move(&mut state, Choices::COACHING, A0);
+        check_turn(
+            &mut state,
+            [use_move(SlotTarget::Own(1)), SlotChoice::NONE],
+            &[
+                (A1, Attack, 1),
+                (A1, Defense, 1),
+                (B0, Attack, 1),
+                (B0, Defense, 1),
+                (B1, Attack, 1),
+                (B1, Defense, 1),
+            ],
+            &[B1],
+        );
+
+        state.side_one.pokemon[P1].ability = Abilities::STAMINA;
+        state.side_one.pokemon[P1].item = Items::WEAKNESSPOLICY;
+        place_move(&mut state, Choices::BRICKBREAK, A0);
+        check_turn(
+            &mut state,
+            [use_move(SlotTarget::Own(1)), SlotChoice::NONE],
+            &[
+                (A1, Defense, 1),
+                (A1, Attack, 2),
+                (A1, SpecialAttack, 2),
+                (B0, Attack, 2),
+                (B0, Defense, 1),
+                (B0, SpecialAttack, 2),
+                (B1, Attack, 2),
+                (B1, Defense, 1),
+                (B1, SpecialAttack, 2),
+            ],
+            &[B1],
+        );
+    }
+
+    #[test]
+    fn moxie_and_sticky_web_defiant_copy_actual_boosts() {
+        let mut state = battle();
+        set_copiers(&mut state);
+        place_move(&mut state, Choices::TACKLE, A0);
+        state.side_one.pokemon[P0].ability = Abilities::MOXIE;
+        state.side_two.pokemon[P1].hp = 1;
+        state.side_two.pokemon[P0].item = Items::MIRRORHERB;
+        state.side_two.pokemon[P1].item = Items::NONE;
+        check_turn(
+            &mut state,
+            [use_move(SlotTarget::Foe(1)), SlotChoice::NONE],
+            &[(A0, Attack, 1), (B0, Attack, 1), (B0, Attack, 1)],
+            &[B0],
+        );
+
+        let mut state = battle();
+        set_copiers(&mut state);
+        state.side_one.side_conditions.sticky_web = 1;
+        state.side_one.pokemon[P2].ability = Abilities::DEFIANT;
+        check_turn(
+            &mut state,
+            [
+                SlotChoice::NONE,
+                SlotChoice {
+                    choice: MoveChoice::Switch(P2),
+                    target: SlotTarget::None,
+                },
+            ],
+            &[
+                (A1, Speed, -1),
+                (A1, Attack, 2),
+                (B0, Attack, 2),
+                (B1, Attack, 2),
+            ],
+            &[B1],
+        );
+    }
+
+    #[test]
+    fn residual_speed_boosts_are_accumulated_before_copying() {
+        let mut state = battle();
+        set_copiers(&mut state);
+        state.side_one.pokemon[P0].ability = Abilities::SPEEDBOOST;
+        state.side_one.pokemon[P1].ability = Abilities::SPEEDBOOST;
+        check_turn(
+            &mut state,
+            IDLE,
+            &[
+                (A0, Speed, 1),
+                (A1, Speed, 1),
+                (B0, Speed, 2),
+                (B1, Speed, 2),
+            ],
+            &[B1],
+        );
+
+        state.side_one.speed_boost = 6;
+        check_turn(
+            &mut state,
+            IDLE,
+            &[(A1, Speed, 1), (B0, Speed, 1), (B1, Speed, 1)],
+            &[B1],
+        );
+    }
+
+    #[test]
+    fn foe_boost_copiers_respect_suppression_and_ignore_stat_resets() {
+        let mut state = battle();
+        set_copiers(&mut state);
+        state.side_one.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
+        state
+            .side_two
+            .slot_b
+            .as_mut()
+            .unwrap()
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::EMBARGO);
+        place_move(&mut state, Choices::SWORDSDANCE, A0);
+        check_turn(
+            &mut state,
+            [use_move(SlotTarget::None), SlotChoice::NONE],
+            &[(A0, Attack, 2)],
+            &[],
+        );
+
+        state.side_one.pokemon[P1].ability = Abilities::NONE;
+        state
+            .side_two
+            .slot_b
+            .as_mut()
+            .unwrap()
+            .volatile_statuses
+            .remove(&PokemonVolatileStatus::EMBARGO);
+        state.side_one.attack_boost = -2;
+        place_move(&mut state, Choices::HAZE, A0);
+        check_turn(
+            &mut state,
+            [use_move(SlotTarget::None), SlotChoice::NONE],
+            &[(A0, Attack, 2)],
+            &[],
+        );
+    }
 }
 
 #[cfg(not(any(

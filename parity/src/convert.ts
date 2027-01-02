@@ -204,7 +204,7 @@ function volatileNames(pokemon: any, pending: any, newlySwitched: boolean): stri
     else if (id === 'protosynthesis' || id === 'quarkdrive') names.add(`${upper(id)}${upper(state.bestStat)}`);
     else if (id === 'syrupbomb') {
       if (syrupTurns(state) > 0) names.add('SYRUPBOMB');
-    } else if (VOLATILES.has(id) && !(id === 'partiallytrapped' && hasLeft(state.source))) names.add(upper(id));
+    } else if (VOLATILES.has(id)) names.add(upper(id));
   }
   if (slowStartTurns(pokemon)) names.add('SLOWSTART');
   if (pokemon.ability === 'supremeoverlord') {
@@ -217,8 +217,6 @@ function volatileNames(pokemon: any, pending: any, newlySwitched: boolean): stri
   if (newlySwitched) names.add('NEWLYSWITCHED');
   return [...names].sort();
 }
-
-const hasLeft = (source: any) => !source.isActive || source.hp <= 0 || !source.activeTurns;
 
 const syrupTurns = (state: any) => (state ? clamp(state.duration - 1, 0, 3) : 0);
 
@@ -243,8 +241,7 @@ function durationsText(pokemon: any, volatiles: any): string {
     counted('taunt', 3),
     volatiles.yawn ? clamp(2 - volatiles.yawn.duration, 0, 1) : 0,
   ];
-  const { allyswitch, disable } = volatiles;
-  const partiallytrapped = volatiles.partiallytrapped && !hasLeft(volatiles.partiallytrapped.source) ? volatiles.partiallytrapped : undefined;
+  const { allyswitch, disable, partiallytrapped } = volatiles;
   const lastTarget = lastMoveTarget(pokemon);
   if (allyswitch || lastTarget) {
     const streak = allyswitch ? tripled(allyswitch.counter) : 0;

@@ -2032,7 +2032,7 @@ pub struct State {
     pub use_last_used_move: bool,
     pub use_damage_dealt: bool,
     #[cfg(feature = "doubles")]
-    pub ally_view_foes: [Abilities; 2],
+    pub ally_view_foes: Option<[Abilities; 2]>,
 }
 
 impl fmt::Debug for State {
@@ -2084,7 +2084,7 @@ impl Default for State {
             use_damage_dealt: false,
             use_last_used_move: false,
             #[cfg(feature = "doubles")]
-            ally_view_foes: [Abilities::NONE; 2],
+            ally_view_foes: None,
         };
 
         s.side_two.get_active().speed += 1;
@@ -2159,10 +2159,17 @@ impl State {
     }
 
     pub fn reset_boosts(&mut self, side_ref: &SideReference, vec_to_add_to: &mut Vec<Instruction>) {
+        let boost = Instruction::Boost;
+        #[cfg(feature = "doubles")]
+        let boost = if is_doubles_state(self) {
+            Instruction::SetBoost
+        } else {
+            boost
+        };
         let side = self.get_side(side_ref);
 
         if side.attack_boost != 0 {
-            vec_to_add_to.push(Instruction::Boost(BoostInstruction {
+            vec_to_add_to.push(boost(BoostInstruction {
                 side_ref: *side_ref,
                 stat: PokemonBoostableStat::Attack,
                 amount: -1 * side.attack_boost,
@@ -2171,7 +2178,7 @@ impl State {
         }
 
         if side.defense_boost != 0 {
-            vec_to_add_to.push(Instruction::Boost(BoostInstruction {
+            vec_to_add_to.push(boost(BoostInstruction {
                 side_ref: *side_ref,
                 stat: PokemonBoostableStat::Defense,
                 amount: -1 * side.defense_boost,
@@ -2180,7 +2187,7 @@ impl State {
         }
 
         if side.special_attack_boost != 0 {
-            vec_to_add_to.push(Instruction::Boost(BoostInstruction {
+            vec_to_add_to.push(boost(BoostInstruction {
                 side_ref: *side_ref,
                 stat: PokemonBoostableStat::SpecialAttack,
                 amount: -1 * side.special_attack_boost,
@@ -2189,7 +2196,7 @@ impl State {
         }
 
         if side.special_defense_boost != 0 {
-            vec_to_add_to.push(Instruction::Boost(BoostInstruction {
+            vec_to_add_to.push(boost(BoostInstruction {
                 side_ref: *side_ref,
                 stat: PokemonBoostableStat::SpecialDefense,
                 amount: -1 * side.special_defense_boost,
@@ -2198,7 +2205,7 @@ impl State {
         }
 
         if side.speed_boost != 0 {
-            vec_to_add_to.push(Instruction::Boost(BoostInstruction {
+            vec_to_add_to.push(boost(BoostInstruction {
                 side_ref: *side_ref,
                 stat: PokemonBoostableStat::Speed,
                 amount: -1 * side.speed_boost,
@@ -2207,7 +2214,7 @@ impl State {
         }
 
         if side.evasion_boost != 0 {
-            vec_to_add_to.push(Instruction::Boost(BoostInstruction {
+            vec_to_add_to.push(boost(BoostInstruction {
                 side_ref: *side_ref,
                 stat: PokemonBoostableStat::Evasion,
                 amount: -1 * side.evasion_boost,
@@ -2216,7 +2223,7 @@ impl State {
         }
 
         if side.accuracy_boost != 0 {
-            vec_to_add_to.push(Instruction::Boost(BoostInstruction {
+            vec_to_add_to.push(boost(BoostInstruction {
                 side_ref: *side_ref,
                 stat: PokemonBoostableStat::Accuracy,
                 amount: -1 * side.accuracy_boost,
@@ -2688,6 +2695,10 @@ impl State {
                 instruction.pokemon_index,
                 instruction.new_status,
             ),
+            #[cfg(feature = "doubles")]
+            Instruction::SetBoost(instruction) => {
+                self.apply_boost(&instruction.side_ref, &instruction.stat, instruction.amount)
+            }
             Instruction::Boost(instruction) => {
                 self.apply_boost(&instruction.side_ref, &instruction.stat, instruction.amount)
             }
@@ -2934,6 +2945,12 @@ impl State {
                 &instruction.side_ref,
                 instruction.pokemon_index,
                 instruction.old_status,
+            ),
+            #[cfg(feature = "doubles")]
+            Instruction::SetBoost(instruction) => self.apply_boost(
+                &instruction.side_ref,
+                &instruction.stat,
+                -instruction.amount,
             ),
             Instruction::Boost(instruction) => self.apply_boost(
                 &instruction.side_ref,
@@ -3213,7 +3230,7 @@ impl State {
             use_damage_dealt: false,
             use_last_used_move: false,
             #[cfg(feature = "doubles")]
-            ally_view_foes: [Abilities::NONE; 2],
+            ally_view_foes: None,
         };
         state.set_conditional_mechanics();
         state
@@ -4059,7 +4076,7 @@ mod slots {
                 use_damage_dealt: false,
                 use_last_used_move: false,
                 #[cfg(feature = "doubles")]
-                ally_view_foes: [Abilities::NONE; 2],
+                ally_view_foes: None,
             };
             state.validate_across_fields()?;
             state.set_conditional_mechanics();
