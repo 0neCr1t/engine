@@ -26,8 +26,6 @@ use super::choice_effects::{
     choice_special_effect, modify_choice, starts_charging, CHOICE_THAWS_USER,
 };
 #[cfg(feature = "doubles")]
-use super::damage_calc::poke_round;
-#[cfg(feature = "doubles")]
 use super::doubles::ally::with_ally_pair;
 #[cfg(feature = "doubles")]
 use super::doubles::focus::{focused, with_focus, wrap_actor};
@@ -53,8 +51,8 @@ use crate::instruction::{DecrementPPInstruction, SetLastUsedMoveInstruction};
 use crate::pokemon::PokemonName;
 
 use super::damage_calc::{
-    calculate_damage, is_semi_invulnerable, type_chart_immunity, type_effectiveness_modifier,
-    weather_modifier, DamageRolls,
+    calculate_damage, chain_mod, is_semi_invulnerable, poke_round, type_chart_immunity,
+    type_effectiveness_modifier, weather_modifier, DamageRolls,
 };
 #[cfg(feature = "doubles")]
 use super::items::{
@@ -1962,7 +1960,6 @@ fn apply_boost_with_abilities(
             || matches!(
                 (stat, target_ability),
                 (PokemonBoostableStat::Defense, Abilities::BIGPECKS)
-                    | (PokemonBoostableStat::Accuracy, Abilities::MINDSEYE)
             )
         {
             return false;
@@ -2033,7 +2030,21 @@ pub(crate) fn get_instructions_from_boosts(
     }
     let (target_ability, partner_ability, _) = focused_abilities(state, &target_side_ref);
     let target_ability = match boosts.target {
-        MoveTarget::Opponent => move_modifier_abilities(state, attacking_side_reference).1,
+        MoveTarget::Opponent => {
+            let (user_ability, target_ability) =
+                move_modifier_abilities(state, attacking_side_reference);
+            let volatiles = &state.get_side_immutable(&target_side_ref).volatile_statuses;
+            if boosts.boosts.evasion < 0
+                && user_ability != Abilities::NOGUARD
+                && target_ability != Abilities::NOGUARD
+                && (is_semi_invulnerable(volatiles)
+                    || (cfg!(any(feature = "gen5", feature = "gen6", feature = "gen7"))
+                        && volatiles.contains(&PokemonVolatileStatus::SKYDROP)))
+            {
+                return;
+            }
+            target_ability
+        }
         MoveTarget::User => target_ability,
     };
     let boostable_stats = boosts.boosts.get_as_pokemon_boostable();
@@ -2054,6 +2065,51 @@ pub(crate) fn get_instructions_from_boosts(
             allied,
         );
     }
+}
+
+fn acupressure_branches(
+    state: &mut State,
+    user: SideReference,
+    target: SideReference,
+    instructions: StateInstructions,
+) -> Vec<StateInstructions> {
+    let side = state.get_side_immutable(&target);
+    let substituted = cfg!(feature = "gen4")
+        && side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SUBSTITUTE);
+    let stats: Vec<_> = [
+        PokemonBoostableStat::Attack,
+        PokemonBoostableStat::Defense,
+        PokemonBoostableStat::SpecialAttack,
+        PokemonBoostableStat::SpecialDefense,
+        PokemonBoostableStat::Speed,
+        PokemonBoostableStat::Accuracy,
+        PokemonBoostableStat::Evasion,
+    ]
+    .iter()
+    .copied()
+    .filter(|stat| side.get_boost_from_boost_enum(stat) < 6)
+    .collect();
+    if substituted || stats.is_empty() {
+        state.reverse_instructions(&instructions.instruction_list);
+        return vec![instructions];
+    }
+
+    let weight = 1.0 / stats.len() as f32;
+    let original_len = instructions.instruction_list.len();
+    let mut branches = Vec::with_capacity(stats.len());
+    for stat in stats {
+        let mut branch = instructions.clone();
+        branch.update_percentage(weight);
+        apply_boost_focused(state, &stat, &2, &user, &target, &mut branch);
+        for instruction in branch.instruction_list[original_len..].iter().rev() {
+            state.reverse_one_instruction(instruction);
+        }
+        branches.push(branch);
+    }
+    state.reverse_instructions(&instructions.instruction_list);
+    branches
 }
 
 pub(crate) fn compare_health_with_damage_multiples(max_damage: i16, health: i16) -> (i16, i16) {
@@ -2220,12 +2276,150 @@ pub(crate) fn get_instructions_from_heal(
     }
 }
 
-fn boosted_accuracy(accuracy_boost: i8) -> f32 {
-    if accuracy_boost < 0 {
-        3.0 / (3.0 - accuracy_boost as f32)
+fn apply_gen4_accuracy_stages(accuracy: f64, accuracy_stage: i8, evasion_stage: i8) -> f64 {
+    let accuracy_factor = f64::from(3 + accuracy_stage.abs()) / 3.0;
+    let evasion_factor = f64::from(3 + evasion_stage.abs()) / 3.0;
+    let accuracy = if accuracy_stage < 0 {
+        accuracy / accuracy_factor
     } else {
-        (3.0 + accuracy_boost as f32) / 3.0
+        accuracy * accuracy_factor
+    };
+    if evasion_stage > 0 {
+        accuracy / evasion_factor
+    } else {
+        accuracy * evasion_factor
     }
+}
+
+fn move_hit_probability(state: &State, choice: &Choice, side_ref: &SideReference) -> f32 {
+    if choice.accuracy == f32::INFINITY {
+        return 1.0;
+    }
+    if choice.accuracy <= 0.0 {
+        return 0.0;
+    }
+    if matches!(
+        choice.move_id,
+        Choices::FISSURE | Choices::GUILLOTINE | Choices::HORNDRILL | Choices::SHEERCOLD
+    ) {
+        return choice.accuracy / 100.0;
+    }
+
+    let (attacker, defender) = state.get_both_sides_immutable(side_ref);
+    let (user_ability, mut target_ability) = move_modifier_abilities(state, side_ref);
+    let targeted = choice.aims_at_opponent();
+    if targeted
+        && !cfg!(any(feature = "gen4", feature = "gen5"))
+        && defender
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::MINIMIZE)
+        && (matches!(
+            choice.move_id,
+            Choices::BODYSLAM
+                | Choices::DRAGONRUSH
+                | Choices::FLYINGPRESS
+                | Choices::HEATCRASH
+                | Choices::STEAMROLLER
+                | Choices::STOMP
+        ) || (cfg!(feature = "gen6")
+            && matches!(choice.move_id, Choices::PHANTOMFORCE | Choices::SHADOWFORCE))
+            || (!cfg!(feature = "gen6") && choice.move_id == Choices::HEAVYSLAM)
+            || (!cfg!(any(feature = "gen6", feature = "gen7", feature = "gen8"))
+                && choice.move_id == Choices::SUPERCELLSLAM))
+    {
+        return 1.0;
+    }
+    if !targeted || ignores_target_ability_with(user_ability, choice, &target_ability) {
+        target_ability = Abilities::NONE;
+    }
+    let accuracy_stage = if target_ability == Abilities::UNAWARE {
+        0
+    } else {
+        attacker.accuracy_boost.clamp(-6, 6)
+    };
+    let ignores_evasion = matches!(
+        choice.move_id,
+        Choices::SACREDSWORD | Choices::CHIPAWAY | Choices::DARKESTLARIAT
+    ) || user_ability == Abilities::UNAWARE
+        || (!cfg!(any(feature = "gen4", feature = "gen5")) && user_ability == Abilities::KEENEYE)
+        || (!cfg!(any(
+            feature = "gen4",
+            feature = "gen5",
+            feature = "gen6",
+            feature = "gen7",
+            feature = "gen8"
+        )) && matches!(user_ability, Abilities::ILLUMINATE | Abilities::MINDSEYE));
+    let evasion_stage = if !targeted || ignores_evasion {
+        0
+    } else if defender.evasion_boost > 0
+        && (defender
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::FORESIGHT)
+            || defender
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::MIRACLEEYE))
+    {
+        0
+    } else {
+        defender.evasion_boost.clamp(-6, 6)
+    };
+
+    let mut accuracy = f64::from(choice.accuracy);
+    let mut modifier = match user_ability {
+        Abilities::COMPOUNDEYES if cfg!(feature = "gen4") => 5324,
+        Abilities::COMPOUNDEYES => 5325,
+        Abilities::VICTORYSTAR => 4506,
+        Abilities::HUSTLE
+            if choice.category == MoveCategory::Physical
+                || (cfg!(feature = "gen4")
+                    && choice.category == MoveCategory::Status
+                    && matches!(
+                        target_ability,
+                        Abilities::DRYSKIN
+                            | Abilities::FLASHFIRE
+                            | Abilities::MOTORDRIVE
+                            | Abilities::VOLTABSORB
+                            | Abilities::WATERABSORB
+                    )
+                    && MOVES
+                        .get(&choice.move_id)
+                        .is_some_and(|move_data| move_data.category == MoveCategory::Physical)) =>
+        {
+            if cfg!(feature = "gen4") {
+                3276
+            } else {
+                3277
+            }
+        }
+        _ => 4096,
+    };
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state)
+        && effective_partner_ability(state, side_ref) == Abilities::VICTORYSTAR
+    {
+        modifier = chain_mod(modifier, 4506);
+    }
+
+    let wide_lens = focused_has_item(state, *side_ref, Items::WIDELENS);
+    if cfg!(feature = "gen4") {
+        accuracy = apply_gen4_accuracy_stages(accuracy, accuracy_stage, evasion_stage);
+        if wide_lens {
+            accuracy *= 1.1;
+        }
+    } else if wide_lens {
+        modifier = chain_mod(modifier, 4505);
+    }
+    if modifier != 4096 && accuracy.fract() == 0.0 {
+        accuracy = f64::from(poke_round(accuracy as i32, modifier));
+    }
+    if !cfg!(feature = "gen4") {
+        let stage = (accuracy_stage - evasion_stage).clamp(-6, 6);
+        if stage != 0 {
+            accuracy =
+                (accuracy * f64::from(3 + stage.max(0)) / f64::from(3 - stage.min(0))).trunc();
+        }
+    }
+    accuracy.ceil().min(100.0) as f32 / 100.0
 }
 
 pub(crate) fn check_move_hit_or_miss(
@@ -2239,11 +2433,7 @@ pub(crate) fn check_move_hit_or_miss(
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
-    let mut percent_hit = if choice.accuracy == f32::INFINITY {
-        1.0
-    } else {
-        ((choice.accuracy / 100.0) * boosted_accuracy(attacking_side.accuracy_boost)).min(1.0)
-    };
+    let mut percent_hit = move_hit_probability(state, choice, attacking_side_ref);
     if percent_hit > 0.0
         && choice.aims_at_opponent()
         && defending_side
@@ -3333,9 +3523,6 @@ pub(crate) fn generate_doubles_hit(
     side_ref: SideReference,
     recipient: DoublesRecipient<'_>,
 ) -> Vec<DoublesHit> {
-    if choice.move_id == Choices::ACUPRESSURE {
-        choice.accuracy = f32::INFINITY;
-    }
     let mut ins = StateInstructions::default();
     let mut out = Vec::new();
     let foe_ref = side_ref.get_other_side();
@@ -3478,10 +3665,6 @@ pub(crate) fn generate_doubles_hit(
                     effective_move_user_ability(state, &side_ref),
                 ) == 0.0
                 && !matches!(choice.move_id, Choices::THOUSANDARROWS | Choices::STRUGGLE)));
-    if recipient.targeted && choice.accuracy.is_finite() {
-        choice.accuracy /= boosted_accuracy(defender.evasion_boost);
-    }
-
     let mut did_accuracy = false;
     if cfg!(feature = "gen4") && !immune {
         let mut misses = Vec::new();
@@ -3544,42 +3727,11 @@ pub(crate) fn generate_doubles_hit(
         } else {
             side_ref
         };
-        let side = state.get_side_immutable(&target);
-        let substituted = cfg!(feature = "gen4")
-            && side
-                .volatile_statuses
-                .contains(&PokemonVolatileStatus::SUBSTITUTE);
-        let stats = [
-            PokemonBoostableStat::Attack,
-            PokemonBoostableStat::Defense,
-            PokemonBoostableStat::SpecialAttack,
-            PokemonBoostableStat::SpecialDefense,
-            PokemonBoostableStat::Speed,
-            PokemonBoostableStat::Accuracy,
-            PokemonBoostableStat::Evasion,
-        ]
-        .iter()
-        .filter(|stat| side.get_boost_from_boost_enum(stat) < 6)
-        .collect::<Vec<_>>();
-        if substituted || stats.is_empty() {
-            out.push(DoublesHit::no_impact(ins));
-        } else {
-            let weight = 1.0 / stats.len() as f32;
-            for stat in stats {
-                let mut branch = ins.clone();
-                branch.update_percentage(weight);
-                apply_boost_instruction(
-                    state.get_side(&target),
-                    stat,
-                    &2,
-                    &side_ref,
-                    &target,
-                    &mut branch,
-                );
-                state.reverse_instructions(&branch.instruction_list);
-                out.push(DoublesHit::no_impact(branch));
-            }
-        }
+        out.extend(
+            acupressure_branches(state, side_ref, target, ins)
+                .into_iter()
+                .map(DoublesHit::no_impact),
+        );
         return out;
     }
     if matches!(
@@ -4067,10 +4219,10 @@ fn run_doubles_hit_rolls(
         }
         for (mut hit, total, gen4_sash) in branches {
             let mut effect_choice = choice.clone();
-            let boost = choice
-                .boost
-                .as_ref()
-                .filter(|boost| !total.hit_sub || boost.target == MoveTarget::User);
+            let boost = choice.boost.as_ref().filter(|boost| {
+                !matches!(choice.move_id, Choices::DEFOG | Choices::MINIMIZE)
+                    && (!total.hit_sub || boost.target == MoveTarget::User)
+            });
             if boost.is_some() || gen4_sash == Gen4FocusSash::Activated {
                 state.apply_instructions(&hit.instruction_list);
                 if let Some(boost) = boost {
@@ -4118,13 +4270,19 @@ fn apply_move_boosts(
     ins: &mut StateInstructions,
 ) {
     let foe_ref = side_ref.get_other_side();
-    let ignores_substitute = choice.flags.bypasssub
+    let bypasses_substitute = if choice.move_id == Choices::DEFOG {
+        !cfg!(any(feature = "gen4", feature = "gen5"))
+            && move_modifier_abilities(state, side_ref).0 == Abilities::INFILTRATOR
+    } else {
+        choice.flags.bypasssub
+    };
+    let removed_substitute = bypasses_substitute
         && state
             .get_side(&foe_ref)
             .volatile_statuses
             .remove_with_check(&PokemonVolatileStatus::SUBSTITUTE);
     get_instructions_from_boosts(state, boost, side_ref, ins);
-    if ignores_substitute {
+    if removed_substitute {
         state
             .get_side(&foe_ref)
             .volatile_statuses
@@ -6080,6 +6238,16 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
         return;
     }
 
+    if choice.move_id == Choices::ACUPRESSURE {
+        final_instructions.extend(acupressure_branches(
+            state,
+            attacking_side,
+            attacking_side,
+            incoming_instructions,
+        ));
+        return;
+    }
+
     let hit_count = move_hit_count(state, choice, &attacking_side);
 
     let (_, defender_ability) = move_modifier_abilities(state, &attacking_side);
@@ -6167,7 +6335,7 @@ fn move_hit_count(state: &mut State, choice: &Choice, attacking_side: &SideRefer
             };
         }
         MultiHitMove::PopulationBomb => {
-            hit_count = if state.get_side(attacking_side).get_active().item == Items::WIDELENS {
+            hit_count = if focused_has_item(state, *attacking_side, Items::WIDELENS) {
                 9
             } else {
                 6
@@ -9910,6 +10078,11 @@ fn apply_hit_effects(
             instructions,
         );
     }
+    if matches!(choice.move_id, Choices::DEFOG | Choices::MINIMIZE) {
+        if let Some(boost) = &choice.boost {
+            apply_move_boosts(state, choice, boost, attacking_side, instructions);
+        }
+    }
     choice_hazard_clear(state, choice, attacking_side, instructions);
     if let Some(volatile_status) = choice
         .volatile_status
@@ -9963,7 +10136,11 @@ fn run_move<const STRUGGLE: bool>(
     }
 
     let before_boosts = instructions.instruction_list.len();
-    if let Some(boost) = &choice.boost {
+    if let Some(boost) = choice
+        .boost
+        .as_ref()
+        .filter(|_| !matches!(choice.move_id, Choices::DEFOG | Choices::MINIMIZE))
+    {
         if choice.has_bounced {
             apply_move_boosts(state, choice, boost, &attacking_side, &mut instructions);
         } else {
@@ -11186,6 +11363,52 @@ mod tests {
         Move, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
         PokemonStatus, SideReference, State,
     };
+
+    #[test]
+    fn body_slam_checks_minimize_before_rolling_accuracy() {
+        let mut state = State::default();
+        let user = SideReference::SideOne;
+        let choice = &MOVES[&Choices::BODYSLAM];
+        state.side_two.evasion_boost = 2;
+        assert_eq!(move_hit_probability(&state, choice, &user), 0.6);
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::MINIMIZE);
+        let expected = if cfg!(any(feature = "gen4", feature = "gen5")) {
+            0.6
+        } else {
+            1.0
+        };
+        assert_eq!(move_hit_probability(&state, choice, &user), expected);
+    }
+
+    #[test]
+    fn wide_lens_skips_ohko_and_guaranteed_accuracy() {
+        let mut state = State::default();
+        let user = SideReference::SideOne;
+        state.side_one.get_active().item = Items::WIDELENS;
+        for (move_id, probability) in [
+            (Choices::FISSURE, 0.30),
+            (Choices::TACKLE, 1.0),
+            (Choices::AERIALACE, 1.0),
+        ] {
+            assert_eq!(
+                move_hit_probability(&state, &MOVES[&move_id], &user),
+                probability
+            );
+        }
+        state.side_one.accuracy_boost = -6;
+        state.side_two.evasion_boost = 6;
+        assert_eq!(
+            move_hit_probability(&state, &MOVES[&Choices::FISSURE], &user),
+            0.30
+        );
+        assert_eq!(
+            move_hit_probability(&state, &MOVES[&Choices::AERIALACE], &user),
+            1.0
+        );
+    }
 
     #[test]
     fn test_drag_move_as_second_move_exits_early_if_opponent_used_drag_move() {
@@ -13001,7 +13224,11 @@ mod tests {
 
         let expected_instructions = vec![StateInstructions {
             percentage: 100.0,
-            instruction_list: vec![],
+            instruction_list: vec![Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideTwo,
+                stat: PokemonBoostableStat::Evasion,
+                amount: -1,
+            })],
         }];
 
         assert_eq!(instructions, expected_instructions)
@@ -13028,12 +13255,19 @@ mod tests {
 
         let expected_instructions = vec![StateInstructions {
             percentage: 100.0,
-            instruction_list: vec![Instruction::ChangeTerrain(ChangeTerrain {
-                new_terrain: Terrain::NONE,
-                new_terrain_turns_remaining: 0,
-                previous_terrain: Terrain::ELECTRICTERRAIN,
-                previous_terrain_turns_remaining: 1,
-            })],
+            instruction_list: vec![
+                Instruction::Boost(BoostInstruction {
+                    side_ref: SideReference::SideTwo,
+                    stat: PokemonBoostableStat::Evasion,
+                    amount: -1,
+                }),
+                Instruction::ChangeTerrain(ChangeTerrain {
+                    new_terrain: Terrain::NONE,
+                    new_terrain_turns_remaining: 0,
+                    previous_terrain: Terrain::ELECTRICTERRAIN,
+                    previous_terrain_turns_remaining: 1,
+                }),
+            ],
         }];
 
         assert_eq!(instructions, expected_instructions)
@@ -13063,6 +13297,11 @@ mod tests {
         let expected_instructions = vec![StateInstructions {
             percentage: 100.0,
             instruction_list: vec![
+                Instruction::Boost(BoostInstruction {
+                    side_ref: SideReference::SideTwo,
+                    stat: PokemonBoostableStat::Evasion,
+                    amount: -1,
+                }),
                 Instruction::ChangeTerrain(ChangeTerrain {
                     new_terrain: Terrain::NONE,
                     new_terrain_turns_remaining: 0,

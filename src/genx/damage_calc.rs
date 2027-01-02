@@ -803,13 +803,11 @@ pub fn calculate_damage(
     Some((damage as i16, crit_damage as i16))
 }
 
-#[cfg(feature = "doubles")]
 #[inline]
-fn chain_mod(prev: i32, next: i32) -> i32 {
+pub(super) fn chain_mod(prev: i32, next: i32) -> i32 {
     (((prev as i64 * next as i64) + 2048) >> 12) as i32
 }
 
-#[cfg(any(feature = "champions", feature = "doubles"))]
 #[inline]
 pub(crate) fn poke_round(value: i32, modifier: i32) -> i32 {
     (((value as i64 * modifier as i64) + 2047) / 4096).clamp(0, i32::MAX as i64) as i32

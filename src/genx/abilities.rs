@@ -3497,9 +3497,6 @@ pub fn ability_before_move(
 }
 
 #[cfg(feature = "doubles")]
-const VICTORY_STAR_ACCURACY_MODIFIER: f32 = 4506.0 / 4096.0;
-
-#[cfg(feature = "doubles")]
 pub(crate) fn ability_before_doubles_move(
     state: &mut State,
     choice: &mut Choice,
@@ -3516,12 +3513,6 @@ fn ability_before_move_impl(
     instructions: &mut StateInstructions,
     actor_only: bool,
 ) {
-    #[cfg(feature = "doubles")]
-    if is_doubles_state(state)
-        && effective_partner_ability(state, side_ref) == Abilities::VICTORYSTAR
-    {
-        choice.accuracy *= VICTORY_STAR_ACCURACY_MODIFIER;
-    }
     let (atk_ability, def_ability) = if actor_only {
         (focused_abilities(state, side_ref).0, Abilities::NONE)
     } else {
@@ -5303,16 +5294,6 @@ pub fn ability_modify_attack_being_used(
         Abilities::NORMALIZE => {
             attacker_choice.move_type = PokemonType::NORMAL;
         }
-        #[cfg(feature = "doubles")]
-        Abilities::VICTORYSTAR if is_doubles => {
-            attacker_choice.accuracy *= VICTORY_STAR_ACCURACY_MODIFIER;
-        }
-        Abilities::VICTORYSTAR => {
-            attacker_choice.accuracy *= 1.1;
-        }
-        Abilities::COMPOUNDEYES => {
-            attacker_choice.accuracy *= 1.3;
-        }
         Abilities::STEELWORKER | Abilities::STEELYSPIRIT if !is_doubles => {
             if attacker_choice.move_type == PokemonType::STEEL {
                 attacker_choice.base_power *= 1.5;
@@ -5471,15 +5452,8 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.flags.protect = false
             }
         }
-        Abilities::HUSTLE => {
-            if attacker_choice.category == MoveCategory::Physical {
-                if !is_doubles {
-                    attacker_choice.base_power *= 1.5;
-                }
-                if attacker_choice.accuracy.is_finite() {
-                    attacker_choice.accuracy *= 0.80;
-                }
-            }
+        Abilities::HUSTLE if !is_doubles && attacker_choice.category == MoveCategory::Physical => {
+            attacker_choice.base_power *= 1.5;
         }
         Abilities::POISONTOUCH => {
             if attacker_choice.flags.contact {

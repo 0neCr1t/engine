@@ -120,7 +120,15 @@ fn status_move_effects(attack: Choices) -> Vec<Instruction> {
             change_item(SideOne, Items::SILKSCARF, Items::CHARCOAL),
             change_item(SideTwo, Items::CHARCOAL, Items::SILKSCARF),
         ],
-        Choices::DEFOG => vec![remove_stealth_rock(SideOne), remove_stealth_rock(SideTwo)],
+        Choices::DEFOG => vec![
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideTwo,
+                stat: PokemonBoostableStat::Evasion,
+                amount: -1,
+            }),
+            remove_stealth_rock(SideOne),
+            remove_stealth_rock(SideTwo),
+        ],
         _ => unreachable!(),
     }
 }

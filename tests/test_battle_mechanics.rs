@@ -17620,6 +17620,187 @@ fn test_lowered_accuracy() {
 }
 
 #[test]
+fn accuracy_combines_stages_with_generation_specific_thresholds() {
+    let target = SideReference::SideTwo;
+    for (accuracy, evasion, gen4_probability, later_probability) in [
+        (0, 6, 34.0, 33.0),
+        (-1, 1, 57.0, 60.0),
+        (-2, 2, 36.0, 42.0),
+        (-2, -1, 80.0, 75.0),
+    ] {
+        let mut state = State::default();
+        state.side_one.accuracy_boost = accuracy;
+        state.side_two.evasion_boost = evasion;
+        let expected = if cfg!(feature = "gen4") {
+            gen4_probability
+        } else {
+            later_probability
+        };
+        let branches = set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::TACKLE,
+            Choices::SPLASH,
+        );
+        assert_eq!(branches.len(), 2);
+        assert!(branches[0].instruction_list.is_empty());
+        assert_eq!(branches[1].instruction_list, [damage_to(target, 48)]);
+        assert!((branches[1].percentage - expected).abs() < 0.001);
+    }
+
+    let mut state = State::default();
+    state.side_one.accuracy_boost = -1;
+    state.side_two.get_active().ability = Abilities::UNAWARE;
+    assert_eq!(
+        set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::TACKLE,
+            Choices::SPLASH,
+        ),
+        with_miss(100.0, vec![damage_to(target, 48)]),
+    );
+}
+
+#[test]
+fn evasion_moves_and_acupressure_emit_reversible_boosts() {
+    let user = SideReference::SideOne;
+    let foe = SideReference::SideTwo;
+    let evasion = PokemonBoostableStat::Evasion;
+    let accuracy = PokemonBoostableStat::Accuracy;
+    let boost = |side_ref, stat, amount| {
+        Instruction::Boost(BoostInstruction {
+            side_ref,
+            stat,
+            amount,
+        })
+    };
+    for (move_id, expected) in [
+        (Choices::DOUBLETEAM, vec![boost(user, evasion, 1)]),
+        (
+            Choices::MINIMIZE,
+            vec![
+                boost(user, evasion, if cfg!(feature = "gen4") { 1 } else { 2 }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: user,
+                    volatile_status: PokemonVolatileStatus::MINIMIZE,
+                }),
+            ],
+        ),
+        (
+            Choices::SWEETSCENT,
+            vec![boost(
+                foe,
+                evasion,
+                if cfg!(any(feature = "gen4", feature = "gen5")) {
+                    -1
+                } else {
+                    -2
+                },
+            )],
+        ),
+        (Choices::DEFOG, vec![boost(foe, evasion, -1)]),
+    ] {
+        let mut state = State::default();
+        assert_eq!(
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, move_id, Choices::SPLASH),
+            with_miss(100.0, expected),
+            "{move_id:?}",
+        );
+    }
+
+    let mut state = State::default();
+    state.side_one.attack_boost = 6;
+    state.side_one.defense_boost = 6;
+    state.side_one.special_attack_boost = 6;
+    state.side_one.special_defense_boost = 6;
+    state.side_one.speed_boost = 6;
+    state.side_one.evasion_boost = 5;
+    assert_eq!(
+        set_moves_on_pkmn_and_call_generate_instructions(
+            &mut state,
+            Choices::ACUPRESSURE,
+            Choices::SPLASH,
+        ),
+        vec![
+            StateInstructions {
+                percentage: 50.0,
+                instruction_list: vec![boost(user, accuracy, 2)],
+            },
+            StateInstructions {
+                percentage: 50.0,
+                instruction_list: vec![boost(user, evasion, 1)],
+            },
+        ],
+    );
+}
+
+#[test]
+fn accuracy_modifiers_use_showdown_rounding() {
+    for (move_id, ability, item, stage, probability) in [
+        (
+            Choices::HYDROPUMP,
+            Abilities::NONE,
+            Items::WIDELENS,
+            0,
+            88.0,
+        ),
+        (
+            Choices::SLEEPPOWDER,
+            Abilities::COMPOUNDEYES,
+            Items::NONE,
+            0,
+            if cfg!(feature = "gen4") { 97.0 } else { 98.0 },
+        ),
+        (
+            Choices::AIRSLASH,
+            Abilities::NONE,
+            Items::NONE,
+            -1,
+            if cfg!(feature = "gen4") { 72.0 } else { 71.0 },
+        ),
+        (
+            Choices::WILLOWISP,
+            Abilities::NONE,
+            Items::NONE,
+            -1,
+            if cfg!(feature = "gen4") {
+                57.0
+            } else if cfg!(feature = "gen5") {
+                56.0
+            } else {
+                63.0
+            },
+        ),
+    ] {
+        let mut state = State::default();
+        let unmodified =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, move_id, Choices::SPLASH);
+        state.side_one.get_active().ability = ability;
+        state.side_one.get_active().item = item;
+        state.side_one.accuracy_boost = stage;
+        let actual =
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, move_id, Choices::SPLASH);
+        assert!(
+            (actual[0].percentage - (100.0 - probability)).abs() < 0.001,
+            "{:?}",
+            move_id
+        );
+        assert_eq!(
+            actual
+                .iter()
+                .skip(1)
+                .map(|branch| &branch.instruction_list)
+                .collect::<Vec<_>>(),
+            unmodified
+                .iter()
+                .skip(1)
+                .map(|branch| &branch.instruction_list)
+                .collect::<Vec<_>>(),
+            "{move_id:?}",
+        );
+    }
+}
+
+#[test]
 fn guaranteed_accuracy_ignores_singles_accuracy_drops() {
     for (attack, reply) in [
         (Choices::SWORDSDANCE, Choices::SPLASH),
@@ -17748,10 +17929,63 @@ fn weather_accuracy_bypasses_stages_until_weather_is_suppressed() {
         assert_eq!(turn(&mut state), expected, "{attack:?}");
 
         state.side_two.get_active().ability = Abilities::CLOUDNINE;
+        let hit = if cfg!(feature = "gen4") { 53.0 } else { 52.0 };
         assert!(
-            (damage_probability(&turn(&mut state)) - 52.5).abs() < 0.0001,
+            (damage_probability(&turn(&mut state)) - hit).abs() < 0.0001,
             "{:?}",
             attack
+        );
+    }
+}
+
+#[test]
+fn defog_only_drops_evasion_through_substitute_with_effective_infiltrator() {
+    for (ability, suppressed) in [
+        (Abilities::NONE, false),
+        (Abilities::INFILTRATOR, false),
+        (Abilities::INFILTRATOR, true),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = ability;
+        if suppressed {
+            state
+                .side_one
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::GASTROACID);
+        }
+        state
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::SUBSTITUTE);
+        state.side_two.substitute_health = 20;
+        state.side_two.side_conditions.stealth_rock = 1;
+
+        let mut expected = Vec::new();
+        if ability == Abilities::INFILTRATOR
+            && !suppressed
+            && !cfg!(any(feature = "gen4", feature = "gen5"))
+        {
+            expected.push(Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideTwo,
+                stat: PokemonBoostableStat::Evasion,
+                amount: -1,
+            }));
+        }
+        expected.push(Instruction::ChangeSideCondition(
+            ChangeSideConditionInstruction {
+                side_ref: SideReference::SideTwo,
+                side_condition: PokemonSideCondition::Stealthrock,
+                amount: -1,
+            },
+        ));
+        assert_eq!(
+            set_moves_on_pkmn_and_call_generate_instructions(
+                &mut state,
+                Choices::DEFOG,
+                Choices::SPLASH,
+            ),
+            with_miss(100.0, expected),
+            "{ability:?}, suppressed: {suppressed}",
         );
     }
 }
@@ -17789,13 +18023,56 @@ fn absorption_checks_accuracy_only_in_gen4() {
         state.side_two.get_active().ability = ability;
         state.side_two.get_active().hp = 50;
         let hit_chance = if cfg!(feature = "gen4") {
-            100.0 * ((MOVES[&attack].accuracy / 100.0) * 0.75)
+            (MOVES[&attack].accuracy * 0.75).ceil()
         } else {
             100.0
         };
+        let mut expected = with_miss(hit_chance, vec![effect]);
+        expected.last_mut().unwrap().percentage = hit_chance / 100.0 * 100.0;
         assert_eq!(
             set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, Choices::SPLASH),
-            with_miss(hit_chance, vec![effect]),
+            expected,
+            "{attack:?} against {ability:?}",
+        );
+    }
+
+    for (attack, ability, effect) in [
+        (
+            Choices::FIREPUNCH,
+            Abilities::FLASHFIRE,
+            Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                side_ref: SideReference::SideTwo,
+                volatile_status: PokemonVolatileStatus::FLASHFIRE,
+            }),
+        ),
+        (
+            Choices::WATERFALL,
+            Abilities::DRYSKIN,
+            Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideTwo,
+                heal_amount: 25,
+            }),
+        ),
+        (
+            Choices::THUNDERPUNCH,
+            Abilities::MOTORDRIVE,
+            Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideTwo,
+                stat: PokemonBoostableStat::Speed,
+                amount: 1,
+            }),
+        ),
+    ] {
+        let mut state = State::default();
+        state.side_one.get_active().ability = Abilities::HUSTLE;
+        state.side_two.get_active().ability = ability;
+        state.side_two.get_active().hp = 50;
+        assert_eq!(
+            set_moves_on_pkmn_and_call_generate_instructions(&mut state, attack, Choices::SPLASH),
+            with_miss(
+                if cfg!(feature = "gen4") { 80.0 } else { 100.0 },
+                vec![effect],
+            ),
             "{attack:?} against {ability:?}",
         );
     }
@@ -17869,7 +18146,12 @@ fn charging_bypasses_accuracy_but_release_checks_it() {
         );
         state.apply_instructions(&charge);
 
-        let hit = (MOVES[&attack].accuracy / 100.0) * 0.75;
+        let threshold = MOVES[&attack].accuracy * 0.75;
+        let hit = if cfg!(feature = "gen4") {
+            threshold.ceil()
+        } else {
+            threshold.trunc()
+        } / 100.0;
         let release = Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
             side_ref: SideReference::SideOne,
             volatile_status,
@@ -17900,8 +18182,10 @@ fn charging_bypasses_accuracy_but_release_checks_it() {
 }
 
 fn poison_toxic_hit_chance(stage_multiplier: f32) -> f32 {
-    if cfg!(any(feature = "gen4", feature = "gen5")) {
-        100.0 * ((MOVES[&Choices::TOXIC].accuracy / 100.0) * stage_multiplier)
+    if cfg!(feature = "gen4") {
+        (MOVES[&Choices::TOXIC].accuracy * stage_multiplier).ceil()
+    } else if cfg!(feature = "gen5") {
+        (MOVES[&Choices::TOXIC].accuracy * stage_multiplier).trunc()
     } else {
         100.0
     }
@@ -19108,11 +19392,11 @@ fn test_population_bomb_with_widelens() {
 
     let expected_instructions = vec![
         StateInstructions {
-            percentage: 10.000002,
+            percentage: 100.0 * (1.0 - 0.99),
             instruction_list: vec![],
         },
         StateInstructions {
-            percentage: 90.0,
+            percentage: 99.0,
             instruction_list: vec![
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,

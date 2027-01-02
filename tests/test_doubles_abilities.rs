@@ -3,11 +3,11 @@
 use poke_engine::choices::{Choices, MoveTarget, MOVES};
 use poke_engine::decision::{generate_instructions_from_side_actions, get_all_side_options};
 use poke_engine::engine::abilities::{
-    ability_after_damage_hit, ability_before_move, ability_end_of_turn,
-    ability_end_of_turn_branches, ability_on_ally_use_item, ability_on_faint,
-    ability_on_side_condition_start, ability_on_switch_in, ability_on_switch_in_at_branches,
-    ability_on_switch_in_branches, ability_on_switch_out, absorbs_type_with_spa_boost,
-    collect_dancer_activations, extra_pressure_pp, foe_has_unnerve, is_commanded, is_commanding,
+    ability_after_damage_hit, ability_end_of_turn, ability_end_of_turn_branches,
+    ability_on_ally_use_item, ability_on_faint, ability_on_side_condition_start,
+    ability_on_switch_in, ability_on_switch_in_at_branches, ability_on_switch_in_branches,
+    ability_on_switch_out, absorbs_type_with_spa_boost, collect_dancer_activations,
+    extra_pressure_pp, foe_has_unnerve, is_commanded, is_commanding,
     lightning_rod_or_storm_drain_absorbs, neutralizing_gas_active, order_up_boost_stat,
     side_has_aroma_veil, veil_blocks_volatile, Abilities, DancerActivation, HEALER_CHANCE,
     WEATHER_ABILITY_TURNS,
@@ -1093,44 +1093,44 @@ fn test_victory_star_pressure_lightning_rod_damp_strong_weather_and_cotton_down(
             make_pkmn(PokemonName::SALAMENCE, Abilities::NONE, 200),
         ),
     );
-    let mut rock_slide = MOVES[&Choices::ROCKSLIDE].clone();
-    rock_slide.accuracy = 90.0;
-    let mut ins_vs = StateInstructions::default();
-    ability_before_move(
-        &mut st_vs,
-        &mut rock_slide,
-        &SideReference::SideOne,
-        &mut ins_vs,
-    );
-    let expected_accuracy = 90.0 * 4506.0 / 4096.0;
-    assert!((rock_slide.accuracy - expected_accuracy).abs() < 1e-3);
-    use poke_engine::engine::abilities::ability_modify_attack_being_used;
-    ability_modify_attack_being_used(
-        &st_vs,
-        &mut rock_slide,
-        &MOVES[&Choices::SPLASH],
-        &SideReference::SideOne,
-    );
-    assert!((rock_slide.accuracy - expected_accuracy).abs() < 1e-3);
-    st_vs.side_one.get_active().ability = Abilities::VICTORYSTAR;
-    st_vs.side_one.pokemon[PokemonIndex::P1].ability = Abilities::NONE;
-    let mut own_rock_slide = MOVES[&Choices::ROCKSLIDE].clone();
-    own_rock_slide.accuracy = 90.0;
-    ability_before_move(
-        &mut st_vs,
-        &mut own_rock_slide,
-        &SideReference::SideOne,
-        &mut ins_vs,
-    );
-    assert_eq!(own_rock_slide.accuracy, 90.0);
-    ability_modify_attack_being_used(
-        &st_vs,
-        &mut own_rock_slide,
-        &MOVES[&Choices::SPLASH],
-        &SideReference::SideOne,
-    );
-    assert!((own_rock_slide.accuracy - expected_accuracy).abs() < 1e-3);
-
+    st_vs
+        .side_one
+        .get_active()
+        .replace_move(PokemonMoveIndex::M0, Choices::HYDROPUMP);
+    st_vs.side_one.get_active().moves[&PokemonMoveIndex::M0].pp = 12;
+    let actions = [use_move(SlotTarget::Foe(0)), SlotChoice::NONE];
+    let idle = [SlotChoice::NONE; 2];
+    for (user, partner) in [
+        (Abilities::NONE, Abilities::VICTORYSTAR),
+        (Abilities::VICTORYSTAR, Abilities::NONE),
+    ] {
+        st_vs.side_one.get_active().ability = user;
+        st_vs.side_one.pokemon[PokemonIndex::P1].ability = partner;
+        let before = st_vs.serialize();
+        let branches = generate_instructions_from_side_actions(&mut st_vs, &actions, &idle, false);
+        assert_eq!(st_vs.serialize(), before);
+        assert_eq!(branches.len(), 2);
+        let hit = branches
+            .iter()
+            .find(|branch| {
+                branch.instruction_list.iter().any(|instruction| {
+                    matches!(
+                        instruction,
+                        Instruction::Damage(DamageInstruction {
+                            side_ref: SideReference::SideTwo,
+                            ..
+                        })
+                    )
+                })
+            })
+            .unwrap();
+        assert_eq!(hit.percentage, 88.0);
+        for branch in branches {
+            st_vs.apply_instructions(&branch.instruction_list);
+            assert_round_trip(&mut st_vs, &before, &branch);
+            st_vs.reverse_instructions(&branch.instruction_list);
+        }
+    }
     let st_pr = make_state(
         make_side(
             make_pkmn(PokemonName::CHARIZARD, Abilities::NONE, 200),

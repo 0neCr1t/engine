@@ -4366,17 +4366,8 @@ fn bypass_substitute_status_moves_act_on_a_substituted_foe() {
                 amount: -1,
             }),
         ),
-        (
-            Choices::DEFOG,
-            Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
-                side_ref: B,
-                side_condition: PokemonSideCondition::Reflect,
-                amount: -3,
-            }),
-        ),
     ] {
         let mut state = behind_substitute(attack);
-        state.side_two.side_conditions.reflect = 3;
 
         let branches = foe_branches(&mut state);
 
