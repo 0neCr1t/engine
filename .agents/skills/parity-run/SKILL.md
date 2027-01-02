@@ -1,9 +1,16 @@
 ---
 name: parity-run
-description: Write a prompt for the orquestador skill that plays a very large number of battles with the parity comparator, has small models review the differences and opens the new verified bugs as issues. Use with /parity-run or when asked for a massive, long or overnight parity run against Pokémon Showdown.
+description: Write a prompt for the orquestador skill that hunts for unknown bugs, playing hundreds of thousands of battles against Pokémon Showdown while small models review the differences, and opens the new verified ones as issues. Use only with /parity-run or when the user asks for that massive search. Not for checking a fix, a branch or a pull request with the comparator, which .agents/parity.md covers.
 ---
 
 # Massive parity run
+
+This is a search for differences that nobody knows yet, over hundreds of
+thousands of random battles of `main`. It takes hours and fixes nothing.
+
+Do not use it while fixing an issue or reviewing a change. To reproduce a case,
+run the fixed suite or compare 1,000 battles before and after a change, follow
+[.agents/parity.md](../../parity.md) and run the comparator directly.
 
 Deliver one prompt, ready to paste in another session, that starts with
 `/orquestador`. Do not run the comparator, launch agents, open issues or write

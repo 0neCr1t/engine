@@ -12,9 +12,10 @@ use super::abilities::{
 #[cfg(feature = "doubles")]
 use super::abilities::{
     ability_before_doubles_move, ability_before_doubles_recipient, ability_end_of_turn_branches,
-    ability_on_faint, ability_on_switch_in_at_branches, ability_opportunist_on_boosts,
-    any_active_has_ability, effective_ability_at, effective_move_user_ability, foe_has_unnerve,
-    sheer_force_eligible, slot_volatiles, trace_candidates,
+    ability_on_faint_with_entry_order, ability_on_switch_in_at_branches,
+    ability_opportunist_on_boosts, any_active_has_ability, effective_ability_at,
+    effective_move_user_ability, foe_has_unnerve, sheer_force_eligible, slot_volatiles,
+    trace_candidates,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -317,6 +318,12 @@ pub(crate) fn install_switch(
     let doubles_battle = is_doubles_state(state);
     #[cfg(not(feature = "doubles"))]
     let doubles_battle = false;
+    let gas_switching_out = doubles_battle
+        && state
+            .get_side_immutable(&switching_side_ref)
+            .get_active_immutable()
+            .ability
+            == Abilities::NEUTRALIZINGGAS;
     if !doubles_battle {
         neutralizing_gas_switches_out(state, switching_side_ref, incoming_instructions);
     }
@@ -447,6 +454,9 @@ pub(crate) fn install_switch(
             .remove(&PokemonVolatileStatus::TRAPPED);
     }
 
+    if gas_switching_out {
+        ability_on_switch_out(state, &switching_side_ref, incoming_instructions);
+    }
     state.re_enable_disabled_moves(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
@@ -499,7 +509,9 @@ pub(crate) fn install_switch(
         }
     }
 
-    ability_on_switch_out(state, &switching_side_ref, incoming_instructions);
+    if !gas_switching_out {
+        ability_on_switch_out(state, &switching_side_ref, incoming_instructions);
+    }
 
     let switch_instruction = Instruction::Switch(SwitchInstruction {
         side_ref: switching_side_ref,
@@ -836,10 +848,54 @@ fn switch_in_ability_priority(ability: Abilities) -> i8 {
 }
 
 #[cfg(feature = "doubles")]
+pub(super) fn activate_entry_terrain_seeds(
+    state: &mut State,
+    branch: &mut StateInstructions,
+    order: &[BattlePosition],
+) {
+    let active = state.live_active_positions();
+    let holders = order.iter().filter(|pos| active.contains(pos));
+    for holder in holders.chain(active.iter().filter(|pos| !order.contains(pos))) {
+        focused(state, branch, holder, |state, ins| {
+            activate_focused_terrain_seed(state, holder.side, ins);
+        });
+    }
+}
+
+#[cfg(feature = "doubles")]
+fn entry_ability_branches(
+    state: &mut State,
+    position: &BattlePosition,
+    base: &StateInstructions,
+    entry_order: Option<&[BattlePosition]>,
+) -> Vec<StateInstructions> {
+    let mut outcomes = ability_on_switch_in_at_branches(state, position, base);
+    if let Some(order) = entry_order {
+        let start = base.instruction_list.len();
+        for outcome in &mut outcomes {
+            if outcome.instruction_list[start..]
+                .iter()
+                .any(|ins| matches!(ins, Instruction::ChangeTerrain(_)))
+            {
+                for instruction in &outcome.instruction_list[start..] {
+                    state.apply_one_instruction(instruction);
+                }
+                activate_entry_terrain_seeds(state, outcome, order);
+                for instruction in outcome.instruction_list[start..].iter().rev() {
+                    state.reverse_one_instruction(instruction);
+                }
+            }
+        }
+    }
+    outcomes
+}
+
+#[cfg(feature = "doubles")]
 pub(crate) fn retry_trace(
     state: &mut State,
     positions: &[BattlePosition],
     branches: Vec<StateInstructions>,
+    entry_order: Option<&[BattlePosition]>,
 ) -> Vec<StateInstructions> {
     if positions.is_empty() {
         return branches;
@@ -876,7 +932,7 @@ pub(crate) fn retry_trace(
                     .flat_map(|branch| {
                         state.apply_instructions(&branch.instruction_list);
                         let copied = (!trace_candidates(state, position).is_empty())
-                            .then(|| ability_on_switch_in_at_branches(state, position, &branch));
+                            .then(|| entry_ability_branches(state, position, &branch, entry_order));
                         state.reverse_instructions(&branch.instruction_list);
                         copied.unwrap_or_else(|| vec![branch])
                     })
@@ -895,9 +951,10 @@ pub(crate) fn settle_trace(
     state: &mut State,
     positions: &[BattlePosition],
     branches: Vec<StateInstructions>,
+    entry_order: Option<&[BattlePosition]>,
 ) -> Vec<StateInstructions> {
     positions.iter().fold(branches, |branches, _| {
-        retry_trace(state, positions, branches)
+        retry_trace(state, positions, branches, entry_order)
     })
 }
 
@@ -951,7 +1008,8 @@ pub(crate) fn generate_doubles_switch_in(
             percentage: weight,
             ..base.clone()
         };
-        let mut order_branches = retry_trace(state, &waiting_trace_users, vec![start]);
+        let mut order_branches =
+            retry_trace(state, &waiting_trace_users, vec![start], Some(&order));
         for &priority in SWITCH_IN_PRIORITIES {
             for position in &order {
                 let mut next = Vec::new();
@@ -959,17 +1017,20 @@ pub(crate) fn generate_doubles_switch_in(
                 for mut branch in order_branches {
                     state.apply_instructions(&branch.instruction_list);
                     if entered && hazards && priority == 0 && !cfg!(feature = "gen4") {
-                        doubles_entry_hazards(state, position, &mut branch);
+                        doubles_entry_hazards(state, position, &mut branch, &order);
                     }
                     let mut outcomes = if entered
                         && state.active_at(position).is_some()
                         && ability_priorities[position_index(position)] == priority
                     {
-                        ability_on_switch_in_at_branches(state, position, &branch)
+                        entry_ability_branches(state, position, &branch, Some(&order))
                     } else {
                         Vec::new()
                     };
-                    let try_entry_item = priority == -1 && state.active_at(position).is_some();
+                    let try_entry_item = priority == -1
+                        && state
+                            .active_at(position)
+                            .is_some_and(|pokemon| entered || pokemon.item == Items::WHITEHERB);
                     if try_entry_item && outcomes.is_empty() {
                         focused(state, &mut branch, position, |state, ins| {
                             doubles_entry_item(state, &position.side, ins);
@@ -1014,7 +1075,7 @@ pub(crate) fn generate_doubles_switch_in(
                 order_branches = next;
             }
         }
-        for mut branch in settle_trace(state, &trace_users, order_branches) {
+        for mut branch in settle_trace(state, &trace_users, order_branches, Some(&order)) {
             state.apply_instructions(&branch.instruction_list);
             for position in &order {
                 if state.active_at(position).is_some() {
@@ -1085,6 +1146,7 @@ pub(crate) fn doubles_entry_hazards(
     state: &mut State,
     position: &BattlePosition,
     ins: &mut StateInstructions,
+    entry_order: &[BattlePosition],
 ) {
     let was_alive = state.active_at(position).is_some();
     let side_ref = position.side;
@@ -1159,7 +1221,7 @@ pub(crate) fn doubles_entry_hazards(
         });
     }
     if was_alive && state.active_at(position).is_none() {
-        doubles_on_faint(state, position, ins);
+        doubles_on_faint(state, position, ins, Some(entry_order));
     }
 }
 
@@ -7946,6 +8008,7 @@ pub(crate) fn doubles_on_faint(
     state: &mut State,
     position: &BattlePosition,
     ins: &mut StateInstructions,
+    entry_order: Option<&[BattlePosition]>,
 ) {
     if let Some(index) = state
         .get_side_immutable(&position.side)
@@ -7954,7 +8017,7 @@ pub(crate) fn doubles_on_faint(
         clear_linked_residuals(state, roster_source_code(position.side, index), ins);
     }
     set_doubles_force_switch(state, position, false, ins);
-    ability_on_faint(state, position, ins);
+    ability_on_faint_with_entry_order(state, position, ins, entry_order);
     if !cfg!(feature = "gen4")
         && state.side_one.visible_alive_pkmn() == 0
         && state.side_two.visible_alive_pkmn() == 0
@@ -8227,7 +8290,7 @@ pub(crate) fn doubles_after_action(
     for (position, index) in fainted {
         let side = state.get_side_immutable(&position.side);
         if side.active_index_of(position.slot) == Some(index) && side.pokemon[index].hp <= 0 {
-            doubles_on_faint(state, &position, ins);
+            doubles_on_faint(state, &position, ins, None);
         }
     }
     doubles_emergency_exit(state, &original_hp, sheer_force, ins);
@@ -8445,7 +8508,13 @@ fn expire_weather(state: &mut State, ins: &mut StateInstructions) {
 
 #[cfg(feature = "doubles")]
 fn expire_terrain(state: &mut State, ins: &mut StateInstructions) {
-    decrement_terrain(state, ins, RESIDUAL_SIDES);
+    if !ins
+        .instruction_list
+        .iter()
+        .any(|instruction| matches!(instruction, Instruction::ChangeTerrain(_)))
+    {
+        decrement_terrain(state, ins, RESIDUAL_SIDES);
+    }
 }
 
 #[inline(always)]
@@ -8943,7 +9012,7 @@ fn run_residual_slot(
             slot: index % 2,
         };
         if hp > 0 && state.active_at(&target).is_none() {
-            doubles_on_faint(state, &target, &mut base);
+            doubles_on_faint(state, &target, &mut base, None);
         }
     }
     state.reverse_instructions(&base.instruction_list);
