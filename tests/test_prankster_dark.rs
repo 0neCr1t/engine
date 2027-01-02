@@ -890,11 +890,13 @@ mod doubles {
                 100.0,
                 vec![
                     spent_pp(SideOne),
+                    Instruction::SwapSlots(SideTwo),
                     Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
                         side_ref: SideOne,
                         side_condition: PokemonSideCondition::Stealthrock,
                         amount: 1,
                     }),
+                    Instruction::SwapSlots(SideTwo),
                 ],
             )],
             "slot 1 magic bounce",

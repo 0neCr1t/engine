@@ -283,20 +283,25 @@ macro_rules! define_items {
     } };
     (@items $($item:ident),+ $(,)?) => {
         #[cfg(not(feature = "doubles"))]
-        crate::define_enum_with_from_str! {
-            #[repr(u8)]
-            #[derive(Debug, PartialEq, Clone, Copy)]
-            Items { $($item),+ },
-            default = UNKNOWNITEM
+        define_items! {
+            @champions $($item),+, EJECTBUTTON, MENTALHERB, MIRRORHERB, QUICKCLAW, REDCARD
         }
         #[cfg(feature = "doubles")]
         define_items! {
-            @doubles $($item),+,
+            @champions $($item),+,
             ABILITYSHIELD, EJECTBUTTON, EJECTPACK, MENTALHERB, MIRRORHERB,
             QUICKCLAW, REDCARD, ROOMSERVICE, SAFETYGOGGLES
         }
     };
-    (@doubles $($item:ident),+) => {
+    (@champions $($item:ident),+) => {
+        define_items! {
+            @storage $($item),+,
+            LEEK, BIGROOT, BINDINGBAND, BRIGHTPOWDER, DAMPROCK, FOCUSBAND,
+            HEATROCK, ICYROCK, KINGSROCK, LEPPABERRY, LIGHTCLAY, METRONOME,
+            ORANBERRY, PERSIMBERRY, SCOPELENS, SMOOTHROCK, TERRAINEXTENDER, ZOOMLENS
+        }
+    };
+    (@storage $($item:ident),+) => {
         mod item_ids {
             crate::define_enum_with_from_str! {
                 #[repr(u16)]
@@ -313,7 +318,7 @@ macro_rules! define_items {
         impl Items {
             $(pub const $item: Self = Self((ItemId::$item as u16).to_le_bytes());)+
 
-            #[cfg(test)]
+            #[cfg(all(test, feature = "doubles"))]
             pub(super) const ALL: &[Self] = &[$(Self::$item),+];
 
             pub fn try_from_str(input: &str) -> Option<Self> {
@@ -362,6 +367,21 @@ impl Items {
             Items::CHOICEBAND | Items::CHOICESPECS | Items::CHOICESCARF
         )
     }
+}
+
+pub(super) fn focused_has_item(state: &State, side_ref: SideReference, item: Items) -> bool {
+    let side = state.get_side_immutable(&side_ref);
+    if side.get_active_immutable().item != item {
+        return false;
+    }
+    #[cfg(feature = "doubles")]
+    if is_doubles_state(state) {
+        return doubles::focused_item_active(state, side_ref);
+    }
+    !side
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::EMBARGO)
+        && survival_ability(state, side_ref) != Abilities::KLUTZ
 }
 
 #[cfg(feature = "doubles")]
