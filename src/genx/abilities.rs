@@ -4936,7 +4936,13 @@ pub(crate) fn dark_type_blocks_prankster(
 }
 
 fn absorb_attack(choice: &mut Choice) {
+    let accuracy = choice.accuracy;
     choice.remove_all_effects();
+    choice.accuracy = if cfg!(feature = "gen4") {
+        accuracy
+    } else {
+        f32::INFINITY
+    };
     choice.prankster_boosted = false;
 }
 
@@ -5163,7 +5169,7 @@ pub fn ability_modify_attack_being_used(
                 attacker_choice.move_type = PokemonType::WATER;
             }
         }
-        Abilities::NOGUARD => attacker_choice.accuracy = 100.0,
+        Abilities::NOGUARD => attacker_choice.accuracy = f32::INFINITY,
         Abilities::TORRENT if !is_doubles => {
             if attacker_choice.move_type == PokemonType::WATER
                 && attacking_pkmn.hp <= attacking_pkmn.maxhp / 3
@@ -5380,7 +5386,9 @@ pub fn ability_modify_attack_being_used(
                 if !is_doubles {
                     attacker_choice.base_power *= 1.5;
                 }
-                attacker_choice.accuracy *= 0.80
+                if attacker_choice.accuracy.is_finite() {
+                    attacker_choice.accuracy *= 0.80;
+                }
             }
         }
         Abilities::POISONTOUCH => {
@@ -5552,7 +5560,6 @@ pub fn ability_modify_attack_against(
         Abilities::LIGHTNINGROD => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
                 absorb_attack(attacker_choice);
-                attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
                     boosts: StatBoosts {
@@ -5666,7 +5673,6 @@ pub fn ability_modify_attack_against(
         Abilities::SAPSIPPER => {
             if attacker_choice.move_type == PokemonType::GRASS {
                 absorb_attack(attacker_choice);
-                attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
                     boosts: StatBoosts {
@@ -5689,7 +5695,7 @@ pub fn ability_modify_attack_against(
             }
         }
         Abilities::NOGUARD => {
-            attacker_choice.accuracy = 100.0;
+            attacker_choice.accuracy = f32::INFINITY;
         }
         Abilities::MARVELSCALE if !is_doubles => {
             if target_pkmn.status != PokemonStatus::NONE && targets_defense(attacker_choice) {
@@ -5751,7 +5757,6 @@ pub fn ability_modify_attack_against(
         Abilities::MOTORDRIVE => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
                 absorb_attack(attacker_choice);
-                attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
                     boosts: StatBoosts {
@@ -5771,7 +5776,6 @@ pub fn ability_modify_attack_against(
         Abilities::WINDRIDER => {
             if attacker_choice.flags.wind {
                 absorb_attack(attacker_choice);
-                attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
                     boosts: StatBoosts {
@@ -5818,7 +5822,10 @@ pub fn ability_modify_attack_against(
             }
         }
         Abilities::WONDERSKIN => {
-            if attacker_choice.category == MoveCategory::Status && attacker_choice.accuracy > 50.0 {
+            if attacker_choice.category == MoveCategory::Status
+                && attacker_choice.accuracy.is_finite()
+                && attacker_choice.accuracy > 50.0
+            {
                 attacker_choice.accuracy = 50.0;
             }
         }
@@ -5921,7 +5928,6 @@ pub fn ability_modify_attack_against(
         Abilities::STORMDRAIN => {
             if attacker_choice.move_type == PokemonType::WATER {
                 absorb_attack(attacker_choice);
-                attacker_choice.accuracy = 100.0;
                 attacker_choice.target = MoveTarget::Opponent;
                 attacker_choice.boost = Some(Boost {
                     boosts: StatBoosts {
@@ -6030,7 +6036,6 @@ pub fn ability_modify_attack_against(
         Abilities::VOLTABSORB => {
             if attacker_choice.move_type == PokemonType::ELECTRIC {
                 absorb_attack(attacker_choice);
-                attacker_choice.accuracy = 100.0;
                 attacker_choice.base_power = 0.0;
                 attacker_choice.heal = Some(Heal {
                     target: MoveTarget::Opponent,

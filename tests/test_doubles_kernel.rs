@@ -9,6 +9,8 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, SlotChoice, SlotTarget, Weather,
 };
+#[cfg(feature = "champions")]
+use poke_engine::instruction::HealInstruction;
 use poke_engine::instruction::{
     ChangeStatusInstruction, DamageInstruction, DecrementPPInstruction,
     DecrementRestTurnsInstruction, Instruction, StateInstructions,
@@ -130,6 +132,120 @@ fn damage_positions(branch: &StateInstructions) -> Vec<(SideReference, usize, i1
         }
     }
     hits
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn kowtow_cleave_ignores_evasion_in_either_foe_slot() {
+    for (actor, target) in [(0, 1), (1, 0)] {
+        let mut state = battle();
+        set_move(&mut state, A, [P0, P1][actor], Choices::KOWTOWCLEAVE);
+        let mut actions = [PASS; 2];
+        actions[actor] = action(SlotTarget::Foe(target));
+        let expected = simulate(&mut state, actions, [PASS; 2], false);
+        assert_eq!(expected.len(), 1);
+        assert_eq!(expected[0].percentage, 100.0);
+        assert!(matches!(
+            &damage_positions(&expected[0])[..],
+            [(B, slot, 1..)] if *slot == target
+        ));
+
+        for stage in [1, 6] {
+            if target == 0 {
+                state.side_two.evasion_boost = stage;
+            } else {
+                state.side_two.slot_b.as_mut().unwrap().evasion_boost = stage;
+            }
+            assert_eq!(simulate(&mut state, actions, [PASS; 2], false), expected);
+        }
+    }
+}
+
+#[test]
+fn support_moves_ignore_accuracy_drops_in_the_second_slot() {
+    for attack in [
+        Choices::SWORDSDANCE,
+        Choices::FOLLOWME,
+        Choices::SAFEGUARD,
+        Choices::REFLECT,
+        Choices::LIGHTSCREEN,
+        Choices::STEALTHROCK,
+        Choices::TAILWIND,
+        Choices::WISH,
+        Choices::RAINDANCE,
+        Choices::SUNNYDAY,
+        Choices::SANDSTORM,
+        Choices::HAIL,
+        Choices::SNOWSCAPE,
+    ] {
+        let mut state = battle();
+        set_move(&mut state, A, P1, attack);
+        let actions = [PASS, SPREAD];
+        let expected = simulate(&mut state, actions, [PASS; 2], false);
+        assert_eq!(expected.len(), 1, "{attack:?}");
+        assert_eq!(expected[0].percentage, 100.0, "{attack:?}");
+        assert!(
+            expected[0].instruction_list.iter().any(|instruction| {
+                !matches!(
+                    instruction,
+                    Instruction::SwapSlots(_)
+                        | Instruction::DecrementPP(_)
+                        | Instruction::SetLastUsedMove(_)
+                )
+            }),
+            "{:?}",
+            attack
+        );
+
+        state.side_one.slot_b.as_mut().unwrap().accuracy_boost = -1;
+        assert_eq!(
+            simulate(&mut state, actions, [PASS; 2], false),
+            expected,
+            "{attack:?}"
+        );
+    }
+}
+
+#[cfg(feature = "champions")]
+#[test]
+fn allied_absorption_bypasses_accuracy_while_ability_shield_is_active() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::WATERGUN);
+    state.side_one.pokemon[P0].ability = Abilities::WATERABSORB;
+    state.side_one.pokemon[P0].hp = 150;
+    state.side_one.pokemon[P0].item = Items::ABILITYSHIELD;
+    state.side_one.slot_b.as_mut().unwrap().accuracy_boost = -1;
+    state.side_two.pokemon[P1].ability = Abilities::NEUTRALIZINGGAS;
+    let choices = [PASS, action(SlotTarget::Own(0))];
+    let active = simulate(&mut state, choices, [PASS; 2], false);
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].percentage, 100.0);
+    assert!(active[0]
+        .instruction_list
+        .contains(&Instruction::Heal(HealInstruction {
+            side_ref: A,
+            heal_amount: 75,
+        })));
+    assert!(damage_positions(&active[0]).is_empty());
+
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::EMBARGO);
+    let suppressed = simulate(&mut state, choices, [PASS; 2], false);
+    assert_eq!(suppressed.len(), 2);
+    for branch in &suppressed {
+        assert!(!branch
+            .instruction_list
+            .iter()
+            .any(|i| matches!(i, Instruction::Heal(_))));
+        let damage = damage_positions(branch);
+        match damage.as_slice() {
+            [] => assert_eq!(branch.percentage, 25.0),
+            [(A, 0, 1..)] => assert_eq!(branch.percentage, 75.0),
+            _ => panic!("unexpected damage positions: {:?}", damage),
+        }
+    }
 }
 
 #[test]

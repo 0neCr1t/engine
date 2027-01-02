@@ -2174,8 +2174,11 @@ pub(crate) fn check_move_hit_or_miss(
     let (attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let attacking_pokemon = attacking_side.get_active_immutable();
 
-    let mut percent_hit =
-        ((choice.accuracy / 100.0) * boosted_accuracy(attacking_side.accuracy_boost)).min(1.0);
+    let mut percent_hit = if choice.accuracy == f32::INFINITY {
+        1.0
+    } else {
+        ((choice.accuracy / 100.0) * boosted_accuracy(attacking_side.accuracy_boost)).min(1.0)
+    };
     if percent_hit > 0.0
         && choice.aims_at_opponent()
         && defending_side
@@ -3407,7 +3410,7 @@ pub(crate) fn generate_doubles_hit(
                     effective_move_user_ability(state, &side_ref),
                 ) == 0.0
                 && !matches!(choice.move_id, Choices::THOUSANDARROWS | Choices::STRUGGLE)));
-    if recipient.targeted {
+    if recipient.targeted && choice.accuracy.is_finite() {
         choice.accuracy /= boosted_accuracy(defender.evasion_boost);
     }
 
@@ -4816,6 +4819,7 @@ fn modify_hit_choice<const STRUGGLE: bool>(
 fn charge_move(choice: &mut Choice, attacking_side: &Side) {
     if starts_charging(choice, attacking_side) {
         choice.remove_all_effects();
+        choice.accuracy = f32::INFINITY;
         choice.volatile_status = Some(VolatileStatus {
             target: MoveTarget::User,
             volatile_status: charge_choice_to_volatile(&choice.move_id),

@@ -1332,9 +1332,6 @@
     "probability: faint by the damage roll": {
       "issue": 500
     },
-    "probability: only in the engine: Aerial Ace: hp": {
-      "issue": null
-    },
     "probability: only in the engine: Air Cutter: action": {
       "issue": null
     },
@@ -1386,16 +1383,7 @@
     "probability: only in the engine: Muddy Water: hp": {
       "issue": null
     },
-    "probability: only in the engine: Muddy Water: mustSwitch": {
-      "issue": null
-    },
-    "probability: only in the engine: Night Daze: hp": {
-      "issue": null
-    },
     "probability: only in the engine: Payback: hp": {
-      "issue": null
-    },
-    "probability: only in the engine: Quiver Dance: boosts": {
       "issue": null
     },
     "probability: only in the engine: Rage Fist: hp": {
@@ -1880,9 +1868,6 @@
     ],
     "pr-0021#3": [
       "probability: faint by the damage roll"
-    ],
-    "pr-0021#5": [
-      "probability: only in the engine: Muddy Water: mustSwitch"
     ],
     "pr-0021#8": [
       "outcome: Fissure: hp"
@@ -2723,8 +2708,7 @@
     ],
     "pr-0064#10": [
       "options: extra target of a charging move",
-      "options: missing target of a charging move",
-      "probability: only in the engine: Aerial Ace: hp"
+      "options: missing target of a charging move"
     ],
     "pr-0064#8": [
       "options: extra target of a charging move",
@@ -4343,10 +4327,6 @@
     ],
     "pr-0146#9": [
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0147#1": [
-      "probability: only in the engine: Night Daze: hp",
-      "probability: only in the engine: Quiver Dance: boosts"
     ],
     "pr-0147#10": [
       "outcome: Mega Evolution: weight"
