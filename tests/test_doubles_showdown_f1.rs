@@ -389,7 +389,8 @@ fn text_commands_reject_targets_and_actions_outside_the_legal_options() {
     };
     let invalid = cli(&serialized, "tackle,0;protect", "none;tackle,0");
     assert_eq!(Some(1), invalid.status.code());
-    assert!(String::from_utf8_lossy(&invalid.stdout).contains("Illegal move choice for side one"));
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("Illegal move choice for side one"));
     assert!(cli(&serialized, "tackle,1;protect", "none;tackle,0")
         .status
         .success());

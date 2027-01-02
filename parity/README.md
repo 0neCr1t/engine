@@ -285,7 +285,7 @@ node parity/src/cli.ts update-baseline --battles parity/suites/pr.json --baselin
 This command generates the fixed suite:
 
 ```bash
-node parity/src/cli.ts generate --out parity/suites/pr.json --count 219 --seed 1 --id-prefix pr --isolate parity/suites/isolated.json
+node parity/src/cli.ts generate --out parity/suites/pr.json --count 200 --seed 1 --id-prefix pr --isolate parity/suites/isolated.json
 ```
 
 It has one battle for each element of [suites/isolated.json](suites/isolated.json),

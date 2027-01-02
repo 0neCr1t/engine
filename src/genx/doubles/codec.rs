@@ -1,5 +1,5 @@
 use super::options::{
-    candidate_targets, category_requires_target, effective_target_category, focused_side,
+    candidate_targets, category_requires_target, choice_target_category, focused_side,
     is_joint_conflict, team_preview_options,
 };
 use super::targets::MoveTargetCategory;
@@ -31,7 +31,7 @@ fn slot_to_string(slot_choice: SlotChoice, side: &Side, slot: usize) -> String {
             let focused = focused_side(side, slot);
             let base = slot_choice.choice.to_string(&focused);
             let active = focused.get_active_immutable();
-            let cat = effective_target_category(active.moves[&mv_index].id, active);
+            let cat = choice_target_category(active.moves[&mv_index].id, &focused);
             if category_requires_target(cat)
                 && matches!(
                     slot_choice.target,
@@ -170,7 +170,7 @@ fn parse_slot(raw: &str, side: &Side, slot: usize) -> Result<SlotChoice, String>
     if move_id == Choices::STRUGGLE {
         return Err(format!("invalid Struggle syntax in slot {}: {}", slot, raw));
     }
-    let cat = effective_target_category(move_id, active);
+    let cat = choice_target_category(move_id, &focused);
     let target = parse_target(target_part, cat, side, slot)?;
     Ok(SlotChoice { choice, target })
 }
@@ -192,7 +192,13 @@ fn parse_target(
     let raw = target_part.ok_or_else(|| format!("missing target for move in slot {}", slot))?;
     let target = SlotTarget::try_deserialize(raw)?;
     let own_ok = match target {
-        SlotTarget::Own(s) => side.slot_alive(s),
+        SlotTarget::Own(s) => {
+            if cat == MoveTargetCategory::AdjacentAlly {
+                side.slot_present(s)
+            } else {
+                side.slot_alive(s)
+            }
+        }
         _ => true,
     };
     if candidates.contains(&target) && own_ok {

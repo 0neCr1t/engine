@@ -4815,3 +4815,429 @@ fn champions_encore_reorders_forced_move_unless_mental_herb_cures_it() {
         assert!(after_ally.side_one.pokemon[P1].hp < 200);
     }
 }
+
+#[test]
+fn magic_bounce_foe_side_checks_first_foe_semi_invulnerability() {
+    for attacker_slot in [0usize, 1usize] {
+        let mut first_semi_invuln = battle();
+        let attacker_pkmn = if attacker_slot == 0 { P0 } else { P1 };
+        set_move(&mut first_semi_invuln, A, attacker_pkmn, Choices::SPIKES);
+        first_semi_invuln
+            .side_two
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::PHANTOMFORCE);
+        first_semi_invuln.side_two.pokemon[P1].ability = Abilities::MAGICBOUNCE;
+        let a_act = if attacker_slot == 0 {
+            [SPREAD, PASS]
+        } else {
+            [PASS, SPREAD]
+        };
+
+        let out = simulate(&mut first_semi_invuln, a_act, [PASS, PASS], false);
+        assert_eq!(out.len(), 1);
+        let expected_side = if cfg!(feature = "gen5") { A } else { B };
+        assert!(out[0]
+            .instruction_list
+            .contains(&Instruction::ChangeSideCondition(
+                ChangeSideConditionInstruction {
+                    side_ref: expected_side,
+                    side_condition: PokemonSideCondition::Spikes,
+                    amount: 1,
+                }
+            )));
+        let after = apply(&first_semi_invuln, &out[0]);
+        assert_eq!(
+            after.side_one.side_conditions.spikes,
+            i8::from(cfg!(feature = "gen5"))
+        );
+        assert_eq!(
+            after.side_two.side_conditions.spikes,
+            i8::from(!cfg!(feature = "gen5"))
+        );
+
+        let mut bearer_semi_invuln = battle();
+        set_move(&mut bearer_semi_invuln, A, attacker_pkmn, Choices::SPIKES);
+        bearer_semi_invuln.side_two.pokemon[P1].ability = Abilities::MAGICBOUNCE;
+        bearer_semi_invuln
+            .side_two
+            .slot_b
+            .as_mut()
+            .unwrap()
+            .volatile_statuses
+            .insert(PokemonVolatileStatus::PHANTOMFORCE);
+
+        let inv_out = simulate(&mut bearer_semi_invuln, a_act, [PASS, PASS], false);
+        assert_eq!(inv_out.len(), 1);
+        assert!(inv_out[0]
+            .instruction_list
+            .contains(&Instruction::ChangeSideCondition(
+                ChangeSideConditionInstruction {
+                    side_ref: A,
+                    side_condition: PokemonSideCondition::Spikes,
+                    amount: 1,
+                }
+            )));
+        let inv_after = apply(&bearer_semi_invuln, &inv_out[0]);
+        assert_eq!(inv_after.side_one.side_conditions.spikes, 1);
+        assert_eq!(inv_after.side_two.side_conditions.spikes, 0);
+    }
+
+    let mut bounce_first = battle();
+    set_move(&mut bounce_first, A, P0, Choices::SPIKES);
+    bounce_first.side_two.pokemon[P0].ability = Abilities::MAGICBOUNCE;
+    bounce_first
+        .side_two
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::PHANTOMFORCE);
+    let ctrl_out = simulate(&mut bounce_first, [SPREAD, PASS], [PASS, PASS], false);
+    assert_eq!(
+        apply(&bounce_first, &ctrl_out[0])
+            .side_one
+            .side_conditions
+            .spikes,
+        1
+    );
+    assert_eq!(
+        apply(&bounce_first, &ctrl_out[0])
+            .side_two
+            .side_conditions
+            .spikes,
+        0
+    );
+}
+
+#[test]
+fn adjacent_ally_moves_spend_pp_and_fail_against_fainted_partner() {
+    for move_id in [
+        Choices::HELPINGHAND,
+        Choices::COACHING,
+        Choices::AROMATICMIST,
+        Choices::DRAGONCHEER,
+        Choices::HOLDHANDS,
+    ] {
+        let mut state = battle();
+        set_move(&mut state, A, P0, move_id);
+        state.side_one.pokemon[P1].hp = 0;
+
+        let out = simulate(
+            &mut state,
+            [action(SlotTarget::Own(1)), PASS],
+            [PASS, PASS],
+            false,
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(
+            out[0].instruction_list,
+            vec![Instruction::DecrementPP(DecrementPPInstruction {
+                side_ref: A,
+                move_index: M0,
+                amount: 1,
+            })]
+        );
+        let after = apply(&state, &out[0]);
+        assert_eq!(after.side_one.pokemon[P0].moves[&M0].pp, 11);
+        assert!(after.side_one.volatile_statuses.is_empty());
+        assert!(after
+            .side_one
+            .slot_b
+            .as_ref()
+            .unwrap()
+            .volatile_statuses
+            .is_empty());
+    }
+}
+
+#[test]
+fn late_flinch_blocks_instruct_and_dancer_and_survives_pause() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].speed = 200;
+    state.side_one.pokemon[P1].speed = 50;
+    state.side_two.pokemon[P0].speed = 150;
+    state.side_two.pokemon[P1].speed = 100;
+    state.side_one.pokemon[P0].defense = 300;
+    state.side_one.pokemon[P0].maxhp = 400;
+    state.side_one.pokemon[P0].hp = 400;
+    set_move(&mut state, A, P0, Choices::SWORDSDANCE);
+    set_move(&mut state, A, P1, Choices::INSTRUCT);
+    set_move(&mut state, B, P0, Choices::IRONHEAD);
+
+    let out = simulate(
+        &mut state,
+        [SPREAD, action(SlotTarget::Own(0))],
+        [action(SlotTarget::Foe(0)), PASS],
+        false,
+    );
+    let expected_flinch = if cfg!(feature = "champions") {
+        20.0
+    } else {
+        30.0
+    };
+    let mut flinch_pct = 0.0f32;
+    let mut repeat_pct = 0.0f32;
+    for branch in &out {
+        let after = apply(&state, branch);
+        assert!(!after
+            .side_one
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::FLINCH));
+        if after.side_one.attack_boost == 2 {
+            assert!(branch
+                .instruction_list
+                .contains(&Instruction::ApplyVolatileStatus(
+                    ApplyVolatileStatusInstruction {
+                        side_ref: A,
+                        volatile_status: PokemonVolatileStatus::FLINCH,
+                    }
+                )));
+            assert!(branch
+                .instruction_list
+                .contains(&Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref: A,
+                        volatile_status: PokemonVolatileStatus::FLINCH,
+                    }
+                )));
+            flinch_pct += branch.percentage;
+        } else {
+            assert_eq!(after.side_one.attack_boost, 4);
+            repeat_pct += branch.percentage;
+        }
+    }
+    assert!(
+        (flinch_pct - expected_flinch).abs() < 0.01,
+        "flinch {}",
+        flinch_pct
+    );
+    assert!(
+        (repeat_pct - (100.0 - expected_flinch)).abs() < 0.01,
+        "repeat {}",
+        repeat_pct
+    );
+
+    let mut inner_focus = state.clone();
+    inner_focus.side_one.pokemon[P0].ability = Abilities::INNERFOCUS;
+    let if_out = simulate(
+        &mut inner_focus,
+        [SPREAD, action(SlotTarget::Own(0))],
+        [action(SlotTarget::Foe(0)), PASS],
+        false,
+    );
+    assert_eq!(if_out.len(), 1);
+    assert_eq!(apply(&inner_focus, &if_out[0]).side_one.attack_boost, 4);
+    assert!(!if_out[0].instruction_list.iter().any(|ins| matches!(
+        ins,
+        Instruction::ApplyVolatileStatus(v) if v.volatile_status == PokemonVolatileStatus::FLINCH
+    )));
+
+    let mut paused = state.clone();
+    set_move(&mut paused, B, P1, Choices::UTURN);
+    paused.side_two.pokemon[P2].hp = 200;
+    paused.side_two.pokemon[P2].maxhp = 200;
+    paused.side_two.pokemon[P2].level = 50;
+    paused.side_two.pokemon[P2].speed = 90;
+    let pause_out = simulate(
+        &mut paused,
+        [SPREAD, action(SlotTarget::Own(0))],
+        [action(SlotTarget::Foe(0)), action(SlotTarget::Foe(1))],
+        false,
+    );
+    let flinched_paused = pause_out
+        .iter()
+        .find(|branch| {
+            apply(&paused, branch)
+                .side_one
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::FLINCH)
+        })
+        .expect("paused branch keeps FLINCH");
+    let mut reloaded =
+        State::try_deserialize(&apply(&paused, flinched_paused).serialize()).unwrap();
+    assert!(reloaded
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::FLINCH));
+    let resumed = simulate(
+        &mut reloaded,
+        [PASS, PASS],
+        [
+            PASS,
+            SlotChoice {
+                choice: MoveChoice::Switch(P2),
+                target: SlotTarget::None,
+            },
+        ],
+        false,
+    );
+    assert_eq!(resumed.len(), 1);
+    let resumed_after = apply(&reloaded, &resumed[0]);
+    assert_eq!(resumed_after.side_one.attack_boost, 2);
+    assert!(!resumed_after
+        .side_one
+        .volatile_statuses
+        .contains(&PokemonVolatileStatus::FLINCH));
+
+    let mut dancer = battle();
+    dancer.side_one.pokemon[P0].speed = 200;
+    dancer.side_two.pokemon[P0].speed = 150;
+    dancer.side_one.pokemon[P1].speed = 100;
+    dancer.side_one.pokemon[P0].defense = 300;
+    dancer.side_one.pokemon[P0].maxhp = 400;
+    dancer.side_one.pokemon[P0].hp = 400;
+    dancer.side_one.pokemon[P0].ability = Abilities::DANCER;
+    set_move(&mut dancer, A, P0, Choices::CALMMIND);
+    set_move(&mut dancer, B, P0, Choices::IRONHEAD);
+    set_move(&mut dancer, A, P1, Choices::SWORDSDANCE);
+    let dancer_out = simulate(
+        &mut dancer,
+        [SPREAD, SPREAD],
+        [action(SlotTarget::Foe(0)), PASS],
+        false,
+    );
+    let mut dancer_flinch_pct = 0.0f32;
+    let mut dancer_copy_pct = 0.0f32;
+    for branch in &dancer_out {
+        let after = apply(&dancer, branch);
+        assert_eq!(after.side_one.special_attack_boost, 1);
+        assert_eq!(after.side_one.slot_b.as_ref().unwrap().attack_boost, 2);
+        assert!(!after
+            .side_one
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::FLINCH));
+        if after.side_one.attack_boost == 0 {
+            dancer_flinch_pct += branch.percentage;
+        } else {
+            assert_eq!(after.side_one.attack_boost, 2);
+            dancer_copy_pct += branch.percentage;
+        }
+    }
+    assert!((dancer_flinch_pct - expected_flinch).abs() < 0.01);
+    assert!((dancer_copy_pct - (100.0 - expected_flinch)).abs() < 0.01);
+
+    let mut no_repeat = battle();
+    no_repeat.side_one.pokemon[P0].speed = 200;
+    no_repeat.side_two.pokemon[P0].speed = 150;
+    no_repeat.side_one.pokemon[P0].defense = 300;
+    no_repeat.side_one.pokemon[P0].maxhp = 400;
+    no_repeat.side_one.pokemon[P0].hp = 400;
+    set_move(&mut no_repeat, A, P0, Choices::SWORDSDANCE);
+    set_move(&mut no_repeat, B, P0, Choices::IRONHEAD);
+    let no_repeat_out = simulate(
+        &mut no_repeat,
+        [SPREAD, PASS],
+        [action(SlotTarget::Foe(0)), PASS],
+        false,
+    );
+    assert_eq!(no_repeat_out.len(), 1);
+    assert!(!no_repeat_out[0]
+        .instruction_list
+        .iter()
+        .any(|ins| matches!(
+            ins,
+            Instruction::ApplyVolatileStatus(v) if v.volatile_status == PokemonVolatileStatus::FLINCH
+        )));
+}
+
+#[test]
+fn magic_bounce_foe_side_ignores_fainted_first_foe_semi_invulnerability() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::SPIKES);
+    set_move(&mut state, B, P0, Choices::FLY);
+    state.side_two.pokemon[P0].hp = 1;
+    state.side_two.pokemon[P0].status = PokemonStatus::POISON;
+    state.side_two.pokemon[P1].ability = Abilities::MAGICBOUNCE;
+
+    let turn_one = simulate(
+        &mut state,
+        [PASS, PASS],
+        [action(SlotTarget::Foe(0)), PASS],
+        false,
+    );
+    assert_eq!(turn_one.len(), 1);
+    let mut turn_two_state = apply(&state, &turn_one[0]);
+    assert_eq!(turn_two_state.side_two.pokemon[P0].hp, 0);
+
+    let turn_two = simulate(&mut turn_two_state, [SPREAD, PASS], [PASS, PASS], false);
+    assert_eq!(turn_two.len(), 1);
+    assert!(turn_two[0]
+        .instruction_list
+        .contains(&Instruction::ChangeSideCondition(
+            ChangeSideConditionInstruction {
+                side_ref: A,
+                side_condition: PokemonSideCondition::Spikes,
+                amount: 1,
+            }
+        )));
+    let after = apply(&turn_two_state, &turn_two[0]);
+    assert_eq!(after.side_one.side_conditions.spikes, 1);
+    assert_eq!(after.side_two.side_conditions.spikes, 0);
+}
+
+#[test]
+fn ally_hit_late_flinch_blocks_foe_instruct() {
+    let mut state = battle();
+    state.side_one.pokemon[P0].speed = 200;
+    state.side_one.pokemon[P1].speed = 150;
+    state.side_two.pokemon[P0].speed = 50;
+    state.side_one.pokemon[P0].defense = 300;
+    state.side_one.pokemon[P0].maxhp = 400;
+    state.side_one.pokemon[P0].hp = 400;
+    set_move(&mut state, A, P0, Choices::SWORDSDANCE);
+    set_move(&mut state, A, P1, Choices::IRONHEAD);
+    set_move(&mut state, B, P0, Choices::INSTRUCT);
+
+    let out = simulate(
+        &mut state,
+        [SPREAD, action(SlotTarget::Own(0))],
+        [action(SlotTarget::Foe(0)), PASS],
+        false,
+    );
+    let expected_flinch = if cfg!(feature = "champions") {
+        20.0
+    } else {
+        30.0
+    };
+    let mut flinch_pct = 0.0f32;
+    let mut repeat_pct = 0.0f32;
+    for branch in &out {
+        let after = apply(&state, branch);
+        assert!(!after
+            .side_one
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::FLINCH));
+        if after.side_one.attack_boost == 2 {
+            assert!(branch
+                .instruction_list
+                .contains(&Instruction::ApplyVolatileStatus(
+                    ApplyVolatileStatusInstruction {
+                        side_ref: A,
+                        volatile_status: PokemonVolatileStatus::FLINCH,
+                    }
+                )));
+            assert!(branch
+                .instruction_list
+                .contains(&Instruction::RemoveVolatileStatus(
+                    RemoveVolatileStatusInstruction {
+                        side_ref: A,
+                        volatile_status: PokemonVolatileStatus::FLINCH,
+                    }
+                )));
+            flinch_pct += branch.percentage;
+        } else {
+            assert_eq!(after.side_one.attack_boost, 4);
+            repeat_pct += branch.percentage;
+        }
+    }
+    assert!(
+        (flinch_pct - expected_flinch).abs() < 0.01,
+        "flinch {}",
+        flinch_pct
+    );
+    assert!(
+        (repeat_pct - (100.0 - expected_flinch)).abs() < 0.01,
+        "repeat {}",
+        repeat_pct
+    );
+}

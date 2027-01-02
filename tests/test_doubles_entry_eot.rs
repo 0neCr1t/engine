@@ -297,6 +297,424 @@ fn gen4_weather_priority_overrides_intimidate_speed() {
     feature = "champions"
 ))]
 #[test]
+fn unchanged_terrain_only_activates_the_entrants_seed() {
+    use poke_engine::instruction::BoostInstruction;
+    use poke_engine::state::PokemonBoostableStat;
+
+    let mut state = battle();
+    state.terrain.terrain_type = Terrain::PSYCHICTERRAIN;
+    state.terrain.turns_remaining = 3;
+    state.side_one.pokemon[PokemonIndex::P1].item = Items::PSYCHICSEED;
+    let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
+    entrant.hp = 160;
+    entrant.ability = Abilities::PSYCHICSURGE;
+    entrant.item = Items::PSYCHICSEED;
+
+    let branches = turn(
+        &mut state,
+        [switch(PokemonIndex::P2), SlotChoice::NONE],
+        PASS,
+    );
+
+    assert_eq!(branches.len(), 1);
+    let effects: Vec<_> = branches[0]
+        .instruction_list
+        .iter()
+        .filter(|i| {
+            matches!(
+                i,
+                Instruction::ChangeTerrain(_) | Instruction::Boost(_) | Instruction::ChangeItem(_)
+            )
+        })
+        .collect();
+    assert_eq!(
+        effects,
+        [
+            &Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideOne,
+                stat: PokemonBoostableStat::SpecialDefense,
+                amount: 1,
+            }),
+            &Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideOne,
+                current_item: Items::PSYCHICSEED,
+                new_item: Items::NONE,
+            }),
+        ]
+    );
+    let after = apply(&state, &branches[0]);
+    assert_eq!(
+        after.side_one.pokemon[PokemonIndex::P1].item,
+        Items::PSYCHICSEED
+    );
+    assert_eq!(
+        after
+            .side_one
+            .slot_b
+            .as_ref()
+            .unwrap()
+            .special_defense_boost,
+        0
+    );
+    assert_eq!(after.side_one.get_active_immutable().item, Items::NONE);
+    assert_eq!(after.side_one.special_defense_boost, 1);
+}
+
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn terrain_seeds_react_to_each_simultaneous_entry_ability() {
+    use poke_engine::instruction::{BoostInstruction, ChangeTerrain};
+    use poke_engine::state::PokemonBoostableStat;
+
+    let mut state = battle();
+    for (side, seed, surge, speed) in [
+        (
+            &mut state.side_one,
+            Items::GRASSYSEED,
+            Abilities::GRASSYSURGE,
+            200,
+        ),
+        (
+            &mut state.side_two,
+            Items::ELECTRICSEED,
+            Abilities::ELECTRICSURGE,
+            50,
+        ),
+    ] {
+        side.pokemon[PokemonIndex::P0].hp = 0;
+        side.pokemon[PokemonIndex::P1].item = seed;
+        let entrant = &mut side.pokemon[PokemonIndex::P2];
+        entrant.hp = 160;
+        entrant.ability = surge;
+        entrant.speed = speed;
+    }
+
+    let replacement = [switch(PokemonIndex::P2), SlotChoice::NONE];
+    let branches = turn(&mut state, replacement, replacement);
+
+    assert_eq!(branches.len(), 1);
+    let effects: Vec<_> = branches[0]
+        .instruction_list
+        .iter()
+        .filter(|i| {
+            matches!(
+                i,
+                Instruction::ChangeTerrain(_) | Instruction::Boost(_) | Instruction::ChangeItem(_)
+            )
+        })
+        .collect();
+    assert_eq!(
+        effects,
+        [
+            &Instruction::ChangeTerrain(ChangeTerrain {
+                new_terrain: Terrain::GRASSYTERRAIN,
+                new_terrain_turns_remaining: 5,
+                previous_terrain: Terrain::NONE,
+                previous_terrain_turns_remaining: 0,
+            }),
+            &Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideOne,
+                stat: PokemonBoostableStat::Defense,
+                amount: 1,
+            }),
+            &Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideOne,
+                current_item: Items::GRASSYSEED,
+                new_item: Items::NONE,
+            }),
+            &Instruction::ChangeTerrain(ChangeTerrain {
+                new_terrain: Terrain::ELECTRICTERRAIN,
+                new_terrain_turns_remaining: 5,
+                previous_terrain: Terrain::GRASSYTERRAIN,
+                previous_terrain_turns_remaining: 5,
+            }),
+            &Instruction::Boost(BoostInstruction {
+                side_ref: SideReference::SideTwo,
+                stat: PokemonBoostableStat::Defense,
+                amount: 1,
+            }),
+            &Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideTwo,
+                current_item: Items::ELECTRICSEED,
+                new_item: Items::NONE,
+            }),
+        ]
+    );
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.terrain.terrain_type, Terrain::ELECTRICTERRAIN);
+    for side in [after.side_one, after.side_two] {
+        assert_eq!(side.pokemon[PokemonIndex::P1].item, Items::NONE);
+        assert_eq!(side.slot_b.unwrap().defense_boost, 1);
+    }
+}
+
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn terrain_seed_reacts_when_neutralizing_gas_switches_out() {
+    use poke_engine::instruction::{BoostInstruction, ChangeTerrain};
+    use poke_engine::state::PokemonBoostableStat;
+
+    for pivot in [false, true] {
+        let mut state = battle();
+        let leaver = &mut state.side_one.pokemon[PokemonIndex::P1];
+        leaver.ability = Abilities::NEUTRALIZINGGAS;
+        leaver.item = Items::GRASSYSEED;
+        leaver.speed = 200;
+        state.side_one.pokemon[PokemonIndex::P2].hp = 160;
+        state.side_one.pokemon[PokemonIndex::P0].ability = Abilities::GRASSYSURGE;
+        let holder = &mut state.side_two.pokemon[PokemonIndex::P1];
+        holder.item = Items::GRASSYSEED;
+        holder.ability = Abilities::UNBURDEN;
+        if pivot {
+            state.side_one.pokemon[PokemonIndex::P1]
+                .replace_move(PokemonMoveIndex::M0, Choices::UTURN);
+            let paused = turn(
+                &mut state,
+                [SlotChoice::NONE, action(SlotTarget::Foe(0))],
+                PASS,
+            );
+            assert_eq!(paused.len(), 1);
+            state = reload(&apply(&state, &paused[0]));
+        }
+
+        let branches = turn(
+            &mut state,
+            [SlotChoice::NONE, switch(PokemonIndex::P2)],
+            PASS,
+        );
+
+        assert_eq!(branches.len(), 1);
+        let effects: Vec<_> = branches[0]
+            .instruction_list
+            .iter()
+            .filter(|i| {
+                matches!(
+                    i,
+                    Instruction::ChangeTerrain(_)
+                        | Instruction::Boost(_)
+                        | Instruction::ChangeItem(_)
+                        | Instruction::Switch(_)
+                )
+            })
+            .collect();
+        assert_eq!(
+            effects,
+            [
+                &Instruction::ChangeTerrain(ChangeTerrain {
+                    new_terrain: Terrain::GRASSYTERRAIN,
+                    new_terrain_turns_remaining: 5,
+                    previous_terrain: Terrain::NONE,
+                    previous_terrain_turns_remaining: 0,
+                }),
+                &Instruction::Boost(BoostInstruction {
+                    side_ref: SideReference::SideOne,
+                    stat: PokemonBoostableStat::Defense,
+                    amount: 1,
+                }),
+                &Instruction::ChangeItem(ChangeItemInstruction {
+                    side_ref: SideReference::SideOne,
+                    current_item: Items::GRASSYSEED,
+                    new_item: Items::NONE,
+                }),
+                &Instruction::Boost(BoostInstruction {
+                    side_ref: SideReference::SideTwo,
+                    stat: PokemonBoostableStat::Defense,
+                    amount: 1,
+                }),
+                &Instruction::ChangeItem(ChangeItemInstruction {
+                    side_ref: SideReference::SideTwo,
+                    current_item: Items::GRASSYSEED,
+                    new_item: Items::NONE,
+                }),
+                &Instruction::Boost(BoostInstruction {
+                    side_ref: SideReference::SideOne,
+                    stat: PokemonBoostableStat::Defense,
+                    amount: -1,
+                }),
+                &Instruction::Switch(SwitchInstruction {
+                    side_ref: SideReference::SideOne,
+                    previous_index: PokemonIndex::P1,
+                    next_index: PokemonIndex::P2,
+                }),
+            ]
+        );
+        let after = apply(&state, &branches[0]);
+        assert_eq!(after.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
+        assert_eq!(after.side_one.slot_b.unwrap().defense_boost, 0);
+        assert_eq!(after.side_two.pokemon[PokemonIndex::P1].item, Items::NONE);
+        let slot = after.side_two.slot_b.unwrap();
+        assert_eq!(slot.defense_boost, 1);
+        assert!(slot.volatile_statuses.contains(&Volatile::UNBURDEN));
+    }
+}
+
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn terrain_seeds_react_to_each_surge_when_neutralizing_gas_faints_on_entry() {
+    use poke_engine::instruction::{BoostInstruction, ChangeTerrain};
+    use poke_engine::state::PokemonBoostableStat;
+
+    let mut state = battle();
+    state.terrain.terrain_type = Terrain::ELECTRICTERRAIN;
+    state.terrain.turns_remaining = 3;
+    state.side_one.side_conditions.stealth_rock = 1;
+    let entrant = &mut state.side_one.pokemon[PokemonIndex::P2];
+    entrant.hp = 1;
+    entrant.ability = Abilities::NEUTRALIZINGGAS;
+    let grassy = &mut state.side_one.pokemon[PokemonIndex::P1];
+    grassy.ability = Abilities::GRASSYSURGE;
+    grassy.item = Items::GRASSYSEED;
+    grassy.speed = 200;
+    let electric = &mut state.side_two.pokemon[PokemonIndex::P0];
+    electric.ability = Abilities::ELECTRICSURGE;
+    electric.item = Items::ELECTRICSEED;
+    electric.speed = 50;
+    let opportunist = cfg!(any(feature = "gen9", feature = "champions"));
+    if opportunist {
+        state.side_two.pokemon[PokemonIndex::P1].ability = Abilities::OPPORTUNIST;
+    }
+
+    let branches = turn(
+        &mut state,
+        [switch(PokemonIndex::P2), SlotChoice::NONE],
+        PASS,
+    );
+
+    assert_eq!(branches.len(), 1);
+    let effects: Vec<_> = branches[0]
+        .instruction_list
+        .iter()
+        .filter(|i| {
+            matches!(
+                i,
+                Instruction::ChangeTerrain(_) | Instruction::Boost(_) | Instruction::ChangeItem(_)
+            )
+        })
+        .cloned()
+        .collect();
+    let boost = |side_ref| {
+        Instruction::Boost(BoostInstruction {
+            side_ref,
+            stat: PokemonBoostableStat::Defense,
+            amount: 1,
+        })
+    };
+    let mut expected = vec![
+        Instruction::ChangeTerrain(ChangeTerrain {
+            new_terrain: Terrain::GRASSYTERRAIN,
+            new_terrain_turns_remaining: 5,
+            previous_terrain: Terrain::ELECTRICTERRAIN,
+            previous_terrain_turns_remaining: 3,
+        }),
+        boost(SideReference::SideOne),
+        Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: SideReference::SideOne,
+            current_item: Items::GRASSYSEED,
+            new_item: Items::NONE,
+        }),
+        Instruction::ChangeTerrain(ChangeTerrain {
+            new_terrain: Terrain::ELECTRICTERRAIN,
+            new_terrain_turns_remaining: 5,
+            previous_terrain: Terrain::GRASSYTERRAIN,
+            previous_terrain_turns_remaining: 5,
+        }),
+        boost(SideReference::SideTwo),
+        Instruction::ChangeItem(ChangeItemInstruction {
+            side_ref: SideReference::SideTwo,
+            current_item: Items::ELECTRICSEED,
+            new_item: Items::NONE,
+        }),
+    ];
+    if opportunist {
+        expected.push(boost(SideReference::SideTwo));
+    }
+    assert_eq!(effects, expected);
+    let after = apply(&state, &branches[0]);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P2].hp, 0);
+    assert_eq!(after.terrain.terrain_type, Terrain::ELECTRICTERRAIN);
+    assert_eq!(after.side_one.pokemon[PokemonIndex::P1].item, Items::NONE);
+    assert_eq!(after.side_one.slot_b.unwrap().defense_boost, 1);
+    assert_eq!(after.side_two.pokemon[PokemonIndex::P0].item, Items::NONE);
+    assert_eq!(after.side_two.defense_boost, 1);
+    assert_eq!(
+        after.side_two.slot_b.unwrap().defense_boost,
+        i8::from(opportunist)
+    );
+}
+
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn terrain_started_by_a_copied_surge_keeps_its_first_turn() {
+    use poke_engine::instruction::ChangeTerrain;
+
+    for copy in [Abilities::RECEIVER, Abilities::POWEROFALCHEMY] {
+        for (surge, terrain) in [
+            (Abilities::ELECTRICSURGE, Terrain::ELECTRICTERRAIN),
+            (Abilities::GRASSYSURGE, Terrain::GRASSYTERRAIN),
+            (Abilities::MISTYSURGE, Terrain::MISTYTERRAIN),
+            (Abilities::PSYCHICSURGE, Terrain::PSYCHICTERRAIN),
+        ] {
+            let mut state = battle();
+            let donor = &mut state.side_one.pokemon[PokemonIndex::P0];
+            donor.hp = 1;
+            donor.ability = surge;
+            donor.status = PokemonStatus::POISON;
+            state.side_one.pokemon[PokemonIndex::P1].ability = copy;
+
+            let branches = turn(&mut state, PASS, PASS);
+
+            assert_eq!(branches.len(), 1);
+            let branch = &branches[0];
+            let effects: Vec<_> = branch
+                .instruction_list
+                .iter()
+                .filter(|i| {
+                    matches!(
+                        i,
+                        Instruction::ChangeTerrain(_) | Instruction::DecrementTerrainTurnsRemaining
+                    )
+                })
+                .collect();
+            assert_eq!(
+                effects,
+                [&Instruction::ChangeTerrain(ChangeTerrain {
+                    new_terrain: terrain,
+                    new_terrain_turns_remaining: 5,
+                    previous_terrain: Terrain::NONE,
+                    previous_terrain_turns_remaining: 0,
+                })]
+            );
+            let mut after = apply(&state, branch);
+            assert_eq!(after.side_one.pokemon[PokemonIndex::P1].ability, surge);
+            assert_eq!(after.terrain.turns_remaining, 5);
+
+            let next = turn(&mut after, PASS, PASS);
+            assert_eq!(next.len(), 1);
+            assert!(next[0]
+                .instruction_list
+                .contains(&Instruction::DecrementTerrainTurnsRemaining));
+            assert_eq!(apply(&after, &next[0]).terrain.turns_remaining, 4);
+        }
+    }
+}
+
+#[cfg(any(
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
 fn terrain_set_on_entry_activates_the_existing_partners_seed() {
     use poke_engine::instruction::ChangeItemInstruction;
     use poke_engine::state::SideReference;
