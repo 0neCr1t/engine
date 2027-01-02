@@ -12078,7 +12078,7 @@ fn test_fakeout_into_fakeout_sets_last_used_move() {
             }),
             Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
                 side_ref: SideReference::SideOne,
-                last_used_move: LastUsedMove::None,
+                last_used_move: LastUsedMove::Attempted,
                 previous_last_used_move: LastUsedMove::Switch(PokemonIndex::P0),
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {

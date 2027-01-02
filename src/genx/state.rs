@@ -430,7 +430,11 @@ impl Side {
         }
         options.retain(|option| match option {
             MoveChoice::Move(index) | MoveChoice::MoveMega(index) | MoveChoice::MoveTera(index) => {
-                !self.move_blocked_by_volatile(&self.get_active_immutable().moves[index].choice)
+                let mv = &self.get_active_immutable().moves[index];
+                !(self.move_blocked_by_volatile(&mv.choice)
+                    || (cfg!(feature = "champions")
+                        && self.last_used_move == LastUsedMove::Attempted
+                        && matches!(mv.id, Choices::FAKEOUT | Choices::FIRSTIMPRESSION)))
             }
             _ => true,
         });

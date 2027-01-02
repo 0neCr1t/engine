@@ -24,6 +24,12 @@ move, must call it too.
 | gen3 | Encore, Fake Out | Counter, Mirror Coat, Focus Punch |
 | gen4 and later | The gen2 list and Disable | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch, Avalanche |
 
+From gen3, a tracked singles occupant that flinches before using its first
+move records `LastUsedMove::Attempted`. Fake Out and First Impression read it
+as an earlier attempt. Champions also disables those options after a flinched
+first attempt. Encore and Disable treat the marker as an empty move record.
+A switch resets the record for the incoming Pokémon.
+
 Gen3 and later also record who came in during the turn, with the volatile
 `NEWLYSWITCHED`. It needs no flag, because each such switch checks the state: a
 doubles state always records it, and a singles state only if a Pokémon of either

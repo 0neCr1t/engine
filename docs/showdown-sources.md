@@ -837,6 +837,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `extreme_speed_priority_is_plus_one_only_in_gen4` | `data/mods/gen4/moves.ts:442-445` |
 | `unused_helping_hand_ends_with_the_turn` | `data/moves.ts:8593` |
 | `a_flinched_fake_out_user_cannot_fake_out_next_turn` | `sim/battle-actions.ts:274`, `data/moves.ts:5103` |
+| `flinch_consumes_the_singles_first_action_without_recording_a_move`, `switching_out_restores_the_first_action_on_reentry`, `other_first_turn_interruptions_still_prevent_fake_out` | `sim/battle-actions.ts:158,274,311-324,348`, `data/moves.ts:3662-3668,4730-4752,5103,5489`, `data/mods/gen3/moves.ts:201-211,251-270`, `data/mods/champions/moves.ts:329-336,361-368` |
 | `champions_disables_fake_out_after_the_first_action` | `data/mods/champions/moves.ts:329-336,361-368` |
 | `emergency_exit_only_triggers_if_the_holder_stays_below_half` | `data/abilities.ts:1252`, `sim/battle-actions.ts:1066-1077` |
 | `champions_stalwart_hits_through_substitute` | `data/mods/champions/abilities.ts:110-117` |
