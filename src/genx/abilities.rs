@@ -1,14 +1,18 @@
 #![allow(unused_variables)]
 use super::choice_effects::starts_charging;
 use super::damage_calc::type_effectiveness_modifier;
+#[cfg(feature = "doubles")]
+use super::generate_instructions::{
+    activate_entry_terrain_seeds, combine_duplicate_instructions, get_effective_speed,
+};
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_focused, apply_boost_instruction,
     get_active_protosynthesis, get_active_quarkdrive, push_and_apply, set_terrain, set_weather,
 };
 #[cfg(feature = "doubles")]
-use super::generate_instructions::{combine_duplicate_instructions, get_effective_speed};
-#[cfg(feature = "doubles")]
-use super::items::{ability_shield_active, activate_mirror_herb, has_ability_shield};
+use super::items::{
+    ability_shield_active, activate_mirror_herb, activate_terrain_seed, has_ability_shield,
+};
 use super::items::{change_held_item, get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
@@ -1804,6 +1808,16 @@ pub fn neutralizing_gas_on_end(
     leaver: &BattlePosition,
     instructions: &mut StateInstructions,
 ) {
+    restart_abilities_after_neutralizing_gas(state, leaver, instructions, None);
+}
+
+#[cfg(feature = "doubles")]
+fn restart_abilities_after_neutralizing_gas(
+    state: &mut State,
+    leaver: &BattlePosition,
+    instructions: &mut StateInstructions,
+    entry_order: Option<&[BattlePosition]>,
+) {
     let leaver_idx = match state
         .get_side_immutable(&leaver.side)
         .active_index_of(leaver.slot)
@@ -1855,9 +1869,19 @@ pub fn neutralizing_gas_on_end(
         if state.active_at(&pos).is_none() {
             continue;
         }
+        let previous_terrain = state.terrain.terrain_type;
         run_focused_pos(state, &pos, instructions, |state, ins| {
             ability_on_switch_in_doubles(state, &pos.side, ins, None, Some(leaver_id), None);
         });
+        if state.terrain.terrain_type != previous_terrain {
+            if let Some(order) = entry_order {
+                activate_entry_terrain_seeds(state, instructions, order);
+            } else {
+                for holder in state.live_active_positions() {
+                    activate_terrain_seed(state, &holder, instructions);
+                }
+            }
+        }
     }
     state.get_side(&leaver.side).pokemon[leaver_idx].ability = saved_leaver_ability;
 }
@@ -2143,6 +2167,16 @@ pub fn ability_on_faint(
     fainted: &BattlePosition,
     instructions: &mut StateInstructions,
 ) {
+    ability_on_faint_with_entry_order(state, fainted, instructions, None);
+}
+
+#[cfg(feature = "doubles")]
+pub(super) fn ability_on_faint_with_entry_order(
+    state: &mut State,
+    fainted: &BattlePosition,
+    instructions: &mut StateInstructions,
+    entry_order: Option<&[BattlePosition]>,
+) {
     let side = state.get_side_immutable(&fainted.side);
     let idx = match side.active_index_of(fainted.slot) {
         Some(i) => i,
@@ -2169,11 +2203,17 @@ pub fn ability_on_faint(
             sync_protosynthesis_with_weather(state, instructions, None, Some((fainted.side, idx)));
         }
         Abilities::NEUTRALIZINGGAS if !was_transformed => {
-            neutralizing_gas_on_end(state, fainted, instructions);
+            restart_abilities_after_neutralizing_gas(state, fainted, instructions, entry_order);
         }
         _ => {}
     }
+    let previous_terrain = state.terrain.terrain_type;
     ability_on_ally_faint(state, fainted, instructions);
+    if let Some(order) = entry_order {
+        if state.terrain.terrain_type != previous_terrain {
+            activate_entry_terrain_seeds(state, instructions, order);
+        }
+    }
 }
 
 #[cfg(feature = "doubles")]
@@ -4945,12 +4985,15 @@ pub(crate) fn foe_side_magic_bounce_active(
     {
         return false;
     }
-    abilities.iter().enumerate().any(|(slot, ability)| {
+    if !cfg!(feature = "gen5")
+        && defending_side.get_active_immutable().hp > 0
+        && is_semi_invulnerable_for_bounce(&defending_side.volatile_statuses)
+    {
+        return false;
+    }
+    abilities.iter().any(|ability| {
         *ability == Abilities::MAGICBOUNCE
             && !ignores_target_ability_with(attacking_ability, choice, ability)
-            && (cfg!(feature = "gen5")
-                || slot_volatiles(defending_side, slot)
-                    .is_some_and(|vs| !is_semi_invulnerable_for_bounce(vs)))
     })
 }
 
