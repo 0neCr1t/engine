@@ -1867,9 +1867,13 @@ fn restart_abilities_after_neutralizing_gas(
         if state.active_at(&pos).is_none() {
             continue;
         }
+        let mut candidates = trace_candidates(state, &pos).into_iter().flatten();
+        let traced = candidates
+            .next()
+            .filter(|ability| candidates.all(|candidate| candidate == *ability));
         let previous_terrain = state.terrain.terrain_type;
         run_focused_pos(state, &pos, instructions, |state, ins| {
-            ability_on_switch_in_doubles(state, &pos.side, ins, None, Some(leaver_id), None);
+            ability_on_switch_in_doubles(state, &pos.side, ins, None, Some(leaver_id), traced);
         });
         if state.terrain.terrain_type != previous_terrain {
             if let Some(order) = entry_order {

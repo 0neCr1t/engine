@@ -492,9 +492,6 @@
     "outcome: Leftovers: hp": {
       "issue": null
     },
-    "outcome: Lightning Rod: boosts": {
-      "issue": 69
-    },
     "outcome: Lunge: boosts": {
       "issue": 192
     },
@@ -705,9 +702,6 @@
     "outcome: Skill Swap without the move: ability": {
       "issue": 125
     },
-    "outcome: Skill Swap: ability": {
-      "issue": 69
-    },
     "outcome: Slash: hp": {
       "issue": null
     },
@@ -806,9 +800,6 @@
     },
     "outcome: Toxic Orb: status": {
       "issue": 361
-    },
-    "outcome: Trace: ability": {
-      "issue": 69
     },
     "outcome: Trailblaze: boosts": {
       "issue": 192
@@ -1043,9 +1034,6 @@
     },
     "probability: Substitute": {
       "issue": 194
-    },
-    "probability: Trace": {
-      "issue": 69
     },
     "probability: accuracy modified by Wide Lens": {
       "issue": 197
@@ -1811,9 +1799,7 @@
       "probability: only in the engine: cannot move: freeze: action"
     ],
     "pr-0038#11": [
-      "outcome: Lightning Rod: boosts",
-      "outcome: Trace: ability",
-      "probability: Trace"
+      "probability: faint by the damage roll"
     ],
     "pr-0038#4": [
       "options: extra target of a charging move",
@@ -1892,8 +1878,7 @@
       "probability: faint by the damage roll"
     ],
     "pr-0042#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Trace: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0042#11": [
       "outcome: cannot move: Attract: action",
@@ -3250,8 +3235,7 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0114#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Trace: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0114#10": [
       "engine-error: state: Wonder Room is not represented"
@@ -4407,9 +4391,7 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0173#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Skill Swap: ability",
-      "probability: Trace"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0173#11": [
       "engine-error: state: Gravity is not represented"
@@ -4620,8 +4602,7 @@
       "probability: only in the engine: Electroweb: boosts"
     ],
     "pr-0185#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Trace: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0185#10": [
       "outcome: Power Split: stats"
@@ -5211,8 +5192,7 @@
       "outcome: trapped: -TRAPPED"
     ],
     "pr-0217#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Trace: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0217#2": [
       "outcome: Cursed Body: -DISABLE"
