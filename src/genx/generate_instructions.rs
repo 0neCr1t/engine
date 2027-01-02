@@ -62,8 +62,8 @@ use super::items::{
     item_blocks_move, item_consumed, safety_goggles_applies,
 };
 use super::items::{
-    activate_focused_terrain_seed, change_held_item, item_before_move, item_before_move_against,
-    item_before_move_user, item_end_of_turn, item_modify_attack_against,
+    activate_focused_terrain_seed, change_held_item, focused_has_item, item_before_move,
+    item_before_move_against, item_before_move_user, item_end_of_turn, item_modify_attack_against,
     item_modify_attack_being_used, item_on_switch_in, unburden_activation, Items,
 };
 use super::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
@@ -1372,9 +1372,21 @@ fn generate_instructions_from_side_conditions(
     match side_condition.condition {
         PokemonSideCondition::AuroraVeil
         | PokemonSideCondition::LightScreen
-        | PokemonSideCondition::Reflect
-        | PokemonSideCondition::Safeguard
-        | PokemonSideCondition::Mist => {
+        | PokemonSideCondition::Reflect => {
+            let duration = if focused_has_item(state, *attacking_side_reference, Items::LIGHTCLAY) {
+                8
+            } else {
+                SIDE_CONDITION_DURATION
+            };
+            generate_instructions_from_duration_side_conditions(
+                state,
+                side_condition,
+                attacking_side_reference,
+                incoming_instructions,
+                duration,
+            );
+        }
+        PokemonSideCondition::Safeguard | PokemonSideCondition::Mist => {
             generate_instructions_from_duration_side_conditions(
                 state,
                 side_condition,
@@ -3190,8 +3202,7 @@ fn dice_for_doubles_hit(
     let Some((normal, critical)) = damage else {
         return vec![(1.0, 0)];
     };
-    let rate = doubles_dragon_cheer_crit_rate(state, attacker, choice)
-        .unwrap_or_else(|| crit_rate(choice, defender.ability));
+    let rate = crit_rate(state, attacker, choice, defender.ability);
     let (ordinary, extra) =
         damage_outcomes_with_rate(defender, normal, critical, fixed, branch, rate);
     std::iter::once(ordinary)
@@ -5836,14 +5847,13 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
         .get_active_immutable();
     let does_damage = damage.is_some();
     let ((regular_chance, regular_damage), branch) = match damage {
-        Some((max_damage_dealt, max_crit_damage)) => damage_outcomes(
-            choice,
+        Some((max_damage_dealt, max_crit_damage)) => damage_outcomes_with_rate(
             defender_active,
-            defender_ability,
             max_damage_dealt,
             max_crit_damage,
             fixed_damage.is_some() || forme_absorbs_move(state, choice, &attacking_side),
             branch_on_damage,
+            crit_rate(state, attacking_side, choice, defender_ability),
         ),
         None => ((1.0, 0), None),
     };
@@ -5928,84 +5938,70 @@ fn move_hit_count(state: &mut State, choice: &Choice, attacking_side: &SideRefer
     hit_count
 }
 
-#[cfg(feature = "doubles")]
-fn doubles_dragon_cheer_crit_rate(
+fn crit_rate(
     state: &State,
     attacker: SideReference,
     choice: &Choice,
-) -> Option<f32> {
-    use super::abilities::ignores_target_ability_with;
+    defender_ability: Abilities,
+) -> f32 {
+    let high_crit = choice.move_id.increased_crit_ratio();
+    let scope_lens = focused_has_item(state, attacker, Items::SCOPELENS);
     let statuses = &state.get_side_immutable(&attacker).volatile_statuses;
-    let mut stage = if statuses.contains(&PokemonVolatileStatus::DRAGONCHEER2) {
+    #[cfg(feature = "doubles")]
+    let cheer_stage = if !is_doubles_state(state) {
+        0
+    } else if statuses.contains(&PokemonVolatileStatus::DRAGONCHEER2) {
         2
     } else if statuses.contains(&PokemonVolatileStatus::DRAGONCHEER1) {
         1
     } else {
-        return None;
+        0
     };
-    let attacker_ability = effective_move_user_ability(state, &attacker);
-    let defender_ability = effective_ability_focused(state, &attacker.get_other_side());
+    #[cfg(not(feature = "doubles"))]
+    let cheer_stage = 0;
+    if scope_lens || cheer_stage != 0 {
+        let (attacker_ability, defender_ability) = move_modifier_abilities(state, &attacker);
+        if matches!(
+            defender_ability,
+            Abilities::BATTLEARMOR | Abilities::SHELLARMOR
+        ) && !ignores_target_ability_with(attacker_ability, choice, &defender_ability)
+        {
+            return 0.0;
+        }
+        let defender = state
+            .get_side_immutable(&attacker.get_other_side())
+            .get_active_immutable();
+        if choice.move_id.guaranteed_crit()
+            || (attacker_ability == Abilities::MERCILESS
+                && matches!(
+                    defender.status,
+                    PokemonStatus::POISON | PokemonStatus::TOXIC
+                ))
+        {
+            return 1.0;
+        }
+        let stage = cheer_stage
+            + usize::from(scope_lens)
+            + usize::from(high_crit)
+            + usize::from(attacker_ability == Abilities::SUPERLUCK)
+            + 2 * usize::from(scope_lens && statuses.contains(&PokemonVolatileStatus::FOCUSENERGY));
+        if cfg!(any(feature = "gen4", feature = "gen5")) && scope_lens {
+            return [BASE_CRIT_CHANCE, 1.0 / 8.0, 1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0][stage.min(4)];
+        }
+        return [BASE_CRIT_CHANCE, 1.0 / 8.0, 1.0 / 2.0, 1.0][stage.min(3)];
+    }
     if matches!(
         defender_ability,
         Abilities::BATTLEARMOR | Abilities::SHELLARMOR
-    ) && !ignores_target_ability_with(attacker_ability, choice, &defender_ability)
-    {
-        return Some(0.0);
-    }
-    if choice.move_id.guaranteed_crit()
-        || (attacker_ability == Abilities::MERCILESS
-            && matches!(
-                state
-                    .get_side_immutable(&attacker.get_other_side())
-                    .get_active_immutable()
-                    .status,
-                PokemonStatus::POISON | PokemonStatus::TOXIC
-            ))
-    {
-        return Some(1.0);
-    }
-    if choice.move_id.increased_crit_ratio() {
-        stage += 1;
-    }
-    if attacker_ability == Abilities::SUPERLUCK {
-        stage += 1;
-    }
-    Some(match stage {
-        1 => 1.0 / 8.0,
-        2 => 1.0 / 2.0,
-        _ => 1.0,
-    })
-}
-
-pub(crate) fn crit_rate(choice: &Choice, defender_ability: Abilities) -> f32 {
-    if defender_ability == Abilities::BATTLEARMOR || defender_ability == Abilities::SHELLARMOR {
+    ) {
         0.0
     } else if choice.move_id.guaranteed_crit() {
         1.0
-    } else if choice.move_id.increased_crit_ratio() {
+    } else if high_crit {
         1.0 / 8.0
     } else {
         BASE_CRIT_CHANCE
     }
-}
-
-pub(crate) fn damage_outcomes(
-    choice: &Choice,
-    defender: &Pokemon,
-    defender_ability: Abilities,
-    max_damage_dealt: i16,
-    max_crit_damage: i16,
-    fixed_damage: bool,
-    branch_on_damage: bool,
-) -> ((f32, i16), Option<(f32, i16)>) {
-    damage_outcomes_with_rate(
-        defender,
-        max_damage_dealt,
-        max_crit_damage,
-        fixed_damage,
-        branch_on_damage,
-        crit_rate(choice, defender_ability),
-    )
 }
 
 fn damage_outcomes_with_rate(
@@ -6645,6 +6641,28 @@ fn on_terrain_end(
     }
 }
 
+pub(super) fn set_weather_from(
+    state: &mut State,
+    weather: Weather,
+    turns: i8,
+    source: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let rock = match weather {
+        Weather::SUN => Items::HEATROCK,
+        Weather::RAIN => Items::DAMPROCK,
+        Weather::SAND => Items::SMOOTHROCK,
+        Weather::HAIL | Weather::SNOW => Items::ICYROCK,
+        _ => unreachable!(),
+    };
+    let duration = if turns == 5 && focused_has_item(state, source, rock) {
+        8
+    } else {
+        turns
+    };
+    set_weather(state, weather, duration, instructions);
+}
+
 pub(crate) fn set_weather(
     state: &mut State,
     new_weather: Weather,
@@ -6682,6 +6700,22 @@ pub(crate) fn set_weather(
             instructions,
         );
     }
+}
+
+pub(super) fn set_terrain_from(
+    state: &mut State,
+    terrain: Terrain,
+    source: SideReference,
+    instructions: &mut StateInstructions,
+) {
+    let duration = if !cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6"))
+        && focused_has_item(state, source, Items::TERRAINEXTENDER)
+    {
+        8
+    } else {
+        5
+    };
+    set_terrain(state, terrain, duration, instructions);
 }
 
 pub(crate) fn set_terrain(
