@@ -1277,8 +1277,8 @@ fn finalize_move_branch(
     results
         .into_iter()
         .flat_map(|(dragged, branches)| {
-            let branches = retry_trace(state, dragged.as_slice(), branches);
-            settle_trace(state, &positions, branches)
+            let branches = retry_trace(state, dragged.as_slice(), branches, None);
+            settle_trace(state, &positions, branches, None)
         })
         .collect()
 }
@@ -2686,7 +2686,7 @@ fn switch_step(
                     }
                 });
                 if cfg!(feature = "gen4") {
-                    doubles_entry_hazards(state, &position, &mut branch.ins);
+                    doubles_entry_hazards(state, &position, &mut branch.ins, &[]);
                 }
                 branch.entrants |= bit(index);
             } else {
