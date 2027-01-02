@@ -5871,7 +5871,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
     choice: &mut Choice,
     defender_choice: &Choice,
     attacking_side: SideReference,
-    incoming_instructions: StateInstructions,
+    mut incoming_instructions: StateInstructions,
     protected: bool,
     mut final_instructions: &mut Vec<StateInstructions>,
     branch_on_damage: bool,
