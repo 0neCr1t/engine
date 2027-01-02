@@ -1095,14 +1095,8 @@ fn magic_bounce_in_slot_1_reflects_side_hazards() {
     assert_round_trip(&state, &out);
     let mut after = state.clone();
     after.apply_instructions(&out[0].instruction_list);
-    assert_eq!(
-        after.side_one.side_conditions.spikes,
-        i8::from(cfg!(feature = "gen5"))
-    );
-    assert_eq!(
-        after.side_two.side_conditions.spikes,
-        i8::from(!cfg!(feature = "gen5"))
-    );
+    assert_eq!(after.side_one.side_conditions.spikes, 1);
+    assert_eq!(after.side_two.side_conditions.spikes, 0);
 }
 
 #[test]

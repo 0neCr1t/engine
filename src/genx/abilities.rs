@@ -4893,7 +4893,7 @@ pub fn telepathy_blocks_ally_move(
     }
 }
 
-fn is_semi_invulnerable_for_bounce(vs: &crate::state::VolatileStatusBitset) -> bool {
+pub(crate) fn is_semi_invulnerable_for_bounce(vs: &crate::state::VolatileStatusBitset) -> bool {
     super::damage_calc::is_semi_invulnerable(vs) || vs.contains(&PokemonVolatileStatus::SKYDROP)
 }
 
@@ -4949,7 +4949,7 @@ pub(crate) fn magic_bounce_active(
     state: &State,
     attacker: &SideReference,
     choice: &Choice,
-    side_target: bool,
+    ignore_semi_invulnerable: bool,
 ) -> bool {
     if !choice.flags.reflectable || choice.has_bounced {
         return false;
@@ -4960,7 +4960,7 @@ pub(crate) fn magic_bounce_active(
     target == Abilities::MAGICBOUNCE
         && defending_side.get_active_immutable().hp > 0
         && !ignores_target_ability_with(source, choice, &target)
-        && ((side_target && cfg!(feature = "gen5")) || !is_semi_invulnerable_for_bounce(volatiles))
+        && (ignore_semi_invulnerable || !is_semi_invulnerable_for_bounce(volatiles))
 }
 
 pub(crate) fn dark_type_blocks_prankster(

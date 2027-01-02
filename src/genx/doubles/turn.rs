@@ -13,8 +13,8 @@ use crate::decision::SideAction;
 use crate::engine::abilities::{
     ability_on_ally_use_item, any_active_has_damp, collect_dancer_activations, cotton_down_on_foes,
     effective_ability_at, extra_pressure_pp, ignores_target_ability_with, is_commanded,
-    is_commanding, is_dance_move, record_supreme_overlord_fallen, reflected_move,
-    sheer_force_eligible, slot_volatiles, telepathy_blocks_ally_move, Abilities,
+    is_commanding, is_dance_move, is_semi_invulnerable_for_bounce, record_supreme_overlord_fallen,
+    reflected_move, sheer_force_eligible, slot_volatiles, telepathy_blocks_ally_move, Abilities,
 };
 use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
 use crate::engine::damage_calc::is_semi_invulnerable;
@@ -25,7 +25,7 @@ use crate::engine::generate_instructions::{
     combine_duplicate_instructions, damage_doubles_user, doubles_active_is_grounded,
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
     doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active,
-    doubles_magic_bounce_active, doubles_move_is_locked, doubles_move_type,
+    doubles_magic_bounce_active, doubles_may_move_again, doubles_move_is_locked, doubles_move_type,
     end_interrupted_rampage, finish_doubles_move, focused_action_speed, generate_doubles_hit,
     generate_doubles_switch_in, generate_instructions_from_move,
     generate_instructions_from_move_impl, generate_instructions_from_switch, has_stalling_shield,
@@ -1516,8 +1516,14 @@ fn magic_bounce_reflectors(
     use MoveTargetCategory::FoeSide;
 
     let mut reflectors = Vec::new();
+    let first_foe = state.get_side_immutable(&actor.side.get_other_side());
+    let first_foe_blocks = targets.category == FoeSide
+        && !cfg!(feature = "gen5")
+        && first_foe.get_active_immutable().hp > 0
+        && is_semi_invulnerable_for_bounce(&first_foe.volatile_statuses);
     if choice.flags.reflectable
         && !choice.has_bounced
+        && !first_foe_blocks
         && (!field_or_side || targets.category == FoeSide)
     {
         for &target in &targets.apparent {
@@ -1641,6 +1647,9 @@ fn run_target_set(
     }
     let field_or_side = matches!(targets.category, All | AllySide | FoeSide | AllyTeam);
     let auxiliary = || {
+        if targets.category == FoeSide {
+            return foe_position(actor, 0);
+        }
         IntoIterator::into_iter([actor.slot, 1 - actor.slot])
             .map(|slot| foe_position(actor, slot))
             .find(|target| eligible_recipient(state, *target))
@@ -1734,6 +1743,8 @@ fn run_target_set(
                     hit_choice.flags.drag = false;
                 }
                 hit_choice.ally_target = pair_target.side == actor.side;
+                hit_choice.allow_late_flinch =
+                    hit_choice.ally_target && doubles_may_move_again(state);
                 hit_choice.first_move = if aimed_at_pokemon {
                     pending
                         || (newly_switched
