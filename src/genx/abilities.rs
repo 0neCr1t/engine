@@ -7,7 +7,8 @@ use super::generate_instructions::{
 };
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_focused, apply_boost_instruction,
-    get_active_protosynthesis, get_active_quarkdrive, push_and_apply, set_terrain, set_weather,
+    get_active_protosynthesis, get_active_quarkdrive, push_and_apply, set_terrain_from,
+    set_weather, set_weather_from,
 };
 #[cfg(feature = "doubles")]
 use super::items::{
@@ -832,7 +833,9 @@ fn neutralizing_gas_active_excluding(
             return true;
         }
     }
-    state.ally_view_foes.contains(&Abilities::NEUTRALIZINGGAS)
+    state
+        .ally_view_foes
+        .is_some_and(|foes| foes.contains(&Abilities::NEUTRALIZINGGAS))
 }
 
 #[cfg(feature = "doubles")]
@@ -991,6 +994,7 @@ pub fn weather_suppressed(state: &State) -> bool {
     }) || state
         .ally_view_foes
         .iter()
+        .flatten()
         .any(|a| matches!(a, Abilities::AIRLOCK | Abilities::CLOUDNINE))
 }
 
@@ -999,7 +1003,9 @@ pub fn any_active_has_ability(state: &State, ability: Abilities) -> bool {
     ACTIVE_POSITIONS
         .iter()
         .any(|pos| effective_ability_at(state, pos) == ability)
-        || state.ally_view_foes.contains(&ability)
+        || state
+            .ally_view_foes
+            .is_some_and(|foes| foes.contains(&ability))
 }
 
 #[cfg(feature = "doubles")]
@@ -1024,16 +1030,13 @@ pub fn any_active_has_damp(state: &State, attacker: &BattlePosition, choice: &Ch
 
 #[cfg(feature = "doubles")]
 pub fn foe_has_unnerve(state: &State, side_ref: &SideReference) -> bool {
-    let foe_side = side_ref.get_other_side();
-    (0..2).any(|slot| {
+    let foes = state.ally_view_foes.unwrap_or_else(|| {
+        let side = side_ref.get_other_side();
+        [0, 1].map(|slot| effective_ability_at(state, &BattlePosition { side, slot }))
+    });
+    IntoIterator::into_iter(foes).any(|ability| {
         matches!(
-            effective_ability_at(
-                state,
-                &BattlePosition {
-                    side: foe_side,
-                    slot,
-                },
-            ),
+            ability,
             Abilities::UNNERVE | Abilities::ASONEGLASTRIER | Abilities::ASONESPECTRIER
         )
     })
@@ -3349,7 +3352,13 @@ fn ability_on_switch_in_common(
             if state.weather.weather_type != Weather::SUN
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SUN, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SUN,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::DELTASTREAM => {
@@ -3364,24 +3373,30 @@ fn ability_on_switch_in_common(
         }
         Abilities::MISTYSURGE => {
             if state.terrain.terrain_type != Terrain::MISTYTERRAIN {
-                set_terrain(state, Terrain::MISTYTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::MISTYTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::SANDSTREAM => {
             if state.weather.weather_type != Weather::SAND
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SAND, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SAND,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::GRASSYSURGE => {
             if state.terrain.terrain_type != Terrain::GRASSYTERRAIN {
-                set_terrain(state, Terrain::GRASSYTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::GRASSYTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::ELECTRICSURGE | Abilities::HADRONENGINE => {
             if state.terrain.terrain_type != Terrain::ELECTRICTERRAIN {
-                set_terrain(state, Terrain::ELECTRICTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::ELECTRICTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::PRIMORDIALSEA => {
@@ -3472,19 +3487,31 @@ fn ability_on_switch_in_common(
             if state.weather.weather_type != weather_type
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, weather_type, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    weather_type,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::PSYCHICSURGE => {
             if state.terrain.terrain_type != Terrain::PSYCHICTERRAIN {
-                set_terrain(state, Terrain::PSYCHICTERRAIN, 5, instructions);
+                set_terrain_from(state, Terrain::PSYCHICTERRAIN, *side_ref, instructions);
             }
         }
         Abilities::DRIZZLE => {
             if state.weather.weather_type != Weather::RAIN
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::RAIN, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::RAIN,
+                    WEATHER_ABILITY_TURNS,
+                    *side_ref,
+                    instructions,
+                );
             }
         }
         Abilities::SUPREMEOVERLORD => {
@@ -4023,29 +4050,51 @@ pub fn ability_after_damage_hit(
                 && state.weather.weather_type != Weather::SAND
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SAND, WEATHER_ABILITY_TURNS, instructions);
+                set_weather_from(
+                    state,
+                    Weather::SAND,
+                    WEATHER_ABILITY_TURNS,
+                    side_ref.get_other_side(),
+                    instructions,
+                );
             }
         }
         Abilities::SEEDSOWER => {
             if damage_dealt > 0 && state.terrain.terrain_type != Terrain::GRASSYTERRAIN {
-                set_terrain(state, Terrain::GRASSYTERRAIN, 5, instructions);
+                set_terrain_from(
+                    state,
+                    Terrain::GRASSYTERRAIN,
+                    side_ref.get_other_side(),
+                    instructions,
+                );
             }
         }
         Abilities::TOXICDEBRIS => {
+            let (hazard_side, hazard_ref) = (attacking_side, *side_ref);
+            #[cfg(feature = "doubles")]
+            let (hazard_side, hazard_ref) = if choice.ally_target {
+                (defending_side, side_ref.get_other_side())
+            } else {
+                (hazard_side, hazard_ref)
+            };
+            #[cfg(feature = "doubles")]
+            let defer_layer_limit = choice.ally_target;
+            #[cfg(not(feature = "doubles"))]
+            let defer_layer_limit = false;
             if damage_dealt > 0
                 && choice.category == MoveCategory::Physical
-                && attacking_side.side_conditions.toxic_spikes < 2
+                && (defer_layer_limit || hazard_side.side_conditions.toxic_spikes < 2)
             {
                 instructions
                     .instruction_list
                     .push(Instruction::ChangeSideCondition(
                         ChangeSideConditionInstruction {
-                            side_ref: *side_ref,
+                            side_ref: hazard_ref,
                             side_condition: PokemonSideCondition::ToxicSpikes,
                             amount: 1,
                         },
                     ));
-                attacking_side.side_conditions.toxic_spikes += 1;
+                hazard_side.side_conditions.toxic_spikes += 1;
             }
         }
         Abilities::BERSERK => {
@@ -4893,13 +4942,12 @@ pub fn telepathy_blocks_ally_move(
     }
 }
 
-#[cfg(feature = "doubles")]
-fn is_semi_invulnerable_for_bounce(vs: &crate::state::VolatileStatusBitset) -> bool {
+pub(crate) fn is_semi_invulnerable_for_bounce(vs: &crate::state::VolatileStatusBitset) -> bool {
     super::damage_calc::is_semi_invulnerable(vs) || vs.contains(&PokemonVolatileStatus::SKYDROP)
 }
 
 #[cfg(feature = "doubles")]
-fn is_priority_blocked_by_foe_ability(
+pub(crate) fn is_priority_blocked_by_foe_ability(
     abilities: [Abilities; 2],
     attacking_ability: Abilities,
     choice: &Choice,
@@ -4938,47 +4986,30 @@ fn is_priority_blocked_by_foe_ability(
     })
 }
 
-pub(crate) fn magic_bounce_reflect(attacker_choice: &mut Choice) {
-    attacker_choice.target = MoveTarget::User;
-    attacker_choice.prankster_boosted = false;
-    if let Some(side_condition) = &mut attacker_choice.side_condition {
-        if side_condition.target == MoveTarget::Opponent {
-            side_condition.target = MoveTarget::User;
-        }
-    }
-    if let Some(status) = &mut attacker_choice.status {
-        if status.target == MoveTarget::Opponent {
-            status.target = MoveTarget::User;
-        }
-    }
-    if let Some(volatile_status) = &mut attacker_choice.volatile_status {
-        if volatile_status.target == MoveTarget::Opponent {
-            volatile_status.target = MoveTarget::User;
-        }
-    }
+pub(crate) fn reflected_move(choice: &Choice) -> Choice {
+    let mut reflected = crate::choices::MOVES[&choice.move_id].clone();
+    reflected.has_bounced = true;
+    reflected.priority = choice.priority;
+    reflected.first_move = false;
+    reflected
 }
 
-#[cfg(feature = "doubles")]
-pub(crate) fn foe_side_magic_bounce_active(
-    defending_side: &Side,
-    abilities: [Abilities; 2],
-    attacking_ability: Abilities,
+pub(crate) fn magic_bounce_active(
+    state: &State,
+    attacker: &SideReference,
     choice: &Choice,
+    ignore_semi_invulnerable: bool,
 ) -> bool {
-    use super::doubles::targets::{move_target_category, MoveTargetCategory};
-
-    if !choice.flags.reflectable
-        || move_target_category(choice.move_id) != MoveTargetCategory::FoeSide
-    {
+    if !choice.flags.reflectable || choice.has_bounced {
         return false;
     }
-    abilities.iter().enumerate().any(|(slot, ability)| {
-        *ability == Abilities::MAGICBOUNCE
-            && !ignores_target_ability_with(attacking_ability, choice, ability)
-            && (cfg!(feature = "gen5")
-                || slot_volatiles(defending_side, slot)
-                    .is_some_and(|vs| !is_semi_invulnerable_for_bounce(vs)))
-    })
+    let (source, target) = move_modifier_abilities(state, attacker);
+    let defending_side = state.get_side_immutable(&attacker.get_other_side());
+    let volatiles = &defending_side.volatile_statuses;
+    target == Abilities::MAGICBOUNCE
+        && defending_side.get_active_immutable().hp > 0
+        && !ignores_target_ability_with(source, choice, &target)
+        && (ignore_semi_invulnerable || !is_semi_invulnerable_for_bounce(volatiles))
 }
 
 pub(crate) fn dark_type_blocks_prankster(
@@ -5558,14 +5589,10 @@ pub fn ability_modify_attack_against(
     if attacker_choice.target == MoveTarget::User {
         return;
     }
-    if !is_doubles {
-        let is_reflected =
-            target_ability == Abilities::MAGICBOUNCE && attacker_choice.flags.reflectable;
-        if starts_charging(attacker_choice, attacking_side)
-            || !(attacker_choice.aims_at_opponent() || is_reflected)
-        {
-            return;
-        }
+    if !is_doubles
+        && (starts_charging(attacker_choice, attacking_side) || !attacker_choice.aims_at_opponent())
+    {
+        return;
     }
     #[cfg(feature = "doubles")]
     if is_doubles {
@@ -5577,15 +5604,6 @@ pub fn ability_modify_attack_against(
         if is_priority_blocked_by_foe_ability(abilities, attacking_ability, attacker_choice) {
             attacker_choice.remove_all_effects();
             attacker_choice.move_id = Choices::NONE;
-            return;
-        }
-        if foe_side_magic_bounce_active(
-            defending_side,
-            abilities,
-            attacking_ability,
-            attacker_choice,
-        ) {
-            magic_bounce_reflect(attacker_choice);
             return;
         }
     }
@@ -6014,16 +6032,6 @@ pub fn ability_modify_attack_against(
                 })
             }
         }
-        Abilities::MAGICBOUNCE => {
-            #[cfg(feature = "doubles")]
-            let blocked_semi_invuln =
-                is_doubles && is_semi_invulnerable_for_bounce(&defending_side.volatile_statuses);
-            #[cfg(not(feature = "doubles"))]
-            let blocked_semi_invuln = false;
-            if attacker_choice.flags.reflectable && !blocked_semi_invuln {
-                magic_bounce_reflect(attacker_choice);
-            }
-        }
         #[cfg(not(feature = "gen4"))]
         Abilities::STORMDRAIN => {
             if attacker_choice.move_type == PokemonType::WATER {
@@ -6150,7 +6158,9 @@ pub fn ability_modify_attack_against(
             }
         }
         Abilities::OVERCOAT => {
-            if attacker_choice.flags.powder {
+            if attacker_choice.flags.powder
+                && !(attacker_choice.has_bounced && cfg!(feature = "gen5"))
+            {
                 attacker_choice.remove_all_effects();
                 attacker_choice.accuracy = 0.0
             }

@@ -19828,7 +19828,6 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
     #[cfg(feature = "champions")]
     apply_champions_modifiers(&mut moves.0);
 
-    #[cfg(feature = "doubles")]
     apply_substitute_bypass(&mut moves.0);
 
     moves.0
@@ -19941,7 +19940,6 @@ pub struct Flags {
     pub sound: bool,
     pub pivot: bool,
     pub wind: bool,
-    #[cfg(feature = "doubles")]
     pub bypasssub: bool,
 }
 
@@ -19964,7 +19962,6 @@ impl Default for Flags {
             sound: false,
             pivot: false,
             wind: false,
-            #[cfg(feature = "doubles")]
             bypasssub: false,
         }
     }
@@ -19988,10 +19985,7 @@ impl Flags {
         self.sound = false;
         self.pivot = false;
         self.wind = false;
-        #[cfg(feature = "doubles")]
-        {
-            self.bypasssub = false;
-        }
+        self.bypasssub = false;
     }
 }
 
@@ -21064,6 +21058,7 @@ pub struct Choice {
     pub first_move: bool,
     pub sleep_talk_move: bool,
     pub prankster_boosted: bool,
+    pub has_bounced: bool,
     pub blocked_by_forme: bool,
     #[cfg(feature = "champions")]
     pub pads_contact: bool,
@@ -21071,6 +21066,8 @@ pub struct Choice {
     pub spread_hit: bool,
     #[cfg(feature = "doubles")]
     pub ally_target: bool,
+    #[cfg(feature = "doubles")]
+    pub allow_late_flinch: bool,
     #[cfg(feature = "doubles")]
     pub user_destiny_bonded: bool,
     #[cfg(feature = "doubles")]
@@ -21257,6 +21254,7 @@ impl Default for Choice {
             first_move: true,
             sleep_talk_move: false,
             prankster_boosted: false,
+            has_bounced: false,
             blocked_by_forme: false,
             #[cfg(feature = "champions")]
             pads_contact: false,
@@ -21264,6 +21262,8 @@ impl Default for Choice {
             spread_hit: false,
             #[cfg(feature = "doubles")]
             ally_target: false,
+            #[cfg(feature = "doubles")]
+            allow_late_flinch: false,
             #[cfg(feature = "doubles")]
             user_destiny_bonded: false,
             #[cfg(feature = "doubles")]
@@ -21410,7 +21410,6 @@ fn apply_gen1_to_gen3_modifiers(moves: &mut HashMap<Choices, Choice>) {
     }
 }
 
-#[cfg(feature = "doubles")]
 fn apply_substitute_bypass(moves: &mut HashMap<Choices, Choice>) {
     let mut bypassing = vec![
         Choices::AFTERYOU,
