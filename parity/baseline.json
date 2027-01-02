@@ -99,9 +99,6 @@
     "outcome: Aqua Tail: status": {
       "issue": null
     },
-    "outcome: Armor Cannon: boosts": {
-      "issue": null
-    },
     "outcome: Assurance: hp": {
       "issue": null
     },
@@ -486,9 +483,6 @@
     "outcome: Luster Purge: hp": {
       "issue": null
     },
-    "outcome: MIRRORHERB: item": {
-      "issue": 71
-    },
     "outcome: Magic Powder: -TYPECHANGE": {
       "issue": 166
     },
@@ -524,9 +518,6 @@
     },
     "outcome: Mirror Coat: hp": {
       "issue": null
-    },
-    "outcome: Mirror Herb: boosts": {
-      "issue": 71
     },
     "outcome: Misty Explosion: hp": {
       "issue": null
@@ -1846,8 +1837,6 @@
       "probability: only in the engine: unseen effect on STICKYHOLD: boosts"
     ],
     "pr-0019#1": [
-      "outcome: MIRRORHERB: item",
-      "outcome: Mirror Herb: boosts",
       "outcome: Trace: ability"
     ],
     "pr-0019#14": [
@@ -2460,9 +2449,7 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0050#1": [
-      "outcome: MIRRORHERB: item",
-      "outcome: Mega Evolution: weight",
-      "outcome: Mirror Herb: boosts"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0050#10": [
       "engine-error: state: added type is not represented"
@@ -2892,10 +2879,6 @@
     ],
     "pr-0070#15": [
       "probability: accuracy modified by Zoom Lens"
-    ],
-    "pr-0070#2": [
-      "outcome: Armor Cannon: boosts",
-      "outcome: MIRRORHERB: item"
     ],
     "pr-0070#7": [
       "outcome: flashfire: +FLASHFIRE",

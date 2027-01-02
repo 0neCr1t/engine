@@ -2571,7 +2571,7 @@ fn choice_after_damage_hit_doubles(
                                 PokemonBoostableStat::Accuracy => side.accuracy_boost = 0,
                                 PokemonBoostableStat::Evasion => side.evasion_boost = 0,
                             }
-                            instructions.instruction_list.push(Instruction::Boost(
+                            instructions.instruction_list.push(Instruction::SetBoost(
                                 BoostInstruction {
                                     side_ref: def_ref,
                                     stat,

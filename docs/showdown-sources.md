@@ -225,7 +225,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
 | `dark_type_blocks_prankster` | `sim/battle-actions.ts:474-477,571-588,731-754`, `data/abilities.ts:2438-2460,3426-3432,5546-5554`, `data/moves.ts:3269,5882,13278,19070`, `data/mods/champions/moves.ts:156` |
 | `supreme_overlord_fallen`, `record_supreme_overlord_fallen` | `data/abilities.ts:2906-2960,4741-4766`, `sim/battle.ts:629,1035-1046,2618`, `sim/pokemon.ts:879-899` |
-| `ability_opportunist_on_boosts_excluding` | `data/items.ts:4170-4199` |
+| `resolve_foe_boosts`, `activate_mirror_herb` | `sim/battle.ts:2049-2118`, `data/abilities.ts:3042-3088`, `data/items.ts:4170-4216` |
 | `ability_on_switch_in` and `ability_on_switch_in_doubles_dispatch`, Special Order | `data/abilities.ts:4467-4476` |
 | `ability_on_switch_in_common` and `ability_after_damage_hit`, weather and terrain duration | `data/abilities.ts:1077-1092,1177-1182,1706-1711,1781-1787,2679-2684,3087-3093,3579-3584,3987-4001,4118-4123,4386-4391` |
 | `sheer_force_eligible` | `data/abilities.ts:4203-4217`, `data/moves.ts:3632-3650,14084-14099,15636-15664,19396-19444` |
@@ -623,6 +623,10 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_commander_activation_cleanup_and_order_up` | `data/abilities.ts:604-644`, `data/conditions.ts:813-848`, `data/mods/champions/moves.ts:708-725` |
 | `test_wind_rider_and_wind_power` | `data/abilities.ts:5522-5565` |
 | `test_opportunist_copies_positive_boosts_only` | `data/abilities.ts:3042-3088` |
+| `swords_dance_copies_foe_boosts_without_a_chain`, `foe_boost_copiers_respect_suppression_and_ignore_stat_resets` | `sim/battle.ts:2049-2118`, `data/abilities.ts:3042-3088`, `data/items.ts:4170-4216` |
+| `coaching_and_ally_hit_reactions_copy_to_the_opposing_side` | `data/moves.ts:2593-2620`, `data/abilities.ts:4525-4538`, `data/items.ts:7622-7644` |
+| `moxie_and_sticky_web_defiant_copy_actual_boosts` | `data/abilities.ts:901-916,2750-2764`, `data/moves.ts` (`stickyweb`) |
+| `residual_speed_boosts_are_accumulated_before_copying` | `data/abilities.ts:3075-3079,4454-4461`, `data/items.ts:4205-4211` |
 | `test_dancer_collection_speed_order_and_targeting` | `sim/battle-actions.ts:376-402` |
 | `test_receiver_and_power_of_alchemy_copy_fainted_ally` | `data/abilities.ts:3401,3788` |
 | `test_symbiosis_transfers_item_to_ally` | `data/abilities.ts:4849-4868` |
