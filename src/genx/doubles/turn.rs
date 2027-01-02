@@ -17,7 +17,10 @@ use crate::engine::abilities::{
     record_supreme_overlord_fallen, reflected_move, resolve_foe_boosts, sheer_force_eligible,
     slot_volatiles, telepathy_blocks_ally_move, Abilities,
 };
-use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
+use crate::engine::choice_effects::{
+    apply_custom_hit, boost_grass_target, cure_team_doubles, expanding_force_is_spread,
+    guard_effect,
+};
 use crate::engine::damage_calc::is_semi_invulnerable;
 use crate::engine::doubles::preview;
 use crate::engine::generate_instructions::{
@@ -1373,7 +1376,11 @@ fn apply_field_move(
             && !ignores_target_ability_with(actor_ability, choice, &Abilities::SOUNDPROOF)
             && effective_ability_at(state, target) == Abilities::SOUNDPROOF;
         focused(state, ins, target, |state, ins| {
-            if choice.move_id == Choices::HAZE {
+            if matches!(choice.move_id, Choices::FLOWERSHIELD | Choices::ROTOTILLER) {
+                boost_grass_target(state, choice.move_id, actor.side, target.side, ins);
+            } else if matches!(choice.move_id, Choices::GEARUP | Choices::MAGNETICFLUX) {
+                apply_custom_hit(state, choice, target.side, ins);
+            } else if choice.move_id == Choices::HAZE {
                 state.reset_boosts(&target.side, &mut ins.instruction_list);
             } else {
                 let side = state.get_side_immutable(&target.side);
@@ -1712,7 +1719,12 @@ fn run_target_set(
         return run_ally_switch(state, actor, ins, first_action);
     }
 
-    if targets.category == All && matches!(choice.move_id, Choices::HAZE | Choices::PERISHSONG) {
+    if matches!(
+        choice.move_id,
+        Choices::FLOWERSHIELD | Choices::ROTOTILLER | Choices::GEARUP | Choices::MAGNETICFLUX
+    ) || (targets.category == All
+        && matches!(choice.move_id, Choices::HAZE | Choices::PERISHSONG))
+    {
         apply_field_move(state, actor, &targets.apparent, &choice, &mut ins);
         state.reverse_instructions(&ins.instruction_list);
         return vec![ins.into()];

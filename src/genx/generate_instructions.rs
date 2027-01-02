@@ -22,8 +22,9 @@ use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_fr
 #[cfg(feature = "doubles")]
 use super::choice_effects::run_beat_up_doubles;
 use super::choice_effects::{
-    charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
-    choice_special_effect, modify_choice, starts_charging, CHOICE_THAWS_USER,
+    apply_custom_hit, charge_choice_to_volatile, choice_after_damage_hit, choice_before_move,
+    choice_hazard_clear, choice_special_effect, has_custom_hit, modify_choice, random_hit_effects,
+    starts_charging, swap_raw_attack_and_defense, CHOICE_THAWS_USER,
 };
 #[cfg(feature = "doubles")]
 use super::damage_calc::poke_round;
@@ -462,6 +463,13 @@ pub(crate) fn install_switch(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
     );
+    let statuses = &state
+        .get_side_immutable(&switching_side_ref)
+        .volatile_statuses;
+    let power_trick = statuses.contains(&PokemonVolatileStatus::POWERTRICK);
+    if power_trick != statuses.contains(&PokemonVolatileStatus::POWERSHIFT) {
+        swap_raw_attack_and_defense(state, switching_side_ref, incoming_instructions);
+    }
     state.remove_volatile_statuses_on_switch(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
@@ -526,9 +534,17 @@ pub(crate) fn install_switch(
         .instruction_list
         .push(switch_instruction);
 
+    if baton_passing {
+        let statuses = &side.volatile_statuses;
+        if statuses.contains(&PokemonVolatileStatus::POWERTRICK)
+            != statuses.contains(&PokemonVolatileStatus::POWERSHIFT)
+        {
+            swap_raw_attack_and_defense(state, switching_side_ref, incoming_instructions);
+        }
+    }
     if should_last_used_move {
         set_last_used_move_as_switch(
-            side,
+            state.get_side(&switching_side_ref),
             new_pokemon_index,
             switching_side_ref,
             incoming_instructions,
@@ -2605,6 +2621,7 @@ fn substitute_takes_hit(
         .get_side_immutable(&attacking_side_ref.get_other_side())
         .volatile_statuses
         .contains(&PokemonVolatileStatus::SUBSTITUTE)
+        && choice.move_id != Choices::SPECTRALTHIEF
         && !choice.flags.sound
         && ability_unless_singles_suppressed(state, attacking_side_ref) != Abilities::INFILTRATOR
         && !champions_stalwart(state, attacking_side_ref)
@@ -3348,6 +3365,21 @@ fn type_blocks_before_magic_bounce(state: &State, choice: &Choice, side: &SideRe
         && target_is_immune_to_attack_type(state, choice, side)
 }
 
+fn target_blocks_custom_hit(state: &State, choice: &Choice, user: SideReference) -> bool {
+    if choice.category != MoveCategory::Status {
+        return false;
+    }
+    let (source, target) = move_modifier_abilities(state, &user);
+    let defender = state.get_side_immutable(&user.get_other_side());
+    ((is_semi_invulnerable(&defender.volatile_statuses)
+        || defender
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SKYDROP))
+        && ![source, target].contains(&Abilities::NOGUARD))
+        || (target == Abilities::GOODASGOLD
+            && !ignores_target_ability_with(source, choice, &target))
+}
+
 #[cfg(feature = "doubles")]
 pub(crate) fn doubles_magic_bounce_active(
     state: &State,
@@ -3514,6 +3546,8 @@ pub(crate) fn generate_doubles_hit(
                 },
                 &choice,
             )
+            || (has_custom_hit(choice.move_id)
+                && target_blocks_custom_hit(state, &choice, side_ref))
             || (choice.target == MoveTarget::Opponent
                 && ion_immunity
                 && move_has_no_effect(state, &choice, &side_ref, false))
@@ -3585,48 +3619,19 @@ pub(crate) fn generate_doubles_hit(
         out.push(DoublesHit::no_impact(ins));
         return out;
     }
-    if choice.move_id == Choices::ACUPRESSURE {
-        let target = if recipient.targeted {
-            foe_ref
-        } else {
-            side_ref
-        };
-        let side = state.get_side_immutable(&target);
-        let substituted = cfg!(feature = "gen4")
-            && side
-                .volatile_statuses
-                .contains(&PokemonVolatileStatus::SUBSTITUTE);
-        let stats = [
-            PokemonBoostableStat::Attack,
-            PokemonBoostableStat::Defense,
-            PokemonBoostableStat::SpecialAttack,
-            PokemonBoostableStat::SpecialDefense,
-            PokemonBoostableStat::Speed,
-            PokemonBoostableStat::Accuracy,
-            PokemonBoostableStat::Evasion,
-        ]
-        .iter()
-        .filter(|stat| side.get_boost_from_boost_enum(stat) < 6)
-        .collect::<Vec<_>>();
-        if substituted || stats.is_empty() {
-            out.push(DoublesHit::no_impact(ins));
-        } else {
-            let weight = 1.0 / stats.len() as f32;
-            for stat in stats {
-                let mut branch = ins.clone();
-                branch.update_percentage(weight);
-                apply_boost_instruction(
-                    state.get_side(&target),
-                    stat,
-                    &2,
-                    &side_ref,
-                    &target,
-                    &mut branch,
-                );
-                state.reverse_instructions(&branch.instruction_list);
-                out.push(DoublesHit::no_impact(branch));
-            }
-        }
+    let effect_target = if recipient.targeted {
+        foe_ref
+    } else {
+        side_ref
+    };
+    if let Some(effects) = random_hit_effects(state, &choice, side_ref, effect_target) {
+        state.reverse_instructions(&ins.instruction_list);
+        out.extend(effects.into_iter().map(|effect| {
+            let mut branch = ins.clone();
+            branch.update_percentage(effect.percentage / 100.0);
+            branch.instruction_list.extend(effect.instruction_list);
+            DoublesHit::no_impact(branch)
+        }));
         return out;
     }
     if matches!(
@@ -3654,6 +3659,8 @@ pub(crate) fn generate_doubles_hit(
         if choice.move_id == Choices::BEATUP {
             ally_cotton_down_triggers =
                 run_beat_up_doubles(state, &mut choice, &side_ref, &mut gen4_sash, &mut ins);
+        } else if has_custom_hit(choice.move_id) {
+            apply_custom_hit(state, &choice, side_ref, &mut ins);
         } else {
             choice_special_effect(state, &mut choice, &side_ref, &mut ins);
         }
@@ -6109,6 +6116,17 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
     mut final_instructions: &mut Vec<StateInstructions>,
     branch_on_damage: bool,
 ) {
+    let custom_hit = has_custom_hit(choice.move_id);
+    let custom_targeted =
+        custom_hit && choice.aims_at_opponent() && choice.move_id != Choices::FLOWERSHIELD;
+    let custom_blocked = custom_targeted
+        && (target_blocks_custom_hit(state, choice, attacking_side)
+            || (choice.category == MoveCategory::Status
+                && !choice.flags.bypasssub
+                && substitute_stops_status_move(state, &attacking_side))
+            || (!cfg!(any(feature = "gen4", feature = "gen5"))
+                && choice.flags.powder
+                && focused_has_item(state, attacking_side.get_other_side(), Items::SAFETYGOGGLES)));
     let bounced_into_substitute = choice.has_bounced
         && choice.aims_at_opponent()
         && !choice.flags.bypasssub
@@ -6118,7 +6136,7 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
     } else {
         move_has_no_effect(state, &choice, &attacking_side, true)
     };
-    if no_effect || bounced_into_substitute {
+    if no_effect || bounced_into_substitute || custom_blocked {
         end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
@@ -6138,7 +6156,13 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
     if rampage_nullified(choice) {
         end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
     }
-    choice_special_effect(state, choice, &attacking_side, &mut incoming_instructions);
+    if !custom_hit {
+        choice_special_effect(state, choice, &attacking_side, &mut incoming_instructions);
+    }
+    if custom_targeted && choice.accuracy.is_finite() {
+        let target = state.get_side_immutable(&attacking_side.get_other_side());
+        choice.accuracy /= boosted_accuracy(target.evasion_boost);
+    }
     let (attacker_side, defender_side) = state.get_both_sides_immutable(&attacking_side);
     let attacker = attacker_side.get_active_immutable();
     let defender = defender_side.get_active_immutable();
@@ -6165,6 +6189,39 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
         state.reverse_instructions(&incoming_instructions.instruction_list);
         return;
     }
+
+    if let Some(effects) = random_hit_effects(state, choice, attacking_side, attacking_side) {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        for effect in effects {
+            let mut branch = incoming_instructions.clone();
+            branch.update_percentage(effect.percentage / 100.0);
+            branch.instruction_list.extend(effect.instruction_list);
+            state.apply_instructions(&branch.instruction_list);
+            run_move::<STRUGGLE>(
+                state,
+                attacking_side,
+                branch,
+                1,
+                false,
+                0,
+                choice,
+                defender_choice,
+                &mut final_instructions,
+            );
+        }
+        combine_duplicate_instructions(final_instructions);
+        return;
+    }
+    let damage = if custom_hit {
+        apply_custom_hit(state, choice, attacking_side, &mut incoming_instructions);
+        if choice.move_id == Choices::SPECTRALTHIEF {
+            calculate_hit_damage(state, &attacking_side, choice)
+        } else {
+            damage
+        }
+    } else {
+        damage
+    };
 
     let hit_count = move_hit_count(state, choice, &attacking_side);
 

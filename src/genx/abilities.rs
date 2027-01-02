@@ -1354,7 +1354,7 @@ fn run_focused_pos(
     }
 }
 
-fn set_boost_direct(
+pub(super) fn set_boost_direct(
     side: &mut Side,
     doubles: bool,
     side_ref: SideReference,
@@ -1393,7 +1393,7 @@ fn set_boost_direct(
         .push(Instruction::Boost(instruction));
 }
 
-const ALL_BOOST_STATS: [PokemonBoostableStat; 7] = [
+pub(super) const ALL_BOOST_STATS: [PokemonBoostableStat; 7] = [
     PokemonBoostableStat::Attack,
     PokemonBoostableStat::Defense,
     PokemonBoostableStat::SpecialAttack,
@@ -1452,7 +1452,7 @@ fn copy_boosts(
     }
 }
 
-fn copy_crit_volatiles(
+pub(super) fn copy_crit_volatiles(
     side: &mut Side,
     side_ref: &SideReference,
     source: &VolatileStatusBitset,
@@ -1944,7 +1944,7 @@ fn restart_abilities_after_neutralizing_gas(
     state.get_side(&leaver.side).pokemon[leaver_idx].ability = saved_leaver_ability;
 }
 
-fn remove_slow_start(
+pub(super) fn remove_slow_start(
     side: &mut Side,
     side_ref: SideReference,
     instructions: &mut StateInstructions,
@@ -2622,6 +2622,15 @@ fn transform_into(
             .contains(&PokemonVolatileStatus::TYPECHANGE)
         {
             original.types = active.base_types;
+        }
+        if side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::POWERTRICK)
+            != side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::POWERSHIFT)
+        {
+            std::mem::swap(&mut original.attack, &mut original.defense);
         }
         Box::new(original)
     });

@@ -1688,6 +1688,8 @@ impl State {
                 | PokemonVolatileStatus::HEALBLOCK
                 | PokemonVolatileStatus::MAGNETRISE
                 | PokemonVolatileStatus::EMBARGO
+                | PokemonVolatileStatus::POWERTRICK
+                | PokemonVolatileStatus::POWERSHIFT
                 | PokemonVolatileStatus::PARTIALLYTRAPPED => baton_passing,
                 PokemonVolatileStatus::TYPECHANGE => {
                     let active = side.get_active();

@@ -58,7 +58,11 @@ pub fn run_ally_ability_start_hooks(
     }
     if !matches!(
         move_id,
-        Choices::SKILLSWAP | Choices::ROLEPLAY | Choices::ENTRAINMENT
+        Choices::SKILLSWAP
+            | Choices::ROLEPLAY
+            | Choices::ENTRAINMENT
+            | Choices::SIMPLEBEAM
+            | Choices::WORRYSEED
     ) || !ins
         .instruction_list
         .iter()
@@ -68,13 +72,17 @@ pub fn run_ally_ability_start_hooks(
     }
     let ally_ability = state.active_at(ally).map(|pkmn| pkmn.ability);
     state.apply_instructions(&ins.instruction_list);
-    if move_id == Choices::ENTRAINMENT && ally_ability == Some(Abilities::NEUTRALIZINGGAS) {
+    if matches!(
+        move_id,
+        Choices::ENTRAINMENT | Choices::SIMPLEBEAM | Choices::WORRYSEED
+    ) && ally_ability == Some(Abilities::NEUTRALIZINGGAS)
+    {
         neutralizing_gas_on_end(state, ally, ins);
     }
     let positions: &[BattlePosition] = match move_id {
         Choices::SKILLSWAP => &[*ally, *attacker],
         Choices::ROLEPLAY => &[*attacker],
-        Choices::ENTRAINMENT => &[*ally],
+        Choices::ENTRAINMENT | Choices::SIMPLEBEAM | Choices::WORRYSEED => &[*ally],
         _ => &[],
     };
     for pos in positions {

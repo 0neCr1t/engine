@@ -300,6 +300,14 @@ types, would change the damage.
 
 ### Move approximations
 
+Power Split, Guard Split and Speed Swap need to retain the original stats across
+turns so a switch can restore them. Forest's Curse and Trick-or-Treat need a
+third type. Conversion 2 needs the effective type of the target's last used
+move, which can differ from its listed type after effects such as Liquid Voice.
+The [doubles mechanics matrix](doubles.md#mechanics-matrix) tracks these deferred
+moves. Psych Up copies modeled critical-hit volatiles. The state has no G-Max
+Chi Strike stack count or Laser Focus duration.
+
 - Confusion from Axe Kick lasts two to five attempts to move, like any other. In
   the game it lasts three to five. The state counts the attempts but not the
   cause, so the second attempt can end it too early.
@@ -631,6 +639,8 @@ The engine can load every Champions item. The held effects of Big Root,
 Binding Band, Bright Powder, Focus Band, King's Rock, Leek, Leppa Berry,
 Metronome, Oran Berry, Persim Berry and Zoom Lens remain unmodeled. Singles
 also loads Eject Button, Mental Herb, Mirror Herb, Quick Claw and Red Card,
-whose held effects run in doubles. The doubles Fling table covers the power
+whose held effects run in doubles. Ability Shield and Safety Goggles also load
+in singles, where the ability-changing moves and Magic Powder check them. The
+doubles Fling table covers the power
 of these items. The newly supported Fling powers do not include the additional
 on-hit effects of King's Rock, Leppa Berry, Oran Berry and Persim Berry.

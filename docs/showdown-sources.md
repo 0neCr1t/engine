@@ -340,6 +340,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `champions_stalwart` | `data/mods/champions/abilities.ts:110-117` |
 | `substitute_stops_status_move` | `data/moves.ts:18349`, `data/mods/gen5/moves.ts:855`, `data/abilities.ts:2132-2135`, `data/mods/champions/abilities.ts:110-117` |
 | `generate_doubles_hit`, status moves and gen4 Acupressure against a Substitute | `data/moves.ts:18349`, `data/mods/gen4/moves.ts:2,1310`, `data/mods/gen5/moves.ts:855` |
+| `apply_custom_hit`, direct stage changes, Spectral Thief and Take Heart | `data/moves.ts:7978,8453,13787,14216,17418,18936,19662,20343`, `data/mods/gen5/moves.ts:641`, `sim/battle-actions.ts:847-874` |
+| `random_hit_effects`, Acupressure and older Conversion | `data/moves.ts:137,2798`, `data/mods/gen4/moves.ts:2,187`, `data/mods/gen5/moves.ts:125` |
+| `change_move_types`, temporary type moves | `data/moves.ts:2157,2798,10745,14888,17190`, `data/mods/gen4/moves.ts:168`, `data/mods/gen5/moves.ts:96,816`, `sim/pokemon.ts:2131-2170` |
+| `apply_ability_move`, ability moves and Ability Shield | `data/moves.ts:3819,4865,15328,16486,16594,21063`, `data/items.ts:2-17`, `data/abilities.ts:4312-4342`, `sim/battle.ts:1335-1368`, `sim/pokemon.ts:1930-1971` |
+| `target_blocks_custom_hit`, semi-invulnerability and No Guard | `sim/battle-actions.ts:621,687-710`, `data/abilities.ts:1631,2971` |
+| `boost_grass_target`, Flower Shield and Rototiller, and `apply_field_move`, Magnetic Flux and Gear Up | `data/moves.ts:5854,6484,10833,15468` |
+| `swap_raw_attack_and_defense`, Power Trick and Power Shift | `data/moves.ts:13725,13816`, `data/mods/champions/moves.ts:763` |
 | `apply_doubles_boosts`, drops through a Substitute | `data/moves.ts:13408-13424,18349` |
 | `apply_hit_effects`, volatiles of a hit on a Substitute | `sim/battle-actions.ts:1122-1127,1251-1255` |
 | `get_instructions_from_secondaries`, hit reactions behind a Substitute | `data/abilities.ts:2251,3773,4570,5003,5431`, `data/items.ts:64,762` |
