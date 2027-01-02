@@ -242,6 +242,11 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `aura_base_power_modifier` | `data/abilities.ts:297-308,836-851,1267-1282`, `data/mods/gen7/abilities.ts:26-33` |
 | `ability_modify_attack_being_used`, category, defense target, auras and fainted user | `data/abilities.ts:342-354,384-396,1330-1338,1771-1778,4397-4403,4741-4763,4831-4843,5090-5098`, `data/mods/champions/abilities.ts:118-124`, `sim/battle-actions.ts:568-585`, `sim/side.ts:392-405` |
 | `ability_modify_attack_against`, defense target and gen4 absorption | `data/abilities.ts:1579-1586,1698-1705,2344-2352,2535-2542,4647-4655`, `data/mods/gen4/abilities.ts:269-273,488-492` |
+| `guaranteed_accuracy_table_matches_showdown`, `guaranteed_accuracy_ignores_singles_accuracy_drops`, `kowtow_cleave_ignores_evasion_in_either_foe_slot`, `support_moves_ignore_accuracy_drops_in_the_second_slot` | `sim/battle-actions.ts:756-812,890-918`, `data/moves.ts:9992-10006,17821-17841`, `data/mods/champions/moves.ts:121-124` |
+| `hustle_keeps_guaranteed_accuracy_and_reduces_numeric_accuracy`, `no_guard_bypasses_accuracy_for_both_participants_until_suppressed`, `wonder_skin_keeps_guaranteed_status_accuracy` | `data/abilities.ts:1909-1924,2971-2984,5585-5595`, `data/mods/gen3/abilities.ts:89-97`, `data/mods/gen4/abilities.ts:211-220` |
+| `absorption_checks_accuracy_only_in_gen4`, `allied_absorption_bypasses_accuracy_while_ability_shield_is_active` | `sim/battle-actions.ts:616-652`, `sim/pokemon.ts:879-899`, `data/abilities.ts:1342-1356,5352-5388`, `data/mods/champions/abilities.ts:39-58`, `data/mods/gen4/abilities.ts:130-151` |
+| `weather_accuracy_bypasses_stages_until_weather_is_suppressed`, `test_toxic_into_shedinja` | `data/moves.ts:1491-1507,9032-9053,19445-19469,19740-19753`, `data/mods/gen5/moves.ts:939-942`, `data/mods/gen7/moves.ts:1031-1045`, `sim/battle-actions.ts:796-804`, `sim/pokemon.ts:2208-2229` |
+| `charging_bypasses_accuracy_but_release_checks_it` | `sim/battle-actions.ts:337-351,756-812`, `data/moves.ts:3588-3612,5900-5923,11749-11772,13312-13337,17228-17256` |
 | `singles_ability`, suppression by Gastro Acid and Neutralizing Gas | `sim/pokemon.ts:879-901` |
 | `neutralizing_gas_on_start` | `data/abilities.ts:2909-2933` |
 | `singles_gastro_acid_fails` | `data/moves.ts:6442-6445` |

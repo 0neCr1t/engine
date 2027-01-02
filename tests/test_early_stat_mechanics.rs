@@ -166,6 +166,7 @@ fn gen3_accuracy_abilities_modify_integer_thresholds_after_stages() {
         (Abilities::HUSTLE, Choices::POUND, -1, 0, 60.0),
         (Abilities::HUSTLE, Choices::TACKLE, 0, 0, 76.0),
         (Abilities::HUSTLE, Choices::THUNDER, 0, 1, 53.0),
+        (Abilities::HUSTLE, Choices::AERIALACE, -6, 6, 100.0),
         (Abilities::HUSTLE, Choices::SWIFT, -6, 6, 100.0),
         (Abilities::COMPOUNDEYES, Choices::SWIFT, -6, 6, 100.0),
     ] {
