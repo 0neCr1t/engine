@@ -645,9 +645,6 @@
     "outcome: Rock Blast: hp": {
       "issue": null
     },
-    "outcome: Rock Wrecker: toxicspikes": {
-      "issue": 530
-    },
     "outcome: Rocky Helmet: hp": {
       "issue": 157
     },
@@ -4418,9 +4415,6 @@
       "outcome: Horn Drill: hp",
       "outcome: NORMALGEM: item",
       "outcome: no visible cause: action"
-    ],
-    "pr-0176#7": [
-      "outcome: Rock Wrecker: toxicspikes"
     ],
     "pr-0176#8": [
       "options: extra target of a charging move"
