@@ -2813,6 +2813,252 @@ fn protean_growth_turns_grass_in_champions_doubles() {
     }
 }
 
+#[test]
+fn sticky_hold_blocks_thief_and_magician_until_the_holder_faints() {
+    for (attack, ability) in [
+        (Choices::THIEF, Abilities::NONE),
+        (Choices::TACKLE, Abilities::MAGICIAN),
+    ] {
+        if ability == Abilities::MAGICIAN && cfg!(any(feature = "gen4", feature = "gen5")) {
+            continue;
+        }
+        for hp in [1, 200] {
+            let mut state = battle();
+            state.side_one.pokemon[P0].ability = ability;
+            state.side_two.pokemon[P0].hp = hp;
+            state.side_two.pokemon[P0].ability = Abilities::STICKYHOLD;
+            state.side_two.pokemon[P0].item = Items::CHESTOBERRY;
+            set_move(&mut state, A, P0, attack);
+
+            let branches = simulate(
+                &mut state,
+                [action(SlotTarget::Foe(0)), PASS],
+                [PASS, PASS],
+                false,
+            );
+            assert_eq!(branches.len(), 1);
+            let defender = Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: B,
+                current_item: Items::CHESTOBERRY,
+                new_item: Items::NONE,
+            });
+            let attacker = Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: A,
+                current_item: Items::NONE,
+                new_item: Items::CHESTOBERRY,
+            });
+            let expected = if hp != 1 || cfg!(feature = "gen4") {
+                Vec::new()
+            } else if attack == Choices::THIEF {
+                vec![defender, attacker]
+            } else {
+                vec![attacker, defender]
+            };
+            let items = branches[0]
+                .instruction_list
+                .iter()
+                .filter(|i| matches!(i, Instruction::ChangeItem(_)))
+                .cloned()
+                .collect::<Vec<_>>();
+            assert_eq!(items, expected, "{attack:?} at {hp} HP");
+            let result = apply(&state, &branches[0]);
+            assert_eq!(result.side_two.pokemon[P0].hp == 0, hp == 1);
+        }
+    }
+}
+
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn protean_weather_ball_uses_weather_type_and_stab_in_doubles() {
+    use poke_engine::engine::state::Weather;
+    use poke_engine::instruction::ChangeType;
+
+    let winter = if cfg!(any(feature = "gen9", feature = "champions")) {
+        Weather::SNOW
+    } else {
+        Weather::HAIL
+    };
+    for (weather, new_type) in [
+        (winter, PokemonType::ICE),
+        (Weather::RAIN, PokemonType::WATER),
+        (Weather::NONE, PokemonType::NORMAL),
+    ] {
+        let mut state = battle();
+        let old_types = (PokemonType::WATER, PokemonType::DARK);
+        let new_types = (new_type, PokemonType::TYPELESS);
+        state.side_one.pokemon[P0].id = PokemonName::GRENINJA;
+        state.side_one.pokemon[P0].types = old_types;
+        state.side_one.pokemon[P0].ability = Abilities::PROTEAN;
+        state.weather.weather_type = weather;
+        state.weather.turns_remaining = -1;
+        set_move(&mut state, A, P0, Choices::WEATHERBALL);
+        let mut control = state.clone();
+        control.side_one.pokemon[P0].ability = Abilities::NONE;
+        control.side_one.pokemon[P0].types = new_types;
+        let action = [action(SlotTarget::Foe(0)), PASS];
+
+        let expected = simulate(&mut control, action, [PASS, PASS], false);
+        let branches = simulate(&mut state, action, [PASS, PASS], false);
+        assert_eq!(expected.len(), 1);
+        assert_eq!(branches.len(), 1);
+        assert_eq!(damage_to(&branches[0], B), damage_to(&expected[0], B));
+        assert!(branches[0]
+            .instruction_list
+            .contains(&Instruction::ChangeType(ChangeType {
+                side_ref: A,
+                new_types,
+                old_types
+            })));
+        assert_eq!(
+            apply(&state, &branches[0]).side_one.pokemon[P0].types,
+            new_types
+        );
+    }
+}
+
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn protean_respects_judgment_plate_and_itemless_multi_attack_in_doubles() {
+    use poke_engine::instruction::ChangeType;
+
+    for (attack, item, embargo, new_type) in [
+        (Choices::JUDGMENT, Items::NONE, false, PokemonType::NORMAL),
+        (
+            Choices::MULTIATTACK,
+            Items::NONE,
+            false,
+            PokemonType::NORMAL,
+        ),
+        (
+            Choices::JUDGMENT,
+            Items::FLAMEPLATE,
+            false,
+            PokemonType::FIRE,
+        ),
+        (
+            Choices::JUDGMENT,
+            Items::FLAMEPLATE,
+            true,
+            PokemonType::NORMAL,
+        ),
+    ] {
+        let mut state = battle();
+        let old_types = (PokemonType::WATER, PokemonType::DARK);
+        let new_types = (new_type, PokemonType::TYPELESS);
+        state.side_one.pokemon[P1].types = old_types;
+        state.side_one.pokemon[P1].ability = Abilities::PROTEAN;
+        state.side_one.pokemon[P1].item = item;
+        state.side_two.pokemon[P0].types = (PokemonType::GRASS, PokemonType::TYPELESS);
+        if embargo {
+            state
+                .side_one
+                .slot_b
+                .as_mut()
+                .unwrap()
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::EMBARGO);
+        }
+        set_move(&mut state, A, P1, attack);
+        let mut control = state.clone();
+        let attacker = &mut control.side_one.pokemon[P1];
+        attacker.ability = Abilities::NONE;
+        attacker.types = new_types;
+        if embargo {
+            attacker.item = Items::NONE;
+        }
+        let action = [PASS, action(SlotTarget::Foe(0))];
+
+        let expected = simulate(&mut control, action, [PASS, PASS], false);
+        let branches = simulate(&mut state, action, [PASS, PASS], false);
+        assert_eq!(expected.len(), 1);
+        assert_eq!(branches.len(), 1);
+        let mut effects = effects_without_swaps_and_faint_marks(&expected[0]);
+        assert_eq!(effects[0], slot_0_move_pp(A));
+        effects.splice(
+            0..0,
+            [
+                Instruction::ChangeType(ChangeType {
+                    side_ref: A,
+                    new_types,
+                    old_types,
+                }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: A,
+                    volatile_status: PokemonVolatileStatus::TYPECHANGE,
+                }),
+            ],
+        );
+        assert_eq!(
+            effects_without_swaps_and_faint_marks(&branches[0]),
+            effects,
+            "{attack:?} with {item:?}, Embargo {embargo}"
+        );
+        assert_eq!(
+            apply(&state, &branches[0]).side_one.pokemon[P1].types,
+            new_types
+        );
+    }
+}
+
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn clangorous_soul_uses_thirty_three_percent_in_doubles() {
+    use poke_engine::instruction::HealInstruction;
+
+    for (hp, maxhp) in [(50, 150), (49, 150), (1, 1)] {
+        let mut state = battle();
+        state.side_one.pokemon[P0].hp = hp;
+        state.side_one.pokemon[P0].maxhp = maxhp;
+        set_move(&mut state, A, P0, Choices::CLANGOROUSSOUL);
+
+        let branches = simulate(&mut state, [SPREAD, PASS], [PASS, PASS], false);
+        assert_eq!(branches.len(), 1);
+        let mut expected = vec![slot_0_move_pp(A)];
+        if hp == 50 {
+            expected.push(Instruction::Heal(HealInstruction {
+                side_ref: A,
+                heal_amount: -49,
+            }));
+            expected.extend(
+                [
+                    PokemonBoostableStat::Attack,
+                    PokemonBoostableStat::Defense,
+                    PokemonBoostableStat::SpecialAttack,
+                    PokemonBoostableStat::SpecialDefense,
+                    PokemonBoostableStat::Speed,
+                ]
+                .map(|stat| {
+                    Instruction::Boost(BoostInstruction {
+                        side_ref: A,
+                        stat,
+                        amount: 1,
+                    })
+                }),
+            );
+        }
+        assert_eq!(
+            effects_without_swaps_and_faint_marks(&branches[0]),
+            expected
+        );
+        assert_eq!(
+            apply(&state, &branches[0]).side_one.pokemon[P0].hp,
+            if hp == 50 { 1 } else { hp }
+        );
+    }
+}
+
 #[cfg(feature = "champions")]
 #[test]
 fn partner_victory_star_raises_rock_slide_accuracy_in_champions_doubles() {

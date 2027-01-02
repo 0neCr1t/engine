@@ -925,7 +925,7 @@ impl Pokemon {
     }
 
     pub(crate) fn item_can_be_removed_with(&self, ability: Abilities) -> bool {
-        if ability == Abilities::STICKYHOLD {
+        if ability == Abilities::STICKYHOLD && (cfg!(feature = "gen4") || self.hp > 0) {
             return false;
         }
         !self.item_is_permanent()

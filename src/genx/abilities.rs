@@ -11,6 +11,14 @@ use super::generate_instructions::{combine_duplicate_instructions, get_effective
 use super::items::{ability_shield_active, activate_mirror_herb, has_ability_shield};
 use super::items::{change_held_item, get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+use super::{choice_effects::variable_move_type, items::judgment_plate_type};
 use crate::choices::{
     Boost, Choice, Choices, Effect, Heal, MoveCategory, MoveTarget, Secondary, StatBoosts,
     VolatileStatus,
@@ -3498,6 +3506,23 @@ fn ability_before_move_impl(
         ability_before_move_against(state, choice, side_ref, atk_ability, def_ability);
     }
 
+    #[cfg(any(
+        feature = "gen6",
+        feature = "gen7",
+        feature = "gen8",
+        feature = "gen9",
+        feature = "champions"
+    ))]
+    let variable_type = if matches!(atk_ability, Abilities::PROTEAN | Abilities::LIBERO) {
+        match choice.move_id {
+            Choices::JUDGMENT => judgment_plate_type(state, side_ref),
+            Choices::MULTIATTACK => None,
+            move_id => variable_move_type(state, move_id, side_ref),
+        }
+    } else {
+        None
+    };
+
     let attacking_side = state.get_side(side_ref);
     let active_pkmn = attacking_side.get_active();
     match atk_ability {
@@ -3519,52 +3544,38 @@ fn ability_before_move_impl(
                 active_pkmn.id = new_forme;
             }
         }
-        #[cfg(any(feature = "gen9", feature = "champions"))]
+        #[cfg(any(
+            feature = "gen6",
+            feature = "gen7",
+            feature = "gen8",
+            feature = "gen9",
+            feature = "champions"
+        ))]
         Abilities::PROTEAN | Abilities::LIBERO => {
-            if !attacking_side
+            let type_changed = attacking_side
                 .volatile_statuses
-                .contains(&PokemonVolatileStatus::TYPECHANGE)
-            {
-                let active_pkmn = attacking_side.get_active();
-                if !active_pkmn.has_type(&choice.move_type) && !active_pkmn.terastallized {
-                    instructions
-                        .instruction_list
-                        .push(Instruction::ChangeType(ChangeType {
-                            side_ref: *side_ref,
-                            new_types: (choice.move_type, PokemonType::TYPELESS),
-                            old_types: active_pkmn.types,
-                        }));
-                    active_pkmn.types = (choice.move_type, PokemonType::TYPELESS);
-
-                    instructions
-                        .instruction_list
-                        .push(Instruction::ApplyVolatileStatus(
-                            ApplyVolatileStatusInstruction {
-                                side_ref: *side_ref,
-                                volatile_status: PokemonVolatileStatus::TYPECHANGE,
-                            },
-                        ));
-                    attacking_side
-                        .volatile_statuses
-                        .insert(PokemonVolatileStatus::TYPECHANGE);
-                }
+                .contains(&PokemonVolatileStatus::TYPECHANGE);
+            if type_changed && cfg!(any(feature = "gen9", feature = "champions")) {
+                return;
             }
-        }
-        #[cfg(any(feature = "gen6", feature = "gen7", feature = "gen8"))]
-        Abilities::PROTEAN | Abilities::LIBERO => {
-            if !active_pkmn.has_type(&choice.move_type) && !active_pkmn.terastallized {
+            let active_pkmn = attacking_side.get_active();
+            let move_type = variable_type.unwrap_or(choice.move_type);
+            let new_types = (move_type, PokemonType::TYPELESS);
+            let should_change = if variable_type.is_some() {
+                move_type != PokemonType::TYPELESS && active_pkmn.types != new_types
+            } else {
+                !active_pkmn.has_type(&move_type)
+            };
+            if should_change && !active_pkmn.terastallized {
                 instructions
                     .instruction_list
                     .push(Instruction::ChangeType(ChangeType {
                         side_ref: *side_ref,
-                        new_types: (choice.move_type, PokemonType::TYPELESS),
+                        new_types,
                         old_types: active_pkmn.types,
                     }));
-                active_pkmn.types = (choice.move_type, PokemonType::TYPELESS);
-                if !attacking_side
-                    .volatile_statuses
-                    .contains(&PokemonVolatileStatus::TYPECHANGE)
-                {
+                active_pkmn.types = new_types;
+                if !type_changed {
                     instructions
                         .instruction_list
                         .push(Instruction::ApplyVolatileStatus(
