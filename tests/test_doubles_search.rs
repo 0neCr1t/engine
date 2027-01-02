@@ -498,6 +498,7 @@ fn run_cli(args: &[&str], stdin: &str) -> Output {
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     child
@@ -513,12 +514,17 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
 }
 
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
+}
+
 #[test]
 fn test_cli_rejects_malformed_doubles_state() {
     let malformed = doubles_state().serialize().replacen("/", "=extra/", 1);
     let output = run_cli(&["expectiminimax", "-s", &malformed, "-d", "1"], "");
     assert_eq!(Some(1), output.status.code());
-    assert!(stdout(&output).starts_with("Invalid state: "));
+    assert!(stdout(&output).is_empty());
+    assert!(stderr(&output).starts_with("Invalid state: "));
 }
 
 #[test]
@@ -537,9 +543,10 @@ fn test_cli_rejects_invalid_doubles_action() {
         "",
     );
     assert_eq!(Some(1), output.status.code());
+    assert!(stdout(&output).is_empty());
     assert_eq!(
         "Invalid move choice for side one: notamove\n",
-        stdout(&output)
+        stderr(&output)
     );
 }
 
@@ -777,7 +784,8 @@ fn test_cli_and_repl_reject_truncated_states() {
     for malformed in malformed_states() {
         let output = run_cli(&["expectiminimax", "-s", &malformed, "-d", "1"], "");
         assert_eq!(Some(1), output.status.code(), "{}", malformed);
-        assert!(stdout(&output).starts_with("Invalid state: "));
+        assert!(stdout(&output).is_empty(), "{}", malformed);
+        assert!(stderr(&output).starts_with("Invalid state: "));
 
         let output = run_cli(
             &[],
