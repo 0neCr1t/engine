@@ -835,7 +835,12 @@ fn test_empty_slot_cannot_act_or_be_targeted() {
         .map(|a| side_action_to_string(a, &state.side_one))
         .collect();
     assert_eq!(
-        vec!["tackle,0;none", "tackle,1;none", "acupressure,-1;none"],
+        vec![
+            "tackle,0;none",
+            "tackle,1;none",
+            "helpinghand,-2;none",
+            "acupressure,-1;none",
+        ],
         texts
     );
 }
@@ -1032,7 +1037,6 @@ fn test_codec_rejects_malformed_inputs() {
         "tackle,0;earthquake",
         "tackle,0;switch blastoise",
         "tackle,-2;none",
-        "helpinghand,-2;none",
         "acupressure,-2;none",
     ] {
         assert!(
@@ -1042,4 +1046,111 @@ fn test_codec_rejects_malformed_inputs() {
         );
     }
     assert!(side_action_from_string("tackle,0;none", &empty_side).is_ok());
+    assert!(side_action_from_string("helpinghand,-2;none", &empty_side).is_ok());
+}
+
+#[test]
+fn pollen_puff_under_heal_block_omits_ally_target_and_keeps_foes() {
+    let mut state = base_doubles_state();
+    state.side_one.pokemon[P0].replace_move(M0, Choices::POLLENPUFF);
+    state.side_one.pokemon[P0].moves[&M1].id = Choices::NONE;
+    state.side_one.pokemon[P0].moves[&M1].disabled = true;
+    state.side_one.pokemon[P1].replace_move(M0, Choices::PROTECT);
+    state.side_one.pokemon[P1].moves[&M1].id = Choices::NONE;
+    state.side_one.pokemon[P1].moves[&M1].disabled = true;
+    state.side_one.pokemon[P2].hp = 0;
+
+    let (normal_s1, _) = get_all_side_options(&state);
+    let normal_slot0: HashSet<SlotTarget> = normal_s1.iter().map(|a| a[0].target).collect();
+    assert_eq!(
+        normal_slot0,
+        HashSet::from([SlotTarget::Foe(0), SlotTarget::Foe(1), SlotTarget::Own(1)])
+    );
+    assert!(side_action_from_string("pollenpuff,-2;protect", &state.side_one).is_ok());
+
+    state
+        .side_one
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::HEALBLOCK);
+    let (partner_blocked_s1, _) = get_all_side_options(&state);
+    let partner_blocked_slot0: HashSet<SlotTarget> =
+        partner_blocked_s1.iter().map(|a| a[0].target).collect();
+    assert_eq!(
+        partner_blocked_slot0,
+        HashSet::from([SlotTarget::Foe(0), SlotTarget::Foe(1), SlotTarget::Own(1)])
+    );
+
+    state
+        .side_one
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::HEALBLOCK);
+    let (blocked_s1, _) = get_all_side_options(&state);
+    let blocked_slot0: HashSet<SlotTarget> = blocked_s1.iter().map(|a| a[0].target).collect();
+    assert_eq!(
+        blocked_slot0,
+        HashSet::from([SlotTarget::Foe(0), SlotTarget::Foe(1)])
+    );
+    assert!(side_action_from_string("pollenpuff,-2;protect", &state.side_one).is_err());
+    for action_text in ["pollenpuff,0;protect", "pollenpuff,1;protect"] {
+        let parsed = side_action_from_string(action_text, &state.side_one).unwrap();
+        assert_eq!(side_action_to_string(&parsed, &state.side_one), action_text);
+    }
+}
+
+#[test]
+fn adjacent_ally_moves_offered_and_parsed_with_fainted_partner() {
+    for (move_id, name) in [
+        (Choices::HELPINGHAND, "helpinghand"),
+        (Choices::COACHING, "coaching"),
+        (Choices::AROMATICMIST, "aromaticmist"),
+        (Choices::DRAGONCHEER, "dragoncheer"),
+        (Choices::HOLDHANDS, "holdhands"),
+    ] {
+        let mut state = base_doubles_state();
+        state.side_one.pokemon[P0].replace_move(M0, move_id);
+        state.side_one.pokemon[P0].replace_move(M1, Choices::TACKLE);
+        state.side_one.pokemon[P1].hp = 0;
+        state.side_one.pokemon[P2].hp = 0;
+
+        let expected = format!("{name},-2;none");
+        let (s1_opts, _) = get_all_side_options(&state);
+        let texts: Vec<String> = s1_opts
+            .iter()
+            .map(|a| side_action_to_string(a, &state.side_one))
+            .collect();
+        assert!(
+            texts.contains(&expected),
+            "missing {} in {:?}",
+            expected,
+            texts
+        );
+        let parsed = side_action_from_string(&expected, &state.side_one).unwrap();
+        assert_eq!(side_action_to_string(&parsed, &state.side_one), expected);
+
+        state.side_one.pokemon[P0].item = Items::CHOICESCARF;
+        state.side_one.pokemon[P0].moves[&M1].disabled = true;
+        let (locked_opts, _) = get_all_side_options(&state);
+        let locked_texts: Vec<String> = locked_opts
+            .iter()
+            .map(|a| side_action_to_string(a, &state.side_one))
+            .collect();
+        assert_eq!(locked_texts, vec![expected]);
+    }
+
+    let mut slot1_only = base_doubles_state();
+    slot1_only.side_one.pokemon[P0].hp = 0;
+    slot1_only.side_one.pokemon[P2].hp = 0;
+    slot1_only.side_one.pokemon[P1].replace_move(M0, Choices::HELPINGHAND);
+    slot1_only.side_one.pokemon[P1].moves[&M1].id = Choices::NONE;
+    slot1_only.side_one.pokemon[P1].moves[&M1].disabled = true;
+    let (opts, _) = get_all_side_options(&slot1_only);
+    let texts: Vec<String> = opts
+        .iter()
+        .map(|a| side_action_to_string(a, &slot1_only.side_one))
+        .collect();
+    assert_eq!(texts, vec!["none;helpinghand,-1".to_string()]);
+    assert!(side_action_from_string("none;helpinghand,-1", &slot1_only.side_one).is_ok());
 }

@@ -184,7 +184,7 @@ impl PyState {
             use_last_used_move: false,
             use_damage_dealt: false,
             #[cfg(feature = "doubles")]
-            ally_view_foes: [Abilities::NONE; 2],
+            ally_view_foes: None,
         };
         state.set_conditional_mechanics();
         state.validate().map_err(PyValueError::new_err)?;

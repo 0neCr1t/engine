@@ -38,6 +38,15 @@ impl fmt::Debug for StateInstructions {
 }
 
 impl StateInstructions {
+    #[cfg(feature = "doubles")]
+    pub(crate) fn mark_set_boosts(&mut self, start: usize) {
+        for instruction in &mut self.instruction_list[start..] {
+            if let Instruction::Boost(boost) = instruction {
+                *instruction = Instruction::SetBoost(boost.clone());
+            }
+        }
+    }
+
     pub fn update_percentage(&mut self, modifier: f32) {
         self.percentage *= modifier;
     }
@@ -52,6 +61,8 @@ pub enum Instruction {
     Heal(HealInstruction),
     Damage(DamageInstruction),
     Boost(BoostInstruction),
+    #[cfg(feature = "doubles")]
+    SetBoost(BoostInstruction),
     ChangeSideCondition(ChangeSideConditionInstruction),
     ChangeVolatileStatusDuration(ChangeVolatileStatusDurationInstruction),
     ChangeWeather(ChangeWeather),
@@ -150,6 +161,8 @@ impl fmt::Debug for Instruction {
             Instruction::Damage(d) => {
                 write!(f, "Damage {:?}: {}", d.side_ref, d.damage_amount)
             }
+            #[cfg(feature = "doubles")]
+            Instruction::SetBoost(b) => Instruction::Boost(b.clone()).fmt(f),
             Instruction::Boost(b) => {
                 write!(f, "Boost {:?} {:?}: {:?}", b.side_ref, b.stat, b.amount)
             }

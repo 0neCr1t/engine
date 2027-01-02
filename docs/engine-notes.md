@@ -375,12 +375,23 @@ These notes apply to gen4 and later unless they name another generation.
   the move. Abilities, Absorb Bulb and Cell Battery skip status moves, which
   include absorbed hits and a failed Fake Out or First Impression. A hit that
   Disguise or Ice Face blocks keeps its category and still sets them off.
+- **Foe boost copies in doubles:** phase resolution replays actual boost
+  instructions to collect the positive stages visible to each opposing holder.
+  The replay tracks each holder by roster index as focused slots change.
+  Direct stage assignments such as Haze and Transform become ordinary boost
+  instructions after the copy check. The copied stages are appended after the
+  phase is scanned, so they cannot trigger another copy from that phase.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that
   Showdown targets at `all` or `foeSide`. In singles, gen3 included, the ability
   of the foe does not react to them, except Magic Bounce. Add a new field or
   foe-side move to that list. Perish Song, Flower Shield and Teatime stay out.
+- **Magic Bounce:** the holder uses the base move with the original user as
+  its target. The original move pays the action's PP and records the last
+  move. A reflected Disable targets a Pokémon that has already acted, so its
+  duration starts at five turns. A reflected Parting Shot pivots the holder,
+  and in gen6 it can pivot even if the target's stats did not change.
 - **Mold Breaker:** `mold_breaker_ignores` lists the abilities it ignores, from
   Bulbapedia. Dark Aura and Fairy Aura are on it only in gen6 and gen7.
 - **Berries:** a move that inflicts a status uses up Lum Berry, or Chesto Berry
@@ -582,8 +593,23 @@ Gen2:
 - Every virtual loss must be undone, also when a node is not expanded because the
   battle is over or neither side can act.
 
-## Item size in doubles builds
+## Held item representation
 
-With `doubles` there are more than 256 items. `Items` stores its index in two
-separate bytes instead of a `u16`, so that it needs no alignment and
-`Instruction` stays small.
+The shared gen4 through gen9 and Champions engines store each item ID in two
+byte-aligned bytes. Both singles and doubles need more than 256 IDs to load
+every Champions item. This keeps `Instruction` at two machine words.
+
+Light Clay extends Reflect, Light Screen and Aurora Veil to eight turns.
+Damp Rock, Heat Rock, Icy Rock and Smooth Rock extend their matching weather
+to eight turns. Terrain Extender extends each terrain from gen7 onward.
+The setter must hold the active item. Permanent weather from entry abilities
+in gen4 and gen5 stays permanent. Scope Lens raises the critical-hit stage by
+one, with the odds for the selected generation.
+
+The engine can load every Champions item. The held effects of Big Root,
+Binding Band, Bright Powder, Focus Band, King's Rock, Leek, Leppa Berry,
+Metronome, Oran Berry, Persim Berry and Zoom Lens remain unmodeled. Singles
+also loads Eject Button, Mental Herb, Mirror Herb, Quick Claw and Red Card,
+whose held effects run in doubles. The doubles Fling table covers the power
+of these items. The newly supported Fling powers do not include the additional
+on-hit effects of King's Rock, Leppa Berry, Oran Berry and Persim Berry.

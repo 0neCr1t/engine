@@ -73,6 +73,7 @@ pub(super) fn with_move_pair<T>(
 }
 
 pub(super) fn wrap_move_pair(
+    state: &State,
     actor: BattlePosition,
     target: BattlePosition,
     ins: &mut StateInstructions,
@@ -81,7 +82,7 @@ pub(super) fn wrap_move_pair(
         return;
     }
     if actor.side == target.side {
-        super::ally::remap_ally_pair(actor, target, ins);
+        super::ally::remap_ally_pair(state, actor, target, ins);
     } else {
         let swaps = IntoIterator::into_iter([actor, target])
             .filter(|position| position.slot == 1)
