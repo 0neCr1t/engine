@@ -796,7 +796,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `red_card_consumes_against_suction_cups_but_not_without_a_bench` | `data/items.ts:5172-5193`, `data/abilities.ts:4705-4711` |
 | `eject_pack_observes_both_intimidate_drops_and_respects_parting_shot` | `data/items.ts:1717-1770`, `data/abilities.ts:2194-2213` |
 | `white_herb_restores_its_slot_and_intimidate_uses_one_orb` | `data/items.ts:7705-7720`, `data/abilities.ts:2194-2213` |
-| File level | `data/items.ts:1074-1096`, `data/abilities.ts:2194-2213`, `data/items.ts:4170-4219`, `sim/battle.ts:982-999`, `data/items.ts:634-661`, `data/abilities.ts:3514-3566,3651-3707`, `data/items.ts:2-21`, `sim/pokemon.ts:880-906`, `sim/battle.ts:1335-1350` |
+| File level | `data/items.ts:1076-1096`, `data/abilities.ts:2194-2213`, `data/items.ts:4170-4219`, `sim/battle.ts:982-999`, `data/items.ts:634-661`, `data/abilities.ts:3514-3566,3651-3707`, `data/items.ts:2-21`, `sim/pokemon.ts:880-906`, `sim/battle.ts:1335-1350` |
 | `mental_herb_clears_supported_volatiles_and_durations` | `data/items.ts:3909-3945`, `data/mods/gen4/items.ts:303-319` |
 | `spread_weakness_policy_applies_to_the_ally_and_both_foes` | `data/items.ts:7622-7639`, `sim/battle.ts:805-807` |
 | `white_herb_checks_the_second_foe_after_a_spread_move` | `data/items.ts:7684-7738`, `sim/battle-actions.ts:1068-1076` |
@@ -828,7 +828,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `a_protected_target_keeps_the_field_effects` | `sim/battle-actions.ts:618-651`, `data/moves.ts:3458-3485,12332,13990,14707-14722` |
 | `crafty_shield_stops_defog` | `data/moves.ts:3146,3458` |
 | `feint_breaks_a_slot_shield_and_the_enemy_side_guard` | `sim/battle-actions.ts:821-845`, `data/mods/gen4/moves.ts:450` |
-| `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/scripts.ts:468` |
+| `guard_bypass_does_not_remove_protect_for_the_next_attacker` | `data/mods/champions/abilities.ts:86,126`, `data/mods/champions/scripts.ts:471-478` |
 | `ally_only_boost_fails_when_ally_switch_moves_the_user_into_the_target` | `sim/battle.ts:2489-2496`, `data/moves.ts:137,302,591,2593` |
 | `ally_switch_moves_actors_and_attack_targets_but_leaves_wish_in_place` | `data/moves.ts:302`, `sim/battle.ts:1621` |
 | `ally_switch_streak_follows_the_user_and_resets_after_a_failed_roll` | `data/moves.ts:330-346` |
@@ -837,7 +837,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | File level | `data/moves.ts:9646`, `sim/battle-queue.ts:282`, `data/moves.ts:9653-9676`, `sim/pokemon.ts:925-935`, `data/items.ts:1256-1268`, `data/abilities.ts:4849-4870`, `data/moves.ts:14113-14157`, `data/items.ts:1247`, `sim/battle-actions.ts:376-402`, `data/abilities.ts:829`, `sim/battle-actions.ts:505-535`, `data/abilities.ts:4647-4667`, `data/moves.ts:20815`, `data/mods/gen6/moves.ts:168`, `data/moves.ts:18698` |
 | `quick_draw_branches_at_thirty_percent_and_preempts_custap_on_activation` | `data/abilities.ts:3736`, `data/items.ts:1247` |
 | `custap_uses_fractional_priority_and_respects_unnerve_in_the_other_slot` | `sim/battle-queue.ts:249`, `data/items.ts:1247-1268` |
-| `commander_removes_tatsugiri_from_actions_and_champions_spread_scaling` | `data/abilities.ts:604`, `data/conditions.ts:813`, `data/mods/champions/scripts.ts:44-132`, `data/moves.ts:708` |
+| `commander_removes_tatsugiri_from_actions_and_champions_spread_scaling` | `data/abilities.ts:604`, `data/conditions.ts:813`, `data/mods/champions/scripts.ts:44-132`, `data/mods/champions/moves.ts:708` |
 | `telepathy_uses_real_foe_gas_and_pressure_counts_redirected_recipients` | `data/abilities.ts:4943`, `sim/pokemon.ts:867-874` |
 | `spread_bypasses_position_redirection_and_finishes_canonical` | `data/moves.ts:6045`, `data/abilities.ts:2344`, `sim/pokemon.ts:812-874` |
 | `feint_clears_an_ally_shield_in_gen5_and_its_side_guard_from_gen6` | `sim/battle-actions.ts:821-845` |
