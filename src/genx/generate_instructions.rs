@@ -5,17 +5,17 @@ use super::abilities::{
     dark_type_blocks_prankster, effective_ability_focused, end_fainted_neutralizing_gas,
     end_fainted_strong_weather, end_gastro_acid_target_ability, focused_abilities,
     forget_supreme_overlord_fallen, ignores_target_ability_with, living_neutralizing_gas_holders,
-    living_neutralizing_gas_holders_after, move_modifier_abilities,
-    neutralizing_gas_faints_on_entry, neutralizing_gas_switches_out, remove_unburden,
-    singles_gastro_acid_fails, usable_ability, Abilities,
+    living_neutralizing_gas_holders_after, magic_bounce_active, move_modifier_abilities,
+    neutralizing_gas_faints_on_entry, neutralizing_gas_switches_out, reflected_move,
+    remove_unburden, singles_gastro_acid_fails, usable_ability, Abilities,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{
     ability_before_doubles_move, ability_before_doubles_recipient, ability_end_of_turn_branches,
     ability_on_faint_with_entry_order, ability_on_switch_in_at_branches,
     ability_opportunist_on_boosts, any_active_has_ability, effective_ability_at,
-    effective_move_user_ability, foe_has_unnerve, sheer_force_eligible, slot_volatiles,
-    trace_candidates,
+    effective_move_user_ability, effective_partner_ability, foe_has_unnerve,
+    is_priority_blocked_by_foe_ability, sheer_force_eligible, slot_volatiles, trace_candidates,
 };
 #[cfg(feature = "doubles")]
 use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_from_side};
@@ -3222,6 +3222,37 @@ fn before_doubles_recipient(
     item_before_move_against(state, choice, &attacker, ins);
 }
 
+fn type_blocks_before_magic_bounce(state: &State, choice: &Choice, side: &SideReference) -> bool {
+    TYPE_IMMUNITY_PRECEDES_PROTECT
+        && choice.move_id == Choices::THUNDERWAVE
+        && target_is_immune_to_attack_type(state, choice, side)
+}
+
+#[cfg(feature = "doubles")]
+pub(crate) fn doubles_magic_bounce_active(
+    state: &State,
+    attacker: SideReference,
+    choice: &Choice,
+    category: MoveTargetCategory,
+    allied: bool,
+    psychic_blocked: bool,
+) -> bool {
+    let side_target = category == MoveTargetCategory::FoeSide;
+    if psychic_blocked
+        || !magic_bounce_active(state, &attacker, choice, side_target)
+        || type_blocks_before_magic_bounce(state, choice, &attacker)
+    {
+        return false;
+    }
+    if side_target {
+        return true;
+    }
+    let (source, target) = move_modifier_abilities(state, &attacker);
+    let partner = effective_partner_ability(state, &attacker.get_other_side());
+    (allied || !is_priority_blocked_by_foe_ability([target, partner], source, choice))
+        && !apply_doubles_protection(state, attacker, &mut choice.clone(), category)
+}
+
 #[cfg(feature = "doubles")]
 pub(crate) fn generate_doubles_hit(
     state: &mut State,
@@ -3330,7 +3361,12 @@ pub(crate) fn generate_doubles_hit(
             .contains(&PokemonVolatileStatus::SUBSTITUTE)
         && !choice.flags.bypasssub
         && !pollen_heal
-        && attacker.get_active_immutable().ability != Abilities::INFILTRATOR
+        && if choice.has_bounced {
+            cfg!(feature = "gen5")
+                || effective_move_user_ability(state, &side_ref) != Abilities::INFILTRATOR
+        } else {
+            attacker.get_active_immutable().ability != Abilities::INFILTRATOR
+        }
         && !champions_stalwart(state, &side_ref);
     let absorbed = damaging_attempt
         && choice.category == MoveCategory::Status
@@ -3957,6 +3993,7 @@ fn run_doubles_hit_rolls(
             branches = next;
         }
         for (mut hit, total, gen4_sash) in branches {
+            let mut effect_choice = choice.clone();
             let boost = choice
                 .boost
                 .as_ref()
@@ -3964,12 +4001,20 @@ fn run_doubles_hit_rolls(
             if boost.is_some() || gen4_sash == Gen4FocusSash::Activated {
                 state.apply_instructions(&hit.instruction_list);
                 if let Some(boost) = boost {
-                    apply_doubles_boosts(state, &choice, boost, &side_ref, &mut hit);
+                    let before_boosts = hit.instruction_list.len();
+                    apply_move_boosts(state, &choice, boost, &side_ref, &mut hit);
+                    if !reflected_pivot_succeeds(
+                        state,
+                        &choice,
+                        side_ref,
+                        hit.instruction_list.len() > before_boosts,
+                    ) {
+                        effect_choice.flags.pivot = false;
+                    }
                 }
                 gen4_sash.finish(state, foe_ref, &mut hit);
                 state.reverse_instructions(&hit.instruction_list);
             }
-            let mut effect_choice = choice.clone();
             effect_choice.boost = self_boost.clone();
             out.push(DoublesHit {
                 ins: hit,
@@ -3992,8 +4037,7 @@ fn run_doubles_hit_rolls(
     out
 }
 
-#[cfg(feature = "doubles")]
-fn apply_doubles_boosts(
+fn apply_move_boosts(
     state: &mut State,
     choice: &Choice,
     boost: &Boost,
@@ -4400,6 +4444,19 @@ pub(crate) fn doubles_after_hit(
     }
 }
 
+fn reflected_pivot_succeeds(
+    state: &State,
+    choice: &Choice,
+    source: SideReference,
+    boost_applied: bool,
+) -> bool {
+    !choice.has_bounced
+        || choice.move_id != Choices::PARTINGSHOT
+        || cfg!(feature = "gen6")
+        || boost_applied
+        || move_modifier_abilities(state, &source).1 == Abilities::MIRRORARMOR
+}
+
 fn move_has_no_effect(
     state: &State,
     choice: &Choice,
@@ -4408,6 +4465,16 @@ fn move_has_no_effect(
 ) -> bool {
     let (_attacking_side, defending_side) = state.get_both_sides_immutable(attacking_side_ref);
     let defender = defending_side.get_active_immutable();
+
+    if choice.has_bounced
+        && choice.aims_at_opponent()
+        && (is_semi_invulnerable(&defending_side.volatile_statuses)
+            || defending_side
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SKYDROP))
+    {
+        return true;
+    }
 
     if dark_type_blocks_prankster(state, choice, attacking_side_ref) {
         return true;
@@ -4706,7 +4773,11 @@ fn modify_hit_choice<const STRUGGLE: bool>(
     if !STRUGGLE || user_ability_before_hooks != Abilities::NORMALIZE {
         ability_modify_attack_being_used(state, choice, defender_choice, attacking_side);
     }
+    let type_blocks_absorption =
+        choice.has_bounced && type_blocks_before_magic_bounce(state, choice, attacking_side);
+    let reflected_thunder_wave = choice.has_bounced && choice.move_id == Choices::THUNDERWAVE;
     if has_ability_recipient
+        && !type_blocks_absorption
         && (!STRUGGLE
             || state
                 .get_side_immutable(&attacking_side.get_other_side())
@@ -4715,6 +4786,11 @@ fn modify_hit_choice<const STRUGGLE: bool>(
                 != Abilities::WONDERGUARD)
     {
         ability_modify_attack_against(state, choice, defender_choice, attacking_side);
+        if reflected_thunder_wave && (choice.boost.is_some() || choice.heal.is_some()) {
+            choice.accuracy = f32::INFINITY;
+            choice.flags.bypasssub = true;
+            choice.move_type = PokemonType::TYPELESS;
+        }
     }
 
     item_modify_attack_being_used(state, choice, attacking_side);
@@ -5746,7 +5822,7 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
     choice: &mut Choice,
     defender_choice: &Choice,
     attacking_side: SideReference,
-    mut incoming_instructions: StateInstructions,
+    incoming_instructions: StateInstructions,
     protected: bool,
     mut final_instructions: &mut Vec<StateInstructions>,
     branch_on_damage: bool,
@@ -5786,12 +5862,74 @@ fn generate_instructions_after_status_checks<const STRUGGLE: bool>(
         return;
     }
 
+    if !protected
+        && choice.target == MoveTarget::Opponent
+        && !psychic_terrain_blocks(state, choice, &attacking_side)
+        && !type_blocks_before_magic_bounce(state, choice, &attacking_side)
+        && magic_bounce_active(
+            state,
+            &attacking_side,
+            choice,
+            cfg!(feature = "gen5") && !choice.aims_at_opponent(),
+        )
+    {
+        let reflector = attacking_side.get_other_side();
+        let mut reflected = reflected_move(choice);
+        choice.flags.drag = false;
+        modify_hit_choice::<false>(
+            state,
+            &mut reflected,
+            choice,
+            &reflector,
+            Abilities::MAGICBOUNCE,
+            true,
+            true,
+        );
+        let protected = apply_protect(state, &mut reflected, &reflector);
+        resolve_singles_hit::<false>(
+            state,
+            &mut reflected,
+            choice,
+            reflector,
+            incoming_instructions,
+            protected,
+            final_instructions,
+            branch_on_damage,
+        );
+        return;
+    }
+    resolve_singles_hit::<STRUGGLE>(
+        state,
+        choice,
+        defender_choice,
+        attacking_side,
+        incoming_instructions,
+        protected,
+        final_instructions,
+        branch_on_damage,
+    );
+}
+
+fn resolve_singles_hit<const STRUGGLE: bool>(
+    state: &mut State,
+    choice: &mut Choice,
+    defender_choice: &Choice,
+    attacking_side: SideReference,
+    mut incoming_instructions: StateInstructions,
+    protected: bool,
+    mut final_instructions: &mut Vec<StateInstructions>,
+    branch_on_damage: bool,
+) {
+    let bounced_into_substitute = choice.has_bounced
+        && choice.aims_at_opponent()
+        && !choice.flags.bypasssub
+        && substitute_stops_status_move(state, &attacking_side);
     let no_effect = if protected && !TYPE_IMMUNITY_PRECEDES_PROTECT {
         psychic_terrain_blocks(state, choice, &attacking_side)
     } else {
         move_has_no_effect(state, &choice, &attacking_side, true)
     };
-    if no_effect {
+    if no_effect || bounced_into_substitute {
         end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
@@ -9720,9 +9858,20 @@ fn run_move<const STRUGGLE: bool>(
         apply_hit_effects(state, &attacking_side, choice, &mut instructions, hit_sub);
     }
 
+    let before_boosts = instructions.instruction_list.len();
     if let Some(boost) = &choice.boost {
-        get_instructions_from_boosts(state, boost, &attacking_side, &mut instructions);
+        if choice.has_bounced {
+            apply_move_boosts(state, choice, boost, &attacking_side, &mut instructions);
+        } else {
+            get_instructions_from_boosts(state, boost, &attacking_side, &mut instructions);
+        }
     }
+    let pivot_succeeds = reflected_pivot_succeeds(
+        state,
+        choice,
+        attacking_side,
+        instructions.instruction_list.len() > before_boosts,
+    );
     gen4_sash.finish(state, target, &mut instructions);
 
     #[cfg(feature = "doubles")]
@@ -9777,7 +9926,7 @@ fn run_move<const STRUGGLE: bool>(
         final_instructions.push(instructions);
     }
 
-    if choice.flags.pivot {
+    if choice.flags.pivot && pivot_succeeds {
         for branch in final_instructions[start_len..].iter_mut() {
             state.apply_instructions(&branch.instruction_list);
             if state
@@ -9792,7 +9941,7 @@ fn run_move<const STRUGGLE: bool>(
                     choice,
                     defender_choice,
                     branch,
-                    true,
+                    !choice.has_bounced,
                 );
                 if cfg!(feature = "gen4") && state.get_side_immutable(&attacking_side).force_switch
                 {
@@ -9970,6 +10119,19 @@ fn handle_both_moves(
 
     second_move_side_choice.first_move = false;
     for state_instruction in std::mem::take(state_instructions_vec) {
+        if first_move_side_choice.move_id == Choices::PARTINGSHOT {
+            let reflector_switch = match first_move_side_ref {
+                SideReference::SideOne => Instruction::ToggleSideTwoForceSwitch,
+                SideReference::SideTwo => Instruction::ToggleSideOneForceSwitch,
+            };
+            if state_instruction
+                .instruction_list
+                .contains(&reflector_switch)
+            {
+                state_instructions_vec.push(state_instruction);
+                continue;
+            }
+        }
         generate_instructions_from_move(
             state,
             &mut second_move_side_choice.clone(),

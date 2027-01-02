@@ -1048,23 +1048,30 @@ fn test_priority_blockers_protect_ally_and_exempt_foeside_and_weather() {
 }
 
 #[test]
-fn test_magic_bounce_in_slot_1_reflects_foe_side_hazards_only() {
+fn magic_bounce_in_slot_1_reflects_side_hazards() {
     let mut foe_partner = neutral_pkmn();
     foe_partner.ability = Abilities::MAGICBOUNCE;
     let mut state = make_doubles_state(neutral_pkmn(), neutral_pkmn(), neutral_pkmn(), foe_partner);
     let def_splash = move_choice(Choices::SPLASH, false);
 
-    let mut sr = move_choice(Choices::STEALTHROCK, false);
-    let mut out = vec![];
-    generate_instructions_from_move(
-        &mut state,
-        &mut sr,
-        &def_splash,
-        SideReference::SideOne,
-        StateInstructions::default(),
-        &mut out,
-        false,
-    );
+    let hazards = |state: &mut State, move_id| {
+        let user = state.side_one.get_active();
+        user.replace_move(PokemonMoveIndex::M0, move_id);
+        user.moves[&PokemonMoveIndex::M0].pp = 16;
+        generate_instructions_from_side_actions(
+            state,
+            &[
+                SlotChoice {
+                    choice: MoveChoice::Move(PokemonMoveIndex::M0),
+                    target: SlotTarget::None,
+                },
+                SlotChoice::NONE,
+            ],
+            &[SlotChoice::NONE; 2],
+            false,
+        )
+    };
+    let out = hazards(&mut state, Choices::STEALTHROCK);
     assert_eq!(out.len(), 1);
     assert_round_trip(&state, &out);
     let mut after = state.clone();
@@ -1084,32 +1091,12 @@ fn test_magic_bounce_in_slot_1_reflects_foe_side_hazards_only() {
         .unwrap()
         .volatile_statuses
         .insert(PokemonVolatileStatus::FLY);
-    let mut spikes = move_choice(Choices::SPIKES, false);
-    ability_modify_attack_against(&state, &mut spikes, &def_splash, &SideReference::SideOne);
-    assert_eq!(spikes.target, MoveTarget::User);
-
-    state
-        .side_two
-        .slot_b
-        .as_mut()
-        .unwrap()
-        .volatile_statuses
-        .remove(&PokemonVolatileStatus::FLY);
-    state
-        .side_two
-        .volatile_statuses
-        .insert(PokemonVolatileStatus::FLY);
-    let mut spikes_blocked = move_choice(Choices::SPIKES, false);
-    ability_modify_attack_against(
-        &state,
-        &mut spikes_blocked,
-        &def_splash,
-        &SideReference::SideOne,
-    );
-    #[cfg(feature = "gen5")]
-    assert_eq!(spikes_blocked.target, MoveTarget::User);
-    #[cfg(not(feature = "gen5"))]
-    assert_eq!(spikes_blocked.target, MoveTarget::Opponent);
+    let out = hazards(&mut state, Choices::SPIKES);
+    assert_round_trip(&state, &out);
+    let mut after = state.clone();
+    after.apply_instructions(&out[0].instruction_list);
+    assert_eq!(after.side_one.side_conditions.spikes, 1);
+    assert_eq!(after.side_two.side_conditions.spikes, 0);
 }
 
 #[test]

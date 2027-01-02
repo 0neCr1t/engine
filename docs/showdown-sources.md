@@ -221,6 +221,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `magic_bounce_active`, `reflected_move` | `data/abilities.ts:2438-2466`, `data/mods/gen5/abilities.ts:36-50`, `sim/battle-actions.ts:474-477` |
 | `collect_dancer_activations` | `sim/battle-actions.ts:388-390` |
 | `dark_type_blocks_prankster` | `sim/battle-actions.ts:474-477,571-588,731-754`, `data/abilities.ts:2438-2460,3426-3432,5546-5554`, `data/moves.ts:3269,5882,13278,19070`, `data/mods/champions/moves.ts:156` |
 | `supreme_overlord_fallen`, `record_supreme_overlord_fallen` | `data/abilities.ts:2906-2960,4741-4766`, `sim/battle.ts:629,1035-1046,2618`, `sim/pokemon.ts:879-899` |
@@ -250,7 +251,6 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `neutralizing_gas_faints_on_entry` | `data/abilities.ts:2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
 | `restart_abilities_after_neutralizing_gas`, `ability_on_faint_with_entry_order`, Terrain Seed reactions | `data/abilities.ts:2934-2965,3042-3059`, `sim/battle-actions.ts:120-134`, `sim/battle.ts:2611-2623`, `sim/field.ts:130-156` |
 | `singles_ability_start`, Download against a fainted foe | `data/abilities.ts:1017-1035`, `sim/side.ts:392-405` |
-| `foe_side_magic_bounce_active` | `data/abilities.ts:2450-2459`, `data/mods/gen5/abilities.ts:36-48`, `sim/battle-actions.ts:884-909`, `sim/pokemon.ts:817-829,1553`, `sim/battle.ts:2629` |
 
 ## src/genx/base_stats.rs
 
@@ -294,6 +294,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
+| `magic_bounce_reflectors`, `run_target_set` | `data/abilities.ts:2438-2466`, `data/mods/gen5/abilities.ts:36-48`, `sim/battle-actions.ts:523-587,616-651,884-909`, `sim/pokemon.ts:812-869,1553`, `sim/battle.ts:2629` |
 | `smart_targets` | `sim/pokemon.ts:778` |
 | `finalize_move_branch` | `sim/battle-actions.ts:1039,1066`, `data/items.ts:1692,5172`, `data/moves.ts:3503-3513`, `data/mods/champions/scripts.ts:689,718` |
 | `apply_field_move` | `data/moves.ts:13247-13262`, `data/abilities.ts:4437-4443` |
@@ -315,7 +316,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 
 | Function | Sources |
 | --- | --- |
-| `generate_doubles_switch_in` | `data/items.ts:1733-1738` |
+| `resolve_singles_hit`, reflected status and pivot effects | `sim/battle-actions.ts:616-651`, `data/moves.ts:3651-3692,13170-13189,15598,19598-19613`, `data/mods/gen6/moves.ts:84-90`, `data/mods/champions/moves.ts:216-228,1011-1014` |
 | `generate_instructions_from_side_conditions`, Light Clay | `data/moves.ts:842-850,10331-10339,14856-14864` |
 | `set_weather_from`, `set_terrain_from` | `data/conditions.ts:480-489,550-559,632-641,670-679,700-709`, `data/moves.ts:4514-4521,7690-7697,12172-12179,14111-14118`, `sim/field.ts:46-87,128-155` |
 | `crit_rate`, Scope Lens | `data/items.ts:5580-5590`, `data/moves.ts:4086,5998`, `sim/battle-actions.ts:1680-1704` |
@@ -685,7 +686,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `test_cloud_nine_and_air_lock_in_slot_1_suppress_weather_damage` | `sim/field.ts:106-116` |
 | `test_telepathy_blocks_ally_damaging_moves_only` | `data/abilities.ts:4943-4954` |
 | `test_priority_blockers_protect_ally_and_exempt_foeside_and_weather` | `data/abilities.ts:215-233,864-882,3717-3735` |
-| `test_magic_bounce_in_slot_1_reflects_foe_side_hazards_only` | `data/abilities.ts:2438-2465` |
+| `magic_bounce_in_slot_1_reflects_side_hazards` | `data/abilities.ts:2438-2465` |
 | `test_gen4_life_orb_truncates_13_over_10` | `data/mods/gen4/items.ts:253`, `data/mods/gen4/scripts.ts:64` |
 | `test_ate_and_sheer_force_in_4096_chain_and_no_double_application` | `data/abilities.ts:69,1049,1610,3309,3825` |
 | `test_before_move_and_calculate_damage_no_double_application` | `sim/battle-actions.ts:568-586`, `sim/pokemon.ts:880-893` |
