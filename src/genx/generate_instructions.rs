@@ -1327,6 +1327,24 @@ fn generate_instructions_from_side_conditions(
     }
 }
 
+#[cfg(feature = "doubles")]
+pub(crate) fn doubles_may_move_again(state: &State) -> bool {
+    is_doubles_state(state)
+        && [&state.side_one, &state.side_two].iter().any(|side| {
+            crate::state::pokemon_index_iter().any(|index| {
+                let pokemon = &side.pokemon[index];
+                pokemon.ability == Abilities::DANCER
+                    || pokemon
+                        .transform_original
+                        .as_ref()
+                        .is_some_and(|original| original.ability == Abilities::DANCER)
+                    || pokemon
+                        .moves_with_original()
+                        .any(|mv| mv.id == Choices::INSTRUCT)
+            })
+        })
+}
+
 pub(crate) fn get_instructions_from_volatile_statuses(
     state: &mut State,
     attacker_choice: &Choice,
@@ -1392,13 +1410,20 @@ pub(crate) fn get_instructions_from_volatile_statuses(
         None
     };
     let target_ability = ability_unless_singles_suppressed(state, &target_side);
+    #[cfg(feature = "doubles")]
+    let allow_late_flinch = volatile_status.volatile_status == PokemonVolatileStatus::FLINCH
+        && !attacker_choice.first_move
+        && is_doubles_state(state)
+        && (attacker_choice.allow_late_flinch || doubles_may_move_again(state));
+    #[cfg(not(feature = "doubles"))]
+    let allow_late_flinch = false;
     let side = state.get_side(&target_side);
     let affected_pkmn = side.get_active_immutable();
     if affected_pkmn.volatile_status_can_be_applied(
         &volatile_status.volatile_status,
         target_ability,
         &side.volatile_statuses,
-        attacker_choice.first_move,
+        attacker_choice.first_move || allow_late_flinch,
     ) {
         let ins = Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
             side_ref: target_side,
