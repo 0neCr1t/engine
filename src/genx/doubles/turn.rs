@@ -30,8 +30,8 @@ use crate::engine::generate_instructions::{
     doubles_after_action, doubles_after_hit, doubles_damaging_hit, doubles_drag,
     doubles_entry_hazards, doubles_hit_secondaries, doubles_item_active,
     doubles_magic_bounce_active, doubles_may_move_again, doubles_move_is_locked, doubles_move_type,
-    end_interrupted_rampage, finish_doubles_move, focused_action_speed, generate_doubles_hit,
-    generate_doubles_switch_in, generate_instructions_from_move,
+    end_interrupted_rampage, finish_doubles_move, finish_rampage_after_move, focused_action_speed,
+    generate_doubles_hit, generate_doubles_switch_in, generate_instructions_from_move,
     generate_instructions_from_move_impl, generate_instructions_from_switch, has_stalling_shield,
     install_switch, mark_newly_switched, mark_post_turn_switch, mega_evolve,
     modify_choice_priority, move_priority, place_position_effect, place_trap_source,
@@ -1329,14 +1329,14 @@ fn finalize_move_branch(
             Some((dragger, dragged)) => {
                 let effects = if dragger.side == dragged.side {
                     let mut effects =
-                        with_focus(state, &dragged, |state| doubles_drag(state, dragged.side));
+                        with_focus(state, &dragged, |state| doubles_drag(state, dragged));
                     for effect in &mut effects {
                         wrap_actor(dragged, effect);
                     }
                     effects
                 } else {
                     let mut effects = with_move_pair(state, dragger, dragged, |state| {
-                        doubles_drag(state, dragged.side)
+                        doubles_drag(state, dragged)
                     });
                     for effect in &mut effects {
                         wrap_move_pair(state, dragger, dragged, effect);
@@ -2078,14 +2078,21 @@ fn run_target_set(
             })
         });
         for instructions in finish_target_secondaries(state, actor, branch.ins, &branch.impacts) {
-            out.extend(
+            for mut ins in
                 finalize_move_branch(state, actor, &choice, instructions, &branch.impacts)
-                    .into_iter()
-                    .map(|ins| MoveOutcome {
-                        ins,
-                        effect: effect.clone(),
-                    }),
-            );
+            {
+                if choice.move_id.is_rampage() {
+                    state.apply_instructions(&ins.instruction_list);
+                    focused(state, &mut ins, &actor, |state, ins| {
+                        finish_rampage_after_move(state, actor.side, ins);
+                    });
+                    state.reverse_instructions(&ins.instruction_list);
+                }
+                out.push(MoveOutcome {
+                    ins,
+                    effect: effect.clone(),
+                });
+            }
         }
     }
     out

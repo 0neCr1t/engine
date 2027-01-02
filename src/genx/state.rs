@@ -430,7 +430,11 @@ impl Side {
         }
         options.retain(|option| match option {
             MoveChoice::Move(index) | MoveChoice::MoveMega(index) | MoveChoice::MoveTera(index) => {
-                !self.move_blocked_by_volatile(&self.get_active_immutable().moves[index].choice)
+                let mv = &self.get_active_immutable().moves[index];
+                !(self.move_blocked_by_volatile(&mv.choice)
+                    || (cfg!(feature = "champions")
+                        && self.last_used_move == LastUsedMove::Attempted
+                        && matches!(mv.id, Choices::FAKEOUT | Choices::FIRSTIMPRESSION)))
             }
             _ => true,
         });
@@ -925,7 +929,7 @@ impl Pokemon {
     }
 
     pub(crate) fn item_can_be_removed_with(&self, ability: Abilities) -> bool {
-        if ability == Abilities::STICKYHOLD {
+        if ability == Abilities::STICKYHOLD && (cfg!(feature = "gen4") || self.hp > 0) {
             return false;
         }
         !self.item_is_permanent()
@@ -1340,6 +1344,14 @@ impl Side {
     }
 
     pub fn trapped(&self, opponent_active: &Pokemon) -> bool {
+        self.trapped_with_partial_trap(opponent_active, true)
+    }
+
+    pub(crate) fn trapped_with_partial_trap(
+        &self,
+        opponent_active: &Pokemon,
+        partial_trap_active: bool,
+    ) -> bool {
         let active_pkmn = self.get_active_immutable();
         if self
             .volatile_statuses
@@ -1352,9 +1364,10 @@ impl Side {
         }
         if active_pkmn.item == Items::SHEDSHELL || active_pkmn.has_type(&PokemonType::GHOST) {
             return false;
-        } else if self
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED)
+        } else if (partial_trap_active
+            && self
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::PARTIALLYTRAPPED))
             || self
                 .volatile_statuses
                 .contains(&PokemonVolatileStatus::TRAPPED)

@@ -692,6 +692,11 @@ fn test_fakeout_first_turn_switched_in() {
                 side_ref: SideReference::SideTwo,
                 volatile_status: PokemonVolatileStatus::FLINCH,
             }),
+            Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
+                side_ref: SideReference::SideTwo,
+                last_used_move: LastUsedMove::Attempted,
+                previous_last_used_move: LastUsedMove::None,
+            }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideTwo,
                 volatile_status: PokemonVolatileStatus::FLINCH,

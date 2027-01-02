@@ -11,8 +11,8 @@ use crate::instruction::{
     StateInstructions,
 };
 use crate::state::{
-    pokemon_index_iter, LastUsedMove, PokemonBoostableStat, PokemonSideCondition, PokemonStatus,
-    PokemonType, Side, SideReference, State,
+    pokemon_index_iter, PokemonBoostableStat, PokemonSideCondition, PokemonStatus, PokemonType,
+    Side, SideReference, State,
 };
 use std::cmp;
 
@@ -41,10 +41,9 @@ pub fn modify_choice(
                 attacker_choice.base_power = 200.0;
             }
         }
-        Choices::FAKEOUT => match attacking_side.last_used_move {
-            LastUsedMove::Move(_) => attacker_choice.remove_all_effects(),
-            _ => {}
-        },
+        Choices::FAKEOUT if attacking_side.last_used_move.has_attempted_move() => {
+            attacker_choice.remove_all_effects();
+        }
         Choices::EXPLOSION | Choices::SELFDESTRUCT => {
             attacker_choice.base_power *= 2.0;
         }

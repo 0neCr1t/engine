@@ -8,13 +8,19 @@ use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus as Volatile, SlotChoice, SlotTarget, Terrain, Weather,
 };
+#[cfg(any(feature = "gen9", feature = "champions"))]
+use poke_engine::instruction::BoostInstruction;
+#[cfg(not(feature = "gen4"))]
+use poke_engine::instruction::ChangeItemInstruction;
+use poke_engine::instruction::DamageInstruction;
 use poke_engine::instruction::{
     ApplyVolatileStatusInstruction, ChangeAbilityInstruction, ChangeSideConditionInstruction,
-    Instruction, RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
+    ChangeStatusInstruction, DecrementPPInstruction, HealInstruction, Instruction,
+    RemoveVolatileStatusInstruction, StateInstructions, SwitchInstruction,
 };
-#[cfg(not(feature = "gen4"))]
-use poke_engine::instruction::{ChangeItemInstruction, DamageInstruction};
 use poke_engine::pokemon::PokemonName;
+#[cfg(any(feature = "gen9", feature = "champions"))]
+use poke_engine::state::PokemonBoostableStat;
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, PokemonIndex, PokemonMoveIndex, PokemonSideCondition,
     PokemonStatus, PokemonType, SideReference, State,
@@ -1339,6 +1345,232 @@ fn healing_wish_only_heals_the_replacement_in_its_slot() {
     );
     assert_eq!(after.side_one.pokemon[PokemonIndex::P3].hp, 40);
     assert!(!after.side_one.doubles_effects.healing_wish[1]);
+}
+
+#[test]
+fn drag_resolves_the_wish_in_the_incoming_slot() {
+    let side = SideReference::SideOne;
+    for (red_card, lunar_dance) in [(false, false), (true, false), (false, true), (true, true)] {
+        if red_card && cfg!(feature = "gen4") {
+            continue;
+        }
+        let mut state = battle();
+        let (one, two) = if red_card {
+            state.side_one.pokemon[PokemonIndex::P1]
+                .replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+            state.side_two.get_active().item = Items::REDCARD;
+            ([SlotChoice::NONE, action(SlotTarget::Foe(0))], PASS)
+        } else {
+            state
+                .side_two
+                .get_active()
+                .replace_move(PokemonMoveIndex::M0, Choices::ROAR);
+            (PASS, [action(SlotTarget::Foe(1)), SlotChoice::NONE])
+        };
+        let condition = if lunar_dance {
+            state.side_one.doubles_effects.lunar_dance = [true, true];
+            PokemonSideCondition::SlotLunarDance(1)
+        } else {
+            state.side_one.doubles_effects.healing_wish = [true, true];
+            PokemonSideCondition::SlotHealingWish(1)
+        };
+        state.side_one.side_conditions.stealth_rock = 1;
+        let injured = &mut state.side_one.pokemon[PokemonIndex::P2];
+        injured.hp = 60;
+        injured.status = PokemonStatus::BURN;
+        injured.replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+        injured.moves[&PokemonMoveIndex::M0].pp = 1;
+        state.side_one.pokemon[PokemonIndex::P3].hp = 160;
+        let max_pp = if cfg!(feature = "champions") { 20 } else { 56 };
+        let gen4 = cfg!(feature = "gen4");
+        let modern = cfg!(any(
+            feature = "gen8",
+            feature = "gen9",
+            feature = "champions"
+        ));
+
+        let mut entries = [false; 2];
+        for branch in turn(&mut state, one, two) {
+            let after = apply(&state, &branch);
+            let index = after.side_one.active_index_of(1).unwrap();
+            if index == PokemonIndex::P1 {
+                continue;
+            }
+            let was_injured = index == PokemonIndex::P2;
+            entries[usize::from(was_injured)] = true;
+            let start = branch
+                .instruction_list
+                .iter()
+                .position(|instruction| {
+                    *instruction
+                        == Instruction::Switch(SwitchInstruction {
+                            side_ref: side,
+                            previous_index: PokemonIndex::P1,
+                            next_index: index,
+                        })
+                })
+                .unwrap();
+            let effects: Vec<_> = branch.instruction_list[start + 1..]
+                .iter()
+                .filter(|instruction| {
+                    matches!(
+                        instruction,
+                        Instruction::Heal(_)
+                            | Instruction::Damage(_)
+                            | Instruction::ChangeStatus(_)
+                            | Instruction::DecrementPP(_)
+                            | Instruction::ChangeSideCondition(_)
+                    )
+                })
+                .cloned()
+                .collect();
+            let rock_damage = Instruction::Damage(DamageInstruction {
+                side_ref: side,
+                damage_amount: 20,
+            });
+            let mut expected = Vec::new();
+            if gen4 {
+                expected.push(rock_damage.clone());
+            }
+            if was_injured || gen4 {
+                expected.push(Instruction::Heal(HealInstruction {
+                    side_ref: side,
+                    heal_amount: 100 * i16::from(was_injured) + 20 * i16::from(gen4),
+                }));
+            }
+            if was_injured {
+                expected.push(Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref: side,
+                    pokemon_index: index,
+                    old_status: PokemonStatus::BURN,
+                    new_status: PokemonStatus::NONE,
+                }));
+                if lunar_dance {
+                    expected.push(Instruction::DecrementPP(DecrementPPInstruction {
+                        side_ref: side,
+                        move_index: PokemonMoveIndex::M0,
+                        amount: 1 - max_pp,
+                    }));
+                }
+            }
+            if was_injured || !modern {
+                expected.push(Instruction::ChangeSideCondition(
+                    ChangeSideConditionInstruction {
+                        side_ref: side,
+                        side_condition: condition,
+                        amount: -1,
+                    },
+                ));
+            }
+            if !gen4 {
+                expected.push(rock_damage);
+            }
+            assert_eq!(
+                effects, expected,
+                "red card: {red_card}, Lunar Dance: {lunar_dance}, entrant: {index:?}"
+            );
+            let wishes = if lunar_dance {
+                after.side_one.doubles_effects.lunar_dance
+            } else {
+                after.side_one.doubles_effects.healing_wish
+            };
+            assert_eq!(wishes, [true, modern && !was_injured]);
+            assert_eq!(
+                after.side_one.pokemon[index].hp,
+                if gen4 { 160 } else { 140 }
+            );
+            assert_eq!(after.side_one.pokemon[index].status, PokemonStatus::NONE);
+            if was_injured {
+                assert_eq!(
+                    after.side_one.pokemon[index].moves[&PokemonMoveIndex::M0].pp,
+                    if lunar_dance { max_pp } else { 1 }
+                );
+            }
+        }
+        assert_eq!(entries, [true; 2]);
+    }
+}
+
+#[cfg(any(feature = "gen9", feature = "champions"))]
+#[test]
+fn costar_copies_the_opportunist_boost_only_on_a_later_entry() {
+    use PokemonIndex::{P0, P1, P2, P3};
+
+    for (ability, expected_boost) in [(Abilities::DOWNLOAD, 1), (Abilities::ADAPTABILITY, 0)] {
+        let mut state = battle();
+        state.team_preview = true;
+        let selection = [P0, P1, P2, P3];
+        for side in [&mut state.side_one, &mut state.side_two] {
+            for index in selection {
+                side.pokemon[index].hp = 160;
+                side.pokemon[index].defense = 120;
+                side.pokemon[index].special_defense = 100;
+            }
+        }
+        state.side_one.pokemon[P0].ability = Abilities::OPPORTUNIST;
+        state.side_one.pokemon[P1].ability = Abilities::COSTAR;
+        state.side_one.pokemon[P1].base_ability = Abilities::COSTAR;
+        state.side_two.pokemon[P0].ability = ability;
+        let boost = |side_ref| {
+            Instruction::Boost(BoostInstruction {
+                side_ref,
+                stat: PokemonBoostableStat::SpecialAttack,
+                amount: 1,
+            })
+        };
+        let before = format!("{state:?}");
+
+        let branches = generate_instructions_for_vgc_team_preview(&mut state, selection, selection);
+        check(&mut state, &branches, &before);
+        assert_eq!(branches.len(), 1);
+        let expected = if expected_boost == 1 {
+            vec![boost(SideReference::SideTwo), boost(SideReference::SideOne)]
+        } else {
+            Vec::new()
+        };
+        let boosts = |branch: &StateInstructions| {
+            branch
+                .instruction_list
+                .iter()
+                .filter(|instruction| matches!(instruction, Instruction::Boost(_)))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(boosts(&branches[0]), expected);
+        let mut started = apply(&state, &branches[0]);
+        assert_eq!(started.side_one.special_attack_boost, expected_boost);
+        assert_eq!(
+            started
+                .side_one
+                .slot_b
+                .as_ref()
+                .unwrap()
+                .special_attack_boost,
+            0
+        );
+
+        let branches = turn(&mut started, [SlotChoice::NONE, switch(P2)], PASS);
+        assert_eq!(branches.len(), 1);
+        let mut switched = apply(&started, &branches[0]);
+        let branches = turn(&mut switched, [SlotChoice::NONE, switch(P1)], PASS);
+        assert_eq!(branches.len(), 1);
+        let expected = if expected_boost == 1 {
+            vec![boost(SideReference::SideOne)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(boosts(&branches[0]), expected);
+        let returned = apply(&switched, &branches[0]);
+        assert_eq!(
+            returned
+                .side_one
+                .slot_b
+                .as_ref()
+                .unwrap()
+                .special_attack_boost,
+            expected_boost
+        );
+    }
 }
 
 #[test]

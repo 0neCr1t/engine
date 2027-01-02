@@ -924,9 +924,6 @@
     "outcome: partiallytrapped: +PARTIALLYTRAPPED": {
       "issue": 164
     },
-    "outcome: partiallytrapped: -PARTIALLYTRAPPED": {
-      "issue": 796
-    },
     "outcome: poison: hp": {
       "issue": null
     },
@@ -4463,7 +4460,6 @@
       "probability: critical hit of Circle Throw"
     ],
     "pr-0172#13": [
-      "outcome: partiallytrapped: -PARTIALLYTRAPPED",
       "probability: critical hit of Whirlpool"
     ],
     "pr-0172#14": [

@@ -21,6 +21,10 @@ Gen1 state text has an optional `;p:<slot>:<uses>:<damage>` part at the end of
 the volatile durations. See
 [Partial trap lock](../docs/state-format.md#partial-trap-lock).
 
+From gen3, singles state text uses the optional `;attempted` suffix on
+`move:none` for an occupant whose first move attempt ended in flinch. See
+[Side](../docs/state-format.md#side).
+
 ## Doubles contracts (v2 — frozen)
 
 - **Focus.** The existing per-active fields of `Side`, plus `side_conditions.protect` and `side_conditions.toxic_count`, describe the focused slot. `slot_b: Option<ActiveSlot>` holds the other slot (`None` = no second slot) and `saved_move_target` the focused slot's saved target. Canonical form is slot 0 in focus on both sides: required between turns, at decisions, when serializing and on every returned branch. `Side::swap_slots` and `Instruction::SwapSlots(SideReference)` exchange the per-active fields with `slot_b`; a swap is its own inverse and a no-op without `slot_b`. `ActiveSlot`'s field list is declared once in `src/state.rs` and drives the swap, the codec and `Default`.

@@ -10600,6 +10600,55 @@ fn test_healing_wish_activates_on_switchin() {
     assert_eq!(expected_instructions, vec_of_instructions);
 }
 
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn test_pending_healing_wish_activates_when_dragged_in() {
+    let mut state = State::default();
+    state.side_one.side_conditions.healing_wish = 1;
+    state.side_one.pokemon[PokemonIndex::P1].hp = 60;
+    state.side_one.pokemon[PokemonIndex::P1].status = PokemonStatus::BURN;
+    for index in [
+        PokemonIndex::P2,
+        PokemonIndex::P3,
+        PokemonIndex::P4,
+        PokemonIndex::P5,
+    ] {
+        state.side_one.pokemon[index].hp = 0;
+    }
+
+    let instructions = set_moves_on_pkmn_and_call_generate_instructions(
+        &mut state,
+        Choices::SPLASH,
+        Choices::ROAR,
+    );
+
+    let side_ref = SideReference::SideOne;
+    assert_eq!(
+        instructions,
+        [StateInstructions {
+            percentage: 100.0,
+            instruction_list: vec![
+                switch_to_second_pokemon(side_ref),
+                Instruction::Heal(HealInstruction {
+                    side_ref,
+                    heal_amount: 40
+                }),
+                Instruction::ChangeStatus(ChangeStatusInstruction {
+                    side_ref,
+                    pokemon_index: PokemonIndex::P1,
+                    old_status: PokemonStatus::BURN,
+                    new_status: PokemonStatus::NONE,
+                }),
+                Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
+                    side_ref,
+                    side_condition: PokemonSideCondition::HealingWish,
+                    amount: -1,
+                }),
+            ],
+        }]
+    );
+}
+
 #[test]
 fn test_healing_wish_activates_if_only_statused() {
     let mut state = State::default();
@@ -12029,7 +12078,7 @@ fn test_fakeout_into_fakeout_sets_last_used_move() {
             }),
             Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
                 side_ref: SideReference::SideOne,
-                last_used_move: LastUsedMove::None,
+                last_used_move: LastUsedMove::Attempted,
                 previous_last_used_move: LastUsedMove::Switch(PokemonIndex::P0),
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
