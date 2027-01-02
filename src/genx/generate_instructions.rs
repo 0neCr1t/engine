@@ -1311,8 +1311,20 @@ fn generate_instructions_from_increment_side_condition(
         _ => 1,
     };
 
+    #[cfg(feature = "doubles")]
+    let defer_layer_limit = state.ally_view_foes.is_some()
+        && side_condition.target == MoveTarget::Opponent
+        && matches!(
+            side_condition.condition,
+            PokemonSideCondition::Stealthrock
+                | PokemonSideCondition::Spikes
+                | PokemonSideCondition::ToxicSpikes
+        );
+    #[cfg(not(feature = "doubles"))]
+    let defer_layer_limit = false;
     let affected_side = state.get_side(&affected_side_ref);
-    if affected_side.get_side_condition(side_condition.condition) < max_layers {
+    if defer_layer_limit || affected_side.get_side_condition(side_condition.condition) < max_layers
+    {
         let ins = Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
             side_ref: affected_side_ref,
             side_condition: side_condition.condition,
@@ -1802,6 +1814,7 @@ pub fn apply_boost_instruction(
         instructions,
         target_ability,
         None,
+        false,
     )
 }
 
@@ -1823,6 +1836,7 @@ pub(crate) fn apply_boost_unless_singles_suppressed(
         instructions,
         target_ability,
         None,
+        false,
     )
 }
 
@@ -1835,6 +1849,10 @@ pub fn apply_boost_focused(
     instructions: &mut StateInstructions,
 ) -> bool {
     let (target_ability, partner_ability, _) = focused_abilities(state, target_side_ref);
+    #[cfg(feature = "doubles")]
+    let allied = state.ally_view_foes.is_some();
+    #[cfg(not(feature = "doubles"))]
+    let allied = false;
     apply_boost_with_abilities(
         state.get_side(target_side_ref),
         stat,
@@ -1844,6 +1862,7 @@ pub fn apply_boost_focused(
         instructions,
         target_ability,
         partner_ability,
+        allied,
     )
 }
 
@@ -1856,6 +1875,7 @@ fn apply_boost_with_abilities(
     instructions: &mut StateInstructions,
     target_ability: Abilities,
     partner_ability: Option<Abilities>,
+    allied: bool,
 ) -> bool {
     let target_pkmn = target_side.get_active_immutable();
     if boost == &0 || target_pkmn.hp == 0 {
@@ -1925,7 +1945,7 @@ fn apply_boost_with_abilities(
             amount: boost_amount,
         }));
 
-    if boost_amount < 0 && attacking_side_ref != target_side_ref {
+    if boost_amount < 0 && attacking_side_ref != target_side_ref && !allied {
         if target_ability == Abilities::DEFIANT && target_side.attack_boost < 6 {
             let defiant_boost_amount = cmp::min(6 - target_side.attack_boost, 2);
             target_side.attack_boost += defiant_boost_amount;
@@ -1968,6 +1988,10 @@ pub(crate) fn get_instructions_from_boosts(
         MoveTarget::User => target_ability,
     };
     let boostable_stats = boosts.boosts.get_as_pokemon_boostable();
+    #[cfg(feature = "doubles")]
+    let allied = state.ally_view_foes.is_some();
+    #[cfg(not(feature = "doubles"))]
+    let allied = false;
     for (pkmn_boostable_stat, boost) in boostable_stats.iter().filter(|(_, b)| b != &0) {
         apply_boost_with_abilities(
             state.get_side(&target_side_ref),
@@ -1978,6 +2002,7 @@ pub(crate) fn get_instructions_from_boosts(
             incoming_instructions,
             target_ability,
             partner_ability,
+            allied,
         );
     }
 }
@@ -2228,11 +2253,11 @@ pub(crate) fn check_move_hit_or_miss(
 
 fn get_instructions_from_drag(
     state: &mut State,
-    attacking_side_reference: &SideReference,
+    dragged_side: SideReference,
     incoming_instructions: StateInstructions,
     frozen_instructions: &mut Vec<StateInstructions>,
 ) {
-    let defending_side = state.get_side(&attacking_side_reference.get_other_side());
+    let defending_side = state.get_side(&dragged_side);
     if defending_side.get_active_immutable().hp == 0 {
         state.reverse_instructions(&incoming_instructions.instruction_list);
         frozen_instructions.push(incoming_instructions);
@@ -2255,12 +2280,7 @@ fn get_instructions_from_drag(
     for pkmn_id in defending_side_alive_reserve_indices {
         let mut cloned_instructions = incoming_instructions.clone();
         state.apply_instructions(&cloned_instructions.instruction_list);
-        generate_instructions_from_switch(
-            state,
-            pkmn_id,
-            attacking_side_reference.get_other_side(),
-            &mut cloned_instructions,
-        );
+        generate_instructions_from_switch(state, pkmn_id, dragged_side, &mut cloned_instructions);
         state.reverse_instructions(&cloned_instructions.instruction_list);
         cloned_instructions.update_percentage(1.0 / num_alive_reserve as f32);
         frozen_instructions.push(cloned_instructions);
@@ -4342,17 +4362,20 @@ pub(crate) fn finish_doubles_move(
 }
 
 #[cfg(feature = "doubles")]
-pub(crate) fn doubles_drag(state: &mut State, side_ref: SideReference) -> Vec<StateInstructions> {
+pub(crate) fn doubles_drag(
+    state: &mut State,
+    dragged_side: SideReference,
+) -> Vec<StateInstructions> {
     let mut out = Vec::new();
     if state
-        .get_side_immutable(&side_ref.get_other_side())
+        .get_side_immutable(&dragged_side)
         .get_active_immutable()
         .ability
         == Abilities::GUARDDOG
     {
         out.push(StateInstructions::default());
     } else {
-        get_instructions_from_drag(state, &side_ref, StateInstructions::default(), &mut out);
+        get_instructions_from_drag(state, dragged_side, StateInstructions::default(), &mut out);
     }
     out
 }
@@ -9725,7 +9748,7 @@ fn run_move<const STRUGGLE: bool>(
         && ability_unless_singles_suppressed(state, &attacking_side.get_other_side())
             != Abilities::GUARDDOG
     {
-        get_instructions_from_drag(state, &attacking_side, instructions, final_instructions);
+        get_instructions_from_drag(state, target, instructions, final_instructions);
         return;
     }
 

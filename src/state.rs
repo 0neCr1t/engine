@@ -2032,7 +2032,7 @@ pub struct State {
     pub use_last_used_move: bool,
     pub use_damage_dealt: bool,
     #[cfg(feature = "doubles")]
-    pub ally_view_foes: [Abilities; 2],
+    pub ally_view_foes: Option<[Abilities; 2]>,
 }
 
 impl fmt::Debug for State {
@@ -2084,7 +2084,7 @@ impl Default for State {
             use_damage_dealt: false,
             use_last_used_move: false,
             #[cfg(feature = "doubles")]
-            ally_view_foes: [Abilities::NONE; 2],
+            ally_view_foes: None,
         };
 
         s.side_two.get_active().speed += 1;
@@ -3213,7 +3213,7 @@ impl State {
             use_damage_dealt: false,
             use_last_used_move: false,
             #[cfg(feature = "doubles")]
-            ally_view_foes: [Abilities::NONE; 2],
+            ally_view_foes: None,
         };
         state.set_conditional_mechanics();
         state
@@ -4059,7 +4059,7 @@ mod slots {
                 use_damage_dealt: false,
                 use_last_used_move: false,
                 #[cfg(feature = "doubles")]
-                ally_view_foes: [Abilities::NONE; 2],
+                ally_view_foes: None,
             };
             state.validate_across_fields()?;
             state.set_conditional_mechanics();
