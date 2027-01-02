@@ -8,6 +8,13 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::LazyLock;
 
+const GENX_ALWAYS_HIT_ACCURACY: f32 =
+    if cfg!(any(feature = "gen1", feature = "gen2", feature = "gen3")) {
+        100.0
+    } else {
+        f32::INFINITY
+    };
+
 struct MoveTable(HashMap<Choices, Choice>);
 
 impl MoveTable {
@@ -150,6 +157,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ACIDARMOR,
         Choice {
             move_id: Choices::ACIDARMOR,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::POISON,
             flags: Flags {
@@ -217,6 +225,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ACUPRESSURE,
         Choice {
             move_id: Choices::ACUPRESSURE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -229,6 +238,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::AERIALACE,
         Choice {
             move_id: Choices::AERIALACE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 60.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::FLYING,
@@ -261,6 +271,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::AFTERYOU,
         Choice {
             move_id: Choices::AFTERYOU,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 ..Default::default()
@@ -272,6 +283,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::AGILITY,
         Choice {
             move_id: Choices::AGILITY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -374,6 +386,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ALLYSWITCH,
         Choice {
             move_id: Choices::ALLYSWITCH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 2,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
@@ -388,6 +401,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::AMNESIA,
             Choice {
                 move_id: Choices::AMNESIA,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::PSYCHIC,
                 flags: Flags {
@@ -413,6 +427,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::AMNESIA,
             Choice {
                 move_id: Choices::AMNESIA,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::PSYCHIC,
                 flags: Flags {
@@ -538,6 +553,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::AQUARING,
         Choice {
             move_id: Choices::AQUARING,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::WATER,
             flags: Flags {
@@ -635,6 +651,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::AROMATHERAPY,
         Choice {
             move_id: Choices::AROMATHERAPY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::GRASS,
             flags: Flags {
@@ -647,6 +664,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::AROMATICMIST,
         Choice {
             move_id: Choices::AROMATICMIST,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FAIRY,
             flags: Flags {
@@ -671,6 +689,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ASSIST,
         Choice {
             move_id: Choices::ASSIST,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -792,6 +811,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::AURASPHERE,
             Choice {
                 move_id: Choices::AURASPHERE,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 base_power: 90.0,
                 category: MoveCategory::Special,
                 move_type: PokemonType::FIGHTING,
@@ -809,6 +829,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::AURASPHERE,
             Choice {
                 move_id: Choices::AURASPHERE,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 base_power: 80.0,
                 category: MoveCategory::Special,
                 move_type: PokemonType::FIGHTING,
@@ -910,6 +931,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::AURORAVEIL,
         Choice {
             move_id: Choices::AURORAVEIL,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::ICE,
             flags: Flags {
@@ -926,6 +948,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::AUTOTOMIZE,
         Choice {
             move_id: Choices::AUTOTOMIZE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::STEEL,
             flags: Flags {
@@ -1029,6 +1052,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BANEFULBUNKER,
         Choice {
             move_id: Choices::BANEFULBUNKER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::POISON,
@@ -1081,6 +1105,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BARRIER,
         Choice {
             move_id: Choices::BARRIER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -1105,6 +1130,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BATONPASS,
         Choice {
             move_id: Choices::BATONPASS,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -1214,6 +1240,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BELLYDRUM,
         Choice {
             move_id: Choices::BELLYDRUM,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -1226,6 +1253,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BESTOW,
         Choice {
             move_id: Choices::BESTOW,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 ..Default::default()
@@ -1237,6 +1265,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BIDE,
         Choice {
             move_id: Choices::BIDE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             category: MoveCategory::Physical,
             priority: 1,
             target: MoveTarget::User,
@@ -1550,6 +1579,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BLOCK,
         Choice {
             move_id: Choices::BLOCK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 reflectable: true,
@@ -2088,6 +2118,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BULKUP,
         Choice {
             move_id: Choices::BULKUP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FIGHTING,
             flags: Flags {
@@ -2193,6 +2224,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::BURNINGBULWARK,
         Choice {
             move_id: Choices::BURNINGBULWARK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             category: MoveCategory::Status,
             move_type: PokemonType::FIRE,
@@ -2258,6 +2290,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CALMMIND,
         Choice {
             move_id: Choices::CALMMIND,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -2282,6 +2315,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CAMOUFLAGE,
         Choice {
             move_id: Choices::CAMOUFLAGE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -2340,6 +2374,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CELEBRATE,
         Choice {
             move_id: Choices::CELEBRATE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -2352,6 +2387,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CHARGE,
         Choice {
             move_id: Choices::CHARGE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::ELECTRIC,
             flags: Flags {
@@ -2508,6 +2544,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CHILLYRECEPTION,
         Choice {
             move_id: Choices::CHILLYRECEPTION,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::ICE,
             flags: Flags {
                 pivot: true,
@@ -2659,6 +2696,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CLEARSMOG,
         Choice {
             move_id: Choices::CLEARSMOG,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 50.0,
             category: MoveCategory::Special,
             move_type: PokemonType::POISON,
@@ -2700,6 +2738,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::COACHING,
         Choice {
             move_id: Choices::COACHING,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FIGHTING,
             flags: Flags {
@@ -2724,6 +2763,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::COIL,
         Choice {
             move_id: Choices::COIL,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::POISON,
             flags: Flags {
@@ -2813,6 +2853,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CONFIDE,
         Choice {
             move_id: Choices::CONFIDE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 reflectable: true,
@@ -2933,6 +2974,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CONVERSION,
         Choice {
             move_id: Choices::CONVERSION,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -2945,6 +2987,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CONVERSION2,
         Choice {
             move_id: Choices::CONVERSION2,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 ..Default::default()
@@ -2956,6 +2999,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::COPYCAT,
         Choice {
             move_id: Choices::COPYCAT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -2995,6 +3039,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::COSMICPOWER,
         Choice {
             move_id: Choices::COSMICPOWER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -3019,6 +3064,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::COTTONGUARD,
         Choice {
             move_id: Choices::COTTONGUARD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::GRASS,
             flags: Flags {
@@ -3206,6 +3252,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CRAFTYSHIELD,
         Choice {
             move_id: Choices::CRAFTYSHIELD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 3,
             target: MoveTarget::User,
             move_type: PokemonType::FAIRY,
@@ -3364,6 +3411,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::CURSE,
         Choice {
             move_id: Choices::CURSE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::GHOST,
             flags: Flags {
                 ..Default::default()
@@ -3502,6 +3550,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DECORATE,
         Choice {
             move_id: Choices::DECORATE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::FAIRY,
             flags: Flags {
                 ..Default::default()
@@ -3525,6 +3574,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DEFENDORDER,
         Choice {
             move_id: Choices::DEFENDORDER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::BUG,
             flags: Flags {
@@ -3549,6 +3599,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DEFENSECURL,
         Choice {
             move_id: Choices::DEFENSECURL,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -3577,6 +3628,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DEFOG,
         Choice {
             move_id: Choices::DEFOG,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::FLYING,
             flags: Flags {
                 protect: true,
@@ -3602,6 +3654,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DESTINYBOND,
         Choice {
             move_id: Choices::DESTINYBOND,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::GHOST,
             flags: Flags {
@@ -3618,6 +3671,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DETECT,
         Choice {
             move_id: Choices::DETECT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::FIGHTING,
@@ -3810,6 +3864,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DISARMINGVOICE,
         Choice {
             move_id: Choices::DISARMINGVOICE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 40.0,
             category: MoveCategory::Special,
             move_type: PokemonType::FAIRY,
@@ -4082,6 +4137,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DOUBLETEAM,
         Choice {
             move_id: Choices::DOUBLETEAM,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -4214,6 +4270,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DRAGONCHEER,
         Choice {
             move_id: Choices::DRAGONCHEER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 60.0,
             category: MoveCategory::Status,
             move_type: PokemonType::DRAGON,
@@ -4243,6 +4300,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::DRAGONDANCE,
         Choice {
             move_id: Choices::DRAGONDANCE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::DRAGON,
             flags: Flags {
@@ -4714,6 +4772,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ELECTRICTERRAIN,
         Choice {
             move_id: Choices::ELECTRICTERRAIN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::ELECTRIC,
             flags: Flags {
                 ..Default::default()
@@ -4725,6 +4784,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ELECTRIFY,
         Choice {
             move_id: Choices::ELECTRIFY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::ELECTRIC,
             flags: Flags {
                 protect: true,
@@ -4880,6 +4940,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ENDURE,
         Choice {
             move_id: Choices::ENDURE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
@@ -5126,6 +5187,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FAIRYLOCK,
         Choice {
             move_id: Choices::FAIRYLOCK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::FAIRY,
             flags: Flags {
                 ..Default::default()
@@ -5198,6 +5260,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FALSESURRENDER,
         Choice {
             move_id: Choices::FALSESURRENDER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 80.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::DARK,
@@ -5288,6 +5351,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FEINTATTACK,
         Choice {
             move_id: Choices::FEINTATTACK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 60.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::DARK,
@@ -5415,6 +5479,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FILLETAWAY,
         Choice {
             move_id: Choices::FILLETAWAY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -6014,6 +6079,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FLORALHEALING,
         Choice {
             move_id: Choices::FLORALHEALING,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::FAIRY,
             flags: Flags {
                 heal: true,
@@ -6028,6 +6094,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FLOWERSHIELD,
         Choice {
             move_id: Choices::FLOWERSHIELD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::FAIRY,
             flags: Flags {
                 ..Default::default()
@@ -6039,6 +6106,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FLOWERTRICK,
         Choice {
             move_id: Choices::FLOWERTRICK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 70.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::GRASS,
@@ -6140,6 +6208,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FOCUSENERGY,
         Choice {
             move_id: Choices::FOCUSENERGY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -6173,6 +6242,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FOLLOWME,
         Choice {
             move_id: Choices::FOLLOWME,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 2,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
@@ -6210,6 +6280,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::FORESIGHT,
         Choice {
             move_id: Choices::FORESIGHT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -6597,6 +6668,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::GEARUP,
         Choice {
             move_id: Choices::GEARUP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::STEEL,
             flags: Flags {
@@ -6609,6 +6681,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::GEOMANCY,
         Choice {
             move_id: Choices::GEOMANCY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FAIRY,
             flags: Flags {
@@ -6964,6 +7037,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::GRASSYTERRAIN,
         Choice {
             move_id: Choices::GRASSYTERRAIN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::GRASS,
             flags: Flags {
                 ..Default::default()
@@ -7002,6 +7076,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::GRAVITY,
         Choice {
             move_id: Choices::GRAVITY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 ..Default::default()
@@ -7044,6 +7119,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::GROWTH,
             Choice {
                 move_id: Choices::GROWTH,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
@@ -7069,6 +7145,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::GROWTH,
             Choice {
                 move_id: Choices::GROWTH,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
@@ -7094,6 +7171,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::GRUDGE,
         Choice {
             move_id: Choices::GRUDGE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::GHOST,
             flags: Flags {
@@ -7110,6 +7188,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::GUARDSPLIT,
         Choice {
             move_id: Choices::GUARDSPLIT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -7122,6 +7201,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::GUARDSWAP,
         Choice {
             move_id: Choices::GUARDSWAP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -7245,6 +7325,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HAIL,
         Choice {
             move_id: Choices::HAIL,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::ICE,
             flags: Flags {
                 ..Default::default()
@@ -7285,6 +7366,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HAPPYHOUR,
         Choice {
             move_id: Choices::HAPPYHOUR,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -7297,6 +7379,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HARDEN,
         Choice {
             move_id: Choices::HARDEN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -7335,6 +7418,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HAZE,
         Choice {
             move_id: Choices::HAZE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::ICE,
             flags: Flags {
                 ..Default::default()
@@ -7427,6 +7511,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HEALBELL,
         Choice {
             move_id: Choices::HEALBELL,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -7457,6 +7542,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HEALINGWISH,
         Choice {
             move_id: Choices::HEALINGWISH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -7478,6 +7564,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HEALORDER,
         Choice {
             move_id: Choices::HEALORDER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::BUG,
             flags: Flags {
@@ -7495,6 +7582,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HEALPULSE,
         Choice {
             move_id: Choices::HEALPULSE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 heal: true,
@@ -7530,6 +7618,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HEARTSWAP,
         Choice {
             move_id: Choices::HEARTSWAP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -7620,6 +7709,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HELPINGHAND,
         Choice {
             move_id: Choices::HELPINGHAND,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 5,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
@@ -8221,6 +8311,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HOLDHANDS,
         Choice {
             move_id: Choices::HOLDHANDS,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -8233,6 +8324,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HONECLAWS,
         Choice {
             move_id: Choices::HONECLAWS,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::DARK,
             flags: Flags {
@@ -8304,6 +8396,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HOWL,
         Choice {
             move_id: Choices::HOWL,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -8499,6 +8592,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HYPERSPACEFURY,
         Choice {
             move_id: Choices::HYPERSPACEFURY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 100.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::DARK,
@@ -8524,6 +8618,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::HYPERSPACEHOLE,
         Choice {
             move_id: Choices::HYPERSPACEHOLE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 80.0,
             category: MoveCategory::Special,
             move_type: PokemonType::PSYCHIC,
@@ -8847,6 +8942,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::IMPRISON,
         Choice {
             move_id: Choices::IMPRISON,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -8957,6 +9053,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::INGRAIN,
         Choice {
             move_id: Choices::INGRAIN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::GRASS,
             flags: Flags {
@@ -8973,6 +9070,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::INSTRUCT,
         Choice {
             move_id: Choices::INSTRUCT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -8985,6 +9083,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::IONDELUGE,
         Choice {
             move_id: Choices::IONDELUGE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 1,
             move_type: PokemonType::ELECTRIC,
             flags: Flags {
@@ -8997,6 +9096,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::IRONDEFENSE,
         Choice {
             move_id: Choices::IRONDEFENSE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::STEEL,
             flags: Flags {
@@ -9186,6 +9286,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::JUNGLEHEALING,
         Choice {
             move_id: Choices::JUNGLEHEALING,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::GRASS,
             flags: Flags {
@@ -9262,6 +9363,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::KINGSSHIELD,
         Choice {
             move_id: Choices::KINGSSHIELD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::STEEL,
@@ -9317,6 +9419,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::KOWTOWCLEAVE,
         Choice {
             move_id: Choices::KOWTOWCLEAVE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 85.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::DARK,
@@ -9347,6 +9450,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::LASERFOCUS,
         Choice {
             move_id: Choices::LASERFOCUS,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -9721,6 +9825,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::LIFEDEW,
         Choice {
             move_id: Choices::LIFEDEW,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::WATER,
             flags: Flags {
@@ -9755,6 +9860,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::LIGHTSCREEN,
             Choice {
                 move_id: Choices::LIGHTSCREEN,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::PSYCHIC,
                 flags: Flags {
@@ -9772,6 +9878,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::LIGHTSCREEN,
             Choice {
                 move_id: Choices::LIGHTSCREEN,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::PSYCHIC,
                 flags: Flags {
@@ -9817,6 +9924,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::LOCKON,
         Choice {
             move_id: Choices::LOCKON,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -9949,6 +10057,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::LUCKYCHANT,
         Choice {
             move_id: Choices::LUCKYCHANT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -9992,6 +10101,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::LUNARBLESSING,
         Choice {
             move_id: Choices::LUNARBLESSING,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -10009,6 +10119,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::LUNARDANCE,
         Choice {
             move_id: Choices::LUNARDANCE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -10124,6 +10235,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MAGICALLEAF,
         Choice {
             move_id: Choices::MAGICALLEAF,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 60.0,
             category: MoveCategory::Special,
             move_type: PokemonType::GRASS,
@@ -10157,6 +10269,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MAGICCOAT,
         Choice {
             move_id: Choices::MAGICCOAT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
@@ -10188,6 +10301,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MAGICROOM,
         Choice {
             move_id: Choices::MAGICROOM,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 ..Default::default()
@@ -10264,6 +10378,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MAGNETBOMB,
         Choice {
             move_id: Choices::MAGNETBOMB,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 60.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::STEEL,
@@ -10279,6 +10394,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MAGNETICFLUX,
         Choice {
             move_id: Choices::MAGNETICFLUX,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::ELECTRIC,
             flags: Flags {
@@ -10291,6 +10407,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MAGNETRISE,
         Choice {
             move_id: Choices::MAGNETRISE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::ELECTRIC,
             flags: Flags {
@@ -10365,6 +10482,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MATBLOCK,
         Choice {
             move_id: Choices::MATBLOCK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FIGHTING,
             flags: Flags {
@@ -10403,6 +10521,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MEANLOOK,
         Choice {
             move_id: Choices::MEANLOOK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 reflectable: true,
@@ -10419,6 +10538,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MEDITATE,
         Choice {
             move_id: Choices::MEDITATE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -10443,6 +10563,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MEFIRST,
         Choice {
             move_id: Choices::MEFIRST,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -10716,6 +10837,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::METRONOME,
         Choice {
             move_id: Choices::METRONOME,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -10743,6 +10865,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MILKDRINK,
         Choice {
             move_id: Choices::MILKDRINK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -10760,6 +10883,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MIMIC,
         Choice {
             move_id: Choices::MIMIC,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -10786,6 +10910,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MINDREADER,
         Choice {
             move_id: Choices::MINDREADER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -10798,6 +10923,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MINIMIZE,
         Choice {
             move_id: Choices::MINIMIZE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -10826,6 +10952,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MIRACLEEYE,
         Choice {
             move_id: Choices::MIRACLEEYE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -10857,6 +10984,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MIRRORMOVE,
         Choice {
             move_id: Choices::MIRRORMOVE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::FLYING,
             flags: Flags {
                 ..Default::default()
@@ -10896,6 +11024,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MIST,
         Choice {
             move_id: Choices::MIST,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::ICE,
             flags: Flags {
@@ -10985,6 +11114,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MISTYTERRAIN,
         Choice {
             move_id: Choices::MISTYTERRAIN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::FAIRY,
             flags: Flags {
                 ..Default::default()
@@ -11037,6 +11167,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MOONLIGHT,
         Choice {
             move_id: Choices::MOONLIGHT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FAIRY,
             flags: Flags {
@@ -11054,6 +11185,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MORNINGSUN,
         Choice {
             move_id: Choices::MORNINGSUN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -11259,6 +11391,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::MUDSPORT,
         Choice {
             move_id: Choices::MUDSPORT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::GROUND,
             flags: Flags {
                 ..Default::default()
@@ -11394,6 +11527,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::NASTYPLOT,
         Choice {
             move_id: Choices::NASTYPLOT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::DARK,
             flags: Flags {
@@ -11431,6 +11565,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::NATUREPOWER,
         Choice {
             move_id: Choices::NATUREPOWER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 ..Default::default()
@@ -11575,6 +11710,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::NORETREAT,
         Choice {
             move_id: Choices::NORETREAT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FIGHTING,
             flags: Flags {
@@ -11732,6 +11868,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ODORSLEUTH,
         Choice {
             move_id: Choices::ODORSLEUTH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -11924,6 +12061,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::PAINSPLIT,
         Choice {
             move_id: Choices::PAINSPLIT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -12075,6 +12213,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::PERISHSONG,
         Choice {
             move_id: Choices::PERISHSONG,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 sound: true,
@@ -12192,6 +12331,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::PIKAPAPOW,
         Choice {
             move_id: Choices::PIKAPAPOW,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             category: MoveCategory::Special,
             move_type: PokemonType::ELECTRIC,
             flags: Flags {
@@ -12259,6 +12399,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::PLAYNICE,
         Choice {
             move_id: Choices::PLAYNICE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 reflectable: true,
@@ -12703,6 +12844,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::POWERSHIFT,
         Choice {
             move_id: Choices::POWERSHIFT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -12719,6 +12861,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::POWERSPLIT,
         Choice {
             move_id: Choices::POWERSPLIT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -12731,6 +12874,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::POWERSWAP,
         Choice {
             move_id: Choices::POWERSWAP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -12743,6 +12887,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::POWERTRICK,
         Choice {
             move_id: Choices::POWERTRICK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -12863,6 +13008,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::PROTECT,
         Choice {
             move_id: Choices::PROTECT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
@@ -13007,6 +13153,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::PSYCHICTERRAIN,
         Choice {
             move_id: Choices::PSYCHICTERRAIN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 ..Default::default()
@@ -13093,6 +13240,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::PSYCHUP,
         Choice {
             move_id: Choices::PSYCHUP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 ..Default::default()
@@ -13210,6 +13358,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::PURIFY,
         Choice {
             move_id: Choices::PURIFY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::POISON,
             flags: Flags {
                 heal: true,
@@ -13288,6 +13437,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::QUICKGUARD,
         Choice {
             move_id: Choices::QUICKGUARD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 3,
             target: MoveTarget::User,
             move_type: PokemonType::FIGHTING,
@@ -13305,6 +13455,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::QUIVERDANCE,
         Choice {
             move_id: Choices::QUIVERDANCE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::BUG,
             flags: Flags {
@@ -13360,6 +13511,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::RAGEPOWDER,
         Choice {
             move_id: Choices::RAGEPOWDER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 2,
             target: MoveTarget::User,
             move_type: PokemonType::BUG,
@@ -13411,6 +13563,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::RAINDANCE,
         Choice {
             move_id: Choices::RAINDANCE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::WATER,
             flags: Flags {
                 ..Default::default()
@@ -13543,6 +13696,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::RECOVER,
         Choice {
             move_id: Choices::RECOVER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -13560,6 +13714,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::RECYCLE,
         Choice {
             move_id: Choices::RECYCLE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -13573,6 +13728,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::REFLECT,
             Choice {
                 move_id: Choices::REFLECT,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::PSYCHIC,
                 flags: Flags {
@@ -13590,6 +13746,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::REFLECT,
             Choice {
                 move_id: Choices::REFLECT,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::PSYCHIC,
                 flags: Flags {
@@ -13607,6 +13764,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::REFLECTTYPE,
         Choice {
             move_id: Choices::REFLECTTYPE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -13619,6 +13777,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::REFRESH,
         Choice {
             move_id: Choices::REFRESH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -13651,6 +13810,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::REST,
         Choice {
             move_id: Choices::REST,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             status: None,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
@@ -13755,6 +13915,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::REVIVALBLESSING,
         Choice {
             move_id: Choices::REVIVALBLESSING,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -13782,6 +13943,11 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ROAR,
         Choice {
             move_id: Choices::ROAR,
+            accuracy: if cfg!(any(feature = "gen4", feature = "gen5")) {
+                100.0
+            } else {
+                GENX_ALWAYS_HIT_ACCURACY
+            },
             priority: -6,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -13880,6 +14046,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ROCKPOLISH,
         Choice {
             move_id: Choices::ROCKPOLISH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::ROCK,
             flags: Flags {
@@ -14115,6 +14282,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ROLEPLAY,
         Choice {
             move_id: Choices::ROLEPLAY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 ..Default::default()
@@ -14163,6 +14331,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ROOST,
         Choice {
             move_id: Choices::ROOST,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FLYING,
             flags: Flags {
@@ -14184,6 +14353,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::ROTOTILLER,
         Choice {
             move_id: Choices::ROTOTILLER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::GROUND,
             flags: Flags {
                 ..Default::default()
@@ -14260,6 +14430,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SAFEGUARD,
         Choice {
             move_id: Choices::SAFEGUARD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -14368,6 +14539,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SANDSTORM,
         Choice {
             move_id: Choices::SANDSTORM,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::ROCK,
             flags: Flags {
                 wind: true,
@@ -14833,6 +15005,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SHADOWPUNCH,
         Choice {
             move_id: Choices::SHADOWPUNCH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 60.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::GHOST,
@@ -14894,6 +15067,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SHARPEN,
         Choice {
             move_id: Choices::SHARPEN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -14918,6 +15092,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SHEDTAIL,
         Choice {
             move_id: Choices::SHEDTAIL,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -14965,6 +15140,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SHELLSMASH,
         Choice {
             move_id: Choices::SHELLSMASH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -15004,6 +15180,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SHELTER,
         Choice {
             move_id: Choices::SHELTER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::STEEL,
             flags: Flags {
@@ -15028,6 +15205,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SHIFTGEAR,
         Choice {
             move_id: Choices::SHIFTGEAR,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::STEEL,
             flags: Flags {
@@ -15052,6 +15230,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SHOCKWAVE,
         Choice {
             move_id: Choices::SHOCKWAVE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 60.0,
             category: MoveCategory::Special,
             move_type: PokemonType::ELECTRIC,
@@ -15066,6 +15245,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SHOREUP,
         Choice {
             move_id: Choices::SHOREUP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::GROUND,
             flags: Flags {
@@ -15102,6 +15282,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SILKTRAP,
         Choice {
             move_id: Choices::SILKTRAP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::BUG,
@@ -15198,6 +15379,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SKETCH,
         Choice {
             move_id: Choices::SKETCH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 ..Default::default()
@@ -15209,6 +15391,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SKILLSWAP,
         Choice {
             move_id: Choices::SKILLSWAP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -15344,6 +15527,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SLACKOFF,
         Choice {
             move_id: Choices::SLACKOFF,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -15412,6 +15596,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SLEEPTALK,
         Choice {
             move_id: Choices::SLEEPTALK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -15522,6 +15707,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SMARTSTRIKE,
         Choice {
             move_id: Choices::SMARTSTRIKE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 70.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::STEEL,
@@ -15696,6 +15882,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SNATCH,
         Choice {
             move_id: Choices::SNATCH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::DARK,
@@ -15775,6 +15962,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SNOWSCAPE,
         Choice {
             move_id: Choices::SNOWSCAPE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::ICE,
             flags: Flags {
                 ..Default::default()
@@ -15799,6 +15987,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SOFTBOILED,
         Choice {
             move_id: Choices::SOFTBOILED,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -15947,6 +16136,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SPEEDSWAP,
         Choice {
             move_id: Choices::SPEEDSWAP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -15959,6 +16149,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SPICYEXTRACT,
         Choice {
             move_id: Choices::SPICYEXTRACT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::GRASS,
             flags: Flags {
                 protect: true,
@@ -15984,6 +16175,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SPIDERWEB,
         Choice {
             move_id: Choices::SPIDERWEB,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::BUG,
             flags: Flags {
                 protect: true,
@@ -16015,6 +16207,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SPIKES,
         Choice {
             move_id: Choices::SPIKES,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::GROUND,
             flags: Flags {
                 reflectable: true,
@@ -16031,6 +16224,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SPIKYSHIELD,
         Choice {
             move_id: Choices::SPIKYSHIELD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 4,
             target: MoveTarget::User,
             move_type: PokemonType::GRASS,
@@ -16143,6 +16337,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SPLASH,
         Choice {
             move_id: Choices::SPLASH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -16192,6 +16387,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SPOTLIGHT,
         Choice {
             move_id: Choices::SPOTLIGHT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 3,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -16239,6 +16435,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::STEALTHROCK,
         Choice {
             move_id: Choices::STEALTHROCK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::ROCK,
             flags: Flags {
                 reflectable: true,
@@ -16358,6 +16555,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::STICKYWEB,
         Choice {
             move_id: Choices::STICKYWEB,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::BUG,
             flags: Flags {
                 reflectable: true,
@@ -16374,6 +16572,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::STOCKPILE,
         Choice {
             move_id: Choices::STOCKPILE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -16588,6 +16787,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::STRUGGLE,
         Choice {
             move_id: Choices::STRUGGLE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 50.0,
             category: MoveCategory::Physical,
             move_type: PokemonType::NORMAL,
@@ -16665,6 +16865,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::STUFFCHEEKS,
         Choice {
             move_id: Choices::STUFFCHEEKS,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -16713,6 +16914,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SUBSTITUTE,
         Choice {
             move_id: Choices::SUBSTITUTE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -16770,6 +16972,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SUNNYDAY,
         Choice {
             move_id: Choices::SUNNYDAY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::FIRE,
             flags: Flags {
                 ..Default::default()
@@ -16996,6 +17199,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SWALLOW,
         Choice {
             move_id: Choices::SWALLOW,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -17052,6 +17256,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SWIFT,
         Choice {
             move_id: Choices::SWIFT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 60.0,
             category: MoveCategory::Special,
             move_type: PokemonType::NORMAL,
@@ -17078,6 +17283,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SWORDSDANCE,
         Choice {
             move_id: Choices::SWORDSDANCE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -17138,6 +17344,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::SYNTHESIS,
         Choice {
             move_id: Choices::SYNTHESIS,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::GRASS,
             flags: Flags {
@@ -17176,6 +17383,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TACHYONCUTTER,
         Choice {
             move_id: Choices::TACHYONCUTTER,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 50.0,
             category: MoveCategory::Special,
             move_type: PokemonType::STEEL,
@@ -17211,6 +17419,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::TAILGLOW,
             Choice {
                 move_id: Choices::TAILGLOW,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::BUG,
                 flags: Flags {
@@ -17236,6 +17445,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::TAILGLOW,
             Choice {
                 move_id: Choices::TAILGLOW,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 target: MoveTarget::User,
                 move_type: PokemonType::BUG,
                 flags: Flags {
@@ -17302,6 +17512,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TAILWIND,
         Choice {
             move_id: Choices::TAILWIND,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FLYING,
             flags: Flags {
@@ -17336,6 +17547,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TAKEHEART,
         Choice {
             move_id: Choices::TAKEHEART,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -17394,6 +17606,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TEARFULLOOK,
         Choice {
             move_id: Choices::TEARFULLOOK,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 reflectable: true,
@@ -17418,6 +17631,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TEATIME,
         Choice {
             move_id: Choices::TEATIME,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 ..Default::default()
@@ -17481,6 +17695,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TELEKINESIS,
         Choice {
             move_id: Choices::TELEKINESIS,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 protect: true,
@@ -17500,6 +17715,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::TELEPORT,
             Choice {
                 move_id: Choices::TELEPORT,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 priority: -6,
                 target: MoveTarget::User,
                 move_type: PokemonType::PSYCHIC,
@@ -17515,6 +17731,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             Choices::TELEPORT,
             Choice {
                 move_id: Choices::TELEPORT,
+                accuracy: GENX_ALWAYS_HIT_ACCURACY,
                 priority: 0,
                 target: MoveTarget::User,
                 move_type: PokemonType::PSYCHIC,
@@ -18037,6 +18254,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TIDYUP,
         Choice {
             move_id: Choices::TIDYUP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -18061,6 +18279,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TOPSYTURVY,
         Choice {
             move_id: Choices::TOPSYTURVY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::DARK,
             flags: Flags {
                 protect: true,
@@ -18162,6 +18381,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TOXICSPIKES,
         Choice {
             move_id: Choices::TOXICSPIKES,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::POISON,
             flags: Flags {
                 reflectable: true,
@@ -18320,6 +18540,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TRICKROOM,
         Choice {
             move_id: Choices::TRICKROOM,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: -7,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
@@ -18442,6 +18663,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::TRUMPCARD,
         Choice {
             move_id: Choices::TRUMPCARD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             category: MoveCategory::Special,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -18626,6 +18848,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::VEEVEEVOLLEY,
         Choice {
             move_id: Choices::VEEVEEVOLLEY,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             category: MoveCategory::Physical,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -18667,6 +18890,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::VICTORYDANCE,
         Choice {
             move_id: Choices::VICTORYDANCE,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::FIGHTING,
             flags: Flags {
@@ -18744,6 +18968,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::VITALTHROW,
         Choice {
             move_id: Choices::VITALTHROW,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             base_power: 70.0,
             category: MoveCategory::Physical,
             priority: -1,
@@ -18965,6 +19190,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::WATERSPORT,
         Choice {
             move_id: Choices::WATERSPORT,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::WATER,
             flags: Flags {
                 ..Default::default()
@@ -19066,6 +19292,11 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::WHIRLWIND,
         Choice {
             move_id: Choices::WHIRLWIND,
+            accuracy: if cfg!(any(feature = "gen4", feature = "gen5")) {
+                100.0
+            } else {
+                GENX_ALWAYS_HIT_ACCURACY
+            },
             priority: -6,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -19144,6 +19375,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::WIDEGUARD,
         Choice {
             move_id: Choices::WIDEGUARD,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             priority: 3,
             target: MoveTarget::User,
             move_type: PokemonType::ROCK,
@@ -19275,6 +19507,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::WISH,
         Choice {
             move_id: Choices::WISH,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -19288,6 +19521,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::WITHDRAW,
         Choice {
             move_id: Choices::WITHDRAW,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::WATER,
             flags: Flags {
@@ -19312,6 +19546,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::WONDERROOM,
         Choice {
             move_id: Choices::WONDERROOM,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::PSYCHIC,
             flags: Flags {
                 ..Default::default()
@@ -19339,6 +19574,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::WORKUP,
         Choice {
             move_id: Choices::WORKUP,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             target: MoveTarget::User,
             move_type: PokemonType::NORMAL,
             flags: Flags {
@@ -19453,6 +19689,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
         Choices::YAWN,
         Choice {
             move_id: Choices::YAWN,
+            accuracy: GENX_ALWAYS_HIT_ACCURACY,
             move_type: PokemonType::NORMAL,
             flags: Flags {
                 protect: true,
@@ -19591,7 +19828,6 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
     #[cfg(feature = "champions")]
     apply_champions_modifiers(&mut moves.0);
 
-    #[cfg(feature = "doubles")]
     apply_substitute_bypass(&mut moves.0);
 
     moves.0
@@ -19704,7 +19940,6 @@ pub struct Flags {
     pub sound: bool,
     pub pivot: bool,
     pub wind: bool,
-    #[cfg(feature = "doubles")]
     pub bypasssub: bool,
 }
 
@@ -19727,7 +19962,6 @@ impl Default for Flags {
             sound: false,
             pivot: false,
             wind: false,
-            #[cfg(feature = "doubles")]
             bypasssub: false,
         }
     }
@@ -19751,10 +19985,7 @@ impl Flags {
         self.sound = false;
         self.pivot = false;
         self.wind = false;
-        #[cfg(feature = "doubles")]
-        {
-            self.bypasssub = false;
-        }
+        self.bypasssub = false;
     }
 }
 
@@ -20827,6 +21058,7 @@ pub struct Choice {
     pub first_move: bool,
     pub sleep_talk_move: bool,
     pub prankster_boosted: bool,
+    pub has_bounced: bool,
     pub blocked_by_forme: bool,
     #[cfg(feature = "champions")]
     pub pads_contact: bool,
@@ -20834,6 +21066,8 @@ pub struct Choice {
     pub spread_hit: bool,
     #[cfg(feature = "doubles")]
     pub ally_target: bool,
+    #[cfg(feature = "doubles")]
+    pub allow_late_flinch: bool,
     #[cfg(feature = "doubles")]
     pub user_destiny_bonded: bool,
     #[cfg(feature = "doubles")]
@@ -21020,6 +21254,7 @@ impl Default for Choice {
             first_move: true,
             sleep_talk_move: false,
             prankster_boosted: false,
+            has_bounced: false,
             blocked_by_forme: false,
             #[cfg(feature = "champions")]
             pads_contact: false,
@@ -21027,6 +21262,8 @@ impl Default for Choice {
             spread_hit: false,
             #[cfg(feature = "doubles")]
             ally_target: false,
+            #[cfg(feature = "doubles")]
+            allow_late_flinch: false,
             #[cfg(feature = "doubles")]
             user_destiny_bonded: false,
             #[cfg(feature = "doubles")]
@@ -21173,7 +21410,6 @@ fn apply_gen1_to_gen3_modifiers(moves: &mut HashMap<Choices, Choice>) {
     }
 }
 
-#[cfg(feature = "doubles")]
 fn apply_substitute_bypass(moves: &mut HashMap<Choices, Choice>) {
     let mut bypassing = vec![
         Choices::AFTERYOU,

@@ -20,6 +20,17 @@ pub(crate) fn effective_target_category(move_id: Choices, user: &Pokemon) -> Mov
     move_target_category(move_id)
 }
 
+pub(crate) fn choice_target_category(move_id: Choices, focused: &Side) -> MoveTargetCategory {
+    if move_id == Choices::POLLENPUFF
+        && focused
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::HEALBLOCK)
+    {
+        return MoveTargetCategory::AdjacentFoe;
+    }
+    effective_target_category(move_id, focused.get_active_immutable())
+}
+
 pub(crate) fn candidate_targets(
     category: MoveTargetCategory,
     slot: usize,
@@ -443,7 +454,7 @@ fn expand_move_choice(
         }
         return true;
     }
-    let cat = effective_target_category(move_id, active);
+    let cat = choice_target_category(move_id, focused);
     let candidates = candidate_targets(cat, slot);
     if candidates.is_empty() {
         out.push(SlotChoice {
@@ -453,12 +464,15 @@ fn expand_move_choice(
         return true;
     }
     for &target in candidates {
-        let alive = match target {
+        let allowed = match target {
             SlotTarget::Foe(s) => targetable_slot(opp, s),
-            SlotTarget::Own(s) => targetable_slot(side, s),
+            SlotTarget::Own(s) => {
+                (cat == MoveTargetCategory::AdjacentAlly && side.slot_present(s))
+                    || targetable_slot(side, s)
+            }
             SlotTarget::None => false,
         };
-        if alive {
+        if allowed {
             out.push(SlotChoice { choice, target });
         }
     }

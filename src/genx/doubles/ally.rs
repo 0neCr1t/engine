@@ -3,8 +3,37 @@ use super::turn::execute_ally_move;
 use crate::choices::{Choice, Choices, MoveCategory};
 use crate::engine::abilities::{effective_ability_at, neutralizing_gas_on_end, Abilities};
 use crate::engine::choice_effects::trigger_ability_start_focused;
+use crate::engine::generate_instructions::retry_trace;
 use crate::instruction::{Instruction, StateInstructions};
-use crate::state::{BattlePosition, SideReference, State};
+use crate::state::{BattlePosition, PokemonSideCondition, SideReference, State};
+
+pub(super) fn start_skill_swap_trace(
+    state: &mut State,
+    actor: BattlePosition,
+    target: BattlePosition,
+    ins: StateInstructions,
+) -> Vec<StateInstructions> {
+    let mut branches = vec![ins];
+    for pos in [target, actor] {
+        branches = branches
+            .into_iter()
+            .flat_map(|mut branch| {
+                state.apply_instructions(&branch.instruction_list);
+                focused(state, &mut branch, &pos, |state, ins| {
+                    trigger_ability_start_focused(state, &pos.side, ins);
+                });
+                let starts_trace = effective_ability_at(state, &pos) == Abilities::TRACE;
+                state.reverse_instructions(&branch.instruction_list);
+                if starts_trace {
+                    retry_trace(state, &[pos], vec![branch], None)
+                } else {
+                    vec![branch]
+                }
+            })
+            .collect();
+    }
+    branches
+}
 
 pub fn run_ally_ability_start_hooks(
     state: &mut State,
@@ -90,7 +119,7 @@ pub(crate) fn with_ally_pair<T>(
     let other = attacker.side.get_other_side();
     let foes =
         [0, 1].map(|slot| effective_ability_at(state, &BattlePosition { side: other, slot }));
-    let saved_foes = std::mem::replace(&mut state.ally_view_foes, foes);
+    let saved_foes = state.ally_view_foes.replace(foes);
     let source = state.get_side_immutable(&attacker.side);
     let mut target = source.clone();
     if defender.slot == 1 {
@@ -110,6 +139,7 @@ pub(crate) fn with_ally_pair<T>(
 }
 
 pub(super) fn remap_ally_pair(
+    state: &State,
     attacker: BattlePosition,
     defender: BattlePosition,
     ins: &mut StateInstructions,
@@ -118,6 +148,10 @@ pub(super) fn remap_ally_pair(
 
     let side = attacker.side;
     let other = side.get_other_side();
+    let foes = &state.get_side_immutable(&other).side_conditions;
+    let mut rocks = foes.stealth_rock;
+    let mut spikes = foes.spikes;
+    let mut toxic_spikes = foes.toxic_spikes;
     let mut focus = 0;
     let mut attacker_slot = attacker.slot;
     let mut defender_slot = defender.slot;
@@ -138,7 +172,23 @@ pub(super) fn remap_ally_pair(
             ChangeStatus(i) => &mut i.side_ref,
             Heal(i) => &mut i.side_ref,
             Damage(i) | DamageSubstitute(i) => &mut i.side_ref,
-            Boost(i) => &mut i.side_ref,
+            Boost(i) | SetBoost(i) => &mut i.side_ref,
+            ChangeSideCondition(i) if i.side_ref == other && i.amount > 0 => {
+                let layers = match i.side_condition {
+                    PokemonSideCondition::Stealthrock => Some((&mut rocks, 1)),
+                    PokemonSideCondition::Spikes => Some((&mut spikes, 3)),
+                    PokemonSideCondition::ToxicSpikes => Some((&mut toxic_spikes, 2)),
+                    _ => None,
+                };
+                if let Some((current, max)) = layers {
+                    if *current < max {
+                        *current += i.amount;
+                        mapped.push(instruction);
+                    }
+                    continue;
+                }
+                &mut i.side_ref
+            }
             ChangeSideCondition(i) => &mut i.side_ref,
             ChangeVolatileStatusDuration(i) => &mut i.side_ref,
             Transform(i) => &mut i.side_ref,

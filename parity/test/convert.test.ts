@@ -276,13 +276,38 @@ test('a flinch in a pause only counts when the Pokemon may still move', () => {
   assert.deepEqual(differing(instructed, flinched(instructed)), ['volatiles']);
 });
 
-test('a partial trap whose source has left is not converted', () => {
+test('a partial trap keeps its turns and source while Showdown keeps it', async (t) => {
   const played = start(pokemon('Charizard', ['firespin']), ['move 1 1, move 1', quiet]);
-  const [trapped] = played.battle.sides[1].active;
-  trapped.addVolatile('partiallytrapped', played.battle.sides[0].active[0], played.battle.dex.moves.get('firespin'));
-  assert.match(slotField(textOf(played), 1, 0, VOLATILES), /PARTIALLYTRAPPED/);
-  played.battle.sides[0].active[0].hp = 0;
-  assert.doesNotMatch(slotField(textOf(played), 1, 0, VOLATILES), /PARTIALLYTRAPPED/);
+  const { battle } = played;
+  const [side, foe] = battle.sides;
+  const [source] = side.active;
+  const [trapped] = foe.active;
+  trapped.addVolatile('partiallytrapped', source, battle.dex.moves.get('firespin'));
+  const { duration } = trapped.volatiles.partiallytrapped;
+  const assertTrap = () => {
+    const text = textOf(played);
+    assert.deepEqual([
+      slotField(text, 1, 0, VOLATILES),
+      slotField(text, 1, 0, DURATIONS).split(';').at(-1),
+    ], ['PARTIALLYTRAPPED:', `t:0:0:0:0:0:${duration}:1`]);
+  };
+
+  await t.test('source on the bench', () => {
+    assert.equal(battle.actions.switchIn(side.pokemon[2], 0), true);
+    assert.equal(source.isActive, false);
+    assertTrap();
+  });
+  await t.test('source just switched in', () => {
+    assert.equal(battle.actions.switchIn(source, 0), true);
+    assert.equal(source.activeTurns, 0);
+    assertTrap();
+  });
+  await t.test('source fainted', () => {
+    source.faint();
+    battle.resolveFaints();
+    assert.equal(source.fainted, true);
+    assertTrap();
+  });
 });
 
 test('Quash: a pending move keeps its delayed order', () => {

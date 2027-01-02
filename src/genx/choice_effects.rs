@@ -3,9 +3,9 @@ use super::abilities::break_blocking_forme;
 use super::abilities::{
     ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
     ability_on_side_condition_start, ability_on_switch_in, effective_ability_at,
-    effective_ability_focused, effective_move_user_ability, foe_side_magic_bounce_active,
-    forget_supreme_overlord_fallen, magic_bounce_reflect, neutralizing_gas_on_end,
-    order_up_boost_stat, remove_unburden, slot_volatiles, veil_blocks_volatile,
+    effective_ability_focused, effective_move_user_ability, forget_supreme_overlord_fallen,
+    neutralizing_gas_on_end, order_up_boost_stat, remove_unburden, slot_volatiles,
+    veil_blocks_volatile,
 };
 use super::abilities::{ability_unless_singles_suppressed, ignores_target_ability_with, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
@@ -15,7 +15,7 @@ use super::damage_calc::{calculate_damage, poke_round, DamageRolls};
 use super::doubles::ally::{focused, with_focus};
 use super::generate_instructions::{
     add_remove_status_instructions, apply_boost_unless_singles_suppressed, forme_absorbs_hit,
-    push_and_apply, set_terrain, set_weather, substitute_stops_status_move,
+    push_and_apply, set_terrain, set_terrain_from, set_weather_from, substitute_stops_status_move,
 };
 #[cfg(feature = "doubles")]
 use super::generate_instructions::{
@@ -263,6 +263,7 @@ pub fn modify_choice(
             attacker_choice.base_power *= bp_boost
         }
         Choices::CLANGOROUSSOUL => {
+            attacker_choice.accuracy = f32::INFINITY;
             let attacker = attacking_side.get_active_immutable();
             if attacker.maxhp > 1 && i32::from(attacker.hp) * 100 > i32::from(attacker.maxhp) * 33 {
                 attacker_choice.heal = Some(Heal {
@@ -514,12 +515,16 @@ pub fn modify_choice(
                 attacker_choice.base_power *= 2.0;
             }
         }
+        Choices::OBSTRUCT => {
+            attacker_choice.accuracy = f32::INFINITY;
+        }
+        #[cfg(not(any(feature = "gen4", feature = "gen5")))]
         Choices::TOXIC => {
             if attacking_side
                 .get_active_immutable()
                 .has_type(&PokemonType::POISON)
             {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             }
         }
         Choices::WEATHERBALL => {
@@ -542,14 +547,14 @@ pub fn modify_choice(
         }
         Choices::BLIZZARD => {
             if state.hail_or_snow_is_active() {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             }
         }
         Choices::HURRICANE | Choices::THUNDER => {
             if state.weather_is_active(&Weather::RAIN)
                 || state.weather_is_active(&Weather::HEAVYRAIN)
             {
-                attacker_choice.accuracy = 100.0;
+                attacker_choice.accuracy = f32::INFINITY;
             } else if state.weather_is_active(&Weather::SUN)
                 || state.weather_is_active(&Weather::HARSHSUN)
             {
@@ -1693,55 +1698,75 @@ pub fn choice_special_effect(
             if state.weather.weather_type != Weather::SUN
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SUN, 5, instructions);
+                set_weather_from(state, Weather::SUN, 5, *attacking_side_ref, instructions);
             }
         }
         Choices::RAINDANCE => {
             if state.weather.weather_type != Weather::RAIN
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::RAIN, 5, instructions);
+                set_weather_from(state, Weather::RAIN, 5, *attacking_side_ref, instructions);
             }
         }
         Choices::SANDSTORM => {
             if state.weather.weather_type != Weather::SAND
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SAND, 5, instructions);
+                set_weather_from(state, Weather::SAND, 5, *attacking_side_ref, instructions);
             }
         }
         Choices::HAIL => {
             if state.weather.weather_type != Weather::HAIL
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::HAIL, 5, instructions);
+                set_weather_from(state, Weather::HAIL, 5, *attacking_side_ref, instructions);
             }
         }
         Choices::SNOWSCAPE | Choices::CHILLYRECEPTION => {
             if state.weather.weather_type != Weather::SNOW
                 && !state.weather.strong_winds_block_weather()
             {
-                set_weather(state, Weather::SNOW, 5, instructions);
+                set_weather_from(state, Weather::SNOW, 5, *attacking_side_ref, instructions);
             }
         }
         Choices::ELECTRICTERRAIN => {
             if state.terrain.terrain_type != Terrain::ELECTRICTERRAIN {
-                set_terrain(state, Terrain::ELECTRICTERRAIN, 5, instructions);
+                set_terrain_from(
+                    state,
+                    Terrain::ELECTRICTERRAIN,
+                    *attacking_side_ref,
+                    instructions,
+                );
             }
         }
         Choices::GRASSYTERRAIN => {
             if state.terrain.terrain_type != Terrain::GRASSYTERRAIN {
-                set_terrain(state, Terrain::GRASSYTERRAIN, 5, instructions);
+                set_terrain_from(
+                    state,
+                    Terrain::GRASSYTERRAIN,
+                    *attacking_side_ref,
+                    instructions,
+                );
             }
         }
         Choices::PSYCHICTERRAIN => {
             if state.terrain.terrain_type != Terrain::PSYCHICTERRAIN {
-                set_terrain(state, Terrain::PSYCHICTERRAIN, 5, instructions);
+                set_terrain_from(
+                    state,
+                    Terrain::PSYCHICTERRAIN,
+                    *attacking_side_ref,
+                    instructions,
+                );
             }
         }
         Choices::MISTYTERRAIN => {
             if state.terrain.terrain_type != Terrain::MISTYTERRAIN {
-                set_terrain(state, Terrain::MISTYTERRAIN, 5, instructions);
+                set_terrain_from(
+                    state,
+                    Terrain::MISTYTERRAIN,
+                    *attacking_side_ref,
+                    instructions,
+                );
             }
         }
         _ => {}
@@ -1928,23 +1953,6 @@ fn modify_choice_doubles(
     }
 
     let attacking_ability = effective_ability_focused(state, attacking_side_ref);
-    let foe_abilities = [0, 1].map(|slot| {
-        effective_ability_at(
-            state,
-            &BattlePosition {
-                side: def_ref,
-                slot,
-            },
-        )
-    });
-    if foe_side_magic_bounce_active(
-        defending_side,
-        foe_abilities,
-        attacking_ability,
-        attacker_choice,
-    ) {
-        magic_bounce_reflect(attacker_choice);
-    }
     if !ignores_target_ability_with(attacking_ability, attacker_choice, &Abilities::AROMAVEIL) {
         if let Some(vs) = &attacker_choice.volatile_status {
             if vs.target == MoveTarget::Opponent
@@ -2062,6 +2070,21 @@ fn heal_target_doubles(
 #[cfg(feature = "doubles")]
 fn fling_item_base_power(item: Items) -> Option<f32> {
     match item {
+        Items::LEEK
+            if cfg!(any(
+                feature = "gen8",
+                feature = "gen9",
+                feature = "champions"
+            )) =>
+        {
+            Some(60.0)
+        }
+        Items::TERRAINEXTENDER
+            if !cfg!(any(feature = "gen4", feature = "gen5", feature = "gen6")) =>
+        {
+            Some(60.0)
+        }
+        Items::BINDINGBAND if !cfg!(feature = "gen4") => Some(30.0),
         Items::MENTALHERB => Some(10.0),
         Items::QUICKCLAW => Some(80.0),
         Items::EJECTBUTTON if !cfg!(feature = "gen4") => Some(30.0),
@@ -2126,6 +2149,8 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         Items::ADAMANTORB
         | Items::GRISEOUSORB
         | Items::LUSTROUSORB
+        | Items::DAMPROCK
+        | Items::HEATROCK
         | Items::ROCKYHELMET
         | Items::WELLSPRINGMASK
         | Items::HEARTHFLAMEMASK
@@ -2148,7 +2173,7 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         | Items::GRASSMEMORY
         | Items::FAIRYMEMORY
         | Items::ELECTRICMEMORY => Some(50.0),
-        Items::EVIOLITE => Some(40.0),
+        Items::EVIOLITE | Items::ICYROCK => Some(40.0),
         Items::ABSORBBULB
         | Items::ADRENALINEORB
         | Items::BLACKBELT
@@ -2161,16 +2186,20 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         | Items::COVERTCLOAK
         | Items::DRAGONSCALE
         | Items::FLAMEORB
+        | Items::KINGSROCK
         | Items::LIFEORB
         | Items::LIGHTBALL
+        | Items::LIGHTCLAY
         | Items::LOADEDDICE
         | Items::MAGNET
         | Items::METALCOAT
+        | Items::METRONOME
         | Items::MIRACLESEED
         | Items::MYSTICWATER
         | Items::NEVERMELTICE
         | Items::PROTECTIVEPADS
         | Items::PUNCHINGGLOVE
+        | Items::SCOPELENS
         | Items::SHELLBELL
         | Items::SOULDEW
         | Items::SPELLTAG
@@ -2178,19 +2207,25 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         | Items::TOXICORB
         | Items::TWISTEDSPOON => Some(30.0),
         Items::AIRBALLOON
+        | Items::BIGROOT
+        | Items::BRIGHTPOWDER
         | Items::CHOICEBAND
         | Items::CHOICESCARF
         | Items::CHOICESPECS
         | Items::ELECTRICSEED
         | Items::EXPERTBELT
         | Items::FAIRYFEATHER
+        | Items::FOCUSBAND
         | Items::FOCUSSASH
         | Items::GRASSYSEED
         | Items::LEFTOVERS
+        | Items::LEPPABERRY
         | Items::METALPOWDER
         | Items::MISTYSEED
         | Items::MUSCLEBAND
         | Items::ODDINCENSE
+        | Items::ORANBERRY
+        | Items::PERSIMBERRY
         | Items::PINKBOW
         | Items::POLKADOTBOW
         | Items::POWERHERB
@@ -2199,6 +2234,7 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         | Items::SHEDSHELL
         | Items::SILKSCARF
         | Items::SILVERPOWDER
+        | Items::SMOOTHROCK
         | Items::SOFTSAND
         | Items::WAVEINCENSE
         | Items::WHITEHERB
@@ -2232,10 +2268,12 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         | Items::SITRUSBERRY
         | Items::TANGABERRY
         | Items::WACANBERRY
-        | Items::YACHEBERRY => Some(10.0),
+        | Items::YACHEBERRY
+        | Items::ZOOMLENS => Some(10.0),
         item if super::state::is_mega_stone(item) => None,
         Items::ABILITYSHIELD
         | Items::ADAMANTCRYSTAL
+        | Items::BINDINGBAND
         | Items::BLANKPLATE
         | Items::BUGGEM
         | Items::DARKGEM
@@ -2252,6 +2290,7 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         | Items::GRISEOUSCORE
         | Items::GROUNDGEM
         | Items::ICEGEM
+        | Items::LEEK
         | Items::LUSTROUSGLOBE
         | Items::MIRRORHERB
         | Items::NONE
@@ -2265,6 +2304,7 @@ fn fling_item_base_power(item: Items) -> Option<f32> {
         | Items::RUSTEDSWORD
         | Items::SAFETYGOGGLES
         | Items::STEELGEM
+        | Items::TERRAINEXTENDER
         | Items::UNKNOWNITEM
         | Items::WATERGEM => None,
         #[cfg(test)]
@@ -2525,7 +2565,7 @@ fn choice_after_damage_hit_doubles(
                                 PokemonBoostableStat::Accuracy => side.accuracy_boost = 0,
                                 PokemonBoostableStat::Evasion => side.evasion_boost = 0,
                             }
-                            instructions.instruction_list.push(Instruction::Boost(
+                            instructions.instruction_list.push(Instruction::SetBoost(
                                 BoostInstruction {
                                     side_ref: def_ref,
                                     stat,
@@ -3019,7 +3059,7 @@ fn choice_special_effect_doubles(
             {
                 set_ability_focused(state, attacking_side_ref, dst_ab, instructions);
                 set_ability_focused(state, &def_ref, src_ab, instructions);
-                if !choice.ally_target {
+                if !choice.ally_target && src_ab != Abilities::TRACE && dst_ab != Abilities::TRACE {
                     trigger_ability_start_focused(state, &def_ref, instructions);
                     trigger_ability_start_focused(state, attacking_side_ref, instructions);
                 }
