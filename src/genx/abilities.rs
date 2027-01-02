@@ -4972,12 +4972,15 @@ pub(crate) fn foe_side_magic_bounce_active(
     {
         return false;
     }
-    abilities.iter().enumerate().any(|(slot, ability)| {
+    if !cfg!(feature = "gen5")
+        && defending_side.get_active_immutable().hp > 0
+        && is_semi_invulnerable_for_bounce(&defending_side.volatile_statuses)
+    {
+        return false;
+    }
+    abilities.iter().any(|ability| {
         *ability == Abilities::MAGICBOUNCE
             && !ignores_target_ability_with(attacking_ability, choice, ability)
-            && (cfg!(feature = "gen5")
-                || slot_volatiles(defending_side, slot)
-                    .is_some_and(|vs| !is_semi_invulnerable_for_bounce(vs)))
     })
 }
 

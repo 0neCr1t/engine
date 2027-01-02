@@ -249,6 +249,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `neutralizing_gas_faints_on_entry` | `data/abilities.ts:2907-2965`, `sim/battle-actions.ts:228-237`, `sim/battle.ts:2578-2650` |
 | `restart_abilities_after_neutralizing_gas`, `ability_on_faint_with_entry_order`, Terrain Seed reactions | `data/abilities.ts:2934-2965,3042-3059`, `sim/battle-actions.ts:120-134`, `sim/battle.ts:2611-2623`, `sim/field.ts:130-156` |
 | `singles_ability_start`, Download against a fainted foe | `data/abilities.ts:1017-1035`, `sim/side.ts:392-405` |
+| `foe_side_magic_bounce_active` | `data/abilities.ts:2450-2459`, `data/mods/gen5/abilities.ts:36-48`, `sim/battle-actions.ts:884-909`, `sim/pokemon.ts:817-829,1553`, `sim/battle.ts:2629` |
 
 ## src/genx/base_stats.rs
 
@@ -280,6 +281,13 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | Function | Sources |
 | --- | --- |
 | File level | `data/moves.ts`, `data/mods/{champions,championsregmb}/moves.ts` |
+
+## src/genx/doubles/options.rs and src/genx/doubles/codec.rs
+
+| Function | Sources |
+| --- | --- |
+| `choice_target_category`, Pollen Puff under Heal Block | `sim/pokemon.ts:1025-1030`, `sim/side.ts:661-670` |
+| `expand_move_choice`, `parse_target`, `adjacentAlly` with a fainted partner | `sim/side.ts:661-670`, `sim/battle.ts:2432-2465,2504-2509` |
 
 ## src/genx/doubles/turn.rs
 
@@ -354,6 +362,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `generate_instructions_from_move`, recharge while the foe is replaced | `data/conditions.ts:364-378`, `data/mods/gen4/conditions.ts:126-133` |
 | `loaf_from_truant`, `start_truant_rest`, Truant from gen5 | `data/abilities.ts:5193-5213`, `data/conditions.ts:320-322,364-378`, `sim/pokemon.ts:879-901`, `sim/battle.ts:896-904` |
 | `generate_instructions_from_move`, `residual_truant`, `mark_arriving_truant`, Truant in gen4 | `data/mods/gen4/abilities.ts:568-581`, `data/mods/gen4/conditions.ts:38-53,87-98`, `data/abilities.ts:5194-5199`, `sim/battle.ts:629,1799`, `sim/battle-actions.ts:157`, `sim/pokemon.ts:879-901,1373,1963-1966` |
+| `doubles_may_move_again`, `get_instructions_from_volatile_statuses`, Flinch after acting | `data/conditions.ts:198-206`, `data/abilities.ts:2154-2157`, `data/moves.ts:9646-9672` |
 
 ## src/genx/items.rs
 
@@ -957,6 +966,16 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `sound_status_moves_pass_a_substitute_from_gen6` | `data/moves.ts:15851-15867`, `data/mods/gen5/moves.ts:855` |
 | `ghost_curse_passes_a_substitute_from_gen5` | `data/moves.ts:3269-3311`, `data/mods/gen4/moves.ts:268` |
 | `ally_moves_reach_a_substituted_ally` | `data/moves.ts:591,1237,2593,4062,9863,10293,15328,16594`, `data/mods/gen5/moves.ts:68` |
+| `magic_bounce_foe_side_checks_first_foe_semi_invulnerability`, `magic_bounce_foe_side_ignores_fainted_first_foe_semi_invulnerability` | `data/abilities.ts:2450-2459`, `data/mods/gen5/abilities.ts:36-48`, `sim/battle-actions.ts:884-909`, `sim/pokemon.ts:817-829,1553`, `sim/battle.ts:2629` |
+| `adjacent_ally_moves_spend_pp_and_fail_against_fainted_partner` | `sim/side.ts:661-670`, `sim/battle.ts:2432-2465,2504-2509` |
+| `late_flinch_blocks_instruct_and_dancer_and_survives_pause`, `ally_hit_late_flinch_blocks_foe_instruct` | `data/conditions.ts:198-206`, `data/abilities.ts:2154-2157`, `data/moves.ts:9646-9672`, `data/mods/champions/moves.ts:524-530`, `sim/battle-actions.ts:376-402` |
+
+## tests/test_doubles_options.rs
+
+| Function | Sources |
+| --- | --- |
+| `pollen_puff_under_heal_block_omits_ally_target_and_keeps_foes` | `sim/pokemon.ts:1025-1030`, `sim/side.ts:661-670` |
+| `adjacent_ally_moves_offered_and_parsed_with_fainted_partner` | `sim/side.ts:661-670`, `sim/battle.ts:2432-2465` |
 
 ## tests/test_doubles_perf.rs
 

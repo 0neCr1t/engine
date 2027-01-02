@@ -1086,10 +1086,30 @@ fn test_magic_bounce_in_slot_1_reflects_foe_side_hazards_only() {
         .insert(PokemonVolatileStatus::FLY);
     let mut spikes = move_choice(Choices::SPIKES, false);
     ability_modify_attack_against(&state, &mut spikes, &def_splash, &SideReference::SideOne);
-    #[cfg(feature = "gen5")]
     assert_eq!(spikes.target, MoveTarget::User);
+
+    state
+        .side_two
+        .slot_b
+        .as_mut()
+        .unwrap()
+        .volatile_statuses
+        .remove(&PokemonVolatileStatus::FLY);
+    state
+        .side_two
+        .volatile_statuses
+        .insert(PokemonVolatileStatus::FLY);
+    let mut spikes_blocked = move_choice(Choices::SPIKES, false);
+    ability_modify_attack_against(
+        &state,
+        &mut spikes_blocked,
+        &def_splash,
+        &SideReference::SideOne,
+    );
+    #[cfg(feature = "gen5")]
+    assert_eq!(spikes_blocked.target, MoveTarget::User);
     #[cfg(not(feature = "gen5"))]
-    assert_eq!(spikes.target, MoveTarget::Opponent);
+    assert_eq!(spikes_blocked.target, MoveTarget::Opponent);
 }
 
 #[test]

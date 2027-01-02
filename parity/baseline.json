@@ -3,9 +3,6 @@
   "showdownCommit": "7aa073fb2e466ad984fa24619312f87e42543a46",
   "suiteHash": "8ede6fb210705197be1d56bfa400c2827b80a7043ca00605a3e52e218b275a3c",
   "signatures": {
-    "engine-error: action: invalid target 'N' for move in slot N": {
-      "issue": 809
-    },
     "engine-error: state: Fairy Lock is not represented": {
       "issue": 167
     },
@@ -104,15 +101,6 @@
     },
     "options: extra target of a charging move": {
       "issue": 229
-    },
-    "options: missing coaching": {
-      "issue": 809
-    },
-    "options: missing dragoncheer": {
-      "issue": 809
-    },
-    "options: missing helpinghand": {
-      "issue": 809
     },
     "options: missing target of a charging move": {
       "issue": 229
@@ -1635,20 +1623,8 @@
     "pr-0029#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0029#10": [
-      "options: missing dragoncheer"
-    ],
-    "pr-0029#11": [
-      "options: missing dragoncheer"
-    ],
     "pr-0029#6": [
       "probability: accuracy of Hurricane"
-    ],
-    "pr-0029#8": [
-      "engine-error: action: invalid target 'N' for move in slot N"
-    ],
-    "pr-0029#9": [
-      "engine-error: action: invalid target 'N' for move in slot N"
     ],
     "pr-0030#2": [
       "outcome: Mega Evolution: weight"
@@ -2843,20 +2819,10 @@
       "outcome: no visible cause: stats"
     ],
     "pr-0092#12": [
-      "options: missing helpinghand",
       "outcome: Power Split: stats"
-    ],
-    "pr-0092#13": [
-      "options: missing helpinghand"
-    ],
-    "pr-0092#14": [
-      "options: missing helpinghand"
     ],
     "pr-0092#15": [
       "outcome: no visible cause: stats"
-    ],
-    "pr-0092#16": [
-      "engine-error: action: invalid target 'N' for move in slot N"
     ],
     "pr-0092#3": [
       "engine-error: state: Magic Room is not represented"
@@ -3285,18 +3251,8 @@
     "pr-0115#11": [
       "probability: faint by the damage roll"
     ],
-    "pr-0115#13": [
-      "options: missing dragoncheer"
-    ],
-    "pr-0115#15": [
-      "options: missing dragoncheer"
-    ],
     "pr-0115#16": [
-      "options: missing dragoncheer",
       "outcome: Speed Swap: stats"
-    ],
-    "pr-0115#17": [
-      "engine-error: action: invalid target 'N' for move in slot N"
     ],
     "pr-0115#2": [
       "outcome: Guard Split: ability",
@@ -3414,9 +3370,6 @@
     "pr-0122#10": [
       "outcome: Minimize: boosts",
       "probability: faint by the damage roll"
-    ],
-    "pr-0122#11": [
-      "options: missing coaching"
     ],
     "pr-0122#2": [
       "outcome: Recoil: hp"
@@ -3858,9 +3811,6 @@
     "pr-0148#12": [
       "options: extra target of a charging move",
       "outcome: Shell Bell: hp"
-    ],
-    "pr-0148#14": [
-      "options: missing dragoncheer"
     ],
     "pr-0148#4": [
       "outcome: Mega Evolution: weight"
@@ -4599,15 +4549,8 @@
       "outcome: no visible cause: hp",
       "probability: accuracy of Sheer Cold"
     ],
-    "pr-0184#10": [
-      "options: missing dragoncheer"
-    ],
     "pr-0184#11": [
-      "engine-error: action: invalid target 'N' for move in slot N",
       "outcome: critical hits of a multi-hit move: hp"
-    ],
-    "pr-0184#12": [
-      "options: missing dragoncheer"
     ],
     "pr-0184#2": [
       "outcome: Bitter Blade: hp",
@@ -5192,8 +5135,7 @@
       "engine-error: state: added type is not represented"
     ],
     "pr-0216#10": [
-      "options: extra move blocked by Last Resort",
-      "options: missing coaching"
+      "options: extra move blocked by Last Resort"
     ],
     "pr-0216#2": [
       "outcome: Mega Evolution: weight"
@@ -5207,7 +5149,6 @@
     ],
     "pr-0216#9": [
       "options: extra move blocked by Last Resort",
-      "options: missing coaching",
       "outcome: trapped: -TRAPPED"
     ],
     "pr-0217#1": [
