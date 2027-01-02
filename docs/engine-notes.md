@@ -373,6 +373,12 @@ These notes apply to gen4 and later unless they name another generation.
   the move. Abilities, Absorb Bulb and Cell Battery skip status moves, which
   include absorbed hits and a failed Fake Out or First Impression. A hit that
   Disguise or Ice Face blocks keeps its category and still sets them off.
+- **Foe boost copies in doubles:** phase resolution replays actual boost
+  instructions to collect the positive stages visible to each opposing holder.
+  The replay tracks each holder by roster index as focused slots change.
+  Direct stage assignments such as Haze and Transform become ordinary boost
+  instructions after the copy check. The copied stages are appended after the
+  phase is scanned, so they cannot trigger another copy from that phase.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that

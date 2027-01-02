@@ -371,9 +371,9 @@ pub use doubles::*;
 mod doubles {
     use super::*;
     use crate::engine::abilities::{
-        ability_on_ally_use_item, ability_opportunist_on_boosts, effective_ability_at,
-        foe_has_unnerve, is_commanded, is_commanding, protosynthesis_volatile_from_side,
-        quarkdrive_volatile_from_side, slot_volatiles,
+        ability_on_ally_use_item, effective_ability_at, foe_has_unnerve, is_commanded,
+        is_commanding, protosynthesis_volatile_from_side, quarkdrive_volatile_from_side,
+        slot_volatiles,
     };
     use crate::engine::generate_instructions::{
         apply_boost_focused, doubles_item_active, get_active_protosynthesis, get_active_quarkdrive,
@@ -727,7 +727,9 @@ mod doubles {
     ) {
         if has_active_item(state, position, Items::WHITEHERB) {
             focused(state, position, ins, |state, side, ins| {
+                let start = ins.instruction_list.len();
                 if state.get_side(&side).reset_negative_boosts(side, ins) {
+                    ins.mark_set_boosts(start);
                     consume_focused(state, side, ins);
                 }
             });
@@ -760,9 +762,7 @@ mod doubles {
         ins: &mut StateInstructions,
     ) {
         focused(state, position, ins, |state, side, ins| {
-            if let Some((stat, true)) = activate_focused_terrain_seed(state, side, ins) {
-                ability_opportunist_on_boosts(state, &side, &[(stat, 1)], ins);
-            }
+            activate_focused_terrain_seed(state, side, ins);
         });
     }
 

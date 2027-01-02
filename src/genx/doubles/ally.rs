@@ -138,7 +138,7 @@ pub(super) fn remap_ally_pair(
             ChangeStatus(i) => &mut i.side_ref,
             Heal(i) => &mut i.side_ref,
             Damage(i) | DamageSubstitute(i) => &mut i.side_ref,
-            Boost(i) => &mut i.side_ref,
+            Boost(i) | SetBoost(i) => &mut i.side_ref,
             ChangeSideCondition(i) => &mut i.side_ref,
             ChangeVolatileStatusDuration(i) => &mut i.side_ref,
             Transform(i) => &mut i.side_ref,

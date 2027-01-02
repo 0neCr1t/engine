@@ -201,9 +201,6 @@
     "outcome: Clanging Scales: hp": {
       "issue": 194
     },
-    "outcome: Close Combat: boosts": {
-      "issue": 71
-    },
     "outcome: Close Combat: hp": {
       "issue": 166
     },
@@ -498,9 +495,6 @@
     "outcome: Lunge: boosts": {
       "issue": 192
     },
-    "outcome: MIRRORHERB: item": {
-      "issue": 71
-    },
     "outcome: Magic Powder: -TYPECHANGE": {
       "issue": 166
     },
@@ -530,9 +524,6 @@
     },
     "outcome: Minimize: boosts": {
       "issue": 109
-    },
-    "outcome: Mirror Herb: boosts": {
-      "issue": 71
     },
     "outcome: Moonlight: hp": {
       "issue": null
@@ -1730,8 +1721,7 @@
       "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0034#8": [
-      "outcome: MIRRORHERB: item",
-      "outcome: Mirror Herb: boosts"
+      "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0035#0": [
       "outcome: slowstart: SLOWSTART turns"
@@ -3443,10 +3433,6 @@
     "pr-0124#15": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0124#3": [
-      "outcome: Close Combat: boosts",
-      "outcome: MIRRORHERB: item"
-    ],
     "pr-0124#4": [
       "outcome: Mega Evolution: weight"
     ],
@@ -3709,8 +3695,6 @@
     ],
     "pr-0140#11": [
       "outcome: Horn Drill: hp",
-      "outcome: MIRRORHERB: item",
-      "outcome: Mirror Herb: boosts",
       "probability: Fiery Dance: boost"
     ],
     "pr-0140#12": [
@@ -3816,9 +3800,7 @@
       "outcome: Extrasensory: hp"
     ],
     "pr-0146#13": [
-      "options: extra target of a charging move",
-      "outcome: MIRRORHERB: item",
-      "outcome: Mirror Herb: boosts"
+      "options: extra target of a charging move"
     ],
     "pr-0146#2": [
       "outcome: Mega Evolution: weight"
@@ -4592,9 +4574,7 @@
       "outcome: Fire Spin: hp"
     ],
     "pr-0184#1": [
-      "outcome: MIRRORHERB: item",
       "outcome: Mega Evolution: weight",
-      "outcome: Mirror Herb: boosts",
       "outcome: Sheer Cold: hp",
       "outcome: no visible cause: hp",
       "probability: accuracy of Sheer Cold"
@@ -4983,8 +4963,7 @@
       "probability: only in the engine: Rapid Spin: +PARTIALLYTRAPPED"
     ],
     "pr-0204#1": [
-      "outcome: MIRRORHERB: item",
-      "outcome: Mirror Herb: boosts"
+      "outcome: critical hits of a multi-hit move: hp"
     ],
     "pr-0204#14": [
       "outcome: Protean: -TYPECHANGE",

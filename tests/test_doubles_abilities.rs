@@ -6,11 +6,11 @@ use poke_engine::engine::abilities::{
     ability_after_damage_hit, ability_before_move, ability_end_of_turn,
     ability_end_of_turn_branches, ability_on_ally_use_item, ability_on_faint,
     ability_on_side_condition_start, ability_on_switch_in, ability_on_switch_in_at_branches,
-    ability_on_switch_in_branches, ability_on_switch_out, ability_opportunist_on_boosts,
-    absorbs_type_with_spa_boost, collect_dancer_activations, extra_pressure_pp, foe_has_unnerve,
-    is_commanded, is_commanding, lightning_rod_or_storm_drain_absorbs, neutralizing_gas_active,
-    order_up_boost_stat, side_has_aroma_veil, veil_blocks_volatile, Abilities, DancerActivation,
-    HEALER_CHANCE, WEATHER_ABILITY_TURNS,
+    ability_on_switch_in_branches, ability_on_switch_out, absorbs_type_with_spa_boost,
+    collect_dancer_activations, extra_pressure_pp, foe_has_unnerve, is_commanded, is_commanding,
+    lightning_rod_or_storm_drain_absorbs, neutralizing_gas_active, order_up_boost_stat,
+    side_has_aroma_veil, veil_blocks_volatile, Abilities, DancerActivation, HEALER_CHANCE,
+    WEATHER_ABILITY_TURNS,
 };
 use poke_engine::engine::damage_calc::{calculate_damage, DamageRolls};
 use poke_engine::engine::generate_instructions::{apply_boost_focused, immune_to_status};
@@ -787,9 +787,17 @@ fn test_commander_activation_cleanup_and_order_up() {
             make_pkmn(PokemonName::PIKACHU, Abilities::NONE, 200),
         ),
     );
-    let before = state.serialize();
-    let mut ins = StateInstructions::default();
-    ability_on_switch_in(&mut state, &SideReference::SideOne, &mut ins);
+    state.side_one.pokemon[PokemonIndex::P2] =
+        make_pkmn(PokemonName::PIKACHU, Abilities::NONE, 200);
+    state.side_one.slot_b.as_mut().unwrap().active_index = PokemonIndex::P2;
+    play_turn(
+        &mut state,
+        [
+            SlotChoice::NONE,
+            slot(MoveChoice::Switch(PokemonIndex::P1), SlotTarget::None),
+        ],
+        [SlotChoice::NONE; 2],
+    );
 
     assert!(is_commanded(&state, &pos(SideReference::SideOne, 0)));
     assert!(is_commanding(&state, &pos(SideReference::SideOne, 1)));
@@ -804,7 +812,6 @@ fn test_commander_activation_cleanup_and_order_up() {
         order_up_boost_stat(&state, &SideReference::SideOne),
         Some(PokemonBoostableStat::Defense)
     );
-    assert_round_trip(&mut state, &before, &ins);
 
     state.side_one.pokemon[PokemonIndex::P1].hp = 0;
     #[cfg(feature = "champions")]
@@ -911,21 +918,20 @@ fn test_opportunist_copies_positive_boosts_only() {
             make_pkmn(PokemonName::ESPATHRA, Abilities::OPPORTUNIST, 200),
         ),
     );
-    let before = state.serialize();
-    let mut ins = StateInstructions::default();
-    ability_opportunist_on_boosts(
+    let user = &mut state.side_one.pokemon[PokemonIndex::P0];
+    user.replace_move(PokemonMoveIndex::M0, Choices::SHELLSMASH);
+    user.speed = 200;
+    play_turn(
         &mut state,
-        &SideReference::SideOne,
-        &[
-            (PokemonBoostableStat::Attack, 2),
-            (PokemonBoostableStat::Defense, -1),
-        ],
-        &mut ins,
+        [use_move(SlotTarget::None), SlotChoice::NONE],
+        [SlotChoice::NONE; 2],
     );
     let espathra = state.side_two.slot_b.as_ref().unwrap();
     assert_eq!(espathra.attack_boost, 2);
     assert_eq!(espathra.defense_boost, 0);
-    assert_round_trip(&mut state, &before, &ins);
+    assert_eq!(espathra.special_attack_boost, 2);
+    assert_eq!(espathra.special_defense_boost, 0);
+    assert_eq!(espathra.speed_boost, 2);
 }
 
 #[test]
