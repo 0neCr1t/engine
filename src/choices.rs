@@ -3644,7 +3644,11 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
-                    evasion: 0,
+                    evasion: if cfg!(any(feature = "gen1", feature = "gen2", feature = "gen3")) {
+                        0
+                    } else {
+                        -1
+                    },
                 },
             }),
             ..Default::default()
@@ -4152,7 +4156,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
-                    evasion: 0,
+                    evasion: 1,
                 },
             }),
             ..Default::default()
@@ -10938,7 +10942,7 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
-                    evasion: 0,
+                    evasion: if cfg!(feature = "gen4") { 1 } else { 2 },
                 },
             }),
             volatile_status: Some(VolatileStatus {
@@ -17238,7 +17242,18 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
                     special_defense: 0,
                     speed: 0,
                     accuracy: 0,
-                    evasion: 0,
+                    evasion: if cfg!(feature = "gen1") {
+                        0
+                    } else if cfg!(any(
+                        feature = "gen2",
+                        feature = "gen3",
+                        feature = "gen4",
+                        feature = "gen5"
+                    )) {
+                        -1
+                    } else {
+                        -2
+                    },
                 },
             }),
             ..Default::default()

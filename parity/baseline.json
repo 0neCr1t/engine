@@ -210,14 +210,8 @@
     "outcome: Cute Charm: -ATTRACT": {
       "issue": 354
     },
-    "outcome: Defog: boosts": {
-      "issue": 109
-    },
     "outcome: Dire Claw: hp": {
       "issue": null
-    },
-    "outcome: Double Team: boosts": {
-      "issue": 109
     },
     "outcome: Dragon Energy: hp": {
       "issue": 233
@@ -357,9 +351,6 @@
     "outcome: Guard Split: stats": {
       "issue": 166
     },
-    "outcome: Guard Swap: boosts": {
-      "issue": 166
-    },
     "outcome: Guillotine: hp": {
       "issue": 164
     },
@@ -432,6 +423,9 @@
     "outcome: Lava Plume: hp": {
       "issue": null
     },
+    "outcome: Leaf Blade: hp": {
+      "issue": 116
+    },
     "outcome: Leech Life: hp": {
       "issue": null
     },
@@ -461,9 +455,6 @@
     },
     "outcome: Mimicry: -TYPECHANGE": {
       "issue": 170
-    },
-    "outcome: Minimize: boosts": {
-      "issue": 109
     },
     "outcome: Mirror Coat: hp": {
       "issue": null
@@ -595,9 +586,6 @@
       "issue": null
     },
     "outcome: Scald: hp": {
-      "issue": null
-    },
-    "outcome: Screech: boosts": {
       "issue": null
     },
     "outcome: Seed Sower: terrain": {
@@ -978,9 +966,6 @@
     "outcome: uproar: +UPROAR": {
       "issue": 292
     },
-    "probability: Acupressure: boost": {
-      "issue": null
-    },
     "probability: Ancient Power: boost": {
       "issue": null
     },
@@ -1056,9 +1041,6 @@
     "probability: accuracy of Dynamic Punch": {
       "issue": 376
     },
-    "probability: accuracy of Fire Blast": {
-      "issue": null
-    },
     "probability: accuracy of Fire Fang": {
       "issue": null
     },
@@ -1082,9 +1064,6 @@
     },
     "probability: accuracy of Magma Storm": {
       "issue": 159
-    },
-    "probability: accuracy of Make It Rain": {
-      "issue": null
     },
     "probability: accuracy of Megahorn": {
       "issue": null
@@ -1272,9 +1251,6 @@
     "probability: only in the engine: Rock Wrecker: +ATTRACT": {
       "issue": null
     },
-    "probability: only in the engine: Sacred Sword: hp": {
-      "issue": null
-    },
     "probability: only in the engine: Shell Bell: hp": {
       "issue": null
     },
@@ -1310,6 +1286,9 @@
     },
     "probability: only in the engine: steelbeam: hp": {
       "issue": 118
+    },
+    "probability: only in the engine: typechange: +TYPECHANGE": {
+      "issue": 89
     },
     "probability: only in the engine: unseen effect on STICKYHOLD: boosts": {
       "issue": 158
@@ -1529,8 +1508,6 @@
       "probability: critical hit of Aqua Step"
     ],
     "pr-0012#12": [
-      "outcome: Minimize: boosts",
-      "outcome: Screech: boosts",
       "probability: faint by the damage roll"
     ],
     "pr-0012#2": [
@@ -1938,9 +1915,6 @@
     "pr-0032#2": [
       "probability: faint by the damage roll"
     ],
-    "pr-0032#3": [
-      "outcome: Sweet Scent: boosts"
-    ],
     "pr-0032#5": [
       "outcome: BABIRIBERRY: item",
       "outcome: Cursed Body: -DISABLE"
@@ -1981,9 +1955,6 @@
     ],
     "pr-0035#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0035#10": [
-      "probability: Acupressure: boost"
     ],
     "pr-0035#12": [
       "options: extra target of a charging move"
@@ -2065,9 +2036,6 @@
     ],
     "pr-0040#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0040#10": [
-      "probability: accuracy modified by Wide Lens"
     ],
     "pr-0040#3": [
       "outcome: Color Change: -TYPECHANGE"
@@ -2176,9 +2144,6 @@
     ],
     "pr-0044#9": [
       "outcome: Infernal Parade: hp"
-    ],
-    "pr-0045#2": [
-      "engine-error: state: Gravity is not represented"
     ],
     "pr-0045#5": [
       "engine-error: state: Gravity is not represented"
@@ -2324,9 +2289,9 @@
       "probability: only in the engine: Razor Shell: hp"
     ],
     "pr-0052#8": [
-      "outcome: Defog: boosts",
       "outcome: cannot move: paralysis: action",
-      "outcome: no visible cause: types"
+      "outcome: no visible cause: types",
+      "probability: only in the engine: typechange: +TYPECHANGE"
     ],
     "pr-0053#1": [
       "outcome: critical hits of a multi-hit move: hp"
@@ -2531,8 +2496,7 @@
       "options: missing target of a charging move"
     ],
     "pr-0064#8": [
-      "options: extra target of a charging move",
-      "outcome: Minimize: boosts"
+      "options: extra target of a charging move"
     ],
     "pr-0064#9": [
       "outcome: Fell Stinger: boosts",
@@ -2945,9 +2909,6 @@
     "pr-0084#2": [
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE"
     ],
-    "pr-0084#5": [
-      "probability: accuracy modified by Wide Lens"
-    ],
     "pr-0084#7": [
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE",
       "outcome: lockedmove: +LOCKEDMOVE"
@@ -3050,7 +3011,6 @@
       "probability: confusion"
     ],
     "pr-0090#3": [
-      "outcome: Double Team: boosts",
       "outcome: Future Sight: hp"
     ],
     "pr-0090#6": [
@@ -3292,12 +3252,6 @@
     ],
     "pr-0103#3": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0103#5": [
-      "probability: accuracy modified by Wide Lens"
-    ],
-    "pr-0103#6": [
-      "probability: accuracy modified by Wide Lens"
     ],
     "pr-0103#7": [
       "outcome: Recoil: hp",
@@ -3743,9 +3697,6 @@
     "pr-0128#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0128#5": [
-      "outcome: Minimize: boosts"
-    ],
     "pr-0128#7": [
       "outcome: Venoshock: hp",
       "probability: Poison Point"
@@ -3798,12 +3749,6 @@
     "pr-0131#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0131#10": [
-      "probability: only in the engine: Sacred Sword: hp"
-    ],
-    "pr-0131#12": [
-      "probability: only in the engine: Sacred Sword: hp"
-    ],
     "pr-0131#13": [
       "outcome: trapped: +TRAPPED"
     ],
@@ -3811,16 +3756,11 @@
       "outcome: Color Change: -TYPECHANGE"
     ],
     "pr-0131#6": [
-      "outcome: Minimize: boosts",
       "outcome: Sand Spit: weather",
       "outcome: end of the turn: hp",
       "outcome: no visible cause: hp"
     ],
-    "pr-0131#7": [
-      "outcome: Minimize: boosts"
-    ],
     "pr-0131#9": [
-      "outcome: Minimize: boosts",
       "outcome: end of the turn: hp"
     ],
     "pr-0132#1": [
@@ -3862,9 +3802,6 @@
     "pr-0134#2": [
       "options: extra target of a charging move"
     ],
-    "pr-0134#5": [
-      "outcome: Double Team: boosts"
-    ],
     "pr-0134#6": [
       "outcome: poison: hp"
     ],
@@ -3878,9 +3815,7 @@
     "pr-0135#2": [
       "options: extra switch blocked by ingrain",
       "options: extra target of a charging move",
-      "outcome: Guard Swap: boosts",
-      "outcome: Mega Evolution: weight",
-      "outcome: Sweet Scent: boosts"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0135#3": [
       "options: extra switch blocked by ingrain",
@@ -3901,7 +3836,6 @@
     "pr-0135#8": [
       "options: extra target of a charging move",
       "outcome: Skill Swap without the move: ability",
-      "outcome: Sweet Scent: boosts",
       "probability: faint by the damage roll"
     ],
     "pr-0136#11": [
@@ -3957,8 +3891,7 @@
       "probability: critical hits of a multi-hit move"
     ],
     "pr-0138#8": [
-      "outcome: Infernal Parade: action",
-      "outcome: Sweet Scent: boosts"
+      "outcome: Infernal Parade: action"
     ],
     "pr-0138#9": [
       "probability: faint by the damage roll"
@@ -4270,10 +4203,6 @@
     "pr-0160#1": [
       "outcome: Mega Evolution: weight"
     ],
-    "pr-0160#8": [
-      "outcome: Sweet Scent: boosts",
-      "probability: accuracy of Make It Rain"
-    ],
     "pr-0161#1": [
       "outcome: Mega Evolution: weight"
     ],
@@ -4306,9 +4235,6 @@
     ],
     "pr-0162#8": [
       "options: extra target of a charging move"
-    ],
-    "pr-0163#1": [
-      "probability: accuracy modified by Wide Lens"
     ],
     "pr-0163#2": [
       "probability: faint by the damage roll"
@@ -4386,9 +4312,8 @@
     ],
     "pr-0167#1": [
       "outcome: Color Change: -TYPECHANGE",
-      "outcome: Mega Evolution: weight",
-      "outcome: Minimize: boosts",
-      "probability: accuracy of Fire Blast"
+      "outcome: Leaf Blade: hp",
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0167#15": [
       "outcome: Stomping Tantrum: hp"
@@ -4768,8 +4693,7 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0190#9": [
-      "options: extra target of a charging move",
-      "probability: accuracy of Zap Cannon"
+      "options: extra target of a charging move"
     ],
     "pr-0191#1": [
       "outcome: Mega Evolution: weight"
@@ -4823,9 +4747,6 @@
     ],
     "pr-0194#1": [
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0194#12": [
-      "outcome: Sweet Scent: boosts"
     ],
     "pr-0194#14": [
       "outcome: Stockpile: boosts"

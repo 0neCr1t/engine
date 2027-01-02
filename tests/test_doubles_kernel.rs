@@ -12,12 +12,12 @@ use poke_engine::engine::state::{
 #[cfg(feature = "champions")]
 use poke_engine::instruction::HealInstruction;
 use poke_engine::instruction::{
-    ChangeStatusInstruction, DamageInstruction, DecrementPPInstruction,
-    DecrementRestTurnsInstruction, Instruction, StateInstructions,
+    BoostInstruction, ChangeSideConditionInstruction, ChangeStatusInstruction, DamageInstruction,
+    DecrementPPInstruction, DecrementRestTurnsInstruction, Instruction, StateInstructions,
 };
 use poke_engine::state::{
     pokemon_index_iter, ActiveSlot, PokemonBoostableStat, PokemonIndex, PokemonMoveIndex,
-    PokemonStatus, PokemonType, SideReference, State,
+    PokemonSideCondition, PokemonStatus, PokemonType, SideReference, State,
 };
 
 use PokemonIndex::{P0, P1, P2};
@@ -132,6 +132,374 @@ fn damage_positions(branch: &StateInstructions) -> Vec<(SideReference, usize, i1
         }
     }
     hits
+}
+
+#[test]
+fn accuracy_exceptions_follow_the_focused_recipient() {
+    for (move_id, user, target, stage, expected) in [
+        (Choices::TACKLE, Abilities::NONE, Abilities::NONE, 0, 75.0),
+        (
+            Choices::TACKLE,
+            Abilities::UNAWARE,
+            Abilities::NONE,
+            0,
+            100.0,
+        ),
+        (
+            Choices::TACKLE,
+            Abilities::NONE,
+            Abilities::UNAWARE,
+            -1,
+            100.0,
+        ),
+        (Choices::TACKLE, Abilities::NONE, Abilities::NONE, -1, 75.0),
+        (
+            Choices::TACKLE,
+            Abilities::NONE,
+            Abilities::NOGUARD,
+            0,
+            100.0,
+        ),
+        (
+            Choices::TACKLE,
+            Abilities::KEENEYE,
+            Abilities::NONE,
+            0,
+            if cfg!(any(feature = "gen4", feature = "gen5")) {
+                75.0
+            } else {
+                100.0
+            },
+        ),
+        (
+            Choices::TACKLE,
+            Abilities::ILLUMINATE,
+            Abilities::NONE,
+            0,
+            if cfg!(any(
+                feature = "gen4",
+                feature = "gen5",
+                feature = "gen6",
+                feature = "gen7",
+                feature = "gen8"
+            )) {
+                75.0
+            } else {
+                100.0
+            },
+        ),
+        (
+            Choices::SACREDSWORD,
+            Abilities::NONE,
+            Abilities::NONE,
+            0,
+            100.0,
+        ),
+        (
+            Choices::CHIPAWAY,
+            Abilities::NONE,
+            Abilities::NONE,
+            0,
+            100.0,
+        ),
+        (
+            Choices::DARKESTLARIAT,
+            Abilities::NONE,
+            Abilities::NONE,
+            0,
+            100.0,
+        ),
+    ] {
+        let mut state = battle();
+        let target_slot = if stage == 0 { 1 } else { 0 };
+        let user_slot = 1 - target_slot;
+        state.side_two.slot_b.as_mut().unwrap().evasion_boost = 1;
+        state.side_one.slot_b.as_mut().unwrap().accuracy_boost = stage;
+        state.side_one.pokemon[[P0, P1][user_slot]].ability = user;
+        state.side_two.pokemon[[P0, P1][target_slot]].ability = target;
+        set_move(&mut state, A, [P0, P1][user_slot], move_id);
+        let mut actions = [PASS; 2];
+        actions[user_slot] = action(SlotTarget::Foe(target_slot));
+
+        let branches = simulate(&mut state, actions, [PASS; 2], false);
+        let hit = branches
+            .iter()
+            .find(|branch| !damage_positions(branch).is_empty())
+            .unwrap();
+        assert_eq!(
+            hit.percentage, expected,
+            "{move_id:?}, {user:?}, {target:?}, {stage}"
+        );
+        assert!(matches!(&damage_positions(hit)[..], [(B, slot, 1..)] if *slot == target_slot));
+    }
+}
+
+#[test]
+fn evasion_exceptions_distinguish_ability_from_identification() {
+    let mut state = battle();
+    set_move(&mut state, A, P0, Choices::HYDROPUMP);
+    for (ability, volatile, evasion, expected) in [
+        (Abilities::NONE, PokemonVolatileStatus::FORESIGHT, 1, 80.0),
+        (Abilities::NONE, PokemonVolatileStatus::FORESIGHT, -1, 100.0),
+        (Abilities::NONE, PokemonVolatileStatus::MIRACLEEYE, 1, 80.0),
+        (
+            Abilities::NONE,
+            PokemonVolatileStatus::MIRACLEEYE,
+            -1,
+            100.0,
+        ),
+        #[cfg(not(any(
+            feature = "gen4",
+            feature = "gen5",
+            feature = "gen6",
+            feature = "gen7",
+            feature = "gen8"
+        )))]
+        (Abilities::MINDSEYE, PokemonVolatileStatus::NONE, 1, 80.0),
+        #[cfg(not(any(
+            feature = "gen4",
+            feature = "gen5",
+            feature = "gen6",
+            feature = "gen7",
+            feature = "gen8"
+        )))]
+        (Abilities::MINDSEYE, PokemonVolatileStatus::NONE, -1, 80.0),
+    ] {
+        state.side_one.pokemon[P0].ability = ability;
+        let target = state.side_two.slot_b.as_mut().unwrap();
+        target.evasion_boost = evasion;
+        target.volatile_statuses = Default::default();
+        if volatile != PokemonVolatileStatus::NONE {
+            target.volatile_statuses.insert(volatile);
+        }
+
+        let branches = simulate(
+            &mut state,
+            [action(SlotTarget::Foe(1)), PASS],
+            [PASS; 2],
+            false,
+        );
+        let hit = branches
+            .iter()
+            .find(|branch| !damage_positions(branch).is_empty())
+            .unwrap();
+        assert_eq!(
+            hit.percentage, expected,
+            "{ability:?}, {volatile:?}, {evasion}"
+        );
+        assert!(matches!(&damage_positions(hit)[..], [(B, 1, 1..)]));
+    }
+}
+
+#[test]
+fn defog_clears_hazards_without_bypassing_the_recipient_substitute() {
+    for (side, target) in [(A, SlotTarget::Own(1)), (B, SlotTarget::Foe(1))] {
+        for (ability, suppressed) in [
+            (Abilities::NONE, false),
+            (Abilities::INFILTRATOR, false),
+            (Abilities::INFILTRATOR, true),
+            #[cfg(feature = "champions")]
+            (Abilities::STALWART, false),
+        ] {
+            let mut state = battle();
+            set_move(&mut state, A, P0, Choices::DEFOG);
+            state.side_one.pokemon[P0].ability = ability;
+            if suppressed {
+                state
+                    .side_one
+                    .volatile_statuses
+                    .insert(PokemonVolatileStatus::GASTROACID);
+            }
+            let target_side = state.get_side(&side);
+            target_side.side_conditions.stealth_rock = 1;
+            target_side.side_conditions.reflect = 3;
+            let slot = target_side.slot_b.as_mut().unwrap();
+            slot.volatile_statuses
+                .insert(PokemonVolatileStatus::SUBSTITUTE);
+            slot.substitute_health = 20;
+
+            let branches = simulate(&mut state, [action(target), PASS], [PASS; 2], false);
+            assert_eq!(branches.len(), 1);
+            let branch = &branches[0];
+            let drops = ability == Abilities::INFILTRATOR
+                && !suppressed
+                && !cfg!(any(feature = "gen4", feature = "gen5"));
+            let mut expected = Vec::new();
+            if drops {
+                expected.push(Instruction::Boost(BoostInstruction {
+                    side_ref: side,
+                    stat: PokemonBoostableStat::Evasion,
+                    amount: -1,
+                }));
+            }
+            expected.push(Instruction::ChangeSideCondition(
+                ChangeSideConditionInstruction {
+                    side_ref: side,
+                    side_condition: PokemonSideCondition::Stealthrock,
+                    amount: -1,
+                },
+            ));
+            expected.push(Instruction::ChangeSideCondition(
+                ChangeSideConditionInstruction {
+                    side_ref: side,
+                    side_condition: PokemonSideCondition::Reflect,
+                    amount: -3,
+                },
+            ));
+            assert_eq!(
+                branch
+                    .instruction_list
+                    .iter()
+                    .filter(|instruction| {
+                        matches!(
+                            instruction,
+                            Instruction::Boost(_) | Instruction::ChangeSideCondition(_)
+                        )
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                expected,
+                "{target:?}, {ability:?}, suppressed: {suppressed}",
+            );
+            let mut result = apply(&state, branch);
+            let target_side = result.get_side(&side);
+            assert_eq!(target_side.side_conditions.stealth_rock, 0);
+            assert_eq!(target_side.side_conditions.reflect, 0);
+            assert_eq!(target_side.evasion_boost, 0);
+            let slot = target_side.slot_b.as_ref().unwrap();
+            assert_eq!(slot.evasion_boost, -i8::from(drops));
+            assert!(slot
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::SUBSTITUTE));
+            assert_eq!(slot.substitute_health, 20);
+        }
+    }
+}
+
+#[test]
+fn sweet_scent_respects_semi_invulnerability_in_the_other_slot() {
+    let mut state = battle();
+    set_move(&mut state, A, P1, Choices::SWEETSCENT);
+    let drop = if cfg!(any(feature = "gen4", feature = "gen5")) {
+        -1
+    } else {
+        -2
+    };
+    for (move_id, volatile) in [
+        (Choices::FLY, PokemonVolatileStatus::FLY),
+        #[cfg(any(feature = "gen5", feature = "gen6", feature = "gen7"))]
+        (Choices::SKYDROP, PokemonVolatileStatus::SKYDROP),
+    ] {
+        set_move(&mut state, B, P1, move_id);
+        let slot = state.side_two.slot_b.as_mut().unwrap();
+        slot.volatile_statuses = Default::default();
+        slot.volatile_statuses.insert(volatile);
+        for (ability, expected) in [(Abilities::NONE, 0), (Abilities::NOGUARD, drop)] {
+            state.side_one.pokemon[P1].ability = ability;
+            let branches = simulate(&mut state, [PASS, SPREAD], [PASS; 2], false);
+            assert_eq!(branches.len(), 1);
+            let result = apply(&state, &branches[0]);
+            assert_eq!(result.side_two.evasion_boost, drop);
+            assert_eq!(
+                result.side_two.slot_b.as_ref().unwrap().evasion_boost,
+                expected,
+                "{volatile:?}, {ability:?}",
+            );
+            assert_eq!(branches[0].instruction_list.iter().filter(|instruction| matches!(
+                instruction, Instruction::Boost(BoostInstruction { side_ref: B, stat: PokemonBoostableStat::Evasion, amount }) if *amount == drop
+            )).count(), if expected == 0 { 1 } else { 2 });
+        }
+    }
+}
+
+#[test]
+fn wide_lens_and_accuracy_protection_respect_suppression() {
+    let mut state = battle();
+    let actions = [PASS, action(SlotTarget::Foe(1))];
+    set_move(&mut state, A, P1, Choices::HYDROPUMP);
+    state.side_one.pokemon[P1].item = Items::WIDELENS;
+    for (ability, embargo, probability) in [
+        (Abilities::NONE, false, 88.0),
+        (Abilities::KLUTZ, false, 80.0),
+        (Abilities::NONE, true, 80.0),
+    ] {
+        state.side_one.pokemon[P1].ability = ability;
+        let slot = state.side_one.slot_b.as_mut().unwrap();
+        if embargo {
+            slot.volatile_statuses
+                .insert(PokemonVolatileStatus::EMBARGO);
+        }
+        let branches = simulate(&mut state, actions, [PASS; 2], false);
+        let hit = branches
+            .iter()
+            .find(|branch| !damage_positions(branch).is_empty())
+            .unwrap();
+        assert_eq!(hit.percentage, probability);
+        assert!(matches!(&damage_positions(hit)[..], [(B, 1, 1..)]));
+    }
+
+    set_move(&mut state, A, P1, Choices::SANDATTACK);
+    for (ability, suppress, drops) in [
+        (Abilities::KEENEYE, false, false),
+        (Abilities::KEENEYE, true, true),
+        (
+            Abilities::ILLUMINATE,
+            false,
+            cfg!(any(
+                feature = "gen4",
+                feature = "gen5",
+                feature = "gen6",
+                feature = "gen7",
+                feature = "gen8"
+            )),
+        ),
+        #[cfg(not(any(
+            feature = "gen4",
+            feature = "gen5",
+            feature = "gen6",
+            feature = "gen7",
+            feature = "gen8"
+        )))]
+        (Abilities::MINDSEYE, false, false),
+    ] {
+        state.side_two.pokemon[P1].ability = ability;
+        if suppress {
+            state
+                .side_two
+                .slot_b
+                .as_mut()
+                .unwrap()
+                .volatile_statuses
+                .insert(PokemonVolatileStatus::GASTROACID);
+        } else {
+            state
+                .side_two
+                .slot_b
+                .as_mut()
+                .unwrap()
+                .volatile_statuses
+                .remove(&PokemonVolatileStatus::GASTROACID);
+        }
+        state.side_two.slot_b.as_mut().unwrap().evasion_boost = 0;
+        let branches = simulate(&mut state, actions, [PASS; 2], false);
+        assert_eq!(branches.len(), 1);
+        assert_eq!(
+            branches[0]
+                .instruction_list
+                .contains(&Instruction::Boost(BoostInstruction {
+                    side_ref: B,
+                    stat: PokemonBoostableStat::Accuracy,
+                    amount: -1,
+                })),
+            drops,
+        );
+        let result = apply(&state, &branches[0]);
+        assert_eq!(result.side_two.accuracy_boost, 0);
+        assert_eq!(
+            result.side_two.slot_b.as_ref().unwrap().accuracy_boost,
+            -i8::from(drops)
+        );
+    }
 }
 
 #[cfg(feature = "champions")]

@@ -119,6 +119,8 @@ fn defog_against_ally_clears_reflect_once() {
         side_condition: PokemonSideCondition::Reflect,
         amount: -5,
     });
+    let user_evasion = state.side_one.evasion_boost;
+    let ally_evasion = state.side_one.slot_b.as_ref().unwrap().evasion_boost;
     for branch in branches {
         assert_eq!(
             branch
@@ -130,6 +132,11 @@ fn defog_against_ally_clears_reflect_once() {
         );
         state.apply_instructions(&branch.instruction_list);
         assert_eq!(state.side_one.side_conditions.reflect, 0);
+        assert_eq!(state.side_one.evasion_boost, user_evasion);
+        assert_eq!(
+            state.side_one.slot_b.as_ref().unwrap().evasion_boost,
+            ally_evasion - 1
+        );
         state.validate().unwrap();
         state.reverse_instructions(&branch.instruction_list);
         state.validate().unwrap();

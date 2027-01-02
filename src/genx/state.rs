@@ -1028,7 +1028,16 @@ impl Pokemon {
 
         if stat == &PokemonBoostableStat::Attack && ability == Abilities::HYPERCUTTER {
             return true;
-        } else if stat == &PokemonBoostableStat::Accuracy && ability == Abilities::KEENEYE {
+        } else if stat == &PokemonBoostableStat::Accuracy
+            && (ability == Abilities::KEENEYE
+                || (!cfg!(any(
+                    feature = "gen4",
+                    feature = "gen5",
+                    feature = "gen6",
+                    feature = "gen7",
+                    feature = "gen8"
+                )) && matches!(ability, Abilities::ILLUMINATE | Abilities::MINDSEYE)))
+        {
             return true;
         }
 

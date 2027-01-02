@@ -215,12 +215,28 @@ The number of hits is fixed instead of branching:
 | --- | --- |
 | Two to five hits | 3. In gen4 and later, 5 with Skill Link and 4 with Loaded Dice. The real average is about 3.2. |
 | Triple Axel | 3. The gen1 and gen2 engines use 1. |
-| Population Bomb | 6, or 9 with Wide Lens in gen4 and later. The gen1 and gen2 engines use 1. |
+| Population Bomb | 6, or 9 when Wide Lens is active. The gen1 and gen2 engines use 1. |
 
 Accuracy is checked once per move, not once per hit. `Choice::multi_accuracy`
 only excludes moves from the minimum power of Terastallized moves.
 
-### Guaranteed accuracy
+### Accuracy in gen4 and later
+
+The shared hit check combines accuracy and evasion into one stage from gen5,
+clamped to ±6. Showdown applies fixed-point modifiers before truncating the
+stage-adjusted threshold. Gen4 applies each stage separately, then runs the
+modifiers. A fractional gen4 threshold passes on each integer roll below it.
+Wide Lens uses a floating-point multiplier of 1.1 in gen4 and 4505/4096 in
+the fixed-point modifier chain from gen5. OHKO moves skip both stages and
+modifiers.
+Minimize makes the eligible moves bypass the accuracy roll from gen6.
+
+Unaware on the user ignores evasion, and Unaware on the target ignores
+accuracy. Keen Eye ignores evasion from gen6, and Illuminate and Mind's Eye
+do so from gen9. Foresight and Miracle Eye cancel only positive evasion.
+Defog clears field effects through Substitute. Its evasion drop passes
+Substitute only with active Infiltrator from gen6.
+See the [Showdown sources](showdown-sources.md) for generation overrides.
 
 Gen4 and later store Showdown's `accuracy: true` as positive infinity in
 `MOVES`. The table retains numeric accuracy for moves such as Tackle and for
@@ -228,8 +244,8 @@ Roar and Whirlwind before gen6. The turn engine also bypasses the accuracy roll
 on the first charging turn, with No Guard, with the appropriate weather for
 Blizzard, Hurricane and Thunder, and for Poison-type users of Toxic from gen6.
 Hustle and Wonder Skin leave guaranteed accuracy intact. Absorption preserves
-the move's accuracy in gen4 and bypasses the roll from gen5, reflecting the
-order of Showdown's accuracy and `TryHit` events.
+the move's accuracy, including Hustle on physical moves, in gen4. From gen5 it
+bypasses the roll because Showdown runs the `TryHit` event first.
 
 ### Lethal hits
 
