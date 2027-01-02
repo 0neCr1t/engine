@@ -205,7 +205,6 @@ engine it can hide.
 | `TRAPPED` together with `NORETREAT` | The engine reads `NORETREAT` first | A trap that should remain without No Retreat |
 | `TYPECHANGE` together with `TRANSFORMED` | The types are compared, and both flags keep them until the switch | A missing flag; its effect would appear in the types |
 | `FLINCH` in a paused turn when the Pokémon has no pending move | It ends with the turn and nobody can make it move | An error if a new mechanic makes it move again; with Instruct or Dancer it is compared |
-| A partial trap whose source has left the field, has fainted or has just entered | Showdown removes it before it does anything and it no longer traps | That the engine removes it before Showdown does; a trap that the engine keeps still appears |
 | `SAVEDQUASH` | It is the order of a pending action, which Showdown keeps in its queue | A wrong order of a move delayed by Quash after a pause; its result still appears |
 | Counters of an absent effect, of a status or of a field condition | Nobody reads them | Nothing |
 | Syrup Bomb without turns left is absent | The engine removes it one step earlier | A wrong turn for its removal |
@@ -215,6 +214,10 @@ engine it can hide.
 A difference that could change a later result is not normalized. For example, the
 turns of confusion are compared although the engine counts them in another way.
 The form that a transformed Pokémon will restore is compared too, with its moves.
+The converter keeps a partial trap, its remaining turns and its source's roster
+identity while Showdown keeps the volatile. In Champions, the
+`partiallytrapped` residual handler in Showdown's `data/conditions.ts` removes
+the trap if its source has left the field, has fainted or has just entered.
 
 ### Signatures
 
