@@ -112,7 +112,7 @@ fn load_state(serialized: &str) -> Result<State, String> {
 
 fn or_exit<T>(result: Result<T, String>) -> T {
     result.unwrap_or_else(|error| {
-        println!("{}", error);
+        eprintln!("{}", error);
         exit(1);
     })
 }
@@ -511,9 +511,13 @@ fn command_loop(mut io_data: IOData) {
         match io::stdin().read_line(&mut input) {
             Ok(0) => break,
             Ok(_) => {}
-            Err(error) => {
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {
                 println!("Error reading input: {}", error);
                 continue;
+            }
+            Err(error) => {
+                println!("Error reading input: {}", error);
+                exit(1);
             }
         }
         let parts = repl_args(&input, &io_data.state);
