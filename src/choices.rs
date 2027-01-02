@@ -19591,7 +19591,6 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
     #[cfg(feature = "champions")]
     apply_champions_modifiers(&mut moves.0);
 
-    #[cfg(feature = "doubles")]
     apply_substitute_bypass(&mut moves.0);
 
     moves.0
@@ -19704,7 +19703,6 @@ pub struct Flags {
     pub sound: bool,
     pub pivot: bool,
     pub wind: bool,
-    #[cfg(feature = "doubles")]
     pub bypasssub: bool,
 }
 
@@ -19727,7 +19725,6 @@ impl Default for Flags {
             sound: false,
             pivot: false,
             wind: false,
-            #[cfg(feature = "doubles")]
             bypasssub: false,
         }
     }
@@ -19751,10 +19748,7 @@ impl Flags {
         self.sound = false;
         self.pivot = false;
         self.wind = false;
-        #[cfg(feature = "doubles")]
-        {
-            self.bypasssub = false;
-        }
+        self.bypasssub = false;
     }
 }
 
@@ -20827,6 +20821,7 @@ pub struct Choice {
     pub first_move: bool,
     pub sleep_talk_move: bool,
     pub prankster_boosted: bool,
+    pub has_bounced: bool,
     pub blocked_by_forme: bool,
     #[cfg(feature = "champions")]
     pub pads_contact: bool,
@@ -21020,6 +21015,7 @@ impl Default for Choice {
             first_move: true,
             sleep_talk_move: false,
             prankster_boosted: false,
+            has_bounced: false,
             blocked_by_forme: false,
             #[cfg(feature = "champions")]
             pads_contact: false,
@@ -21173,7 +21169,6 @@ fn apply_gen1_to_gen3_modifiers(moves: &mut HashMap<Choices, Choice>) {
     }
 }
 
-#[cfg(feature = "doubles")]
 fn apply_substitute_bypass(moves: &mut HashMap<Choices, Choice>) {
     let mut bypassing = vec![
         Choices::AFTERYOU,

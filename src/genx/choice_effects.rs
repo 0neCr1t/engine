@@ -3,9 +3,9 @@ use super::abilities::break_blocking_forme;
 use super::abilities::{
     ability_after_damage_hit, ability_cant_suppress, ability_no_receiver,
     ability_on_side_condition_start, ability_on_switch_in, effective_ability_at,
-    effective_ability_focused, effective_move_user_ability, foe_side_magic_bounce_active,
-    forget_supreme_overlord_fallen, magic_bounce_reflect, neutralizing_gas_on_end,
-    order_up_boost_stat, remove_unburden, slot_volatiles, veil_blocks_volatile,
+    effective_ability_focused, effective_move_user_ability, forget_supreme_overlord_fallen,
+    neutralizing_gas_on_end, order_up_boost_stat, remove_unburden, slot_volatiles,
+    veil_blocks_volatile,
 };
 use super::abilities::{ability_unless_singles_suppressed, ignores_target_ability_with, Abilities};
 use super::damage_calc::type_effectiveness_modifier;
@@ -1934,23 +1934,6 @@ fn modify_choice_doubles(
     }
 
     let attacking_ability = effective_ability_focused(state, attacking_side_ref);
-    let foe_abilities = [0, 1].map(|slot| {
-        effective_ability_at(
-            state,
-            &BattlePosition {
-                side: def_ref,
-                slot,
-            },
-        )
-    });
-    if foe_side_magic_bounce_active(
-        defending_side,
-        foe_abilities,
-        attacking_ability,
-        attacker_choice,
-    ) {
-        magic_bounce_reflect(attacker_choice);
-    }
     if !ignores_target_ability_with(attacking_ability, attacker_choice, &Abilities::AROMAVEIL) {
         if let Some(vs) = &attacker_choice.volatile_status {
             if vs.target == MoveTarget::Opponent

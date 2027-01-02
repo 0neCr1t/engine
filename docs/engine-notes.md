@@ -379,6 +379,11 @@ These notes apply to gen4 and later unless they name another generation.
   Showdown targets at `all` or `foeSide`. In singles, gen3 included, the ability
   of the foe does not react to them, except Magic Bounce. Add a new field or
   foe-side move to that list. Perish Song, Flower Shield and Teatime stay out.
+- **Magic Bounce:** the holder uses the base move with the original user as
+  its target. The original move pays the action's PP and records the last
+  move. A reflected Disable targets a Pokémon that has already acted, so its
+  duration starts at five turns. A reflected Parting Shot pivots the holder,
+  and in gen6 it can pivot even if the target's stats did not change.
 - **Mold Breaker:** `mold_breaker_ignores` lists the abilities it ignores, from
   Bulbapedia. Dark Aura and Fairy Aura are on it only in gen6 and gen7.
 - **Berries:** a move that inflicts a status uses up Lum Berry, or Chesto Berry

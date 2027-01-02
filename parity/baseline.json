@@ -519,9 +519,6 @@
     "outcome: Meteor Assault: hp": {
       "issue": null
     },
-    "outcome: Meteor Mash: boosts": {
-      "issue": 48
-    },
     "outcome: Milk Drink: hp": {
       "issue": 167
     },
@@ -900,9 +897,6 @@
     "outcome: curse: +CURSE": {
       "issue": 435
     },
-    "outcome: disable: DISABLE turns": {
-      "issue": 373
-    },
     "outcome: drain: hp": {
       "issue": 316
     },
@@ -935,9 +929,6 @@
     },
     "outcome: no visible cause: action": {
       "issue": 169
-    },
-    "outcome: no visible cause: active": {
-      "issue": 48
     },
     "outcome: no visible cause: futureSight": {
       "issue": 221
@@ -989,9 +980,6 @@
     },
     "outcome: supercellslam: hp": {
       "issue": 313
-    },
-    "outcome: switch in: active": {
-      "issue": 48
     },
     "outcome: trapped: +TRAPPED": {
       "issue": 222
@@ -2977,8 +2965,7 @@
       "probability: only in the engine: Aerial Ace: hp"
     ],
     "pr-0098#9": [
-      "outcome: cannot move: Focus Punch: action",
-      "outcome: disable: DISABLE turns"
+      "outcome: cannot move: Focus Punch: action"
     ],
     "pr-0099#3": [
       "outcome: Simple Beam: ability",
@@ -3514,11 +3501,6 @@
     "pr-0128#4": [
       "options: extra target of a charging move",
       "outcome: Mega Evolution: weight"
-    ],
-    "pr-0128#6": [
-      "outcome: Meteor Mash: boosts",
-      "outcome: no visible cause: active",
-      "outcome: switch in: active"
     ],
     "pr-0128#9": [
       "probability: Poison Point",
