@@ -178,7 +178,7 @@ test('any layout gives the same battles, also when a chunk ends inside a battle'
   }
 });
 
-test('team problems name the battle and the team and do not change the battle', () => {
+test('team problems name the team and do not change the battle', () => {
   const battle = makeBattle('b-1');
   const rules = {
     Dex: { formats: { get: (id: string) => ({ exists: id !== 'none', effectType: id === 'rule' ? 'Rule' : 'Format' }) } },
@@ -192,10 +192,10 @@ test('team problems name the battle and the team and do not change the battle', 
     },
   };
 
-  assert.deepEqual(findTeamProblems(battle, rules), ['battle "b-1": teams[1]: B is banned']);
+  assert.deepEqual(findTeamProblems(battle, rules), ['teams[1]: B is banned']);
   assert.deepEqual(battle, makeBattle('b-1'));
   for (const format of ['none', 'rule']) {
-    const problem = `battle "b-1": format: "${format}" does not exist in Showdown`;
+    const problem = `format: "${format}" does not exist in Showdown`;
     assert.deepEqual(findTeamProblems(makeBattle('b-1', format), rules), [problem]);
   }
 });

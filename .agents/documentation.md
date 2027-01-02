@@ -5,17 +5,19 @@
 - The root [AGENTS.md](../AGENTS.md) is the only index. It holds reading
   conditions and links, never rules. Do not add another index or a README
   inside `.agents/`.
-- Every document under `.agents/`, both skills and every document in `docs/` are
+- Every document under `.agents/`, every skill and every document in `docs/` are
   linked from the index. Add, move or delete a document and its index row in the
   same change.
 - Each file in `.agents/` covers one topic with instructions an agent can act
   on.
 - State a rule once and link to it everywhere else.
 - [README.md](../README.md) is for people and does not repeat these rules.
-- The files under [skills/](skills/) are imported and carry their own license
-  files. Change them only to fix a reference that does not apply to this
-  repository. The `AGENTS.md` inside `rust-unsafe-checker` is part of that
-  skill, not a second index.
+- `rust-ownership` and `rust-unsafe-checker`, under [skills/](skills/), are
+  imported and carry their own license files. Change them only to fix a reference
+  that does not apply to this repository. The `AGENTS.md` inside
+  `rust-unsafe-checker` is part of that skill, not a second index.
+- [parity-run](skills/parity-run/SKILL.md) belongs to this repository. Claude Code
+  finds it through `.claude/skills/parity-run/SKILL.md`, which only links to it.
 
 ## Accuracy
 

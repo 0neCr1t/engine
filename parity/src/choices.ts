@@ -98,7 +98,7 @@ function targetLocations(side: any, slot: number, type: string): number[] {
   const ally = -(LEADS - slot);
   const own = -(slot + 1);
   const allies = alive(side.active[1 - slot]) ? [ally] : [];
-  if (type === 'adjacentAlly') return allies;
+  if (type === 'adjacentAlly') return [ally];
   if (type === 'adjacentAllyOrSelf') return [own, ...allies];
   const foes = side.foe.active.flatMap((foe: any, index: number) => (alive(foe) ? [index + 1] : []));
   return type === 'adjacentFoe' ? foes : [...foes, ...allies];
@@ -109,7 +109,13 @@ function moveOptions(battle: any, side: any, slot: number, locked: string | null
   const moves = pokemon.getMoves(locked, false);
   if (!moves.length || (locked && ['recharge', 'struggle'].includes(locked))) {
     const moveid = locked ?? 'struggle';
-    return [{ choice: 'move 1', action: moveAction(battle, { pokemon, moveid }), weight: 1 }];
+    const { target } = pokemon.getMoveRequestData().moves[0];
+    let targetLoc = 0;
+    if (isTargeted(target)) {
+      const positions = [1, 2, -1, -2];
+      targetLoc = positions.find((location) => battle.validTargetLoc(location, pokemon, target))!;
+    }
+    return [{ choice: `move 1${targetLoc ? ` ${targetLoc}` : ''}`, action: moveAction(battle, { pokemon, moveid }), weight: 1 }];
   }
   if (locked) {
     const targetLoc = pokemon.volatiles[locked]?.targetLoc || pokemon.lastMoveTargetLoc || 0;

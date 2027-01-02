@@ -271,12 +271,12 @@ test('a battle is retried once when its worker dies', async () => {
   const { status, stderr } = await parity('run', '--battles', battles, '--out', run, '--jobs', '2');
 
   assert.equal(status, 2);
-  assert.match(stderr, /die-once-2": the worker process died \(attempt 1 of 2\)/);
+  assert.match(stderr, /die-once-2: the worker process died \(attempt 1 of 2\)/);
   const { totals, comparatorErrors } = jsonReport(run);
   assert.equal(totals.battles, 4);
   assert.deepEqual(comparatorErrors, {
     battles: 1,
-    messages: ['battle "die-always-3": the worker process died'],
+    messages: ['die-always-3: the worker process died'],
     omittedMessages: 0,
   });
 });
@@ -293,9 +293,9 @@ test('illegal teams and Showdown exceptions are comparator errors, not divergenc
 
   assert.equal(status, 2);
   const messages = [
-    'battle "b-1": teams[1]: Missingno is illegal',
-    'battle "b-2": format: "unknown" does not exist in Showdown',
-    'battle "throw-1": Showdown exception',
+    'b-1: teams[1]: Missingno is illegal',
+    'b-2: format: "unknown" does not exist in Showdown',
+    'throw-1: Showdown exception',
   ];
   assert.deepEqual(jsonReport(run).comparatorErrors.messages, messages);
   assert.deepEqual(jsonReport(run).new, []);

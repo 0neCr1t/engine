@@ -20,6 +20,7 @@ import type {
   Json,
 } from './types.ts';
 import { isEngineFailure } from './types.ts';
+import { comparatorError, messageOf } from './worker.ts';
 
 export const DEFAULT_LEAF_BUDGET = 48;
 export const NEGLIGIBLE_LEAF = 0.0005;
@@ -98,11 +99,11 @@ interface LeafClass extends Outcome {
 
 const keyOf = (fields: Fields) => fields.join('\n');
 
-function leafClasses(enumeration: Enumeration<LeafValue>): LeafClass[] {
+function leafClasses(enumeration: Enumeration<LeafValue>, dex: any): LeafClass[] {
   const classes = new Map<string, LeafClass>();
   for (const leaf of enumeration.leaves) {
     const { value, full, average } = leaf;
-    const fields = stateFields(value.text);
+    const fields = stateFields(value.text, dex);
     const known = classes.get(keyOf(fields));
     if (known) {
       known.members.push(leaf);
@@ -128,10 +129,10 @@ interface Branch extends Outcome {
   text: string;
 }
 
-function branchClasses({ branches }: OkAnswer): Branch[] {
+function branchClasses({ branches }: OkAnswer, dex: any): Branch[] {
   const classes = new Map<string, Branch>();
   for (const [percentage, text] of branches) {
-    const fields = stateFields(text);
+    const fields = stateFields(text, dex);
     const key = keyOf(fields);
     const known = classes.get(key) ?? { text, fields, probability: 0 };
     known.probability += percentage / 100;
@@ -169,7 +170,7 @@ class DecisionComparison {
   }
 
   compare(leaves: LeafClass[], answer: OkAnswer, unexplored: number, view: View): boolean {
-    const branches = branchClasses(answer);
+    const branches = branchClasses(answer, this.context.dex);
     const { pairs, groups, gaps, conclusive } = compareView(leaves, branches, unexplored);
     for (const { leaf, near } of pairs) this.outcome(leaves[leaf], near, branches, view);
     if (!branches.length) return false;
@@ -311,7 +312,7 @@ async function compareDecision(
   const { state, actions } = requests;
   const average = await bridge.ask(state, actions[0], actions[1], false);
   const enumeration = explore();
-  const leaves = leafClasses(enumeration);
+  const leaves = leafClasses(enumeration, comparison.context.dex);
   stats.leaves += enumeration.leaves.length;
   stats.unexploredMass += enumeration.unexploredFull;
   const unrepresented = new Set([...requests.unrepresented, ...enumeration.leaves.flatMap(({ value }) => value.unrepresented)]);
@@ -333,8 +334,6 @@ async function compareDecision(
   if (answerIsUsable(comparison, full, 'full', unrepresented)) view(full, 'full', enumeration.unexploredFull);
   return unrepresented;
 }
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function startBattle(input: BattleInput): any {
   const { Battle, Teams, Dex } = showdown();
@@ -363,10 +362,11 @@ export async function compareBattle(input: BattleInput, bridge: EngineBridge, op
     comparatorErrors: [],
   };
   const path = createHash('sha256');
+  const progress: { decision?: number } = {};
   try {
-    await playBattle(input, bridge, options, result, path);
+    await playBattle(input, bridge, options, result, path, progress);
   } catch (error) {
-    result.comparatorErrors.push(`decision ${result.decisions.length}: ${messageOf(error)}`);
+    result.comparatorErrors.push(comparatorError(result.id, messageOf(error), progress.decision));
   }
   result.pathDigest = path.digest('hex');
   return result;
@@ -378,6 +378,7 @@ async function playBattle(
   options: CompareOptions,
   result: BattleResult,
   path: ReturnType<typeof createHash>,
+  progress: { decision?: number },
 ): Promise<void> {
   let battle = startBattle(input);
   const context: TextContext = { bench: battle.sides.map((side: any) => side.pokemon.map(pokemonText)) };
@@ -387,6 +388,7 @@ async function playBattle(
   path.update(state);
   while (!battle.ended && battle.turn <= maxTurns) {
     const index = result.decisions.length;
+    progress.decision = index;
     const { turn } = battle;
     const snapshot = takeSnapshot(battle);
     const next = restore(snapshot);
@@ -395,7 +397,7 @@ async function playBattle(
     const legal = next.sides.map((side: any) => legalActions(next, side));
     const blocks = next.sides.map((side: any) => blocksOf(next, side));
     const error = choose(next, decision);
-    if (error) throw new Error(`decisions[${index}]: ${error}`);
+    if (error) throw new Error(error);
     const actions = next.sides.map((side: any) => engineAction(next, side)) as [string, string];
     const compared = comparedChoice(next, decision);
     next.prng = new (showdown().PRNG)(seedFor(input.seed, index, 'path'));
@@ -411,7 +413,7 @@ async function playBattle(
         result.stats[failed ? 'uncomparedDecisions' : 'comparedDecisions']++;
         if (comparison.isInconclusive) result.inconclusiveDecisions.push(index);
       } catch (failure) {
-        result.comparatorErrors.push(`decision ${index}: ${messageOf(failure)}`);
+        result.comparatorErrors.push(comparatorError(result.id, messageOf(failure), index));
       }
       result.divergences.push(...comparison.divergences);
     }

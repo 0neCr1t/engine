@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startBridge } from '../src/bridge.ts';
@@ -97,6 +101,55 @@ test('the path of the battle does not depend on the engine or on the compared de
   const single = await compareBattle(random, bridge, { ...options, onlyDecision: last });
   assert.deepEqual(single.divergences, real.divergences.filter(({ decision }) => decision === last));
   assert.deepEqual(await compareBattle(random, bridge, options), real);
+});
+
+test('a comparator error names the decision accepted by reproduce', async () => {
+  const member = (species: string, ability: string, move = 'Protect') => pokemon(species, [move], { ability, nature: 'Hardy' });
+  const teams = [
+    [member('Charizard', 'Blaze', 'Flamethrower'), member('Snorlax', 'Thick Fat'), member('Garchomp', 'Rough Skin'),
+      member('Arcanine', 'Intimidate'), member('Gardevoir', 'Synchronize'), member('Tyranitar', 'Sand Stream')],
+    [member('Umbreon', 'Inner Focus'), member('Milotic', 'Marvel Scale'), member('Incineroar', 'Intimidate'),
+      member('Lucario', 'Inner Focus'), member('Blastoise', 'Rain Dish'), member('Sylveon', 'Pixilate')],
+  ] as BattleInput['teams'];
+  const input = battleInput([], [], {
+    id: 'invalid-choice',
+    teams,
+    maxTurns: 1,
+    decisions: [PREVIEW, ['move 1, move 1', quiet]],
+  });
+  const result = await compareBattle(input, bridge, options);
+  assert.equal(result.decisions.length, 1);
+  assert.deepEqual(result.comparatorErrors, ["invalid-choice#1: player 1: Can't move: Flamethrower needs a target"]);
+
+  const directory = mkdtempSync(join(tmpdir(), 'parity-case-'));
+  try {
+    const file = join(directory, 'battles.json');
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, battles: [input] }));
+    const name = result.comparatorErrors[0].split(':')[0];
+    const reproduced = spawnSync(process.execPath, [
+      fileURLToPath(new URL('../src/cli.ts', import.meta.url)), 'reproduce', '--battles', file, '--case', name, '--bridge', executable,
+    ], { encoding: 'utf8' });
+    assert.equal(reproduced.status, 2, reproduced.stderr);
+    const { comparatorErrors, decision } = JSON.parse(reproduced.stdout);
+    assert.equal(decision, 1);
+    assert.deepEqual(comparatorErrors, result.comparatorErrors);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a comparator error identifies the battle or the decision that started', async () => {
+  const startupError = await compareBattle({ ...agreed, format: 'missing' }, bridge, options);
+  assert.deepEqual(startupError.comparatorErrors, [`${agreed.id}: unsupported format: missing`]);
+
+  const lateError = await compareBattle(agreed, bridge, {
+    ...options,
+    get onlyDecision(): number {
+      throw new Error('decision was added');
+    },
+  });
+  assert.equal(lateError.decisions.length, 1);
+  assert.deepEqual(lateError.comparatorErrors, [`${agreed.id}#0: decision was added`]);
 });
 
 test('a moved probability is also detected when the decision has an outcome divergence', async () => {

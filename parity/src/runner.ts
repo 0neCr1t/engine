@@ -6,7 +6,7 @@ import { COMMIT, HASH } from './baseline.ts';
 import { MAX_BATTLES, parseJson, readBattles, readChunks, readInteger, readPattern } from './battles.ts';
 import type { SuiteSummary } from './battles.ts';
 import { InputError } from './types.ts';
-import { failedResult, isStoredResult } from './worker.ts';
+import { comparatorError, failedResult, isStoredResult } from './worker.ts';
 import type { StoredResult } from './worker.ts';
 
 export const MAX_LEAF_BUDGET = 1_000_000;
@@ -280,11 +280,11 @@ export async function runBattles(request: RunRequest): Promise<boolean> {
       let answer = await worker.ask(JSON.stringify(job));
       for (let attempt = 1; answer === null; attempt++) {
         if (stopping) return;
-        console.error(`battle "${job.battle.id}": the worker process died (attempt ${attempt} of ${ATTEMPTS})`);
+        console.error(comparatorError(job.battle.id, `the worker process died (attempt ${attempt} of ${ATTEMPTS})`));
         workers.delete(worker);
         worker = await launch();
         if (attempt === ATTEMPTS) {
-          const result = failedResult(job.battle, [`battle "${job.battle.id}": the worker process died`]);
+          const result = failedResult(job.battle, ['the worker process died']);
           answer = `${JSON.stringify({ index: job.index, result })}\n`;
         } else {
           answer = await worker.ask(JSON.stringify(job));
