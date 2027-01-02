@@ -767,10 +767,10 @@ fn protean_and_libero_use_weather_ball_and_terrain_pulse_types_in_singles() {
     feature = "champions"
 ))]
 #[test]
-fn protean_respects_judgment_plate_and_itemless_multi_attack_in_singles() {
+fn protean_and_libero_respect_judgment_plate_and_itemless_multi_attack_in_singles() {
     use poke_engine::instruction::ChangeType;
 
-    for (attack, item, embargo, new_type) in [
+    let cases = [
         (Choices::JUDGMENT, Items::NONE, false, PokemonType::NORMAL),
         (
             Choices::MULTIATTACK,
@@ -790,52 +790,62 @@ fn protean_respects_judgment_plate_and_itemless_multi_attack_in_singles() {
             true,
             PokemonType::NORMAL,
         ),
-    ] {
-        let mut state = singles_state(attack, Abilities::PROTEAN, Abilities::NONE);
-        let old_types = (PokemonType::WATER, PokemonType::DARK);
-        let new_types = (new_type, PokemonType::TYPELESS);
-        state.side_one.get_active().types = old_types;
-        state.side_one.get_active().item = item;
-        state.side_two.get_active().types = (PokemonType::GRASS, PokemonType::TYPELESS);
-        if embargo {
-            state
-                .side_one
-                .volatile_statuses
-                .insert(PokemonVolatileStatus::EMBARGO);
-        }
-        let mut control = state.clone();
-        let attacker = control.side_one.get_active();
-        attacker.ability = Abilities::NONE;
-        attacker.types = new_types;
-        if embargo {
-            attacker.item = Items::NONE;
-        }
+    ];
 
-        let mut expected = run_turn(&mut control);
-        assert_eq!(expected.len(), 1);
-        assert!(matches!(
-            expected[0].instruction_list[0],
-            Instruction::Damage(_)
-        ));
-        expected[0].instruction_list.splice(
-            0..0,
-            [
-                Instruction::ChangeType(ChangeType {
-                    side_ref: SideReference::SideOne,
-                    new_types,
-                    old_types,
-                }),
-                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
-                    side_ref: SideReference::SideOne,
-                    volatile_status: PokemonVolatileStatus::TYPECHANGE,
-                }),
-            ],
-        );
-        assert_eq!(
-            run_turn(&mut state),
-            expected,
-            "{attack:?} with {item:?}, Embargo {embargo}"
-        );
+    for ability in [Abilities::PROTEAN, Abilities::LIBERO] {
+        if ability == Abilities::LIBERO && cfg!(any(feature = "gen6", feature = "gen7")) {
+            continue;
+        }
+        for (attack, item, embargo, new_type) in cases {
+            if attack == Choices::MULTIATTACK && cfg!(feature = "gen6") {
+                continue;
+            }
+            let mut state = singles_state(attack, ability, Abilities::NONE);
+            let old_types = (PokemonType::WATER, PokemonType::DARK);
+            let new_types = (new_type, PokemonType::TYPELESS);
+            state.side_one.get_active().types = old_types;
+            state.side_one.get_active().item = item;
+            state.side_two.get_active().types = (PokemonType::GRASS, PokemonType::TYPELESS);
+            if embargo {
+                state
+                    .side_one
+                    .volatile_statuses
+                    .insert(PokemonVolatileStatus::EMBARGO);
+            }
+            let mut control = state.clone();
+            let attacker = control.side_one.get_active();
+            attacker.ability = Abilities::NONE;
+            attacker.types = new_types;
+            if embargo {
+                attacker.item = Items::NONE;
+            }
+
+            let mut expected = run_turn(&mut control);
+            assert_eq!(expected.len(), 1);
+            assert!(matches!(
+                expected[0].instruction_list[0],
+                Instruction::Damage(_)
+            ));
+            expected[0].instruction_list.splice(
+                0..0,
+                [
+                    Instruction::ChangeType(ChangeType {
+                        side_ref: SideReference::SideOne,
+                        new_types,
+                        old_types,
+                    }),
+                    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                        side_ref: SideReference::SideOne,
+                        volatile_status: PokemonVolatileStatus::TYPECHANGE,
+                    }),
+                ],
+            );
+            assert_eq!(
+                run_turn(&mut state),
+                expected,
+                "{ability:?}: {attack:?} with {item:?}, Embargo {embargo}"
+            );
+        }
     }
 }
 

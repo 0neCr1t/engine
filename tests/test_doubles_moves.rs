@@ -2937,10 +2937,10 @@ fn protean_weather_ball_uses_weather_type_and_stab_in_doubles() {
     feature = "champions"
 ))]
 #[test]
-fn protean_respects_judgment_plate_and_itemless_multi_attack_in_doubles() {
+fn protean_and_libero_respect_judgment_plate_and_itemless_multi_attack_in_doubles() {
     use poke_engine::instruction::ChangeType;
 
-    for (attack, item, embargo, new_type) in [
+    let cases = [
         (Choices::JUDGMENT, Items::NONE, false, PokemonType::NORMAL),
         (
             Choices::MULTIATTACK,
@@ -2960,62 +2960,73 @@ fn protean_respects_judgment_plate_and_itemless_multi_attack_in_doubles() {
             true,
             PokemonType::NORMAL,
         ),
-    ] {
-        let mut state = battle();
-        let old_types = (PokemonType::WATER, PokemonType::DARK);
-        let new_types = (new_type, PokemonType::TYPELESS);
-        state.side_one.pokemon[P1].types = old_types;
-        state.side_one.pokemon[P1].ability = Abilities::PROTEAN;
-        state.side_one.pokemon[P1].item = item;
-        state.side_two.pokemon[P0].types = (PokemonType::GRASS, PokemonType::TYPELESS);
-        if embargo {
-            state
-                .side_one
-                .slot_b
-                .as_mut()
-                .unwrap()
-                .volatile_statuses
-                .insert(PokemonVolatileStatus::EMBARGO);
-        }
-        set_move(&mut state, A, P1, attack);
-        let mut control = state.clone();
-        let attacker = &mut control.side_one.pokemon[P1];
-        attacker.ability = Abilities::NONE;
-        attacker.types = new_types;
-        if embargo {
-            attacker.item = Items::NONE;
-        }
-        let action = [PASS, action(SlotTarget::Foe(0))];
+    ];
 
-        let expected = simulate(&mut control, action, [PASS, PASS], false);
-        let branches = simulate(&mut state, action, [PASS, PASS], false);
-        assert_eq!(expected.len(), 1);
-        assert_eq!(branches.len(), 1);
-        let mut effects = effects_without_swaps_and_faint_marks(&expected[0]);
-        assert_eq!(effects[0], slot_0_move_pp(A));
-        effects.splice(
-            0..0,
-            [
-                Instruction::ChangeType(ChangeType {
-                    side_ref: A,
-                    new_types,
-                    old_types,
-                }),
-                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
-                    side_ref: A,
-                    volatile_status: PokemonVolatileStatus::TYPECHANGE,
-                }),
-            ],
-        );
-        assert_eq!(
-            effects_without_swaps_and_faint_marks(&branches[0]),
-            effects,
-            "{attack:?} with {item:?}, Embargo {embargo}"
-        );
-        assert_eq!(
-            apply(&state, &branches[0]).side_one.pokemon[P1].types,
-            new_types
-        );
+    for ability in [Abilities::PROTEAN, Abilities::LIBERO] {
+        if ability == Abilities::LIBERO && cfg!(any(feature = "gen6", feature = "gen7")) {
+            continue;
+        }
+        for (attack, item, embargo, new_type) in cases {
+            if attack == Choices::MULTIATTACK && cfg!(feature = "gen6") {
+                continue;
+            }
+            let mut state = battle();
+            let old_types = (PokemonType::WATER, PokemonType::DARK);
+            let new_types = (new_type, PokemonType::TYPELESS);
+            state.side_one.pokemon[P1].types = old_types;
+            state.side_one.pokemon[P1].ability = ability;
+            state.side_one.pokemon[P1].item = item;
+            state.side_two.pokemon[P0].types = (PokemonType::GRASS, PokemonType::TYPELESS);
+            if embargo {
+                state
+                    .side_one
+                    .slot_b
+                    .as_mut()
+                    .unwrap()
+                    .volatile_statuses
+                    .insert(PokemonVolatileStatus::EMBARGO);
+            }
+            set_move(&mut state, A, P1, attack);
+            let mut control = state.clone();
+            let attacker = &mut control.side_one.pokemon[P1];
+            attacker.ability = Abilities::NONE;
+            attacker.types = new_types;
+            if embargo {
+                attacker.item = Items::NONE;
+            }
+            let action = [PASS, action(SlotTarget::Foe(0))];
+
+            let expected = simulate(&mut control, action, [PASS, PASS], false);
+            let branches = simulate(&mut state, action, [PASS, PASS], false);
+            assert_eq!(expected.len(), 1);
+            assert_eq!(branches.len(), 1);
+            assert!(!damage_to(&expected[0], B).is_empty());
+            let mut effects = effects_without_swaps_and_faint_marks(&expected[0]);
+            assert_eq!(effects[0], slot_0_move_pp(A));
+            effects.splice(
+                0..0,
+                [
+                    Instruction::ChangeType(ChangeType {
+                        side_ref: A,
+                        new_types,
+                        old_types,
+                    }),
+                    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                        side_ref: A,
+                        volatile_status: PokemonVolatileStatus::TYPECHANGE,
+                    }),
+                ],
+            );
+            assert_eq!(
+                effects_without_swaps_and_faint_marks(&branches[0]),
+                effects,
+                "{ability:?}: {attack:?} with {item:?}, Embargo {embargo}"
+            );
+            assert_eq!(
+                apply(&state, &branches[0]).side_one.pokemon[P1].types,
+                new_types
+            );
+        }
     }
 }
 

@@ -272,7 +272,6 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | --- | --- |
 | `modify_choice`, Clangorous Soul | `data/moves.ts:2510-2526`, `data/mods/champions/moves.ts:121-124` |
 | `variable_move_type` | `data/moves.ts:775-810,9763-9788,9825-9844,12499-12520,14638-14674,15038-15057,19272-19303,20699-20744` |
-| `judgment_plate_type` | `data/moves.ts:9825-9844`, `sim/pokemon.ts:900-907` |
 | `choice_special_effect` | `data/moves.ts:13142-13149` |
 | `modify_choice` | `data/moves.ts:912-915,1500-1502` |
 | `modify_choice` | `data/moves.ts:1500-1502` |
@@ -392,6 +391,7 @@ Tables copied from Showdown data are distributed under its MIT license, in
 | `change_held_item`, `unburden_activation` | `data/abilities.ts:5247-5257`, `sim/pokemon.ts:1827,1867,1873-1887` |
 | `define_items`, Champions item names | `data/mods/champions/items.ts`, `data/items.ts` |
 | `focused_has_item` | `sim/pokemon.ts:900-907,1917-1924` |
+| `judgment_plate_type` | `data/moves.ts:9825-9844`, `sim/pokemon.ts:900-907` |
 | `activate_focused_terrain_seed` | `data/items.ts:1811,2607,4220,4929`, `sim/field.ts:130-156`, `sim/pokemon.ts:1833-1867` |
 | `quick_claw_probability` | `sim/battle-queue.ts:249` |
 | `activate_terrain_seed` | `data/items.ts:1811-1830`, `sim/pokemon.ts:1857-1866`, `data/abilities.ts:5247-5252` |
