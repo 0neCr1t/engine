@@ -14,8 +14,8 @@ use crate::engine::abilities::{
     ability_on_ally_use_item, any_active_has_damp, apply_stance_change, collect_dancer_activations,
     cotton_down_on_foes, effective_ability_at, extra_pressure_pp, ignores_target_ability_with,
     is_commanded, is_commanding, is_dance_move, is_semi_invulnerable_for_bounce,
-    record_supreme_overlord_fallen, reflected_move, sheer_force_eligible, slot_volatiles,
-    telepathy_blocks_ally_move, Abilities,
+    record_supreme_overlord_fallen, reflected_move, resolve_foe_boosts, sheer_force_eligible,
+    slot_volatiles, telepathy_blocks_ally_move, Abilities,
 };
 use crate::engine::choice_effects::{cure_team_doubles, expanding_force_is_spread, guard_effect};
 use crate::engine::damage_calc::is_semi_invulnerable;
@@ -110,6 +110,7 @@ struct Branch {
     keys: [Key; 4],
     switching: Option<usize>,
     entrants: u8,
+    entry_start: usize,
     first: Option<SideReference>,
     swapped: u8,
     immediate: u8,
@@ -589,6 +590,7 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
         Some(actor) => actor,
         None => return,
     };
+    let boost_start = branch.ins.instruction_list.len();
     state.apply_instructions(&branch.ins.instruction_list);
     if acts(state, &position, actor) {
         let previous_terrain = state.terrain.terrain_type;
@@ -625,6 +627,9 @@ fn transform(turn: &Turn, state: &mut State, branch: &mut Branch, index: usize) 
         }
     }
     state.reverse_instructions(&branch.ins.instruction_list);
+    if is_doubles_state(state) {
+        resolve_foe_boosts(state, &mut branch.ins, boost_start);
+    }
 }
 
 fn consume_custap(state: &mut State, branch: &mut Branch, index: usize) {
@@ -2092,6 +2097,9 @@ fn execute_move(
             &queued,
         ));
     }
+    for outcome in &mut outcomes {
+        resolve_foe_boosts(state, &mut outcome.ins, 0);
+    }
     outcomes
 }
 
@@ -2773,6 +2781,7 @@ fn move_step(
         extend_move_outcomes(turn, state, branch, position, results)
     };
     for mut next in branches {
+        let boost_start = next.ins.instruction_list.len();
         doubles_after_action(
             state,
             &mut next.ins,
@@ -2797,6 +2806,11 @@ fn move_step(
             for holder in state.live_active_positions() {
                 activate_terrain_seed(state, &holder, &mut next.ins);
             }
+        }
+        if is_doubles_state(state) && next.ins.instruction_list.len() > boost_start {
+            state.reverse_instructions(&next.ins.instruction_list);
+            resolve_foe_boosts(state, &mut next.ins, boost_start);
+            state.apply_instructions(&next.ins.instruction_list);
         }
         let ejects = if is_doubles_state(state)
             && next.ins.instruction_list[action_start..].iter().any(
@@ -2872,6 +2886,9 @@ fn switch_step(
             && side.bench_indices().contains(&actor.choice.switch_id)
         {
             if is_doubles_state(state) {
+                if branch.entrants == 0 {
+                    branch.entry_start = branch.ins.instruction_list.len();
+                }
                 if let Some(leaving) = side.active_index_of(position.slot) {
                     let source = roster_source_code(position.side, leaving);
                     clear_linked_residuals(state, source, &mut branch.ins);
@@ -2922,9 +2939,13 @@ fn switch_step(
     }
     if turn.kind == Kind::Normal && branch.entrants != 0 {
         branch.entrants = 0;
-        for ins in
-            generate_doubles_switch_in(state, std::mem::take(&mut branch.ins), &[position], true)
-        {
+        for ins in generate_doubles_switch_in(
+            state,
+            std::mem::take(&mut branch.ins),
+            &[position],
+            branch.entry_start,
+            true,
+        ) {
             let mut next = Branch {
                 ins,
                 ..branch.clone()
@@ -3011,7 +3032,13 @@ fn finish_switch_phase(
     let outcomes = if entrants.is_empty() {
         vec![branch.ins.clone()]
     } else {
-        generate_doubles_switch_in(state, std::mem::take(&mut branch.ins), &entrants, true)
+        generate_doubles_switch_in(
+            state,
+            std::mem::take(&mut branch.ins),
+            &entrants,
+            branch.entry_start,
+            true,
+        )
     };
     for ins in outcomes {
         let mut next = Branch {
@@ -3481,6 +3508,7 @@ fn resolve_side_actions(
         keys: [Key::default(); 4],
         switching: None,
         entrants: 0,
+        entry_start: 0,
         first: None,
         swapped: 0,
         immediate: 0,

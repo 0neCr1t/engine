@@ -143,7 +143,7 @@ pub(super) fn remap_ally_pair(
             ChangeStatus(i) => &mut i.side_ref,
             Heal(i) => &mut i.side_ref,
             Damage(i) | DamageSubstitute(i) => &mut i.side_ref,
-            Boost(i) => &mut i.side_ref,
+            Boost(i) | SetBoost(i) => &mut i.side_ref,
             ChangeSideCondition(i) if i.side_ref == other && i.amount > 0 => {
                 let layers = match i.side_condition {
                     PokemonSideCondition::Stealthrock => Some((&mut rocks, 1)),
