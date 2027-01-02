@@ -24,6 +24,12 @@ move, must call it too.
 | gen3 | Encore, Fake Out | Counter, Mirror Coat, Focus Punch |
 | gen4 and later | The gen2 list and Disable | Counter, Mirror Coat, Metal Burst, Comeuppance, Focus Punch, Avalanche |
 
+From gen3, a tracked singles occupant that flinches before using its first
+move records `LastUsedMove::Attempted`. Fake Out and First Impression read it
+as an earlier attempt. Champions also disables those options after a flinched
+first attempt. Encore and Disable treat the marker as an empty move record.
+A switch resets the record for the incoming Pokémon.
+
 Gen3 and later also record who came in during the turn, with the volatile
 `NEWLYSWITCHED`. It needs no flag, because each such switch checks the state: a
 doubles state always records it, and a singles state only if a Pokémon of either
@@ -310,6 +316,14 @@ types, would change the damage.
 
 ### Move approximations
 
+Power Split, Guard Split and Speed Swap need to retain the original stats across
+turns so a switch can restore them. Forest's Curse and Trick-or-Treat need a
+third type. Conversion 2 needs the effective type of the target's last used
+move, which can differ from its listed type after effects such as Liquid Voice.
+The [doubles mechanics matrix](doubles.md#mechanics-matrix) tracks these deferred
+moves. Psych Up copies modeled critical-hit volatiles. The state has no G-Max
+Chi Strike stack count or Laser Focus duration.
+
 - Confusion from Axe Kick lasts two to five attempts to move, like any other. In
   the game it lasts three to five. The state counts the attempts but not the
   cause, so the second attempt can end it too early.
@@ -408,6 +422,8 @@ These notes apply to gen4 and later unless they name another generation.
   Direct stage assignments such as Haze and Transform become ordinary boost
   instructions after the copy check. The copied stages are appended after the
   phase is scanned, so they cannot trigger another copy from that phase.
+  At entry, Costar reads its partner's stages before Opportunist applies copies
+  from the same entry phase.
 - **Toxic Debris** sets no spikes when a Substitute takes the hit.
 - **Field and foe-side moves:** `MoveTarget` does not separate the foe from the
   field or the foe's side. `Choice::aims_at_opponent` lists the moves that
@@ -423,8 +439,10 @@ These notes apply to gen4 and later unless they name another generation.
   Bulbapedia. Dark Aura and Fairy Aura are on it only in gen6 and gen7.
 - **Berries:** a move that inflicts a status uses up Lum Berry, or Chesto Berry
   for sleep, at once. The engine checks the other cases before the holder moves
-  and at the end of the turn. In gen3 it checks them only at the end of the turn,
-  so a Pokémon that wakes up or thaws during the turn keeps its berry.
+  and at the end of the turn. From gen4, fatigue from a rampage checks Lum Berry
+  when the lock ends. This happens after the final move from gen5 and during
+  residuals in gen4. In gen3 the engine checks berries only at the end of the
+  turn, so a Pokémon that wakes up or thaws during the turn keeps its berry.
 - **Taunt and Encore**, from gen5, count the moves that the Pokémon tries to use
   and end on the third. The game ends them at the end of a turn.
 - **Choice lock:** the `disabled` flags of the other moves hold it, and they
@@ -637,6 +655,8 @@ The engine can load every Champions item. The held effects of Big Root,
 Binding Band, Bright Powder, Focus Band, King's Rock, Leek, Leppa Berry,
 Metronome, Oran Berry, Persim Berry and Zoom Lens remain unmodeled. Singles
 also loads Eject Button, Mental Herb, Mirror Herb, Quick Claw and Red Card,
-whose held effects run in doubles. The doubles Fling table covers the power
+whose held effects run in doubles. Ability Shield and Safety Goggles also load
+in singles, where the ability-changing moves and Magic Powder check them. The
+doubles Fling table covers the power
 of these items. The newly supported Fling powers do not include the additional
 on-hit effects of King's Rock, Leppa Berry, Oran Berry and Persim Berry.

@@ -628,6 +628,271 @@ fn gastro_acid_suppresses_sticky_hold_against_magician() {
 }
 
 #[test]
+fn sticky_hold_blocks_theft_while_the_holder_is_alive_and_after_a_gen4_ko() {
+    use poke_engine::instruction::ChangeItemInstruction;
+
+    for (attack, ability) in [
+        (Choices::THIEF, Abilities::NONE),
+        (Choices::TACKLE, Abilities::MAGICIAN),
+    ] {
+        if ability == Abilities::MAGICIAN && cfg!(any(feature = "gen4", feature = "gen5")) {
+            continue;
+        }
+        for hp in [1, 700] {
+            let mut state = singles_state(attack, ability, Abilities::STICKYHOLD);
+            state.side_two.get_active().hp = hp;
+            state.side_two.get_active().item = Items::CHESTOBERRY;
+            let mut control = state.clone();
+            control.side_two.get_active().ability = Abilities::NONE;
+
+            let mut expected = run_turn(&mut control);
+            assert_eq!(expected.len(), 1);
+            let defender = Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideTwo,
+                current_item: Items::CHESTOBERRY,
+                new_item: Items::NONE,
+            });
+            let attacker = Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideOne,
+                current_item: Items::NONE,
+                new_item: Items::CHESTOBERRY,
+            });
+            let theft = if attack == Choices::THIEF {
+                [defender, attacker]
+            } else {
+                [attacker, defender]
+            };
+            assert_eq!(expected[0].instruction_list[1..], theft);
+            if hp > 1 || cfg!(feature = "gen4") {
+                expected[0].instruction_list.truncate(1);
+            }
+            assert_eq!(run_turn(&mut state), expected, "{attack:?} at {hp} HP");
+        }
+    }
+}
+
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn protean_and_libero_use_weather_ball_and_terrain_pulse_types_in_singles() {
+    use poke_engine::instruction::ChangeType;
+
+    let winter = if cfg!(any(feature = "gen9", feature = "champions")) {
+        Weather::SNOW
+    } else {
+        Weather::HAIL
+    };
+    for (attack, ability, weather, terrain, new_type) in [
+        (
+            Choices::WEATHERBALL,
+            Abilities::PROTEAN,
+            winter,
+            Terrain::NONE,
+            PokemonType::ICE,
+        ),
+        (
+            Choices::WEATHERBALL,
+            if cfg!(any(feature = "gen6", feature = "gen7")) {
+                Abilities::PROTEAN
+            } else {
+                Abilities::LIBERO
+            },
+            Weather::RAIN,
+            Terrain::NONE,
+            PokemonType::WATER,
+        ),
+        (
+            Choices::WEATHERBALL,
+            Abilities::PROTEAN,
+            Weather::NONE,
+            Terrain::NONE,
+            PokemonType::NORMAL,
+        ),
+        (
+            Choices::TERRAINPULSE,
+            Abilities::LIBERO,
+            Weather::NONE,
+            Terrain::MISTYTERRAIN,
+            PokemonType::FAIRY,
+        ),
+    ] {
+        if attack == Choices::TERRAINPULSE && cfg!(any(feature = "gen6", feature = "gen7")) {
+            continue;
+        }
+        let mut state = singles_state(attack, ability, Abilities::NONE);
+        let old_types = (PokemonType::WATER, PokemonType::DARK);
+        let new_types = (new_type, PokemonType::TYPELESS);
+        state.side_one.get_active().types = old_types;
+        state.weather.weather_type = weather;
+        state.weather.turns_remaining = -1;
+        state.terrain.terrain_type = terrain;
+        state.terrain.turns_remaining = -1;
+        let mut control = state.clone();
+        control.side_one.get_active().ability = Abilities::NONE;
+        control.side_one.get_active().types = new_types;
+        let mut expected = run_turn(&mut control);
+        assert_eq!(expected.len(), 1);
+        assert!(matches!(
+            expected[0].instruction_list[0],
+            Instruction::Damage(_)
+        ));
+        expected[0].instruction_list.splice(
+            0..0,
+            [
+                Instruction::ChangeType(ChangeType {
+                    side_ref: SideReference::SideOne,
+                    new_types,
+                    old_types,
+                }),
+                Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                    side_ref: SideReference::SideOne,
+                    volatile_status: PokemonVolatileStatus::TYPECHANGE,
+                }),
+            ],
+        );
+        assert_eq!(run_turn(&mut state), expected, "{attack:?} in {weather:?}");
+    }
+}
+
+#[cfg(any(
+    feature = "gen6",
+    feature = "gen7",
+    feature = "gen8",
+    feature = "gen9",
+    feature = "champions"
+))]
+#[test]
+fn protean_and_libero_respect_judgment_plate_and_itemless_multi_attack_in_singles() {
+    use poke_engine::instruction::ChangeType;
+
+    let cases = [
+        (Choices::JUDGMENT, Items::NONE, false, PokemonType::NORMAL),
+        (
+            Choices::MULTIATTACK,
+            Items::NONE,
+            false,
+            PokemonType::NORMAL,
+        ),
+        (
+            Choices::JUDGMENT,
+            Items::FLAMEPLATE,
+            false,
+            PokemonType::FIRE,
+        ),
+        (
+            Choices::JUDGMENT,
+            Items::FLAMEPLATE,
+            true,
+            PokemonType::NORMAL,
+        ),
+    ];
+
+    for ability in [Abilities::PROTEAN, Abilities::LIBERO] {
+        if ability == Abilities::LIBERO && cfg!(any(feature = "gen6", feature = "gen7")) {
+            continue;
+        }
+        for (attack, item, embargo, new_type) in cases {
+            if attack == Choices::MULTIATTACK && cfg!(feature = "gen6") {
+                continue;
+            }
+            let mut state = singles_state(attack, ability, Abilities::NONE);
+            let old_types = (PokemonType::WATER, PokemonType::DARK);
+            let new_types = (new_type, PokemonType::TYPELESS);
+            state.side_one.get_active().types = old_types;
+            state.side_one.get_active().item = item;
+            state.side_two.get_active().types = (PokemonType::GRASS, PokemonType::TYPELESS);
+            if embargo {
+                state
+                    .side_one
+                    .volatile_statuses
+                    .insert(PokemonVolatileStatus::EMBARGO);
+            }
+            let mut control = state.clone();
+            let attacker = control.side_one.get_active();
+            attacker.ability = Abilities::NONE;
+            attacker.types = new_types;
+            if embargo {
+                attacker.item = Items::NONE;
+            }
+
+            let mut expected = run_turn(&mut control);
+            assert_eq!(expected.len(), 1);
+            assert!(matches!(
+                expected[0].instruction_list[0],
+                Instruction::Damage(_)
+            ));
+            expected[0].instruction_list.splice(
+                0..0,
+                [
+                    Instruction::ChangeType(ChangeType {
+                        side_ref: SideReference::SideOne,
+                        new_types,
+                        old_types,
+                    }),
+                    Instruction::ApplyVolatileStatus(ApplyVolatileStatusInstruction {
+                        side_ref: SideReference::SideOne,
+                        volatile_status: PokemonVolatileStatus::TYPECHANGE,
+                    }),
+                ],
+            );
+            assert_eq!(
+                run_turn(&mut state),
+                expected,
+                "{ability:?}: {attack:?} with {item:?}, Embargo {embargo}"
+            );
+        }
+    }
+}
+
+#[cfg(any(feature = "gen8", feature = "gen9", feature = "champions"))]
+#[test]
+fn clangorous_soul_uses_thirty_three_percent_in_singles() {
+    for (hp, maxhp) in [(50, 150), (49, 150), (1, 1)] {
+        let mut state = singles_state(Choices::CLANGOROUSSOUL, Abilities::NONE, Abilities::NONE);
+        let attacker = state.side_one.get_active();
+        attacker.hp = hp;
+        attacker.maxhp = maxhp;
+
+        let branches = run_turn(&mut state);
+        let expected = if hp == 50 {
+            let mut instructions = vec![Instruction::Heal(HealInstruction {
+                side_ref: SideReference::SideOne,
+                heal_amount: -49,
+            })];
+            instructions.extend(
+                [
+                    PokemonBoostableStat::Attack,
+                    PokemonBoostableStat::Defense,
+                    PokemonBoostableStat::SpecialAttack,
+                    PokemonBoostableStat::SpecialDefense,
+                    PokemonBoostableStat::Speed,
+                ]
+                .map(|stat| {
+                    Instruction::Boost(BoostInstruction {
+                        side_ref: SideReference::SideOne,
+                        stat,
+                        amount: 1,
+                    })
+                }),
+            );
+            instructions
+        } else {
+            Vec::new()
+        };
+        assert_eq!(branches, certain(expected));
+        if hp == 50 {
+            state.apply_instructions(&branches[0].instruction_list);
+            assert_eq!(state.side_one.get_active().hp, 1);
+        }
+    }
+}
+
+#[test]
 fn poison_heal_and_magic_guard_take_poison_damage_under_neutralizing_gas() {
     for ability in [Abilities::POISONHEAL, Abilities::MAGICGUARD] {
         let mut state = singles_state(Choices::SPLASH, ability, Abilities::NEUTRALIZINGGAS);

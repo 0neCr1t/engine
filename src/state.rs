@@ -148,20 +148,29 @@ pub enum LastUsedMove {
     Move(PokemonMoveIndex),
     Switch(PokemonIndex),
     None,
+    Attempted,
 }
 impl LastUsedMove {
+    #[cfg(not(any(feature = "gen1", feature = "gen2")))]
+    pub(crate) fn has_attempted_move(self) -> bool {
+        matches!(self, Self::Move(_) | Self::Attempted)
+    }
+
     pub fn serialize(&self) -> String {
         match self {
             LastUsedMove::Move(move_index) => format!("move:{}", move_index.serialize()),
             LastUsedMove::Switch(pkmn_index) => format!("switch:{}", pkmn_index.serialize()),
             LastUsedMove::None => "move:none".to_string(),
+            LastUsedMove::Attempted => "move:none;attempted".to_string(),
         }
     }
     pub fn deserialize(serialized: &str) -> LastUsedMove {
         let split: Vec<&str> = serialized.split(":").collect();
         match split[0] {
             "move" => {
-                if split[1] == "none" {
+                if split[1] == "none;attempted" {
+                    LastUsedMove::Attempted
+                } else if split[1] == "none" {
                     LastUsedMove::None
                 } else {
                     LastUsedMove::Move(PokemonMoveIndex::deserialize(split[1]))
@@ -4245,6 +4254,7 @@ mod slots {
         pub fn try_deserialize(serialized: &str) -> Result<LastUsedMove, String> {
             match serialized.split_once(':') {
                 Some(("move", "none")) => Ok(LastUsedMove::None),
+                Some(("move", "none;attempted")) => Ok(LastUsedMove::Attempted),
                 Some(("move", index)) => Ok(LastUsedMove::Move(try_move_index(index)?)),
                 Some(("switch", index)) => Ok(LastUsedMove::Switch(try_pokemon_index(index)?)),
                 _ => Err(invalid("last used move", serialized)),

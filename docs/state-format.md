@@ -62,7 +62,7 @@ in older states and states waiting to replace Pokémon that fainted to residuals
 | 24 | `baton_passing` | Boolean. |
 | 25 | `shed_tailing` | Boolean. |
 | 26 | `force_trapped` | Boolean. See [Root-only flags](#root-only-flags). |
-| 27 | `last_used_move` | `move:<0-3>`, `move:none` or `switch:<0-5>`. The number is a move or roster index, not a name. |
+| 27 | `last_used_move` | `move:<0-3>`, `move:none` or `switch:<0-5>`. The number is a move or roster index, not a name. From gen3, `move:none` can carry the optional `;attempted` suffix after a flinched first move attempt. |
 | 28 | `slow_uturn_move` | Boolean. See [Root-only flags](#root-only-flags). |
 
 Side conditions are 19 integers separated by `;`, in this order: `aurora_veil`,

@@ -192,7 +192,7 @@ and the range of each value.
    :type accuracy_boost: int
    :param evasion_boost: Evasion boost
    :type evasion_boost: int
-   :param last_used_move: Last used move
+   :param last_used_move: Last used move (``move:0`` through ``move:3``, ``move:none``, or ``switch:0`` through ``switch:5``). Singles states from gen3 can use ``move:none;attempted`` after a flinched first move attempt.
    :type last_used_move: str
    :param switch_out_move_second_saved_move: A move waiting to be used after another Pokemon completes its pivot move
    :type switch_out_move_second_saved_move: str

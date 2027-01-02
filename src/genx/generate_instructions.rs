@@ -22,8 +22,9 @@ use super::abilities::{protosynthesis_volatile_from_side, quarkdrive_volatile_fr
 #[cfg(feature = "doubles")]
 use super::choice_effects::run_beat_up_doubles;
 use super::choice_effects::{
-    charge_choice_to_volatile, choice_after_damage_hit, choice_before_move, choice_hazard_clear,
-    choice_special_effect, modify_choice, starts_charging, CHOICE_THAWS_USER,
+    apply_custom_hit, charge_choice_to_volatile, choice_after_damage_hit, choice_before_move,
+    choice_hazard_clear, choice_special_effect, has_custom_hit, modify_choice, random_hit_effects,
+    starts_charging, swap_raw_attack_and_defense, CHOICE_THAWS_USER,
 };
 #[cfg(feature = "doubles")]
 use super::doubles::ally::with_ally_pair;
@@ -57,7 +58,7 @@ use super::damage_calc::{
 #[cfg(feature = "doubles")]
 use super::items::{
     ability_shield_active, activate_room_service, covert_cloak_filters, eject_pack_branches,
-    item_blocks_move, item_consumed, safety_goggles_applies,
+    item_blocks_move, item_consumed, safety_goggles_applies, update_doubles_item,
 };
 use super::items::{
     activate_focused_terrain_seed, change_held_item, focused_has_item, item_before_move,
@@ -273,39 +274,37 @@ pub(crate) fn set_last_used_move_as_move(
     used_move: PokemonMoveIndex,
     switching_side_ref: SideReference,
     incoming_instructions: &mut StateInstructions,
+    doubles_battle: bool,
 ) {
-    if side
+    let last_used_move = if side
         .volatile_statuses
         .contains(&PokemonVolatileStatus::FLINCH)
     {
-        if matches!(side.last_used_move, LastUsedMove::Switch(_)) {
-            incoming_instructions
-                .instruction_list
-                .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
-                    side_ref: switching_side_ref,
-                    last_used_move: LastUsedMove::None,
-                    previous_last_used_move: side.last_used_move,
-                }));
-            side.last_used_move = LastUsedMove::None;
-        }
-        return;
-    }
-    match side.last_used_move {
-        LastUsedMove::Move(last_used_move) => {
-            if last_used_move == used_move {
+        if doubles_battle {
+            if !matches!(side.last_used_move, LastUsedMove::Switch(_)) {
                 return;
             }
+            LastUsedMove::None
+        } else {
+            if side.last_used_move.has_attempted_move() {
+                return;
+            }
+            LastUsedMove::Attempted
         }
-        _ => {}
+    } else {
+        LastUsedMove::Move(used_move)
+    };
+    if side.last_used_move == last_used_move {
+        return;
     }
     incoming_instructions
         .instruction_list
         .push(Instruction::SetLastUsedMove(SetLastUsedMoveInstruction {
             side_ref: switching_side_ref,
-            last_used_move: LastUsedMove::Move(used_move),
+            last_used_move,
             previous_last_used_move: side.last_used_move,
         }));
-    side.last_used_move = LastUsedMove::Move(used_move);
+    side.last_used_move = last_used_move;
 }
 
 pub(crate) fn install_switch(
@@ -462,6 +461,13 @@ pub(crate) fn install_switch(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
     );
+    let statuses = &state
+        .get_side_immutable(&switching_side_ref)
+        .volatile_statuses;
+    let power_trick = statuses.contains(&PokemonVolatileStatus::POWERTRICK);
+    if power_trick != statuses.contains(&PokemonVolatileStatus::POWERSHIFT) {
+        swap_raw_attack_and_defense(state, switching_side_ref, incoming_instructions);
+    }
     state.remove_volatile_statuses_on_switch(
         &switching_side_ref,
         &mut incoming_instructions.instruction_list,
@@ -526,9 +532,17 @@ pub(crate) fn install_switch(
         .instruction_list
         .push(switch_instruction);
 
+    if baton_passing {
+        let statuses = &side.volatile_statuses;
+        if statuses.contains(&PokemonVolatileStatus::POWERTRICK)
+            != statuses.contains(&PokemonVolatileStatus::POWERSHIFT)
+        {
+            swap_raw_attack_and_defense(state, switching_side_ref, incoming_instructions);
+        }
+    }
     if should_last_used_move {
         set_last_used_move_as_switch(
-            side,
+            state.get_side(&switching_side_ref),
             new_pokemon_index,
             switching_side_ref,
             incoming_instructions,
@@ -559,6 +573,23 @@ pub(crate) fn generate_instructions_from_switch(
     switching_side_ref: SideReference,
     incoming_instructions: &mut StateInstructions,
 ) {
+    generate_instructions_from_switch_at(
+        state,
+        new_pokemon_index,
+        switching_side_ref,
+        incoming_instructions,
+        #[cfg(feature = "doubles")]
+        None,
+    );
+}
+
+fn generate_instructions_from_switch_at(
+    state: &mut State,
+    new_pokemon_index: PokemonIndex,
+    switching_side_ref: SideReference,
+    incoming_instructions: &mut StateInstructions,
+    #[cfg(feature = "doubles")] dragged_position: Option<BattlePosition>,
+) {
     let enters_during_turn = state
         .get_side_immutable(&switching_side_ref)
         .get_active_immutable()
@@ -573,9 +604,27 @@ pub(crate) fn generate_instructions_from_switch(
     if enters_during_turn {
         mark_newly_switched(state, switching_side_ref, incoming_instructions);
     }
-    switch_in_healing_wish(state, switching_side_ref, incoming_instructions);
+    let apply_healing_wish = |state: &mut State, instructions: &mut StateInstructions| {
+        #[cfg(feature = "doubles")]
+        if let Some(position) = dragged_position {
+            doubles_entry_healing_wish(state, &position, instructions);
+            return;
+        }
+        switch_in_healing_wish(state, switching_side_ref, instructions);
+    };
+    #[cfg(feature = "doubles")]
+    let heal_after_hazards = cfg!(feature = "gen4") && dragged_position.is_some();
+    #[cfg(not(feature = "doubles"))]
+    let heal_after_hazards = false;
+
+    if !heal_after_hazards {
+        apply_healing_wish(state, incoming_instructions);
+    }
     switch_in_singles_hazards(state, switching_side_ref, incoming_instructions);
     if state.get_side(&switching_side_ref).get_active().hp > 0 {
+        if heal_after_hazards {
+            apply_healing_wish(state, incoming_instructions);
+        }
         ability_on_switch_in(state, &switching_side_ref, incoming_instructions);
     } else {
         neutralizing_gas_faints_on_entry(state, switching_side_ref, incoming_instructions);
@@ -1544,9 +1593,13 @@ pub(crate) fn get_instructions_from_volatile_statuses(
     };
     let target_ability = ability_unless_singles_suppressed(state, &target_side);
     #[cfg(feature = "doubles")]
+    let doubles_battle = is_doubles_state(state);
+    #[cfg(not(feature = "doubles"))]
+    let doubles_battle = false;
+    #[cfg(feature = "doubles")]
     let allow_late_flinch = volatile_status.volatile_status == PokemonVolatileStatus::FLINCH
         && !attacker_choice.first_move
-        && is_doubles_state(state)
+        && doubles_battle
         && (attacker_choice.allow_late_flinch || doubles_may_move_again(state));
     #[cfg(not(feature = "doubles"))]
     let allow_late_flinch = false;
@@ -1582,6 +1635,7 @@ pub(crate) fn get_instructions_from_volatile_statuses(
                 attacker_choice.move_index,
                 target_side,
                 incoming_instructions,
+                doubles_battle,
             );
         }
         let duration = match volatile_status.volatile_status {
@@ -2067,51 +2121,6 @@ pub(crate) fn get_instructions_from_boosts(
     }
 }
 
-fn acupressure_branches(
-    state: &mut State,
-    user: SideReference,
-    target: SideReference,
-    instructions: StateInstructions,
-) -> Vec<StateInstructions> {
-    let side = state.get_side_immutable(&target);
-    let substituted = cfg!(feature = "gen4")
-        && side
-            .volatile_statuses
-            .contains(&PokemonVolatileStatus::SUBSTITUTE);
-    let stats: Vec<_> = [
-        PokemonBoostableStat::Attack,
-        PokemonBoostableStat::Defense,
-        PokemonBoostableStat::SpecialAttack,
-        PokemonBoostableStat::SpecialDefense,
-        PokemonBoostableStat::Speed,
-        PokemonBoostableStat::Accuracy,
-        PokemonBoostableStat::Evasion,
-    ]
-    .iter()
-    .copied()
-    .filter(|stat| side.get_boost_from_boost_enum(stat) < 6)
-    .collect();
-    if substituted || stats.is_empty() {
-        state.reverse_instructions(&instructions.instruction_list);
-        return vec![instructions];
-    }
-
-    let weight = 1.0 / stats.len() as f32;
-    let original_len = instructions.instruction_list.len();
-    let mut branches = Vec::with_capacity(stats.len());
-    for stat in stats {
-        let mut branch = instructions.clone();
-        branch.update_percentage(weight);
-        apply_boost_focused(state, &stat, &2, &user, &target, &mut branch);
-        for instruction in branch.instruction_list[original_len..].iter().rev() {
-            state.reverse_one_instruction(instruction);
-        }
-        branches.push(branch);
-    }
-    state.reverse_instructions(&instructions.instruction_list);
-    branches
-}
-
 pub(crate) fn compare_health_with_damage_multiples(max_damage: i16, health: i16) -> (i16, i16) {
     let max_damage_f32 = max_damage as f32;
     let health_f32 = health as f32;
@@ -2498,6 +2507,7 @@ fn get_instructions_from_drag(
     dragged_side: SideReference,
     incoming_instructions: StateInstructions,
     frozen_instructions: &mut Vec<StateInstructions>,
+    #[cfg(feature = "doubles")] dragged_position: Option<BattlePosition>,
 ) {
     let defending_side = state.get_side(&dragged_side);
     if defending_side.get_active_immutable().hp == 0 {
@@ -2522,7 +2532,14 @@ fn get_instructions_from_drag(
     for pkmn_id in defending_side_alive_reserve_indices {
         let mut cloned_instructions = incoming_instructions.clone();
         state.apply_instructions(&cloned_instructions.instruction_list);
-        generate_instructions_from_switch(state, pkmn_id, dragged_side, &mut cloned_instructions);
+        generate_instructions_from_switch_at(
+            state,
+            pkmn_id,
+            dragged_side,
+            &mut cloned_instructions,
+            #[cfg(feature = "doubles")]
+            dragged_position,
+        );
         state.reverse_instructions(&cloned_instructions.instruction_list);
         cloned_instructions.update_percentage(1.0 / num_alive_reserve as f32);
         frozen_instructions.push(cloned_instructions);
@@ -2749,6 +2766,7 @@ fn substitute_takes_hit(
         .get_side_immutable(&attacking_side_ref.get_other_side())
         .volatile_statuses
         .contains(&PokemonVolatileStatus::SUBSTITUTE)
+        && choice.move_id != Choices::SPECTRALTHIEF
         && !choice.flags.sound
         && ability_unless_singles_suppressed(state, attacking_side_ref) != Abilities::INFILTRATOR
         && !champions_stalwart(state, attacking_side_ref)
@@ -3279,6 +3297,7 @@ pub(crate) fn prepare_doubles_move(
                 choice.move_index,
                 side_ref,
                 &mut ins,
+                true,
             );
         }
         state.reverse_instructions(&ins.instruction_list);
@@ -3491,6 +3510,21 @@ fn type_blocks_before_magic_bounce(state: &State, choice: &Choice, side: &SideRe
         && target_is_immune_to_attack_type(state, choice, side)
 }
 
+fn target_blocks_custom_hit(state: &State, choice: &Choice, user: SideReference) -> bool {
+    if choice.category != MoveCategory::Status {
+        return false;
+    }
+    let (source, target) = move_modifier_abilities(state, &user);
+    let defender = state.get_side_immutable(&user.get_other_side());
+    ((is_semi_invulnerable(&defender.volatile_statuses)
+        || defender
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::SKYDROP))
+        && ![source, target].contains(&Abilities::NOGUARD))
+        || (target == Abilities::GOODASGOLD
+            && !ignores_target_ability_with(source, choice, &target))
+}
+
 #[cfg(feature = "doubles")]
 pub(crate) fn doubles_magic_bounce_active(
     state: &State,
@@ -3654,6 +3688,8 @@ pub(crate) fn generate_doubles_hit(
                 },
                 &choice,
             )
+            || (has_custom_hit(choice.move_id)
+                && target_blocks_custom_hit(state, &choice, side_ref))
             || (choice.target == MoveTarget::Opponent
                 && ion_immunity
                 && move_has_no_effect(state, &choice, &side_ref, false))
@@ -3721,17 +3757,19 @@ pub(crate) fn generate_doubles_hit(
         out.push(DoublesHit::no_impact(ins));
         return out;
     }
-    if choice.move_id == Choices::ACUPRESSURE {
-        let target = if recipient.targeted {
-            foe_ref
-        } else {
-            side_ref
-        };
-        out.extend(
-            acupressure_branches(state, side_ref, target, ins)
-                .into_iter()
-                .map(DoublesHit::no_impact),
-        );
+    let effect_target = if recipient.targeted {
+        foe_ref
+    } else {
+        side_ref
+    };
+    if let Some(effects) = random_hit_effects(state, &choice, side_ref, effect_target) {
+        state.reverse_instructions(&ins.instruction_list);
+        out.extend(effects.into_iter().map(|effect| {
+            let mut branch = ins.clone();
+            branch.update_percentage(effect.percentage / 100.0);
+            branch.instruction_list.extend(effect.instruction_list);
+            DoublesHit::no_impact(branch)
+        }));
         return out;
     }
     if matches!(
@@ -3759,6 +3797,8 @@ pub(crate) fn generate_doubles_hit(
         if choice.move_id == Choices::BEATUP {
             ally_cotton_down_triggers =
                 run_beat_up_doubles(state, &mut choice, &side_ref, &mut gen4_sash, &mut ins);
+        } else if has_custom_hit(choice.move_id) {
+            apply_custom_hit(state, &choice, side_ref, &mut ins);
         } else {
             choice_special_effect(state, &mut choice, &side_ref, &mut ins);
         }
@@ -4639,18 +4679,24 @@ pub(crate) fn finish_doubles_move(
 #[cfg(feature = "doubles")]
 pub(crate) fn doubles_drag(
     state: &mut State,
-    dragged_side: SideReference,
+    dragged_position: BattlePosition,
 ) -> Vec<StateInstructions> {
     let mut out = Vec::new();
     if state
-        .get_side_immutable(&dragged_side)
+        .get_side_immutable(&dragged_position.side)
         .get_active_immutable()
         .ability
         == Abilities::GUARDDOG
     {
         out.push(StateInstructions::default());
     } else {
-        get_instructions_from_drag(state, dragged_side, StateInstructions::default(), &mut out);
+        get_instructions_from_drag(
+            state,
+            dragged_position.side,
+            StateInstructions::default(),
+            &mut out,
+            Some(dragged_position),
+        );
     }
     out
 }
@@ -4740,12 +4786,11 @@ fn move_has_no_effect(
             .get_side_immutable(&attacking_side_ref.get_other_side())
             .last_used_move
         {
-            LastUsedMove::None => true,
             LastUsedMove::Move(index) => {
                 defender.moves[&index].id == Choices::TRANSFORM
                     || defender.copied_move_is_unused(&index)
             }
-            LastUsedMove::Switch(_) => true,
+            _ => true,
         };
     }
     check_psychic_terrain && psychic_terrain_blocks(state, choice, attacking_side_ref)
@@ -4841,7 +4886,39 @@ fn end_rampage(
     let active = state.get_side_immutable(&side_ref).get_active_immutable();
     let keep_move_disables = ability == Abilities::GORILLATACTICS || active.item.is_choice();
     let fatigue = fatigue && active.hp > 0 && ability != Abilities::OWNTEMPO;
+    let check_lum_berry = fatigue && active.item == Items::LUMBERRY;
     state.end_rampage(side_ref, ins, keep_move_disables, fatigue);
+    if check_lum_berry {
+        #[cfg(feature = "doubles")]
+        if is_doubles_state(state) {
+            update_doubles_item(
+                state,
+                &BattlePosition {
+                    side: side_ref,
+                    slot: 0,
+                },
+                ins,
+            );
+            return;
+        }
+        super::items::cure_singles_rampage_confusion(state, side_ref, ins);
+    }
+}
+
+pub(crate) fn finish_rampage_after_move(
+    state: &mut State,
+    side_ref: SideReference,
+    ins: &mut StateInstructions,
+) {
+    let side = state.get_side_immutable(&side_ref);
+    if !cfg!(feature = "gen4")
+        && side
+            .volatile_statuses
+            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+        && side.volatile_status_durations.lockedmove >= 2
+    {
+        end_rampage(state, side_ref, ins, true);
+    }
 }
 
 fn abort_blocked_move(
@@ -5967,6 +6044,7 @@ fn generate_instructions_for_attempted_move<const STRUGGLE: bool>(
                 choice.move_index,
                 attacking_side,
                 &mut incoming_instructions,
+                false,
             );
         }
         let heal_blocked = choice.flags.heal
@@ -6003,6 +6081,7 @@ fn generate_instructions_for_attempted_move<const STRUGGLE: bool>(
             choice.move_index,
             attacking_side,
             &mut incoming_instructions,
+            false,
         );
     }
 
@@ -6181,6 +6260,17 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
     mut final_instructions: &mut Vec<StateInstructions>,
     branch_on_damage: bool,
 ) {
+    let custom_hit = has_custom_hit(choice.move_id);
+    let custom_targeted =
+        custom_hit && choice.aims_at_opponent() && choice.move_id != Choices::FLOWERSHIELD;
+    let custom_blocked = custom_targeted
+        && (target_blocks_custom_hit(state, choice, attacking_side)
+            || (choice.category == MoveCategory::Status
+                && !choice.flags.bypasssub
+                && substitute_stops_status_move(state, &attacking_side))
+            || (!cfg!(any(feature = "gen4", feature = "gen5"))
+                && choice.flags.powder
+                && focused_has_item(state, attacking_side.get_other_side(), Items::SAFETYGOGGLES)));
     let bounced_into_substitute = choice.has_bounced
         && choice.aims_at_opponent()
         && !choice.flags.bypasssub
@@ -6190,7 +6280,7 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
     } else {
         move_has_no_effect(state, &choice, &attacking_side, true)
     };
-    if no_effect || bounced_into_substitute {
+    if no_effect || bounced_into_substitute || custom_blocked {
         end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
         state.reverse_instructions(&incoming_instructions.instruction_list);
         final_instructions.push(incoming_instructions);
@@ -6210,7 +6300,9 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
     if rampage_nullified(choice) {
         end_interrupted_rampage(state, attacking_side, &mut incoming_instructions);
     }
-    choice_special_effect(state, choice, &attacking_side, &mut incoming_instructions);
+    if !custom_hit {
+        choice_special_effect(state, choice, &attacking_side, &mut incoming_instructions);
+    }
     let (attacker_side, defender_side) = state.get_both_sides_immutable(&attacking_side);
     let attacker = attacker_side.get_active_immutable();
     let defender = defender_side.get_active_immutable();
@@ -6238,15 +6330,38 @@ fn resolve_singles_hit<const STRUGGLE: bool>(
         return;
     }
 
-    if choice.move_id == Choices::ACUPRESSURE {
-        final_instructions.extend(acupressure_branches(
-            state,
-            attacking_side,
-            attacking_side,
-            incoming_instructions,
-        ));
+    if let Some(effects) = random_hit_effects(state, choice, attacking_side, attacking_side) {
+        state.reverse_instructions(&incoming_instructions.instruction_list);
+        for effect in effects {
+            let mut branch = incoming_instructions.clone();
+            branch.update_percentage(effect.percentage / 100.0);
+            branch.instruction_list.extend(effect.instruction_list);
+            state.apply_instructions(&branch.instruction_list);
+            run_move::<STRUGGLE>(
+                state,
+                attacking_side,
+                branch,
+                1,
+                false,
+                0,
+                choice,
+                defender_choice,
+                &mut final_instructions,
+            );
+        }
+        combine_duplicate_instructions(final_instructions);
         return;
     }
+    let damage = if custom_hit {
+        apply_custom_hit(state, choice, attacking_side, &mut incoming_instructions);
+        if choice.move_id == Choices::SPECTRALTHIEF {
+            calculate_hit_damage(state, &attacking_side, choice)
+        } else {
+            damage
+        }
+    } else {
+        damage
+    };
 
     let hit_count = move_hit_count(state, choice, &attacking_side);
 
@@ -8412,6 +8527,21 @@ pub(crate) fn roster_source_code(side: SideReference, index: PokemonIndex) -> i8
 }
 
 #[cfg(feature = "doubles")]
+pub(crate) fn active_trap_source(state: &State, source: i8) -> Option<BattlePosition> {
+    let side = if source <= 6 {
+        SideReference::SideOne
+    } else {
+        SideReference::SideTwo
+    };
+    let team = state.get_side_immutable(&side);
+    (0..2).find_map(|slot| {
+        let index = team.active_index_of(slot)?;
+        (roster_source_code(side, index) == source && team.pokemon[index].hp > 0)
+            .then_some(BattlePosition { side, slot })
+    })
+}
+
+#[cfg(feature = "doubles")]
 pub(crate) fn clear_linked_residuals(state: &mut State, source: i8, ins: &mut StateInstructions) {
     for pos in state.live_active_positions() {
         focused(state, ins, &pos, |state, ins| {
@@ -8421,27 +8551,6 @@ pub(crate) fn clear_linked_residuals(state: &mut State, source: i8, ins: &mut St
                 .occupant_effects;
             let syrup = effects.syrup_bomb_source == source;
             let octolock = effects.octolock_source == source;
-            let trap = state
-                .get_side_immutable(&pos.side)
-                .volatile_status_durations
-                .timed[TRAP_SOURCE]
-                == source;
-            if trap {
-                remove_residual_volatile(
-                    state,
-                    pos.side,
-                    PokemonVolatileStatus::PARTIALLYTRAPPED,
-                    ins,
-                );
-                let side = state.get_side(&pos.side);
-                side.set_timed_volatile(
-                    PokemonVolatileStatus::PARTIALLYTRAPPED,
-                    0,
-                    pos.side,
-                    &mut ins.instruction_list,
-                );
-                set_doubles_condition(state, pos.side, PokemonSideCondition::TrapSource, 0, ins);
-            }
             if syrup {
                 remove_syrup_bomb(state, pos.side, ins);
             }
@@ -9690,6 +9799,22 @@ fn residual_on_focused_slot(
             V::PARTIALLYTRAPPED,
             ins,
         );
+        let source = state
+            .get_side_immutable(&side_ref)
+            .volatile_status_durations
+            .timed[TRAP_SOURCE];
+        if source != 0
+            && active_trap_source(state, source).is_none_or(|position| {
+                slot_volatiles(state.get_side_immutable(&position.side), position.slot)
+                    .is_some_and(|volatiles| volatiles.contains(&V::NEWLYSWITCHED))
+            })
+        {
+            let side = state.get_side(&side_ref);
+            if side.volatile_statuses.contains(&V::PARTIALLYTRAPPED) {
+                free_partially_trapped(side, side_ref, ins);
+            }
+            set_doubles_condition(state, side_ref, PokemonSideCondition::TrapSource, 0, ins);
+        }
     }
     let side = state.get_side_immutable(&side_ref);
     let active = side.get_active_immutable();
@@ -10178,7 +10303,14 @@ fn run_move<const STRUGGLE: bool>(
         && ability_unless_singles_suppressed(state, &attacking_side.get_other_side())
             != Abilities::GUARDDOG
     {
-        get_instructions_from_drag(state, target, instructions, final_instructions);
+        get_instructions_from_drag(
+            state,
+            target,
+            instructions,
+            final_instructions,
+            #[cfg(feature = "doubles")]
+            None,
+        );
         return;
     }
 
@@ -10205,6 +10337,14 @@ fn run_move<const STRUGGLE: bool>(
     } else {
         state.reverse_instructions(&instructions.instruction_list);
         final_instructions.push(instructions);
+    }
+
+    if choice.move_id.is_rampage() {
+        for branch in &mut final_instructions[start_len..] {
+            state.apply_instructions(&branch.instruction_list);
+            finish_rampage_after_move(state, attacking_side, branch);
+            state.reverse_instructions(&branch.instruction_list);
+        }
     }
 
     if choice.flags.pivot && pivot_succeeds {

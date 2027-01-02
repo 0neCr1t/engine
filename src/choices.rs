@@ -12854,10 +12854,6 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             flags: Flags {
                 ..Default::default()
             },
-            volatile_status: Some(VolatileStatus {
-                target: MoveTarget::User,
-                volatile_status: PokemonVolatileStatus::POWERSHIFT,
-            }),
             ..Default::default()
         },
     );
@@ -12897,10 +12893,6 @@ pub static MOVES: LazyLock<HashMap<Choices, Choice>> = LazyLock::new(|| {
             flags: Flags {
                 ..Default::default()
             },
-            volatile_status: Some(VolatileStatus {
-                target: MoveTarget::User,
-                volatile_status: PokemonVolatileStatus::POWERTRICK,
-            }),
             ..Default::default()
         },
     );
