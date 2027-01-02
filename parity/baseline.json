@@ -279,9 +279,6 @@
     "outcome: Endure: species": {
       "issue": null
     },
-    "outcome: Entrainment: ability": {
-      "issue": null
-    },
     "outcome: Eruption: hp": {
       "issue": 233
     },
@@ -684,9 +681,6 @@
     "outcome: Scald: status": {
       "issue": null
     },
-    "outcome: Scary Face: boosts": {
-      "issue": 164
-    },
     "outcome: Screech: boosts": {
       "issue": null
     },
@@ -974,9 +968,6 @@
     },
     "outcome: charge: +CHARGE": {
       "issue": 292
-    },
-    "outcome: confusion without the move: ability": {
-      "issue": null
     },
     "outcome: confusion: +CONFUSION": {
       "issue": 326
@@ -2589,9 +2580,7 @@
       "outcome: NORMALGEM: item"
     ],
     "pr-0055#7": [
-      "outcome: Entrainment: ability",
       "outcome: Thrash: -CONFUSION",
-      "outcome: confusion without the move: ability",
       "outcome: lockedmove ended by fatigue: +LOCKEDMOVE"
     ],
     "pr-0056#1": [
@@ -3673,8 +3662,7 @@
       "outcome: Mega Evolution: weight"
     ],
     "pr-0108#1": [
-      "outcome: Mega Evolution: weight",
-      "outcome: Scary Face: boosts"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0108#10": [
       "engine-error: state: added type is not represented"
@@ -3747,9 +3735,7 @@
       "probability: accuracy of Play Rough"
     ],
     "pr-0112#10": [
-      "outcome: Entrainment: ability",
-      "outcome: Mega Evolution: weight",
-      "outcome: confusion without the move: ability"
+      "outcome: Mega Evolution: weight"
     ],
     "pr-0112#12": [
       "outcome: confusion: action"
